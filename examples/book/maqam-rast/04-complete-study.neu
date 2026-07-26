@@ -65,16 +65,7 @@ voice breath_answer on breath_line = pattern [
     "^3 ~ ^2 ^1/2"
 ] |> phrase(:breathe, 8, 0.20)
 
-# Eighth-slot electronic proxies for the Maqsum skeleton: D T - T D - T -.
-voice maqsum_skeleton on frame_drum = pattern [
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-    "bd rim ~ rim bd ~ rim ~"
-] |> humanize(2, 4)
+# Registered Maqsum roles, repeated over the eight-bar study.
+voice maqsum_skeleton on frame_drum = punctuation(:iqa_maqsum, strength=0.78) |> repeat(8) |> humanize(2, 4)
 
 section 'rast study' bars 0..8 voices all

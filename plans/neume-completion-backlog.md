@@ -368,7 +368,7 @@ Acceptance:
 - Channel allocation and bend range are validated.
 - Ordinary MIDI fallback is explicit and inspectable.
 
-### [ ] GEST-002: Register Maqsum and reusable iqa punctuation
+### [x] GEST-002: Register Maqsum and reusable iqa punctuation
 
 Priority: P2.
 
@@ -384,6 +384,16 @@ Acceptance:
 - The tutorial contains no literal proxy presented in place of a registry
   entry.
 - Instrument realization remains separate from rhythmic identity.
+
+Completion:
+
+- `iqa_maqsum` registers the sourced eight-slot prototypal measure with dum
+  and tak roles over a pointed 4/4 cycle.
+- Cultural scope, source references, and modeling limits are visible through
+  the punctuation inspection view.
+- Stroke identity remains separate from caller-selected kit bindings.
+- The complete Maqam Rast study uses the registered constructor and passes
+  the executable activation-example suite.
 
 ### [ ] GEST-003: Add pathet-aware Javanese modal context
 

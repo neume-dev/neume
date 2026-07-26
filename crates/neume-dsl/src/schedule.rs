@@ -146,7 +146,7 @@ fn punctuation_stroke_pitch(stroke: &str) -> Option<u8> {
             "dha" | "dum" => 36,
             "dhin" => 35,
             "na" => 38,
-            "tin" | "tek" => 42,
+            "tin" | "tak" | "tek" => 42,
             "ta" => 39,
             "gankogui" => 67,
             "claves" => 75,

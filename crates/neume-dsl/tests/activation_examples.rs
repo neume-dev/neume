@@ -9,6 +9,7 @@ use neume_dsl::{parse, schedule};
 
 const ACTIVATION_EXAMPLES: &[&str] = &[
     "aksak.neu",
+    "book/maqam-rast/04-complete-study.neu",
     "clave.neu",
     "colotomy.neu",
     "euclid_5_16.neu",

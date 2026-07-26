@@ -30,17 +30,19 @@ ghammaz, upper answer, contraction, renewed ascent, and final qafla.
 
 `rast_theme` carries the composed arc. `breath_answer` leaves space and marks
 selected poles. `tonic_field` keeps the tonal region audible at low level.
-The final voice plays an eighth-slot electronic proxy for the commonly taught
-Maqsum skeleton, `D T - T D - T -`, using bass-drum and rim sounds merely to
-distinguish low and dry strokes.
+The final voice realizes the registered Maqsum punctuation,
+`punctuation(:iqa_maqsum)`. Its prototypal measure is
+`D T - T D - T -`, with `dum` and `tak` retained as structural roles until
+the selected percussion kit maps them to sounds.
 
 MaqamWorld's [iqa‘ overview](https://maqamworld.com/en/iqaa.php) emphasizes
 that an iqa‘ is a repeating rhythmic cycle whose prototypal dum/tak measure is
 ornamented in practice according to genre, instrument, ensemble, and
 percussionist. Its [Maqsum page](https://maqamworld.com/en/iqaa/maqsum.php)
-identifies Maqsum as a widely used 4/4 iqa‘. Neume does not yet expose a
-registered Maqsum punctuation entry, so this literal proxy is labelled
-honestly instead of being presented as authoritative percussion data.
+identifies Maqsum as a widely used 4/4 iqa‘. The registry stores these sources
+and states its modeling limit explicitly: it represents the prototypal
+eight-slot measure, not a percussionist's instrument technique, ornamentation,
+regional phrasing, or accompaniment practice.
 
 ## Audit timbre and runtime wiring
 

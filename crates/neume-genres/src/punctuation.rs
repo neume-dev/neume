@@ -17,6 +17,19 @@ pub struct Punctuation {
     pub cycle: &'static str,
     /// Strokes placed on phases of that cycle.
     pub strokes: Vec<StrokeAssign>,
+    /// Optional documented cultural and evidentiary scope.
+    pub scope: Option<PunctuationScope>,
+}
+
+/// Cultural scope carried by a named punctuation entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PunctuationScope {
+    /// Tradition or repertory in which the entry is documented.
+    pub tradition: &'static str,
+    /// Stable source references supporting the entry.
+    pub sources: &'static [&'static str],
+    /// Explicit boundary on what the entry claims to model.
+    pub modeling_limits: &'static str,
 }
 
 /// One stroke assignment in a punctuation.
@@ -40,6 +53,7 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
         Punctuation {
             cycle: "hindustani_teental",
             strokes: teental(),
+            scope: None,
         },
     );
     registry.insert(
@@ -47,6 +61,7 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
         Punctuation {
             cycle: "gamelan_gendhing_32",
             strokes: colotomy(),
+            scope: None,
         },
     );
     registry.insert(
@@ -62,6 +77,7 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
                     velocity: if phase == 0 { 112 } else { 96 },
                 })
                 .collect(),
+            scope: None,
         },
     );
     for (punctuation_name, position_name, cycle_name, stroke) in [
@@ -85,6 +101,7 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
                         velocity: if phase == 0 { 110 } else { 100 },
                     })
                     .collect(),
+                scope: None,
             },
         );
     }
@@ -117,6 +134,36 @@ pub static PUNCTUATIONS: LazyLock<HashMap<&'static str, Punctuation>> = LazyLock
                     velocity: if phase == 0 { 110 } else { 92 },
                 })
                 .collect(),
+            scope: None,
+        },
+    );
+    registry.insert(
+        "iqa_maqsum",
+        Punctuation {
+            cycle: "iqa_maqsum_8",
+            strokes: [
+                (0, "dum", 112),
+                (1, "tak", 96),
+                (3, "tak", 92),
+                (4, "dum", 104),
+                (6, "tak", 94),
+            ]
+            .into_iter()
+            .map(|(phase, stroke, velocity)| StrokeAssign {
+                phase,
+                level: None,
+                stroke,
+                velocity,
+            })
+            .collect(),
+            scope: Some(PunctuationScope {
+                tradition: "Arabic iqa",
+                sources: &[
+                    "https://www.iranicaonline.org/articles/iqa/",
+                    "https://www.maqamworld.com/en/iqaa/maqsum.php",
+                ],
+                modeling_limits: "Prototypal eight-slot Maqsum measure only. Instrument technique, ornamentation, regional phrasing, and accompaniment practice remain realization concerns.",
+            }),
         },
     );
     registry
@@ -176,6 +223,7 @@ pub fn punctuation_cycle(punctuation: &Punctuation, pulse_ticks: i64) -> Option<
                 StrokeClass::Stressed,
             ],
         ),
+        "iqa_maqsum_8" => (vec![4, 4], vec![StrokeClass::Anchor, StrokeClass::Stressed]),
         _ => return None,
     };
     CycleForm::new(pulse_ticks, groups, 0, labels).ok()
@@ -352,6 +400,24 @@ mod tests {
                 "ta", "ta", "dhin", "dhin", "dha",
             ]
         );
+    }
+
+    #[test]
+    fn maqsum_preserves_roles_and_declares_scope() {
+        let punctuation = punctuation("iqa_maqsum").unwrap();
+        assert_eq!(punctuation.cycle, "iqa_maqsum_8");
+        assert_eq!(
+            punctuation
+                .strokes
+                .iter()
+                .map(|stroke| (stroke.phase, stroke.stroke))
+                .collect::<Vec<_>>(),
+            vec![(0, "dum"), (1, "tak"), (3, "tak"), (4, "dum"), (6, "tak")]
+        );
+        let scope = punctuation.scope.as_ref().unwrap();
+        assert_eq!(scope.tradition, "Arabic iqa");
+        assert_eq!(scope.sources.len(), 2);
+        assert!(scope.modeling_limits.contains("Prototypal"));
     }
 
     #[test]

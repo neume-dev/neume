@@ -86,7 +86,7 @@ pub use crate::positions::{
     position_cycle, position_pattern,
 };
 pub use crate::punctuation::{
-    PUNCTUATIONS, Punctuation, StrokeAssign, punctuation, punctuation_cycle,
+    PUNCTUATIONS, Punctuation, PunctuationScope, StrokeAssign, punctuation, punctuation_cycle,
     punctuation_transform_args,
 };
 pub use crate::registry::{GenreLayerInfo, GenreRegistry, PackError, PackReport, RecipeBundle};

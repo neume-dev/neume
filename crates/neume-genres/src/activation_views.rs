@@ -24,6 +24,11 @@ pub fn punctuation_view(name: &str) -> Option<Value> {
         "namespace": "punctuation",
         "name": name,
         "cycle": punctuation.cycle,
+        "scope": punctuation.scope.as_ref().map(|scope| json!({
+            "tradition": scope.tradition,
+            "sources": scope.sources,
+            "modeling_limits": scope.modeling_limits,
+        })),
         "strokes": punctuation.strokes.iter().map(|stroke| json!({
             "phase": stroke.phase,
             "level": stroke.level,
@@ -104,6 +109,10 @@ mod tests {
         assert_eq!(
             punctuation_view("theka_teental").unwrap()["namespace"],
             "punctuation"
+        );
+        assert_eq!(
+            punctuation_view("iqa_maqsum").unwrap()["scope"]["tradition"],
+            "Arabic iqa"
         );
         assert_eq!(
             role_scheme_view("kotekan_polos_sangsih").unwrap()["namespace"],
