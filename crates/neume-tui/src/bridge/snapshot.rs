@@ -124,12 +124,9 @@ pub struct Snapshot {
     pub recent_dispatched: VecDeque<DispatchedEvent>,
     /// MIDI output ports discovered at startup.
     pub midi_ports: Vec<String>,
-    /// Audio-dropout counter; the engine increments and the snapshot
-    /// observes.
-    /// TODO: requires engine support for dropout reporting.
-    pub audio_dropouts: u32,
-    /// Audio thread CPU percentage `[0.0, 1.0]`.
-    /// TODO: requires engine support for CPU telemetry.
+    /// Audio buffer underruns reported by the runtime.
+    pub audio_dropouts: u64,
+    /// Smoothed audio-callback CPU load as a fraction in `[0.0, 1.0]`.
     pub cpu_pct: f32,
     /// Status / log lines (most recent at the back; capped at 64).
     pub messages: VecDeque<StatusMessage>,

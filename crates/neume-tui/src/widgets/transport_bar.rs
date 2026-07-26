@@ -58,6 +58,28 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::Pending),
         ));
     }
+    if app.snapshot.cpu_pct > 0.0 || app.snapshot.audio_dropouts > 0 {
+        let cpu_style = if app.snapshot.cpu_pct >= 0.8 {
+            theme.style(Role::Error)
+        } else {
+            theme.style(Role::StatusOk)
+        };
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            format!("cpu {:4.1}%", app.snapshot.cpu_pct * 100.0),
+            cpu_style,
+        ));
+        let dropout_style = if app.snapshot.audio_dropouts > 0 {
+            theme.style(Role::Error)
+        } else {
+            theme.style(Role::StatusOk)
+        };
+        spans.push(Span::raw("  "));
+        spans.push(Span::styled(
+            format!("dropouts {}", app.snapshot.audio_dropouts),
+            dropout_style,
+        ));
+    }
     spans.extend([
         Span::raw("   "),
         Span::styled("F2 compose", theme.style(Role::ForegroundDim)),
@@ -116,5 +138,15 @@ mod tests {
         app.snapshot.transport.playing = true;
         let playing = rendered(&app, 120, 1);
         assert!(playing.contains("\u{25B6}"));
+    }
+
+    #[test]
+    fn renders_audio_health() {
+        let mut app = App::new();
+        app.snapshot.cpu_pct = 0.825;
+        app.snapshot.audio_dropouts = 2;
+        let s = rendered(&app, 180, 1);
+        assert!(s.contains("cpu 82.5%"));
+        assert!(s.contains("dropouts 2"));
     }
 }

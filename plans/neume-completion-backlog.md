@@ -452,7 +452,7 @@ Acceptance:
 - Editor features use compiler truth and do not duplicate package registries.
 - Integration tests exercise an out-of-process LSP session.
 
-### [ ] UX-102: Connect real-time telemetry
+### [x] UX-102: Connect real-time telemetry
 
 Priority: P1.
 
@@ -466,6 +466,19 @@ Acceptance:
 
 - Tests prove monotonic dropout reporting and bounded metric publication.
 - Placeholder values and TODO comments are gone.
+
+Completion:
+
+- `AudioSink` publishes backend-reported buffer underruns and smoothed
+  callback CPU load through shared atomics. Device changes retain the same
+  publisher, so dropout counts remain monotonic for the runtime lifetime.
+- Recoverable buffer underruns increment telemetry without falsely marking
+  the stream dead. Callback publication is fixed-cost and CPU load is clamped
+  to the documented range.
+- `RuntimeSnapshot`, the TUI snapshot bridge, the composition status bar, and
+  the improv transport bar consume the live values.
+- Focused runtime tests cover monotonic underruns, fatal stream errors,
+  bounded CPU publication, and both TUI presentations.
 
 ### [ ] UX-103: Complete cross-package audition and inspection
 

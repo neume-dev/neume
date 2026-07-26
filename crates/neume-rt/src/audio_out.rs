@@ -15,7 +15,8 @@
 //! the tick range.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Sample, SampleFormat, Stream};
@@ -40,12 +41,72 @@ pub struct AudioSink {
     muted: Arc<AtomicBool>,
     /// Atomic block count for telemetry.
     block_count: Arc<AtomicUsize>,
+    /// Lock-free callback deadline and CPU telemetry.
+    telemetry: AudioTelemetry,
     /// Set to `true` by the cpal error callback when the output stream
     /// faults. Once set it stays set: the callback that drains the
     /// control-command channel is no longer running, so the control
     /// side reads this before a must-deliver send to avoid enqueueing
     /// into a channel nothing consumes.
     stream_failed: Arc<AtomicBool>,
+}
+
+/// One lock-free sample of audio-callback health.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AudioTelemetrySnapshot {
+    /// Number of buffer underruns reported by the audio backend.
+    pub dropout_count: u64,
+    /// Smoothed fraction of each audio block's wall-clock budget used
+    /// by the callback, clamped to `[0.0, 1.0]`.
+    pub cpu_load: f32,
+}
+
+/// Shared lock-free publication point for audio-callback health.
+///
+/// The callback performs a fixed amount of work per block: two clock
+/// reads, scalar arithmetic, one atomic load, and one atomic store.
+/// Backend-reported buffer underruns increment one atomic counter.
+/// Snapshot readers never lock the callback.
+#[derive(Clone, Debug)]
+pub struct AudioTelemetry {
+    dropout_count: Arc<AtomicU64>,
+    cpu_load_bits: Arc<AtomicU32>,
+}
+
+impl Default for AudioTelemetry {
+    fn default() -> Self {
+        Self {
+            dropout_count: Arc::new(AtomicU64::new(0)),
+            cpu_load_bits: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
+        }
+    }
+}
+
+impl AudioTelemetry {
+    /// Read the latest callback-health sample without locking.
+    #[must_use]
+    pub fn snapshot(&self) -> AudioTelemetrySnapshot {
+        AudioTelemetrySnapshot {
+            dropout_count: self.dropout_count.load(Ordering::Relaxed),
+            cpu_load: f32::from_bits(self.cpu_load_bits.load(Ordering::Relaxed)),
+        }
+    }
+
+    fn record_dropout(&self) {
+        self.dropout_count.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn publish_callback_time(&self, elapsed: Duration, frames: u32, sample_rate: u32) {
+        if frames == 0 || sample_rate == 0 {
+            return;
+        }
+        let budget_secs = f64::from(frames) / f64::from(sample_rate);
+        let instantaneous = (elapsed.as_secs_f64() / budget_secs).clamp(0.0, 1.0) as f32;
+        let previous = f32::from_bits(self.cpu_load_bits.load(Ordering::Relaxed));
+        let smoothed = previous + 0.125 * (instantaneous - previous);
+        self.cpu_load_bits
+            .store(smoothed.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// The window an audio block covers, computed by
@@ -111,9 +172,20 @@ impl AudioSink {
     /// [`BlockWindow`] to render audio for the block, then writes the
     /// resulting samples to the device.
     pub fn open(transport: &Transport, block_fn: BlockFn) -> Result<Self, AudioError> {
+        Self::open_with_telemetry(transport, block_fn, AudioTelemetry::default())
+    }
+
+    /// Open the default output device using a caller-owned telemetry
+    /// publisher. Sharing the publisher across device changes keeps the
+    /// dropout count monotonic for the lifetime of a higher-level runtime.
+    pub fn open_with_telemetry(
+        transport: &Transport,
+        block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
         let host = cpal::default_host();
         let device = host.default_output_device().ok_or(AudioError::NoDevice)?;
-        Self::open_on_device(&device, transport, block_fn)
+        Self::open_on_device(&device, transport, block_fn, telemetry)
     }
 
     /// Open the cpal output device whose name contains `device_name`
@@ -128,6 +200,24 @@ impl AudioSink {
         transport: &Transport,
         block_fn: BlockFn,
     ) -> Result<Self, AudioError> {
+        Self::open_with_device_and_telemetry(
+            host,
+            device_name,
+            transport,
+            block_fn,
+            AudioTelemetry::default(),
+        )
+    }
+
+    /// Open a named output device while publishing into an existing
+    /// telemetry stream.
+    pub fn open_with_device_and_telemetry(
+        host: &cpal::Host,
+        device_name: &str,
+        transport: &Transport,
+        block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
         let needle = device_name.to_ascii_lowercase();
         let device = host
             .output_devices()
@@ -139,7 +229,7 @@ impl AudioSink {
             .ok_or_else(|| AudioError::DeviceNotFound {
                 name: device_name.to_owned(),
             })?;
-        Self::open_on_device(&device, transport, block_fn)
+        Self::open_on_device(&device, transport, block_fn, telemetry)
     }
 
     /// Open a callback on an already-resolved cpal device.
@@ -147,6 +237,7 @@ impl AudioSink {
         device: &cpal::Device,
         transport: &Transport,
         mut block_fn: BlockFn,
+        telemetry: AudioTelemetry,
     ) -> Result<Self, AudioError> {
         let supported = device
             .default_output_config()
@@ -163,6 +254,7 @@ impl AudioSink {
         let stream_failed = Arc::new(AtomicBool::new(false));
         let muted_cb = muted.clone();
         let block_count_cb = block_count.clone();
+        let telemetry_cb = telemetry.clone();
         let transport_cb = transport.clone();
         let channels_usize = usize::from(channels);
 
@@ -171,7 +263,10 @@ impl AudioSink {
         // `move` closure capturing its own flag clone; each `match` arm
         // below moves it into exactly one `build_output_stream` call.
         let stream_failed_err = stream_failed.clone();
-        let err_fn = move |err: cpal::StreamError| note_stream_error(&err, &stream_failed_err);
+        let telemetry_err = telemetry.clone();
+        let err_fn = move |err: cpal::StreamError| {
+            note_stream_error(&err, &stream_failed_err, &telemetry_err)
+        };
 
         let stream = match format {
             SampleFormat::F32 => {
@@ -183,6 +278,7 @@ impl AudioSink {
                     .build_output_stream(
                         &config,
                         move |buf: &mut [f32], _info| {
+                            let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
@@ -208,6 +304,11 @@ impl AudioSink {
                                 write_block(buf, &scratch[..need], channels_usize, &muted_cb);
                             }
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
+                            telemetry_cb.publish_callback_time(
+                                callback_started.elapsed(),
+                                block_frames,
+                                sample_rate,
+                            );
                         },
                         err_fn,
                         None,
@@ -220,6 +321,7 @@ impl AudioSink {
                     .build_output_stream(
                         &config,
                         move |buf: &mut [i16], _info| {
+                            let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
@@ -241,6 +343,11 @@ impl AudioSink {
                                 &muted_cb,
                             );
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
+                            telemetry_cb.publish_callback_time(
+                                callback_started.elapsed(),
+                                block_frames,
+                                sample_rate,
+                            );
                         },
                         err_fn,
                         None,
@@ -253,6 +360,7 @@ impl AudioSink {
                     .build_output_stream(
                         &config,
                         move |buf: &mut [u16], _info| {
+                            let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
@@ -274,6 +382,11 @@ impl AudioSink {
                                 &muted_cb,
                             );
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
+                            telemetry_cb.publish_callback_time(
+                                callback_started.elapsed(),
+                                block_frames,
+                                sample_rate,
+                            );
                         },
                         err_fn,
                         None,
@@ -295,6 +408,7 @@ impl AudioSink {
             sample_rate,
             muted,
             block_count,
+            telemetry,
             stream_failed,
         })
     }
@@ -326,6 +440,18 @@ impl AudioSink {
         self.block_count.load(Ordering::Relaxed)
     }
 
+    /// Lock-free audio-callback telemetry.
+    #[must_use]
+    pub fn telemetry(&self) -> AudioTelemetry {
+        self.telemetry.clone()
+    }
+
+    /// Sample callback health without locking.
+    #[must_use]
+    pub fn telemetry_snapshot(&self) -> AudioTelemetrySnapshot {
+        self.telemetry.snapshot()
+    }
+
     /// `true` once the cpal error callback has fired for this stream.
     /// A failed stream no longer runs the block callback, so it no
     /// longer drains the control-command channel; the control side
@@ -346,9 +472,17 @@ impl AudioSink {
 /// Record a cpal stream error: log it and latch the shared
 /// stream-failed flag. Split from the closure so the flag-latching
 /// contract is unit-testable without provoking a real device fault.
-fn note_stream_error(err: &cpal::StreamError, stream_failed: &AtomicBool) {
+fn note_stream_error(
+    err: &cpal::StreamError,
+    stream_failed: &AtomicBool,
+    telemetry: &AudioTelemetry,
+) {
     eprintln!("neume audio output error: {err}");
-    stream_failed.store(true, Ordering::SeqCst);
+    if matches!(err, cpal::StreamError::BufferUnderrun) {
+        telemetry.record_dropout();
+    } else {
+        stream_failed.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Drop for AudioSink {
@@ -525,12 +659,52 @@ mod tests {
         // side can detect a dead stream. `DeviceNotAvailable` is a
         // unit variant we can synthesize without a real fault.
         let flag = AtomicBool::new(false);
+        let telemetry = AudioTelemetry::default();
         assert!(!flag.load(Ordering::SeqCst));
-        note_stream_error(&cpal::StreamError::DeviceNotAvailable, &flag);
+        note_stream_error(&cpal::StreamError::DeviceNotAvailable, &flag, &telemetry);
         assert!(
             flag.load(Ordering::SeqCst),
             "err_fn must latch the stream-failed flag"
         );
+        assert_eq!(telemetry.snapshot().dropout_count, 0);
+    }
+
+    #[test]
+    fn buffer_underruns_increment_monotonically_without_killing_stream() {
+        let flag = AtomicBool::new(false);
+        let telemetry = AudioTelemetry::default();
+
+        let mut previous = telemetry.snapshot().dropout_count;
+        for expected in 1..=3 {
+            note_stream_error(&cpal::StreamError::BufferUnderrun, &flag, &telemetry);
+            let current = telemetry.snapshot().dropout_count;
+            assert_eq!(current, expected);
+            assert!(current >= previous);
+            previous = current;
+        }
+        assert!(
+            !flag.load(Ordering::SeqCst),
+            "a recoverable underrun must not mark the stream dead"
+        );
+    }
+
+    #[test]
+    fn callback_cpu_publication_is_bounded_and_lock_free() {
+        let telemetry = AudioTelemetry::default();
+        telemetry.publish_callback_time(Duration::from_millis(1), 480, 48_000);
+        let light = telemetry.snapshot().cpu_load;
+        assert!(light > 0.0);
+        assert!(light < 1.0);
+
+        for _ in 0..64 {
+            telemetry.publish_callback_time(Duration::from_secs(1), 48, 48_000);
+        }
+        let overloaded = telemetry.snapshot().cpu_load;
+        assert!((0.0..=1.0).contains(&overloaded));
+        assert!(overloaded > light);
+
+        telemetry.publish_callback_time(Duration::ZERO, 0, 0);
+        assert_eq!(telemetry.snapshot().cpu_load, overloaded);
     }
 
     #[test]

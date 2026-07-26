@@ -880,6 +880,8 @@ impl App {
             };
         }
         self.snapshot.voice_count = snap.voice_count;
+        self.snapshot.audio_dropouts = snap.audio_dropouts;
+        self.snapshot.cpu_pct = snap.audio_cpu_load;
         self.snapshot.master_lufs_momentary = snap.master_lufs_momentary;
         self.snapshot.master_lufs_short_term = snap.master_lufs_short_term;
         self.snapshot.master_lufs_integrated = snap.master_lufs_integrated;

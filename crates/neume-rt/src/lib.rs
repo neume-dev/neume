@@ -47,7 +47,10 @@ pub mod vst3_host;
 pub mod vst3_preset;
 
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
-pub use audio_out::{AudioError, AudioSink, BlockFn, BlockWindow, silent_block_fn};
+pub use audio_out::{
+    AudioError, AudioSink, AudioTelemetry, AudioTelemetrySnapshot, BlockFn, BlockWindow,
+    silent_block_fn,
+};
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};
 /// Re-export of cpal so downstream crates can pass a `&cpal::Host` to

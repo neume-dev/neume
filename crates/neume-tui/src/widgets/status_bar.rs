@@ -107,6 +107,26 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::ForegroundDim),
         ));
     }
+    if app.runtime.is_some() || app.snapshot.audio_dropouts > 0 || app.snapshot.cpu_pct > 0.0 {
+        let cpu_style = if app.snapshot.cpu_pct >= 0.8 {
+            theme.style(Role::Error)
+        } else {
+            theme.style(Role::StatusOk)
+        };
+        spans.push(Span::styled(
+            format!(" cpu {:4.1}% ", app.snapshot.cpu_pct * 100.0),
+            cpu_style,
+        ));
+        let dropout_style = if app.snapshot.audio_dropouts > 0 {
+            theme.style(Role::Error)
+        } else {
+            theme.style(Role::StatusOk)
+        };
+        spans.push(Span::styled(
+            format!(" dropouts {} ", app.snapshot.audio_dropouts),
+            dropout_style,
+        ));
+    }
     // Project drift marker: a `[*]` badge shows when the live state
     // has diverged from the last saved / loaded `.neume-project`.
     // Mirrors editor "modified since save" semantics; absent when no
@@ -206,5 +226,15 @@ mod tests {
         let s = rendered(&app, 120, 1);
         assert!(s.contains("F5 stop"));
         assert!(s.contains("F6 rewind"));
+    }
+
+    #[test]
+    fn shows_published_audio_health() {
+        let mut app = App::new();
+        app.snapshot.cpu_pct = 0.375;
+        app.snapshot.audio_dropouts = 4;
+        let s = rendered(&app, 240, 1);
+        assert!(s.contains("cpu 37.5%"));
+        assert!(s.contains("dropouts 4"));
     }
 }

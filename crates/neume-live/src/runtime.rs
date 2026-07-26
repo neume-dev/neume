@@ -696,6 +696,10 @@ pub struct RuntimeSnapshot {
     pub peak_r: f32,
     /// Total audio blocks rendered since start.
     pub block_count: usize,
+    /// Audio buffer underruns reported since runtime start.
+    pub audio_dropouts: u64,
+    /// Smoothed audio-callback CPU load as a fraction in `[0.0, 1.0]`.
+    pub audio_cpu_load: f32,
     /// Prepared schedule-swap steps rejected because the bounded pending
     /// queue was saturated.
     pub schedule_swap_overflow_count: usize,
@@ -818,6 +822,10 @@ impl Metrics {
             peak_l: f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
             peak_r: f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
             block_count: self.block_count.load(Ordering::Relaxed),
+            // Device-callback telemetry is merged by
+            // `LiveRuntime::snapshot`, which owns the active sink.
+            audio_dropouts: 0,
+            audio_cpu_load: 0.0,
             schedule_swap_overflow_count: self.schedule_swap_overflow_count.load(Ordering::Relaxed),
             track_count: self.track_count.load(Ordering::Relaxed),
             tracks_playing: self.tracks_playing.load(Ordering::Relaxed),
@@ -2447,7 +2455,11 @@ impl LiveRuntime {
     /// Lock-free snapshot of the runtime state.
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
-        self.metrics.snapshot()
+        let mut snapshot = self.metrics.snapshot();
+        let audio = self.audio_sink.telemetry_snapshot();
+        snapshot.audio_dropouts = audio.dropout_count;
+        snapshot.audio_cpu_load = audio.cpu_load;
+        snapshot
     }
 
     /// Control-side read of the transport time signature as
@@ -3048,7 +3060,14 @@ impl LiveRuntime {
         // We must not drop the old sink until we know the new one
         // opens: that would leave the runtime without any output.
         let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
-        let new_sink = AudioSink::open_with_device(&host, device_name, &self.transport, block_fn)?;
+        let telemetry = self.audio_sink.telemetry();
+        let new_sink = AudioSink::open_with_device_and_telemetry(
+            &host,
+            device_name,
+            &self.transport,
+            block_fn,
+            telemetry,
+        )?;
         // Replace, dropping the old sink. The old closure's `Arc`
         // clone of `world` is released here; ours remains in `self`.
         self.audio_sink = new_sink;
