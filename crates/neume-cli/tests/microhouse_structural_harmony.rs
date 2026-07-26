@@ -5,15 +5,17 @@ use std::path::PathBuf;
 
 use neume_core::ticks::BAR;
 
-fn schedule() -> neume_dsl::Schedule {
+fn program() -> neume_dsl::Program {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/compositions/microhouse_d_dorian.neu");
     let source = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-    let program = neume_dsl::parse(&source)
-        .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-    neume_cli::composition::schedule(&program)
-        .unwrap_or_else(|error| panic!("realize and schedule {}: {error}", path.display()))
+    neume_dsl::parse(&source).unwrap_or_else(|error| panic!("parse {}: {error}", path.display()))
+}
+
+fn schedule() -> neume_dsl::Schedule {
+    neume_cli::composition::schedule(&program())
+        .unwrap_or_else(|error| panic!("realize and schedule microhouse: {error}"))
 }
 
 #[test]
@@ -101,4 +103,49 @@ fn structural_harmony_preserves_the_reviewed_128_bar_arrangement() {
             );
         }
     }
+}
+
+#[test]
+fn production_session_uses_the_package_aware_composition_boundary() {
+    let session = neume_cli::source::session_from_program(&program(), "microhouse")
+        .expect("realize structural harmony and build live session");
+
+    for voice in ["sub", "pad", "pad_air", "stab"] {
+        assert!(
+            session.tracks.iter().any(|track| track.name == voice),
+            "missing materialized {voice} track"
+        );
+    }
+    assert_eq!(
+        session.arrangement.first().map(|section| section.start_bar),
+        Some(0)
+    );
+    assert_eq!(
+        session.arrangement.last().map(|section| section.end_bar),
+        Some(128)
+    );
+
+    let pad = session
+        .tracks
+        .iter()
+        .find(|track| track.name == "pad")
+        .expect("pad track");
+    let neume_live::EffectKind::Compressor(compressor) =
+        &pad.effects.first().expect("pad swell compressor").kind
+    else {
+        panic!("pad's first insert is not a compressor");
+    };
+    assert!((compressor.threshold_db + 16.0).abs() < f32::EPSILON);
+    assert!((compressor.ratio - 3.0).abs() < f32::EPSILON);
+    assert!((compressor.knee_db - 8.0).abs() < f32::EPSILON);
+    assert!((compressor.attack_ms - 80.0).abs() < f32::EPSILON);
+    assert!((compressor.release_ms - 500.0).abs() < f32::EPSILON);
+
+    let keys = session
+        .groups
+        .iter()
+        .find(|group| group.name == "keys")
+        .expect("chord-pad group");
+    assert!(keys.submix);
+    assert!((keys.volume_db + 6.0).abs() < f32::EPSILON);
 }
