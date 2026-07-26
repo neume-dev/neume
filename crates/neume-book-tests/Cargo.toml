@@ -17,6 +17,7 @@ workspace = true
 neume-devices = { path = "../neume-devices" }
 neume-dsl = { path = "../neume-dsl" }
 neume-effect = { path = "../neume-effect" }
+neume-genres = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
 neume-olog = { path = "../neume-olog" }
 neume-output = { path = "../neume-output" }

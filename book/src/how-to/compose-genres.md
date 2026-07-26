@@ -28,20 +28,12 @@ The compose command prints the result directly. It does not mutate the registry,
 ## Programmatic API
 
 ```rust,ignore
-use neume_genres::compose_genres;
-
-let combined = compose_genres(&["techno", "dub"], None, None)?;
+{{#include ../../../crates/neume-book-tests/tests/snippets.rs:compose_genres}}
 ```
 
-Or with policy:
-
-```rust,ignore
-use neume_genres::{genre, merge_genres};
-
-let g1 = genre("techno").expect("registered genre");
-let g2 = genre("dub").expect("registered genre");
-let combined = merge_genres(&g1, &g2, "techno + dub", Some("take_left"))?;
-```
+`compose_registered` uses the default `take_right` policy.
+`merge_with_policy` shows explicit lookup, result naming, and policy
+selection.
 
 ## In a `.neu` file
 

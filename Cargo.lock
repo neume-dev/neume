@@ -1726,6 +1726,7 @@ dependencies = [
  "neume-devices",
  "neume-dsl",
  "neume-effect",
+ "neume-genres",
  "neume-history",
  "neume-olog",
  "neume-output",

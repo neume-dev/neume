@@ -23,6 +23,7 @@ const INCLUDED_SNIPPETS: &[&str] = &[
     "compose_device_profiles",
     "universal_device_inquiry",
     "handler_composition",
+    "compose_genres",
 ];
 
 fn collect_markdown(root: &std::path::Path, output: &mut String) {
@@ -359,5 +360,38 @@ mod handler_composition {
     fn book_snippet_runs() {
         let program = neume_dsl::parse(super::PROGRAM_SOURCE).unwrap();
         let _handlers = handlers_for(&program);
+    }
+}
+
+mod compose_genres {
+    // ANCHOR: compose_genres
+    use neume_genres::{ComposeError, Genre, compose_genres, genre, merge_genres};
+
+    fn compose_registered(names: &[&str]) -> Result<Genre, ComposeError> {
+        compose_genres(names, None, None)
+    }
+
+    fn merge_with_policy(left: &str, right: &str, policy: &str) -> Result<Genre, ComposeError> {
+        let left = genre(left).ok_or_else(|| ComposeError::Unknown(left.to_owned()))?;
+        let right = genre(right).ok_or_else(|| ComposeError::Unknown(right.to_owned()))?;
+        merge_genres(
+            left,
+            right,
+            &format!(
+                "{left_name} + {right_name}",
+                left_name = left.name,
+                right_name = right.name
+            ),
+            Some(policy),
+        )
+    }
+    // ANCHOR_END: compose_genres
+
+    #[test]
+    fn book_snippet_runs() {
+        let composed = compose_registered(&["techno", "dub"]).unwrap();
+        assert!(composed.name.contains("techno"));
+        let merged = merge_with_policy("techno", "dub", "take_left").unwrap();
+        assert_eq!(merged.name, "techno + dub");
     }
 }
