@@ -1,7 +1,10 @@
-//! Typed realization requests, policies, results, correspondences, and derivations.
+//! Typed realization requests, deterministic search, correspondences, and derivations.
 //!
-//! This crate owns search-facing declarations and immutable evidence. It does
-//! not generate candidates, evaluate transforms, or choose an optimum.
+//! The structural carriers in this crate remain theory-neutral: candidate
+//! generators and policy evaluators are registered by stable package names,
+//! while the engine enforces hard feasibility before it evaluates soft cost.
+//! Exact global path search retains enough evidence to explain both the chosen
+//! path and every hard-rejected candidate.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -14,12 +17,25 @@ use neume_cat::correspondence::{
 use neume_cat::realization_lift::AdmissibleLiftSystem;
 use neume_core::CanonicalBytes;
 use neume_structure::{
-    AnalysisRealizationRequest, CorrespondenceId, DerivationNodeId, DeterministicSeedPath,
-    DiagramId, DiagramScope, EntityId, ExtensionPayload, MusicalDiagram, PackageRef,
-    ProvenanceSource, RealizationId, SeedPathSegment, TransformStepId,
+    AnalysisRealizationRequest, CapabilityRange, CorrespondenceId, DerivationNodeId,
+    DeterministicSeedPath, DiagramId, DiagramScope, EnsembleCapabilities, EntityId,
+    ExtensionPayload, InstrumentCapabilities, ModelRef, MusicalDiagram, OutputCapability,
+    PackageRef, ProvenanceSource, RealizationId, SeedPathSegment, TransformStepId, TuningControl,
 };
 use neume_transform::{TransformExpression, TransformTerm, TransformTraceStep};
 use serde::{Deserialize, Serialize};
+
+mod engine;
+
+pub use engine::{
+    AdmissibleLiftConstraintAdapter, BoundedCandidateGenerator, CandidateGenerator,
+    CandidateGeneratorRegistry, CandidateInstrumentDemand, CandidateLiftProjection,
+    CandidateTransition, ConstraintPatternProjection, ExactPathAlgebra, ExactPathWeight,
+    GeneratedCandidate, GeneratedLayer, HardConstraintEvaluator, HardConstraintRegistry, NamedCost,
+    ProjectedConstraintPatterns, ProjectedLift, RealizationEngine, RealizationSearchResult,
+    RuleSetConstraintAdapter, SearchSummary, SelectedCandidate, SelectionDerivation,
+    SoftPolicyEvaluator, SoftPolicyRegistry,
+};
 
 macro_rules! stable_name {
     ($(#[$meta:meta])* $name:ident, $kind:literal) => {
@@ -77,6 +93,11 @@ stable_name!(
     StructuralOperation,
     "structural operation"
 );
+stable_name!(
+    /// Stable registered candidate-generator name.
+    CandidateGeneratorName,
+    "candidate generator name"
+);
 
 fn validate_name(kind: &'static str, value: String) -> Result<String, RealizationError> {
     if value.is_empty() {
@@ -98,7 +119,7 @@ fn validate_name(kind: &'static str, value: String) -> Result<String, Realizatio
 }
 
 /// Reduced non-negative rational quantity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "ExactQuantityWire", into = "ExactQuantityWire")]
 pub struct ExactQuantity {
     numerator: u64,
@@ -141,6 +162,33 @@ impl ExactQuantity {
     pub const fn denominator(self) -> u64 {
         self.denominator
     }
+
+    /// Add two exact quantities without silently overflowing the carrier.
+    pub fn checked_add(self, other: Self) -> Result<Self, RealizationError> {
+        let numerator = u128::from(self.numerator)
+            .checked_mul(u128::from(other.denominator))
+            .and_then(|left| {
+                u128::from(other.numerator)
+                    .checked_mul(u128::from(self.denominator))
+                    .and_then(|right| left.checked_add(right))
+            })
+            .ok_or(RealizationError::ExactArithmeticOverflow)?;
+        let denominator = u128::from(self.denominator)
+            .checked_mul(u128::from(other.denominator))
+            .ok_or(RealizationError::ExactArithmeticOverflow)?;
+        exact_quantity_from_u128(numerator, denominator)
+    }
+
+    /// Multiply two exact quantities without silently overflowing the carrier.
+    pub fn checked_mul(self, other: Self) -> Result<Self, RealizationError> {
+        let numerator = u128::from(self.numerator)
+            .checked_mul(u128::from(other.numerator))
+            .ok_or(RealizationError::ExactArithmeticOverflow)?;
+        let denominator = u128::from(self.denominator)
+            .checked_mul(u128::from(other.denominator))
+            .ok_or(RealizationError::ExactArithmeticOverflow)?;
+        exact_quantity_from_u128(numerator, denominator)
+    }
 }
 
 impl From<ExactQuantity> for ExactQuantityWire {
@@ -160,7 +208,42 @@ impl TryFrom<ExactQuantityWire> for ExactQuantity {
     }
 }
 
+impl PartialOrd for ExactQuantity {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for ExactQuantity {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (u128::from(self.numerator) * u128::from(other.denominator))
+            .cmp(&(u128::from(other.numerator) * u128::from(self.denominator)))
+    }
+}
+
 const fn gcd(mut left: u64, mut right: u64) -> u64 {
+    while right != 0 {
+        let remainder = left % right;
+        left = right;
+        right = remainder;
+    }
+    left
+}
+
+fn exact_quantity_from_u128(
+    numerator: u128,
+    denominator: u128,
+) -> Result<ExactQuantity, RealizationError> {
+    let divisor = gcd_u128(numerator, denominator);
+    let numerator = numerator / divisor;
+    let denominator = denominator / divisor;
+    ExactQuantity::new(
+        u64::try_from(numerator).map_err(|_| RealizationError::ExactArithmeticOverflow)?,
+        u64::try_from(denominator).map_err(|_| RealizationError::ExactArithmeticOverflow)?,
+    )
+}
+
+const fn gcd_u128(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
         let remainder = left % right;
         left = right;
@@ -185,29 +268,56 @@ impl ExactCost {
     pub const fn quantity(self) -> ExactQuantity {
         self.0
     }
+
+    /// The additive identity used for an empty path or absent policy term.
+    #[must_use]
+    pub fn zero() -> Self {
+        Self(ExactQuantity::new(0, 1).expect("one is a positive denominator"))
+    }
+
+    /// Add two exact finite costs.
+    pub fn checked_add(self, other: Self) -> Result<Self, RealizationError> {
+        Ok(Self(self.0.checked_add(other.0)?))
+    }
+
+    /// Apply an exact non-negative policy weight.
+    pub fn checked_weight(self, weight: ExactQuantity) -> Result<Self, RealizationError> {
+        Ok(Self(self.0.checked_mul(weight)?))
+    }
 }
 
 /// One hard rule violated by a rejected candidate.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ConstraintViolation {
     constraint: HardConstraintKind,
+    entities: Vec<EntityId>,
     evidence: ExtensionPayload,
 }
 
 impl ConstraintViolation {
     /// Construct rejected-rule evidence.
-    #[must_use]
-    pub const fn new(constraint: HardConstraintKind, evidence: ExtensionPayload) -> Self {
-        Self {
+    pub fn new(
+        constraint: HardConstraintKind,
+        entities: impl Into<Vec<EntityId>>,
+        evidence: ExtensionPayload,
+    ) -> Result<Self, RealizationError> {
+        Ok(Self {
             constraint,
+            entities: canonical_ids(entities.into(), "constraint entity")?,
             evidence,
-        }
+        })
     }
 
     /// Return violated rule.
     #[must_use]
     pub const fn constraint(&self) -> &HardConstraintKind {
         &self.constraint
+    }
+
+    /// Return the exact structural entities involved in the failure.
+    #[must_use]
+    pub fn entities(&self) -> &[EntityId] {
+        &self.entities
     }
 
     /// Return typed failure evidence.
@@ -288,11 +398,16 @@ impl RejectedCandidate {
         if violations.is_empty() {
             return Err(RealizationError::RejectedCandidateWithoutViolation);
         }
-        violations.sort_by(|left, right| left.constraint.cmp(&right.constraint));
-        if violations
-            .windows(2)
-            .any(|pair| pair[0].constraint == pair[1].constraint)
-        {
+        violations.sort_by(|left, right| {
+            (&left.constraint, &left.entities)
+                .cmp(&(&right.constraint, &right.entities))
+                .then_with(|| {
+                    left.evidence
+                        .canonical_bytes()
+                        .cmp(&right.evidence.canonical_bytes())
+                })
+        });
+        if violations.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(RealizationError::DuplicateConstraintViolation);
         }
         Ok(Self {
@@ -984,15 +1099,197 @@ fn push_scope(canonical: &mut CanonicalBytes, label: &str, scope: DiagramScope) 
     canonical.push_id("scope_context", scope.context_id().semantic_id());
 }
 
+/// A required stable abstract-to-concrete identity relation.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct RealizationAnchor {
+    abstract_entity: EntityId,
+    concrete_entity: EntityId,
+}
+
+impl RealizationAnchor {
+    /// Require `abstract_entity` to remain related to `concrete_entity`.
+    #[must_use]
+    pub const fn new(abstract_entity: EntityId, concrete_entity: EntityId) -> Self {
+        Self {
+            abstract_entity,
+            concrete_entity,
+        }
+    }
+
+    /// Return the abstract endpoint.
+    #[must_use]
+    pub const fn abstract_entity(&self) -> EntityId {
+        self.abstract_entity
+    }
+
+    /// Return the required concrete endpoint.
+    #[must_use]
+    pub const fn concrete_entity(&self) -> EntityId {
+        self.concrete_entity
+    }
+}
+
+/// Explicit cardinality/identity operation represented by a correspondence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardinalityOperation {
+    /// One entity continues as the same stable entity.
+    Continuation,
+    /// A target enters without a predecessor.
+    Entry,
+    /// A source exits the active texture.
+    Exit,
+    /// One source becomes several independently tracked targets.
+    Split,
+    /// Several sources become one target.
+    Merge,
+    /// A source is intentionally absent from the target.
+    Omission,
+    /// One source is assigned to several simultaneous targets.
+    Doubling,
+}
+
+/// One explicit changing-cardinality event over stable entity identities.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "CardinalityEventWire", into = "CardinalityEventWire")]
+pub struct CardinalityEvent {
+    operation: CardinalityOperation,
+    sources: Vec<EntityId>,
+    targets: Vec<EntityId>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CardinalityEventWire {
+    operation: CardinalityOperation,
+    sources: Vec<EntityId>,
+    targets: Vec<EntityId>,
+}
+
+impl CardinalityEvent {
+    /// Construct and validate one cardinality event shape.
+    pub fn new(
+        operation: CardinalityOperation,
+        sources: impl Into<Vec<EntityId>>,
+        targets: impl Into<Vec<EntityId>>,
+    ) -> Result<Self, RealizationError> {
+        let sources = canonical_ids(sources.into(), "cardinality source")?;
+        let targets = canonical_ids(targets.into(), "cardinality target")?;
+        let shape_is_valid = match operation {
+            CardinalityOperation::Continuation => sources.len() == 1 && targets.len() == 1,
+            CardinalityOperation::Entry => sources.is_empty() && targets.len() == 1,
+            CardinalityOperation::Exit | CardinalityOperation::Omission => {
+                sources.len() == 1 && targets.is_empty()
+            }
+            CardinalityOperation::Split | CardinalityOperation::Doubling => {
+                sources.len() == 1 && targets.len() >= 2
+            }
+            CardinalityOperation::Merge => sources.len() >= 2 && targets.len() == 1,
+        };
+        if !shape_is_valid {
+            return Err(RealizationError::InvalidCardinalityShape { operation });
+        }
+        Ok(Self {
+            operation,
+            sources,
+            targets,
+        })
+    }
+
+    /// Return the structural operation.
+    #[must_use]
+    pub const fn operation(&self) -> CardinalityOperation {
+        self.operation
+    }
+
+    /// Return canonical source identities.
+    #[must_use]
+    pub fn sources(&self) -> &[EntityId] {
+        &self.sources
+    }
+
+    /// Return canonical target identities.
+    #[must_use]
+    pub fn targets(&self) -> &[EntityId] {
+        &self.targets
+    }
+}
+
+impl From<CardinalityEvent> for CardinalityEventWire {
+    fn from(value: CardinalityEvent) -> Self {
+        Self {
+            operation: value.operation,
+            sources: value.sources,
+            targets: value.targets,
+        }
+    }
+}
+
+impl TryFrom<CardinalityEventWire> for CardinalityEvent {
+    type Error = RealizationError;
+
+    fn try_from(value: CardinalityEventWire) -> Result<Self, Self::Error> {
+        Self::new(value.operation, value.sources, value.targets)
+    }
+}
+
+/// Explicit realization inputs paired with a selected prescriptive analysis.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RealizationRequestSpec {
+    abstract_material: MusicalDiagram,
+    target_model: ModelRef,
+    capabilities: EnsembleCapabilities,
+    transform: TransformTerm,
+    policy: RealizationPolicy,
+    seed_path: DeterministicSeedPath,
+    anchors: Vec<RealizationAnchor>,
+    provenance: StructuralProvenance,
+}
+
+impl RealizationRequestSpec {
+    /// Construct complete non-anchor request material.
+    #[must_use]
+    pub const fn new(
+        abstract_material: MusicalDiagram,
+        target_model: ModelRef,
+        capabilities: EnsembleCapabilities,
+        transform: TransformTerm,
+        policy: RealizationPolicy,
+        seed_path: DeterministicSeedPath,
+        provenance: StructuralProvenance,
+    ) -> Self {
+        Self {
+            abstract_material,
+            target_model,
+            capabilities,
+            transform,
+            policy,
+            seed_path,
+            anchors: Vec::new(),
+            provenance,
+        }
+    }
+
+    /// Add explicit stable identity anchors.
+    #[must_use]
+    pub fn with_anchors(mut self, anchors: impl Into<Vec<RealizationAnchor>>) -> Self {
+        self.anchors = anchors.into();
+        self
+    }
+}
+
 /// Fully specified, immutable realization request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "RequestWire", into = "RequestWire")]
 pub struct RealizationRequest {
     id: RealizationId,
     analysis_request: AnalysisRealizationRequest,
+    abstract_material: MusicalDiagram,
+    target_model: ModelRef,
+    capabilities: EnsembleCapabilities,
     transform: TransformTerm,
     policy: RealizationPolicy,
     seed_path: DeterministicSeedPath,
+    anchors: Vec<RealizationAnchor>,
     provenance: StructuralProvenance,
 }
 
@@ -1000,37 +1297,55 @@ pub struct RealizationRequest {
 struct RequestWire {
     id: RealizationId,
     analysis_request: AnalysisRealizationRequest,
+    abstract_material: MusicalDiagram,
+    target_model: ModelRef,
+    capabilities: EnsembleCapabilities,
     transform: TransformTerm,
     policy: RealizationPolicy,
     seed_path: DeterministicSeedPath,
+    anchors: Vec<RealizationAnchor>,
     provenance: StructuralProvenance,
 }
 
 impl RealizationRequest {
-    /// Construct a request selected from an analysis.
-    #[must_use]
+    /// Construct a complete request selected from an analysis.
     pub fn new(
         analysis_request: AnalysisRealizationRequest,
-        transform: TransformTerm,
-        policy: RealizationPolicy,
-        seed_path: DeterministicSeedPath,
-        provenance: StructuralProvenance,
-    ) -> Self {
-        let id = derive_request_id(
-            &analysis_request,
-            &transform,
-            &policy,
-            &seed_path,
-            &provenance,
-        );
-        Self {
+        mut spec: RealizationRequestSpec,
+    ) -> Result<Self, RealizationError> {
+        if analysis_request.diagram_id() != spec.abstract_material.id() {
+            return Err(RealizationError::AbstractMaterialMismatch);
+        }
+        let mut anchors = std::mem::take(&mut spec.anchors);
+        anchors.sort();
+        if anchors.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(RealizationError::DuplicateIdentity {
+                kind: "realization anchor",
+            });
+        }
+        if let Some(anchor) = anchors.iter().find(|anchor| {
+            spec.abstract_material
+                .entity(anchor.abstract_entity)
+                .is_none()
+        }) {
+            return Err(RealizationError::MissingEntity {
+                side: "anchor source",
+                entity_id: anchor.abstract_entity,
+            });
+        }
+        let id = derive_request_id(&analysis_request, &spec, &anchors);
+        Ok(Self {
             id,
             analysis_request,
-            transform,
-            policy,
-            seed_path,
-            provenance,
-        }
+            abstract_material: spec.abstract_material,
+            target_model: spec.target_model,
+            capabilities: spec.capabilities,
+            transform: spec.transform,
+            policy: spec.policy,
+            seed_path: spec.seed_path,
+            anchors,
+            provenance: spec.provenance,
+        })
     }
 
     /// Return request identity.
@@ -1043,6 +1358,24 @@ impl RealizationRequest {
     #[must_use]
     pub const fn analysis_request(&self) -> &AnalysisRealizationRequest {
         &self.analysis_request
+    }
+
+    /// Return the explicit abstract material.
+    #[must_use]
+    pub const fn abstract_material(&self) -> &MusicalDiagram {
+        &self.abstract_material
+    }
+
+    /// Return the requested concrete target model.
+    #[must_use]
+    pub const fn target_model(&self) -> &ModelRef {
+        &self.target_model
+    }
+
+    /// Return the explicitly available realization capabilities.
+    #[must_use]
+    pub const fn capabilities(&self) -> &EnsembleCapabilities {
+        &self.capabilities
     }
 
     /// Return explicit transform.
@@ -1063,6 +1396,12 @@ impl RealizationRequest {
         &self.seed_path
     }
 
+    /// Return required stable abstract-to-concrete identities.
+    #[must_use]
+    pub fn anchors(&self) -> &[RealizationAnchor] {
+        &self.anchors
+    }
+
     /// Return immutable request provenance.
     #[must_use]
     pub const fn provenance(&self) -> &StructuralProvenance {
@@ -1078,6 +1417,18 @@ impl RealizationRequest {
         if self.seed_path != other.seed_path {
             changes.push(StructuralChange::SeedPathChanged);
         }
+        if self.abstract_material != other.abstract_material {
+            changes.push(StructuralChange::AbstractMaterialChanged);
+        }
+        if self.target_model != other.target_model {
+            changes.push(StructuralChange::TargetModelChanged);
+        }
+        if self.capabilities != other.capabilities {
+            changes.push(StructuralChange::CapabilitiesChanged);
+        }
+        if self.anchors != other.anchors {
+            changes.push(StructuralChange::AnchorsChanged);
+        }
         changes
     }
 }
@@ -1087,9 +1438,13 @@ impl From<RealizationRequest> for RequestWire {
         Self {
             id: value.id,
             analysis_request: value.analysis_request,
+            abstract_material: value.abstract_material,
+            target_model: value.target_model,
+            capabilities: value.capabilities,
             transform: value.transform,
             policy: value.policy,
             seed_path: value.seed_path,
+            anchors: value.anchors,
             provenance: value.provenance,
         }
     }
@@ -1102,11 +1457,17 @@ impl TryFrom<RequestWire> for RealizationRequest {
         let id = value.id;
         let request = Self::new(
             value.analysis_request,
-            value.transform,
-            value.policy,
-            value.seed_path,
-            value.provenance,
-        );
+            RealizationRequestSpec::new(
+                value.abstract_material,
+                value.target_model,
+                value.capabilities,
+                value.transform,
+                value.policy,
+                value.seed_path,
+                value.provenance,
+            )
+            .with_anchors(value.anchors),
+        )?;
         if request.id != id {
             return Err(RealizationError::StoredIdentityMismatch { kind: "request" });
         }
@@ -1116,18 +1477,88 @@ impl TryFrom<RequestWire> for RealizationRequest {
 
 fn derive_request_id(
     analysis: &AnalysisRealizationRequest,
-    transform: &TransformTerm,
-    policy: &RealizationPolicy,
-    seed: &DeterministicSeedPath,
-    provenance: &StructuralProvenance,
+    spec: &RealizationRequestSpec,
+    anchors: &[RealizationAnchor],
 ) -> RealizationId {
     let mut canonical = CanonicalBytes::new();
     canonical.push_id("analysis_request", analysis.id().semantic_id());
-    canonical.push_bytes("transform", &transform.canonical_bytes());
-    canonical.push_bytes("policy", &policy.canonical_bytes());
-    push_seed(&mut canonical, seed);
-    canonical.push_bytes("provenance", &provenance.canonical_bytes());
+    canonical.push_id(
+        "abstract_material",
+        spec.abstract_material.id().semantic_id(),
+    );
+    canonical.push_id("target_model", spec.target_model.id().semantic_id());
+    for capability in spec.capabilities.iter() {
+        canonical.push_str("capability", capability.as_str());
+    }
+    if let Some(maximum) = spec.capabilities.max_simultaneous_entities() {
+        canonical.push_u64("maximum_entities", u64::from(maximum));
+    }
+    for (name, profile) in spec.capabilities.instrument_profiles() {
+        canonical.push_str("instrument_profile", name.as_str());
+        push_instrument_profile(&mut canonical, profile);
+    }
+    canonical.push_bytes("transform", &spec.transform.canonical_bytes());
+    canonical.push_bytes("policy", &spec.policy.canonical_bytes());
+    push_seed(&mut canonical, &spec.seed_path);
+    for anchor in anchors {
+        canonical.push_id("anchor_abstract", anchor.abstract_entity.semantic_id());
+        canonical.push_id("anchor_concrete", anchor.concrete_entity.semantic_id());
+    }
+    canonical.push_bytes("provenance", &spec.provenance.canonical_bytes());
     RealizationId::from_parent(analysis.id(), &canonical)
+}
+
+fn push_instrument_profile(canonical: &mut CanonicalBytes, profile: &InstrumentCapabilities) {
+    for range in profile.sounding_ranges().values() {
+        push_capability_range(canonical, "sounding_range", range);
+    }
+    for range in profile.physical_positions().values() {
+        push_capability_range(canonical, "physical_position", range);
+    }
+    canonical.push_u64(
+        "instrument_maximum_entities",
+        u64::from(profile.max_simultaneous_entities()),
+    );
+    canonical.push_u64(
+        "instrument_tuning_control",
+        tuning_control_code(profile.tuning_control()),
+    );
+    if let Some(range) = profile.bend_range() {
+        push_capability_range(canonical, "bend_range", range);
+    }
+    canonical.push_u64(
+        "instrument_maximum_divisi",
+        u64::from(profile.max_divisi_parts()),
+    );
+    for output in profile.outputs() {
+        canonical.push_u64("instrument_output", output_capability_code(*output));
+    }
+}
+
+fn push_capability_range(canonical: &mut CanonicalBytes, kind: &str, range: &CapabilityRange) {
+    canonical.push_str("capability_range_kind", kind);
+    canonical.push_str("capability_dimension", range.dimension().as_str());
+    canonical.push_str("capability_unit", range.unit().as_str());
+    canonical.push_i64("capability_minimum", range.minimum());
+    canonical.push_i64("capability_maximum", range.maximum());
+}
+
+const fn tuning_control_code(control: TuningControl) -> u64 {
+    match control {
+        TuningControl::Fixed => 0,
+        TuningControl::SharedStepwise => 1,
+        TuningControl::PerEntityStepwise => 2,
+        TuningControl::SharedContinuous => 3,
+        TuningControl::PerEntityContinuous => 4,
+    }
+}
+
+const fn output_capability_code(output: OutputCapability) -> u64 {
+    match output {
+        OutputCapability::DiscreteEvents => 0,
+        OutputCapability::ContinuousSignals => 1,
+        OutputCapability::PerEntityControls => 2,
+    }
 }
 
 fn push_seed(canonical: &mut CanonicalBytes, seed: &DeterministicSeedPath) {
@@ -2003,6 +2434,14 @@ fn derive_result_id(
 /// One localized semantic edit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructuralChange {
+    /// The explicit abstract material changed.
+    AbstractMaterialChanged,
+    /// The requested concrete model changed.
+    TargetModelChanged,
+    /// Available ensemble capabilities changed.
+    CapabilitiesChanged,
+    /// Stable realization anchors changed.
+    AnchorsChanged,
     /// A transform subtree changed.
     TransformChanged {
         /// Stable structural path.
@@ -2239,6 +2678,18 @@ pub enum RealizationError {
     /// Rational denominator was zero.
     #[error("exact quantity denominator must be positive")]
     ZeroDenominator,
+    /// Exact rational arithmetic exceeded the serialized carrier.
+    #[error("exact realization arithmetic exceeded the u64 rational carrier")]
+    ExactArithmeticOverflow,
+    /// Selected analysis and explicit abstract material disagreed.
+    #[error("explicit abstract material does not match the selected analysis diagram")]
+    AbstractMaterialMismatch,
+    /// A cardinality operation had incompatible endpoint arity.
+    #[error("invalid source/target arity for {operation:?}")]
+    InvalidCardinalityShape {
+        /// Operation whose arity was invalid.
+        operation: CardinalityOperation,
+    },
     /// Two policy terms shared a key.
     #[error("duplicate {kind} key `{name}`")]
     DuplicatePolicyKey {
@@ -2353,6 +2804,143 @@ pub enum RealizationError {
     /// Canonical category-level correspondence rejected the adapter.
     #[error("category correspondence rejected structural evidence: {0}")]
     CategoryCorrespondence(String),
+    /// Candidate diagram did not use the request's target model.
+    #[error("candidate diagram does not use the requested target model")]
+    CandidateTargetMismatch,
+    /// Candidate exceeded the declared simultaneous-entity capability.
+    #[error("candidate exceeds the declared ensemble capability bound")]
+    CandidateExceedsCapabilities,
+    /// Instrument demand did not name any concrete entity.
+    #[error("candidate instrument demand must name at least one concrete entity")]
+    EmptyInstrumentDemandEntities,
+    /// Candidate repeated one profile/entity demand key.
+    #[error("candidate contains a duplicate instrument demand")]
+    DuplicateInstrumentDemand,
+    /// Candidate did not preserve a required identity anchor.
+    #[error("candidate does not preserve anchor {abstract_entity} -> {concrete_entity}")]
+    UnsatisfiedAnchor {
+        /// Anchored abstract entity.
+        abstract_entity: EntityId,
+        /// Required concrete entity.
+        concrete_entity: EntityId,
+    },
+    /// Cardinality evidence referenced an entity outside the correspondence.
+    #[error("cardinality event endpoint is outside its correspondence carrier")]
+    CardinalityEndpointOutsideCarrier,
+    /// Cardinality evidence disagreed with relation branches or missing endpoints.
+    #[error("cardinality event does not match its correspondence")]
+    CardinalityEvidenceMismatch,
+    /// Two generators produced the same concrete diagram in one layer.
+    #[error("duplicate concrete candidate in one generated layer")]
+    DuplicateCandidate,
+    /// Two transitions connected the same concrete diagrams.
+    #[error("duplicate candidate transition")]
+    DuplicateCandidateTransition,
+    /// A generator declared no finite candidate capacity.
+    #[error("candidate generator bound must be positive")]
+    ZeroCandidateBound,
+    /// A registered generator exceeded its declared finite bound.
+    #[error("candidate generator `{generator:?}` exceeded its bound of {bound}")]
+    CandidateBoundExceeded {
+        /// Offending generator.
+        generator: CandidateGeneratorName,
+        /// Declared finite bound.
+        bound: usize,
+    },
+    /// A data-backed generator did not contain the requested progression position.
+    #[error("candidate generator `{generator:?}` has no layer {position}")]
+    MissingCandidateLayer {
+        /// Generator name.
+        generator: CandidateGeneratorName,
+        /// Missing position.
+        position: usize,
+    },
+    /// Candidate-generator registry name repeated.
+    #[error("candidate generator `{name:?}` is already registered")]
+    DuplicateCandidateGenerator {
+        /// Duplicate name.
+        name: CandidateGeneratorName,
+    },
+    /// Search was attempted without a candidate source.
+    #[error("realization search has no registered candidate generators")]
+    NoCandidateGenerators,
+    /// Hard evaluator registry key repeated.
+    #[error("hard-constraint evaluator `{kind:?}` is already registered")]
+    DuplicateHardEvaluator {
+        /// Duplicate kind.
+        kind: HardConstraintKind,
+    },
+    /// Soft evaluator registry key repeated.
+    #[error("soft-policy evaluator `{kind:?}` is already registered")]
+    DuplicateSoftEvaluator {
+        /// Duplicate kind.
+        kind: SoftPolicyKind,
+    },
+    /// A scheduled constraint voice had no structural identity projection.
+    #[error("constraint voice `{voice}` has no projected structural entity")]
+    MissingConstraintVoice {
+        /// Missing voice.
+        voice: String,
+    },
+    /// A request named a hard rule without registering its evaluator.
+    #[error("hard-constraint evaluator `{kind:?}` is not registered")]
+    MissingHardEvaluator {
+        /// Missing kind.
+        kind: HardConstraintKind,
+    },
+    /// A request named a soft term without registering its evaluator.
+    #[error("soft-policy evaluator `{kind:?}` is not registered")]
+    MissingSoftEvaluator {
+        /// Missing kind.
+        kind: SoftPolicyKind,
+    },
+    /// Realization requires at least one progression position.
+    #[error("realization progression must not be empty")]
+    EmptyRealizationProgression,
+    /// Hard feasibility removed every candidate at a position.
+    #[error("no hard-feasible candidate at progression position {position}")]
+    NoFeasibleCandidates {
+        /// Failed position.
+        position: usize,
+    },
+    /// No explicit transition connected adjacent candidates.
+    #[error("missing candidate transition {source_diagram} -> {target_diagram}")]
+    MissingCandidateTransition {
+        /// Concrete source diagram.
+        source_diagram: DiagramId,
+        /// Concrete target diagram.
+        target_diagram: DiagramId,
+    },
+    /// Every partial path became unreachable at a position.
+    #[error("no globally reachable candidate at progression position {position}")]
+    NoReachableCandidate {
+        /// Failed position.
+        position: usize,
+    },
+    /// A named policy changed weight inside one progression.
+    #[error("soft policy `{kind:?}` changed weight within one progression")]
+    PolicyWeightChangedWithinProgression {
+        /// Changed policy.
+        kind: SoftPolicyKind,
+    },
+    /// Tie-break policy shape differed between progression positions.
+    #[error("tie-break vector shape changed within one progression")]
+    TieBreakShapeChanged,
+    /// A structural extension carrier rejected generated diagnostic evidence.
+    #[error("invalid realization diagnostic payload: {0}")]
+    InvalidDiagnosticPayload(String),
+}
+
+impl From<neume_structure::DiagramError> for RealizationError {
+    fn from(value: neume_structure::DiagramError) -> Self {
+        Self::InvalidDiagnosticPayload(value.to_string())
+    }
+}
+
+impl From<neume_structure::ReferenceError> for RealizationError {
+    fn from(value: neume_structure::ReferenceError) -> Self {
+        Self::InvalidDiagnosticPayload(value.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -2486,14 +3074,20 @@ mod tests {
         .unwrap();
         RealizationRequest::new(
             selected,
-            transform,
-            RealizationPolicy::new(vec![hard("playable")], vec![soft("stable-order", 1)])
-                .unwrap()
-                .with_tie_break_order(vec![SoftPolicyKind::new("stable-order").unwrap()])
-                .unwrap(),
-            DeterministicSeedPath::root(7),
-            provenance("request"),
+            RealizationRequestSpec::new(
+                diagram.clone(),
+                context.model().clone(),
+                context.ensemble().clone(),
+                transform,
+                RealizationPolicy::new(vec![hard("playable")], vec![soft("stable-order", 1)])
+                    .unwrap()
+                    .with_tie_break_order(vec![SoftPolicyKind::new("stable-order").unwrap()])
+                    .unwrap(),
+                DeterministicSeedPath::root(7),
+                provenance("request"),
+            ),
         )
+        .unwrap()
     }
 
     #[test]
@@ -2514,10 +3108,14 @@ mod tests {
             RejectedCandidate::new(
                 request,
                 ExtensionPayload::new(),
-                vec![ConstraintViolation::new(
-                    HardConstraintKind::new("range").unwrap(),
-                    ExtensionPayload::new(),
-                )],
+                vec![
+                    ConstraintViolation::new(
+                        HardConstraintKind::new("range").unwrap(),
+                        [],
+                        ExtensionPayload::new(),
+                    )
+                    .unwrap()
+                ],
                 Vec::new(),
             )
             .is_ok()

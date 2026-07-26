@@ -3,12 +3,12 @@
 use neume_realize::{
     AssignmentRole, ConcreteEntityTrace, ConstraintViolation, CorrespondenceBranch,
     CorrespondenceRecord, DerivationStep, EntityAssignment, ExactCost, ExactQuantity,
-    HardConstraint, HardConstraintKind, RealizationPolicy, RealizationRequest, RealizationResult,
-    RejectedCandidate, SoftPolicyKind, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
-    TieBreakDiagnostic,
+    HardConstraint, HardConstraintKind, RealizationAnchor, RealizationPolicy, RealizationRequest,
+    RealizationRequestSpec, RealizationResult, RejectedCandidate, SoftPolicyKind, SoftPolicyTerm,
+    StructuralOperation, StructuralProvenance, TieBreakDiagnostic,
 };
 use neume_structure::{
-    AnalysisOverlay, DerivationNodeId, DiagramId, EntityId, ModelRef, MusicalContext,
+    AnalysisOverlay, DerivationNodeId, DiagramId, EntityId, ModelId, ModelRef, MusicalContext,
     MusicalDiagram, MusicalRegion, RealizationId, TransformStepId,
 };
 use panproto_gat::ModelValue;
@@ -19,8 +19,8 @@ use crate::analysis::{
     encode_provenance_source, provenance_source_value, validate_analysis_schema,
 };
 use crate::context::{
-    ContextBridgeError, decode_package_value, decode_seed_value, encode_package_ref,
-    encode_seed_path,
+    ContextBridgeError, context_schema, decode_ensemble_capabilities, decode_package_value,
+    decode_seed_value, encode_ensemble_capabilities, encode_package_ref, encode_seed_path,
 };
 use crate::diagram::{
     DiagramBridgeError, decode_extension_payload_value, decode_musical_diagram,
@@ -49,6 +49,7 @@ const ENTRIES: &[&str] = &[
     "constraint_violation",
     "tie_break_diagnostic",
     "rejected_candidate",
+    "realization_anchor",
     "realization_request",
     "derivation_step",
     "concrete_entity_trace",
@@ -97,6 +98,7 @@ const VERTICES: &[(&str, &str)] = &[
     ("entity_assignment.value", "record"),
     ("constraint_violation", "record"),
     ("constraint_violation.constraint", "string"),
+    ("constraint_violation.entities", "list"),
     ("constraint_violation.evidence", "record"),
     ("tie_break_diagnostic", "record"),
     ("tie_break_diagnostic.rule", "string"),
@@ -107,12 +109,19 @@ const VERTICES: &[(&str, &str)] = &[
     ("rejected_candidate.candidate", "record"),
     ("rejected_candidate.violations", "list"),
     ("rejected_candidate.tie_break_diagnostics", "list"),
+    ("realization_anchor", "record"),
+    ("realization_anchor.abstract_entity", "identity"),
+    ("realization_anchor.concrete_entity", "identity"),
     ("realization_request", "record"),
     ("realization_request.id", "identity"),
     ("realization_request.analysis_request", "record"),
+    ("realization_request.abstract_material", "record"),
+    ("realization_request.target_model", "identity"),
+    ("realization_request.capabilities", "record"),
     ("realization_request.transform", "record"),
     ("realization_request.policy", "record"),
     ("realization_request.seed_path", "record"),
+    ("realization_request.anchors", "list"),
     ("realization_request.provenance", "record"),
     ("derivation_step", "record"),
     ("derivation_step.id", "identity"),
@@ -339,6 +348,12 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "constraint_violation",
+        "constraint_violation.entities",
+        "prop",
+        "entities",
+    ),
+    (
+        "constraint_violation",
         "constraint_violation.evidence",
         "prop",
         "evidence",
@@ -392,6 +407,18 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "tie_break_diagnostics",
     ),
     (
+        "realization_anchor",
+        "realization_anchor.abstract_entity",
+        "prop",
+        "abstract_entity",
+    ),
+    (
+        "realization_anchor",
+        "realization_anchor.concrete_entity",
+        "prop",
+        "concrete_entity",
+    ),
+    (
         "realization_request",
         "realization_request.id",
         "prop",
@@ -402,6 +429,24 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "realization_request.analysis_request",
         "prop",
         "analysis_request",
+    ),
+    (
+        "realization_request",
+        "realization_request.abstract_material",
+        "prop",
+        "abstract_material",
+    ),
+    (
+        "realization_request",
+        "realization_request.target_model",
+        "prop",
+        "target_model",
+    ),
+    (
+        "realization_request",
+        "realization_request.capabilities",
+        "prop",
+        "capabilities",
     ),
     (
         "realization_request",
@@ -420,6 +465,18 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "realization_request.seed_path",
         "prop",
         "seed_path",
+    ),
+    (
+        "realization_request",
+        "realization_request.anchors",
+        "prop",
+        "anchors",
+    ),
+    (
+        "realization_request.anchors",
+        "realization_anchor",
+        "item",
+        "anchor",
     ),
     (
         "realization_request",
@@ -799,9 +856,22 @@ impl<'a> RealizationCodec<'a> {
                 "analysis_request",
                 encode_analysis_realization_request(value.analysis_request()),
             ),
+            (
+                "abstract_material",
+                encode_musical_diagram(value.abstract_material()),
+            ),
+            ("target_model", encode_identity(value.target_model().id())),
+            (
+                "capabilities",
+                encode_ensemble_capabilities(value.capabilities()),
+            ),
             ("transform", encode_transform_term(value.transform())?),
             ("policy", encode_realization_policy(value.policy())),
             ("seed_path", encode_seed_path(value.seed_path())),
+            (
+                "anchors",
+                ModelValue::List(value.anchors().iter().map(encode_anchor).collect()),
+            ),
             (
                 "provenance",
                 encode_structural_provenance(value.provenance()),
@@ -819,29 +889,62 @@ impl<'a> RealizationCodec<'a> {
             &[
                 "id",
                 "analysis_request",
+                "abstract_material",
+                "target_model",
+                "capabilities",
                 "transform",
                 "policy",
                 "seed_path",
+                "anchors",
                 "provenance",
             ],
             "realization request",
         )?;
         let stored = decode_identity_value::<RealizationId>(field(value, "id")?)?;
-        let request = RealizationRequest::new(
-            decode_analysis_realization_request(
-                self.analysis_schema,
-                field(value, "analysis_request")?,
-                self.context,
-                self.abstract_diagram,
-                self.region,
-                self.overlay,
-            )?,
-            TransformCodec::new(self.transform_schema, self.models)?
-                .decode_term(field(value, "transform")?)?,
-            policy_value(field(value, "policy")?)?,
-            decode_seed_value(field(value, "seed_path")?)?,
-            structural_provenance_value(field(value, "provenance")?)?,
-        );
+        let target_model_id = decode_identity_value::<ModelId>(field(value, "target_model")?)?;
+        let target_model = self
+            .models
+            .iter()
+            .find(|model| model.id() == target_model_id)
+            .cloned()
+            .ok_or(RealizeBridgeError::SubjectMismatch(
+                "registered target model",
+            ))?;
+        let context_schema = context_schema()
+            .map_err(|error| RealizeBridgeError::MalformedSchema(error.to_string()))?;
+        let request = carrier(
+            "realization request",
+            RealizationRequest::new(
+                decode_analysis_realization_request(
+                    self.analysis_schema,
+                    field(value, "analysis_request")?,
+                    self.context,
+                    self.abstract_diagram,
+                    self.region,
+                    self.overlay,
+                )?,
+                RealizationRequestSpec::new(
+                    decode_musical_diagram(
+                        self.diagram_schema,
+                        field(value, "abstract_material")?,
+                        self.context,
+                    )?,
+                    target_model,
+                    decode_ensemble_capabilities(&context_schema, field(value, "capabilities")?)?,
+                    TransformCodec::new(self.transform_schema, self.models)?
+                        .decode_term(field(value, "transform")?)?,
+                    policy_value(field(value, "policy")?)?,
+                    decode_seed_value(field(value, "seed_path")?)?,
+                    structural_provenance_value(field(value, "provenance")?)?,
+                )
+                .with_anchors(
+                    list(field(value, "anchors")?, "realization anchors")?
+                        .iter()
+                        .map(anchor_value)
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
+            ),
+        )?;
         if request.id() != stored {
             return Err(RealizeBridgeError::StoredIdentityMismatch(
                 "realization request",
@@ -1265,7 +1368,25 @@ pub fn encode_constraint_violation(value: &ConstraintViolation) -> ModelValue {
             "constraint",
             ModelValue::Str(value.constraint().as_str().to_owned()),
         ),
+        (
+            "entities",
+            ModelValue::List(
+                value
+                    .entities()
+                    .iter()
+                    .copied()
+                    .map(encode_identity)
+                    .collect(),
+            ),
+        ),
         ("evidence", encode_extension_payload(value.evidence())),
+    ])
+}
+
+fn encode_anchor(value: &RealizationAnchor) -> ModelValue {
+    record([
+        ("abstract_entity", encode_identity(value.abstract_entity())),
+        ("concrete_entity", encode_identity(value.concrete_entity())),
     ])
 }
 
@@ -1596,13 +1717,39 @@ fn correspondence_branch_value(
 fn constraint_violation_value(
     value: &ModelValue,
 ) -> Result<ConstraintViolation, RealizeBridgeError> {
-    require_record(value, &["constraint", "evidence"], "constraint violation")?;
-    Ok(ConstraintViolation::new(
-        carrier(
-            "hard constraint kind",
-            HardConstraintKind::new(string(field(value, "constraint")?, "violated constraint")?),
-        )?,
-        decode_extension_payload_value(field(value, "evidence")?)?,
+    require_record(
+        value,
+        &["constraint", "entities", "evidence"],
+        "constraint violation",
+    )?;
+    carrier(
+        "constraint violation",
+        ConstraintViolation::new(
+            carrier(
+                "hard constraint kind",
+                HardConstraintKind::new(string(
+                    field(value, "constraint")?,
+                    "violated constraint",
+                )?),
+            )?,
+            list(field(value, "entities")?, "constraint entities")?
+                .iter()
+                .map(decode_identity_value)
+                .collect::<Result<Vec<EntityId>, _>>()?,
+            decode_extension_payload_value(field(value, "evidence")?)?,
+        ),
+    )
+}
+
+fn anchor_value(value: &ModelValue) -> Result<RealizationAnchor, RealizeBridgeError> {
+    require_record(
+        value,
+        &["abstract_entity", "concrete_entity"],
+        "realization anchor",
+    )?;
+    Ok(RealizationAnchor::new(
+        decode_identity_value(field(value, "abstract_entity")?)?,
+        decode_identity_value(field(value, "concrete_entity")?)?,
     ))
 }
 
@@ -2031,10 +2178,14 @@ mod tests {
         let rejected = RejectedCandidate::new(
             request_id,
             ExtensionPayload::new(),
-            vec![ConstraintViolation::new(
-                HardConstraintKind::new("range").unwrap(),
-                ExtensionPayload::new(),
-            )],
+            vec![
+                ConstraintViolation::new(
+                    HardConstraintKind::new("range").unwrap(),
+                    [],
+                    ExtensionPayload::new(),
+                )
+                .unwrap(),
+            ],
             vec![TieBreakDiagnostic::new(
                 SoftPolicyKind::new("spacing").unwrap(),
                 ExtensionPayload::new(),
@@ -2054,11 +2205,17 @@ mod tests {
             realization_fixture();
         let request = RealizationRequest::new(
             analysis_request,
-            transform,
-            RealizationPolicy::default(),
-            DeterministicSeedPath::root(42),
-            provenance(),
-        );
+            RealizationRequestSpec::new(
+                abstract_diagram.clone(),
+                context.model().clone(),
+                context.ensemble().clone(),
+                transform,
+                RealizationPolicy::default(),
+                DeterministicSeedPath::root(42),
+                provenance(),
+            ),
+        )
+        .unwrap();
         let realization = realization_schema().unwrap();
         let analysis = crate::analysis_schema().unwrap();
         let transform_schema = crate::transform_schema().unwrap();
