@@ -31,6 +31,7 @@ mod chord;
 mod notation;
 mod package;
 mod pitch;
+mod progression;
 mod registry;
 mod transform;
 mod views;
@@ -56,6 +57,11 @@ pub use package::{
 pub use pitch::{
     Accidental, AlteredDegree, DegreeAlteration, DegreeNumber, DiatonicLetter, SpelledPitchClass,
 };
+pub use progression::{
+    TONAL_PROGRESSION_RECIPES, TonalProgressionEdge, TonalProgressionError, TonalProgressionNode,
+    TonalProgressionRecipe, TonalProgressionRelation, TonalProgressionWalk,
+    tonal_progression_recipe,
+};
 pub use registry::{
     TonalRegistryError, register_tonal_transform_primitives, tonal_discovery_term,
     tonal_transform_term,
@@ -67,7 +73,11 @@ pub use transform::{
     TonalTransformStep, apply_tonal_transform, discover_transformations,
     tonal_transform_descriptors,
 };
-pub use views::{ChordSymbolOptic, ChordSymbolProjection, TonalViewComplement, TonalViewDocument};
+pub use views::{
+    ChordSymbolOptic, ChordSymbolProjection, NashvilleNumberOptic, NashvilleNumberProjection,
+    ProjectionFidelity, ReadOnlyTonalProjection, RomanNumeralOptic, RomanNumeralProjection,
+    TonalChordShape, TonalViewComplement, TonalViewDocument, TonalViewError,
+};
 pub use voicing::{
     ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializationSpec, KeyboardMaterializer,
     KeyboardRuntimeRegistration, KeyboardVoicingCandidate, KeyboardVoicingGenerator,
