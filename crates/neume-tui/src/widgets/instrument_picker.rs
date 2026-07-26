@@ -123,12 +123,12 @@ impl InstrumentPickerState {
     /// tick: no-op when no scan is in flight or the worker is still
     /// running.
     pub fn pump(&mut self) {
-        if let Some(rx) = &self.scan_rx {
-            if let Ok(plugins) = rx.try_recv() {
-                self.cache = Some(plugins);
-                self.scan_rx = None;
-                self.scanning = false;
-            }
+        if let Some(rx) = &self.scan_rx
+            && let Ok(plugins) = rx.try_recv()
+        {
+            self.cache = Some(plugins);
+            self.scan_rx = None;
+            self.scanning = false;
         }
     }
 

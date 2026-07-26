@@ -81,18 +81,18 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
         }
         // Params targeting this bus.
         for stmt in &prog.statements {
-            if let Stmt::ParamMapping { host, .. } = stmt {
-                if host == bus_name {
-                    push_tree_line(&mut lines, 1, stmt, theme);
-                }
+            if let Stmt::ParamMapping { host, .. } = stmt
+                && host == bus_name
+            {
+                push_tree_line(&mut lines, 1, stmt, theme);
             }
         }
         // Voices routed to this bus.
         for stmt in &prog.statements {
-            if let Stmt::VoiceDecl { bus, .. } = stmt {
-                if bus == bus_name {
-                    push_tree_line(&mut lines, 1, stmt, theme);
-                }
+            if let Stmt::VoiceDecl { bus, .. } = stmt
+                && bus == bus_name
+            {
+                push_tree_line(&mut lines, 1, stmt, theme);
             }
         }
     }

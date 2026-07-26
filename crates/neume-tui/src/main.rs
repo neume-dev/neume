@@ -103,10 +103,10 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
 
     let mut app = App::new_with_window_manager(window_handle);
     app.load_theme_from_env();
-    if let Some(path) = cli.file {
-        if let Err(err) = app.open(&path) {
-            app.snapshot.push_message(err.to_string(), true);
-        }
+    if let Some(path) = cli.file
+        && let Err(err) = app.open(&path)
+    {
+        app.snapshot.push_message(err.to_string(), true);
     }
     if cli.tutorial {
         app.start_tutorial();

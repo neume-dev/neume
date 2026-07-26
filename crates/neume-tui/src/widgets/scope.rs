@@ -265,7 +265,7 @@ impl Scope {
         // are left, odd are right.
         let mut interleaved_parity = self.ring_l.len() + self.ring_r.len();
         while let Some(s) = cons.try_pop() {
-            if interleaved_parity % 2 == 0 {
+            if interleaved_parity.is_multiple_of(2) {
                 if self.ring_l.len() == self.capacity {
                     self.ring_l.pop_front();
                 }

@@ -33,7 +33,7 @@ fn composition_layout_shows_title_and_help_hint() {
     let mut app = App::new();
     app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
         .unwrap();
-    let buffer = render(&mut app, 100, 24);
+    let buffer = render(&mut app, 160, 24);
     assert!(buffer.contains("neume composition"));
     assert!(buffer.contains("F1 help"));
 }

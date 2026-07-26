@@ -193,10 +193,10 @@ fn parse_chord(s: &str) -> Chord {
         return Chord::Command(name.to_owned());
     }
     // Function keys `F1`..`F12`.
-    if let Some(n) = s.strip_prefix('F') {
-        if let Ok(num) = n.parse::<u8>() {
-            return Chord::Key(key(KeyCode::F(num)));
-        }
+    if let Some(n) = s.strip_prefix('F')
+        && let Ok(num) = n.parse::<u8>()
+    {
+        return Chord::Key(key(KeyCode::F(num)));
     }
     match s {
         "Tab" => return Chord::Key(key(KeyCode::Tab)),

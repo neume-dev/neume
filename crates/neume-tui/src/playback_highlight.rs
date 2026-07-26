@@ -121,14 +121,14 @@ pub fn active_event_spans(
             continue;
         }
         // Prefer fine-grained per-event spans.
-        if let Some(spans) = voice_event_spans.get(name) {
-            if !spans.is_empty() {
-                for idx in &active_indices {
-                    let pick = spans[idx % spans.len()];
-                    out.push(pick);
-                }
-                continue;
+        if let Some(spans) = voice_event_spans.get(name)
+            && !spans.is_empty()
+        {
+            for idx in &active_indices {
+                let pick = spans[idx % spans.len()];
+                out.push(pick);
             }
+            continue;
         }
         // Fallback: voice-level coarse span.
         if let Some((_, span)) = voice_spans.iter().find(|(n, _)| n == name) {

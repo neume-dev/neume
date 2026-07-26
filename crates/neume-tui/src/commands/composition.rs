@@ -481,10 +481,10 @@ fn denote_dump(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyh
     let mut out_path: Option<PathBuf> = None;
     let mut iter = args.iter();
     while let Some(tok) = iter.next() {
-        if tok == "--out" {
-            if let Some(next) = iter.next() {
-                out_path = Some(PathBuf::from(next));
-            }
+        if tok == "--out"
+            && let Some(next) = iter.next()
+        {
+            out_path = Some(PathBuf::from(next));
         }
     }
     if let Some(p) = out_path {

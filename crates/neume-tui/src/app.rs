@@ -80,6 +80,9 @@ pub enum AppError {
     /// Terminal I/O failure.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    /// Terminal backend failure.
+    #[error("terminal backend failure: {0}")]
+    Terminal(String),
     /// Bridge failure (parse / schedule / session).
     #[error(transparent)]
     Bridge(#[from] anyhow::Error),
@@ -3037,7 +3040,7 @@ impl App {
     /// bus.
     pub fn open_preset_picker(&mut self) {
         let lines: Vec<String> = self.source.lines().to_vec();
-        let (cursor_row, _) = self.source.cursor();
+        let cursor_row = self.source.cursor().0;
         let Some((bus_name, bus_row)) = bus_at_cursor(&lines, cursor_row) else {
             self.snapshot
                 .push_message("no bus at cursor".to_owned(), true);
@@ -3146,7 +3149,8 @@ impl App {
         let rewritten = rewrite_bus_preset(&lines, picker.bus_row, &preset_path);
         self.source = TextArea::from(rewritten);
         // Best-effort: restore cursor row + column.
-        let (target_row, target_col) = cursor;
+        let target_row = cursor.0;
+        let target_col = cursor.1;
         let total_rows = self.source.lines().len();
         let clamped_row = target_row.min(total_rows.saturating_sub(1));
         let row_len = self
@@ -3187,9 +3191,11 @@ impl App {
     /// Render one frame.
     pub fn render(&mut self, terminal: &mut Terminal<impl Backend>) -> Result<(), AppError> {
         let mode = self.snapshot.mode;
-        terminal.draw(|f| {
-            crate::modes::draw(f, self, mode);
-        })?;
+        terminal
+            .draw(|f| {
+                crate::modes::draw(f, self, mode);
+            })
+            .map_err(|error| AppError::Terminal(error.to_string()))?;
         Ok(())
     }
 
@@ -3237,7 +3243,7 @@ impl App {
                     self.run_tick();
                 }
             }
-            if started.elapsed() > Duration::from_secs(60 * 60 * 24) {
+            if started.elapsed() > Duration::from_hours(24) {
                 // Pathological run-time guard for tests.
                 break;
             }

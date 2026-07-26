@@ -58,12 +58,12 @@ fn recipes(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::
     let mut name: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
-        if args[i] == "-a" {
-            if let Some(next) = args.get(i + 1) {
-                axis.clone_from(next);
-                i += 2;
-                continue;
-            }
+        if args[i] == "-a"
+            && let Some(next) = args.get(i + 1)
+        {
+            axis.clone_from(next);
+            i += 2;
+            continue;
         }
         name = Some(args[i].clone());
         i += 1;

@@ -69,10 +69,10 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
 fn transform_chain_for(app: &App, voice: &str) -> Option<Vec<String>> {
     let prog = app.snapshot.program.as_ref()?;
     for stmt in &prog.statements {
-        if let Stmt::VoiceDecl { name, body, .. } = stmt {
-            if name == voice {
-                return Some(unparse_pipe(body));
-            }
+        if let Stmt::VoiceDecl { name, body, .. } = stmt
+            && name == voice
+        {
+            return Some(unparse_pipe(body));
         }
     }
     None

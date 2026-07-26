@@ -519,29 +519,29 @@ fn highlight_line(
             return Line::from(spans);
         }
 
-        if let Some((open, close)) = spec.block_comment {
-            if let Some(stripped) = rest.strip_prefix(open) {
-                if let Some(idx) = stripped.find(close) {
-                    let total = open.len() + idx + close.len();
-                    spans.push(Span::styled(
-                        rest[..total].to_owned(),
-                        Token::Comment.style(theme),
-                    ));
-                    rest = &rest[total..];
-                } else {
-                    spans.push(Span::styled(rest.to_owned(), Token::Comment.style(theme)));
-                    *in_block = true;
-                    return Line::from(spans);
-                }
-                continue;
-            }
-        }
-
-        if let Some(lc) = spec.line_comment {
-            if rest.starts_with(lc) {
+        if let Some((open, close)) = spec.block_comment
+            && let Some(stripped) = rest.strip_prefix(open)
+        {
+            if let Some(idx) = stripped.find(close) {
+                let total = open.len() + idx + close.len();
+                spans.push(Span::styled(
+                    rest[..total].to_owned(),
+                    Token::Comment.style(theme),
+                ));
+                rest = &rest[total..];
+            } else {
                 spans.push(Span::styled(rest.to_owned(), Token::Comment.style(theme)));
+                *in_block = true;
                 return Line::from(spans);
             }
+            continue;
+        }
+
+        if let Some(lc) = spec.line_comment
+            && rest.starts_with(lc)
+        {
+            spans.push(Span::styled(rest.to_owned(), Token::Comment.style(theme)));
+            return Line::from(spans);
         }
 
         // String literals.
@@ -577,18 +577,18 @@ fn highlight_line(
         // Keyword-prefixed identifiers: `\foo` in Lilypond / SC, etc.
         // Consume `prefix + identifier` as one Keyword span.
         let mut consumed_prefix = false;
-        if let Some(first) = rest.chars().next() {
-            if spec.keyword_prefix.contains(&first) {
-                let after = &rest[first.len_utf8()..];
-                if let Some(m) = ident_re().find(after) {
-                    let total = first.len_utf8() + m.end();
-                    spans.push(Span::styled(
-                        rest[..total].to_owned(),
-                        Token::Keyword.style(theme),
-                    ));
-                    rest = &rest[total..];
-                    consumed_prefix = true;
-                }
+        if let Some(first) = rest.chars().next()
+            && spec.keyword_prefix.contains(&first)
+        {
+            let after = &rest[first.len_utf8()..];
+            if let Some(m) = ident_re().find(after) {
+                let total = first.len_utf8() + m.end();
+                spans.push(Span::styled(
+                    rest[..total].to_owned(),
+                    Token::Keyword.style(theme),
+                ));
+                rest = &rest[total..];
+                consumed_prefix = true;
             }
         }
         if consumed_prefix {

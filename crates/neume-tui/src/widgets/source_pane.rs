@@ -52,7 +52,9 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
         lang => highlight_foreign::highlight_foreign(lang, app.source.lines(), theme),
     };
     overlay_playing_spans(&mut lines, app, theme);
-    let (cursor_row, cursor_col) = app.source.cursor();
+    let cursor = app.source.cursor();
+    let cursor_row = cursor.0;
+    let cursor_col = cursor.1;
 
     let line_count = app.source.lines().len();
     let scroll_row = compute_scroll_row(line_count, cursor_row, inner.height as usize);

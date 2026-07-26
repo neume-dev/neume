@@ -31,7 +31,7 @@ fn down_arrow_moves_cursor_to_next_line() {
         h.press(&k(KeyCode::Tab));
     }
     h.press(&k(KeyCode::Down));
-    let (row, _col) = h.app_mut().source.cursor();
+    let row = h.app_mut().source.cursor().0;
     assert!(
         row >= 1,
         "cursor should advance at least one row; got {row}"
@@ -44,9 +44,9 @@ fn right_arrow_moves_cursor_forward_on_first_line() {
     while !matches!(h.app_mut().focus, neume_tui::Focus::Source) {
         h.press(&k(KeyCode::Tab));
     }
-    let (_, col_before) = h.app_mut().source.cursor();
+    let col_before = h.app_mut().source.cursor().1;
     h.press(&k(KeyCode::Right));
-    let (_, col_after) = h.app_mut().source.cursor();
+    let col_after = h.app_mut().source.cursor().1;
     assert!(col_after > col_before);
 }
 
@@ -57,7 +57,7 @@ fn end_key_moves_cursor_to_eol() {
         h.press(&k(KeyCode::Tab));
     }
     h.press(&k(KeyCode::End));
-    let (_, col) = h.app_mut().source.cursor();
+    let col = h.app_mut().source.cursor().1;
     // Line 0 is "@bpm 120" → 8 chars; col should be near that.
     assert!(col >= 5);
 }
@@ -70,7 +70,7 @@ fn home_key_moves_cursor_to_bol() {
     }
     h.press(&k(KeyCode::End));
     h.press(&k(KeyCode::Home));
-    let (_, col) = h.app_mut().source.cursor();
+    let col = h.app_mut().source.cursor().1;
     assert_eq!(col, 0);
 }
 
