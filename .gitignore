@@ -1,4 +1,5 @@
 /target
+**/target/
 **/__pycache__/
 **/*.pyc
 **/*.rs.bk
@@ -9,3 +10,4 @@ Cargo.lock.*
 .claude/
 /examples/work
 **/.neume-history/
+/crates/neume-package/tests/fixtures/external-tradition/Cargo.lock
