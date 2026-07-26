@@ -24,6 +24,20 @@ fn rust_sources(path: &Path, output: &mut Vec<PathBuf>) {
     }
 }
 
+fn authored_sources(path: &Path, output: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(path).expect("authored-source directory is readable") {
+        let path = entry.expect("directory entry is readable").path();
+        if path.is_dir() {
+            authored_sources(&path, output);
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "md" || extension == "neu")
+        {
+            output.push(path);
+        }
+    }
+}
+
 #[test]
 fn removed_domain_syntax_has_no_compatibility_parser() {
     for source in [
@@ -105,6 +119,31 @@ fn manifests_expose_no_legacy_or_compatibility_feature() {
                     manifest.display()
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn current_book_and_examples_do_not_teach_removed_source() {
+    let root = workspace_root();
+    let mut sources = Vec::new();
+    authored_sources(&root.join("book/src"), &mut sources);
+    authored_sources(&root.join("examples"), &mut sources);
+    let banned = [
+        "harmony '",
+        " over :plr ",
+        "ChordObject",
+        "HarmonicTimeline",
+        "neume-harmony",
+    ];
+    for path in sources {
+        let source = fs::read_to_string(&path).expect("authored source is UTF-8");
+        for removed in banned {
+            assert!(
+                !source.contains(removed),
+                "current user material teaches removed form `{removed}` in {}",
+                path.display()
+            );
         }
     }
 }
