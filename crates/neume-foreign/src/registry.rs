@@ -138,6 +138,17 @@ pub enum LanguageError {
     /// Claimed bridge evidence was absent or stale.
     #[error(transparent)]
     Evidence(#[from] EvidenceError),
+    /// A state-based language view could not preserve its typed complement.
+    #[error("state bridge error: {0}")]
+    StateBridge(String),
+    /// A standalone projection would silently discard typed complement state.
+    #[error("{language:?} standalone projection warning: {detail}")]
+    UnencodableComplement {
+        /// Lossy standalone language.
+        language: Language,
+        /// State that requires the state-based bridge.
+        detail: String,
+    },
 }
 
 /// `'static` bytes for `neume-grammar`'s vendored grammar artifacts.
@@ -910,12 +921,11 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
         ),
     };
     let semantic_view_equivalence = match language {
-        Language::TidalMini => CapabilityEvidence::Counterexample {
-            equivalence: SemanticProgramView,
-            witness: "tidal-mini-v1/metadata-and-second-voice".to_owned(),
-            detail: "mini-notation carries one body but cannot carry bpm, bus, complement, or additional voices"
-                .to_owned(),
-        },
+        Language::TidalMini => verified(
+            SemanticProgramView,
+            "tidal-mini-state-v1/typed-complement",
+            2,
+        ),
         Language::MusicXml | Language::Smf | Language::Scl => {
             unsupported("score interchange bridge does not expose ProgramView")
         }

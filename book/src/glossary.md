@@ -165,7 +165,7 @@ shuffle feel.
 
 **Tidal Cycles.** The Haskell-host live-coding language (@mclean2010tidal) neume bridges to.
 
-**Tidal mini-notation.** The string-literal pattern slice of Tidal, used as the surface for neume's `"..."` mini-notation. Bridged as the `TidalMini` view (documented as lossy).
+**Tidal mini-notation.** The string-literal pattern slice of Tidal, used as the surface for neume's `"..."` mini-notation. Its stateful view retains external program information in a typed complement; bare standalone text cannot encode that complement.
 
 **Theory (axis).** A registered per-axis parameterisation. `theory pitch : dorian` binds the pitch axis to the dorian recipe. See [Recipes](./reference/recipes.md).
 

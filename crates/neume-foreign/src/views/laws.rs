@@ -1,9 +1,9 @@
 //! Cross-view round-trip laws.
 //!
-//! Every roundtrip lens in [`Language::grammar_all`] is checked except
-//! [`Language::TidalMini`], which is a documented lossy projection
-//! (mini-notation cannot carry voice / bus / bpm metadata; see
-//! [`super::tidal_mini_view`]).
+//! The stateless text hub checks every grammar language except
+//! [`Language::TidalMini`]. Bare mini-notation cannot encode voice, bus, tempo,
+//! or package metadata. [`super::tidal_mini_view::TidalMiniProjection`] checks
+//! that view separately as a state-based lens with a typed complement.
 
 use super::*;
 use crate::registry::Language;

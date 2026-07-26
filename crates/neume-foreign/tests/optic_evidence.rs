@@ -148,7 +148,7 @@ fn operational_grammar_parse_emit_preserves_corpus_bytes_exactly() {
 }
 
 #[test]
-fn semantic_view_positive_corpus_and_tidal_mini_counterexample_match_evidence() {
+fn semantic_view_corpus_and_stateful_tidal_mini_match_evidence() {
     let program = sample_program();
     let registry = Registry::new();
     for language in [
@@ -172,19 +172,25 @@ fn semantic_view_positive_corpus_and_tidal_mini_counterexample_match_evidence() 
         ));
     }
 
-    let mini = emit_view(Language::TidalMini, &program).expect("emit mini projection");
-    let recovered = parse_view(Language::TidalMini, &mini).expect("parse mini projection");
-    assert_ne!(
-        recovered, program,
-        "the deliberate metadata/second-voice witness must remain lossy"
-    );
+    let projection =
+        neume_foreign::views::tidal_mini_view::project(&program).expect("capture mini state");
+    let recovered = projection.recover().expect("recover mini projection");
+    assert_eq!(recovered, program);
+    assert!(!projection.warnings.is_empty());
+    assert!(matches!(
+        emit_view(Language::TidalMini, &program),
+        Err(LanguageError::UnencodableComplement {
+            language: Language::TidalMini,
+            ..
+        })
+    ));
     assert!(matches!(
         &registry
             .bridge_evidence(Language::TidalMini)
             .expect("evidence")
             .capabilities
             .semantic_view_equivalence,
-        CapabilityEvidence::Counterexample { .. }
+        CapabilityEvidence::Verified { .. }
     ));
 }
 

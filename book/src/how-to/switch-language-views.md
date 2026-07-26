@@ -32,9 +32,17 @@ multi-voice TidalMini.
 
 While the transport is running, the source pane lights up the firing voices and tokens. The highlight follows the active language view: in Tidal Cycles view, the highlighted token is the Tidal `bd` in the `s "bd ~ bd ~"` string; in Lilypond view, the highlighted token is the `c, 4` quarter note.
 
-## Lossy views
+## Stateful TidalMini views
 
-TidalMini is documented as lossy: it shows only one voice's mini-string. Switching to TidalMini and back loses every other voice and the bpm. A warning banner appears in the TUI when you switch to TidalMini on a multi-voice program.
+TidalMini shows one voice's mini-string. The view state retains bpm, that
+voice's name and bus, every additional voice, package declarations, and other
+program-level entries in a typed complement. Editing the displayed pattern and
+switching back restores that complement exactly.
+
+Bare TidalMini text cannot carry the complement. If a caller requests
+standalone emission for a program with external state, the bridge returns an
+explicit warning error listing what cannot be encoded. Use the normal stateful
+view switch to preserve it.
 
 The other foreign views pass the named semantic-`ProgramView` corpus. The UI
 does not turn those scoped corpus results into an unrestricted grammar-law

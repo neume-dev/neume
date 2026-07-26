@@ -17,6 +17,8 @@ structural protocols.
 - Real tree-sitter parsing through Panproto's parser registry.
 - Foreign schemas, bridge evidence, and bounded round-trip corpora.
 - Canonical Neume, Lilypond, ABC, SuperCollider, Csound, and Tidal views.
+- Stateful TidalMini projection with a typed complement and explicit
+  standalone-loss warnings.
 - Source-span extraction for live playback highlighting.
 
 ## Use

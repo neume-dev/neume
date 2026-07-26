@@ -22,9 +22,9 @@
 //!   marker text inside to recover the voice name. Per-event spans
 //!   tokenise the quoted `"MINI"` body inside each marker line and
 //!   shift the relative offsets to absolute byte positions.
-//! * **TidalMini**: the view is a documented one-voice lossy
-//!   projection. The whole source is the single anonymous voice's
-//!   span; per-event spans tokenise the source directly.
+//! * **TidalMini**: bare source displays one voice while the state-based view
+//!   retains external program state in its typed complement. The whole source
+//!   is the visible voice's span; per-event spans tokenise it directly.
 //! * **Tidal Cycles**: Strudel-parity. Walk the Haskell host AST
 //!   for every `p "name"` / `d1..d16` binding; locate the
 //!   `s "MINI"` (or `n`/`note`/`sound`/`midinote`) call inside the

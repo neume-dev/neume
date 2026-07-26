@@ -6,8 +6,8 @@ Each grammar runtime is bound to an exact Panproto optic descriptor, while its
 grammar-law, source-syntax, and semantic-view evidence is reported
 independently. Every grammar passes its named corpus. ABC and full Tidal use
 schema-driven canonical repairs for beam boundaries and Haskell applications.
-TidalMini retains a semantic metadata/multi-voice counterexample. The
-implementations live in
+TidalMini uses a typed state complement for metadata and additional voices.
+The implementations live in
 [`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
 
 The bridges respect three hard invariants (R1, R2, R3) stated in the source's module documentation at [`crates/neume-foreign/src/views/mod.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/mod.rs):
@@ -107,9 +107,17 @@ The full Tidal control vocabulary lives in [`bridges/tidal_controls.rs`](https:/
 
 Module: [`tidal_mini_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/tidal_mini_view.rs).
 
-Documented lossy projection. The grammar has no comment carrier; only one voice's mini-string is shown. Useful for copy-paste between neume and a live Tidal session, or to focus on a single voice's pattern.
+Bare mini-notation shows one voice and has no comment carrier. The stateful
+`TidalMiniProjection` pairs that source with a typed complement containing bpm,
+the visible voice's name and bus, additional voices, exact package declarations,
+and every other program-level complement entry. Its `put` operation uses the
+checked `RecipeBridge` state lens, so edits to the visible pattern preserve the
+complement and satisfy GetPut, PutGet, and PutPut on the captured finite domain.
 
-The view-laws test set excludes TidalMini from the round-trip-everywhere claim; the self-loop identity (parse ∘ emit on a single-voice ProgramView) holds.
+Standalone emission is intentionally stricter. It succeeds for the default
+anonymous drums voice with no external state. Otherwise it returns an explicit
+`UnencodableComplement` warning error listing the state that bare TidalMini
+cannot carry. Use `tidal_mini_view::project` for a lossless stateful view.
 
 ## Round-trip discipline
 

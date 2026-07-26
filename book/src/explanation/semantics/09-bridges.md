@@ -84,9 +84,8 @@ The registered evidence records three different results:
   beam-boundary and Haskell-application defects.
 - Operational parse/emit preserves the bytes in the named grammar corpus for
   all registered grammar languages.
-- Semantic `ProgramView` round trips are positive for Neume, Lilypond, ABC,
-  SuperCollider, Csound, and full Tidal. TidalMini retains a named
-  metadata/multi-voice counterexample.
+- Semantic `ProgramView` round trips are positive for every view. TidalMini
+  carries metadata and additional voices in a typed state complement.
 
 These results are deliberately not collapsed into a blanket “all bridges are
 lossless lenses” statement.
@@ -128,10 +127,10 @@ The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`]
 
 - **Performance discipline at the optic level**: each bridge re-parses the foreign source on each update. This is wasteful when many small edits happen in sequence; a future optimisation would carry incremental parse state. Re-parsing does not enlarge the registered law scope.
 - **Symmetric-lens framing**: bridges are asymmetric; the complement lives on the destination side. Symmetric lenses (where both source and destination have complements) would handle bridges where neither language can fully represent the other.
-- **Layer-specific loss**: TidalMini cannot preserve multiple voices or program
-  metadata in its semantic view. ABC's beam-boundary repair and full Tidal's
-  Haskell-application repair are part of the canonical grammar section and are
-  covered by positive evidence.
+- **Layer-specific representation**: TidalMini source displays one pattern,
+  while its state-based complement preserves additional voices and program
+  metadata. ABC's beam-boundary repair and full Tidal's Haskell-application
+  repair are part of the canonical grammar section and have positive evidence.
 
 ## See also
 

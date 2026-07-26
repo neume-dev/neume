@@ -10,8 +10,8 @@ slice of Tidal). You can edit these views and project supported edits back into
 the neume schema. Each runtime resolves exact Panproto optic evidence, but
 Neume keeps grammar, byte-syntax, and semantic-view results separate. ABC and
 full Tidal have checked schema-driven repairs for Panproto's beam-boundary and
-Haskell-application defects. TidalMini cannot preserve multi-voice, bus, and
-BPM semantic metadata.
+Haskell-application defects. TidalMini preserves multi-voice, bus, bpm, and
+package state in a typed complement.
 
 This tutorial walks through every view with a tiny worked example you can run.
 
@@ -161,9 +161,20 @@ The mini-notation slice of Tidal, shown raw:
 "bd ~ bd ~"
 ```
 
-TidalMini is **lossy**: the grammar has no comment carrier, so it can only show one voice's mini-string at a time and cannot carry bus / bpm / voice-name metadata. The view renders the first voice's body; switching to TidalMini and back loses the other voices and the bpm.
+The grammar has no comment carrier, so the source pane shows one voice's
+mini-string. Neume retains everything outside that string in a typed state
+complement: bpm, the visible voice's identity and bus, extra voices, exact
+package declarations, and other program-level state.
 
-This is documented behaviour; the lens's laws hold only on the single-voice slice. The view is useful when you want to focus on a single voice's pattern, copy-paste it to a live Tidal session, or share a one-line pattern with someone.
+Edit the displayed pattern, then switch back to Native. The `RecipeBridge`
+state lens applies your edit while preserving the complement. Its captured
+finite domain is checked for GetPut, PutGet, and PutPut before the update is
+accepted.
+
+Copying the bare line to a live Tidal session is still useful, but the text
+alone does not contain the complement. Standalone emission returns an explicit
+warning error if external state would be lost instead of silently discarding
+it.
 
 ## Editing in a foreign view
 

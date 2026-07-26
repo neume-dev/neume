@@ -411,9 +411,9 @@ fn many_voices_in_one_program_all_survive_translation() {
 }
 
 #[test]
-fn tidal_mini_lossy_projection_survives_self_loop() {
-    // TidalMini is documented as lossy across languages but
-    // self-loop identity should hold for a single mini-string voice.
+fn tidal_mini_standalone_default_voice_survives_self_loop() {
+    // Bare TidalMini is sufficient for the canonical default voice because
+    // that program has no external state requiring the typed complement.
     let pv = ProgramView {
         bpm: None,
         voices: vec![VoiceView {

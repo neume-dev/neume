@@ -85,21 +85,29 @@ evidence. The registry separately reports:
   schema-driven canonical repairs for ABC beam boundaries and full Tidal
   Haskell applications;
 - exact operational source-byte preservation on the registered corpus; and
-- semantic `ProgramView` equivalence for every listed language except
-  TidalMini, which retains a metadata/multi-voice counterexample.
+- semantic `ProgramView` equivalence for every listed language, with TidalMini
+  using a typed state complement.
 
 The registry rejects absent or stale evidence. These bounded results justify
 the supported paths without claiming that every grammar input is lawful.
 
-## Tidal mini-notation as a documented lossy projection
+## Tidal mini-notation as a state-based lens
 
-The TidalMini view is *not* a complete lens. The grammar has no comment carrier; only one voice's mini-string survives the round-trip; bus, bpm, multi-voice information are lost.
+The TidalMini grammar has no comment carrier and its visible source contains one
+pattern. The bridge does not pretend that source alone contains the entire
+program. `TidalMiniProjection` pairs it with a typed complement containing
+tempo, primary voice identity, extra voices, package declarations, and all
+other program-level complement entries.
 
-This is documented behaviour. The view-laws test set excludes TidalMini from the `parse(emit(pv)) == pv` claim and verifies only the *single-voice* identity (a one-voice ProgramView round-trips through TidalMini exactly). For multi-voice ProgramViews, the dropped voices are reported through a `TruncationDiagnostic`.
+The implementation uses the same finite state-based `RecipeBridge` abstraction
+as cross-recipe translation. Capturing the view stores its complement. Updating
+the mini-notation changes the visible pattern and preserves that state.
+Construction checks GetPut, PutGet, and PutPut over the current and requested
+views before returning the update.
 
-TidalMini is therefore a documented lossy semantic projection, not a complete
-lens on multi-voice `ProgramView`. The TUI surfaces this distinction with a
-warning banner.
+Copying bare mini-notation outside the stateful view still loses external
+state. Standalone emission therefore returns an explicit warning error whenever
+such state exists. It never silently truncates the program.
 
 ## Implementation map
 
