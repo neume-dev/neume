@@ -37,6 +37,7 @@ panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
 neume-structure = { path = "../neume-structure" }
+neume-stoch   = { path = "../neume-stoch" }
 neume-synth   = { path = "../neume-synth" }
 neume-tonal   = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }

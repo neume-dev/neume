@@ -7,16 +7,21 @@
 
 use std::sync::OnceLock;
 
+use neume_core::ticks::{Meter, PPQ};
+use neume_core::{HarmonicContext, MidiEvent, Pattern, Ticks};
 use neume_dsl::{
     DslType, ExpandedProgram, NamedMaterialization, NamedMaterializationSegment, Program, Schedule,
     ScheduleError, TracedSchedule, schedule_traced_with_realization, schedule_with_realization,
 };
 use neume_package::{PackageRegistry, PackageRegistryError, RegistryId, RegistrySnapshot};
+use neume_pattern_transform::{PatternTransformContext, realize_cell};
 use neume_realize::{
-    CandidateGeneratorRegistry, HardConstraintRegistry, MaterializationRegistry, RealizationEngine,
-    RealizationPolicy, RealizationRequest, RealizationRequestSpec, SoftPolicyRegistry,
-    StructuralOperation, StructuralProvenance,
+    CandidateGeneratorRegistry, HardConstraintRegistry, MaterializationDraft, MaterializationPlan,
+    MaterializationRegistry, OutputProvenance, OutputReference, RealizationEngine,
+    RealizationPolicy, RealizationRequest, RealizationRequestSpec, RealizationResult,
+    SoftPolicyRegistry, StructuralOperation, StructuralProvenance,
 };
+use neume_stoch::SeedPath;
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
     AnalysisProvenance, AnalysisSpec, AnalysisStatus, DeterministicSeedPath, EnsembleCapabilities,
@@ -26,9 +31,10 @@ use neume_structure::{
     SourceReference, TemporalContext, TheoryRef,
 };
 use neume_tonal::{
-    ChordSymbol, KeyboardMaterializationSpec, KeyboardVoicingPlan, TONAL_KEYBOARD_PLAN_SORT,
-    TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION, TonalChord, TonalPackageError,
-    decode_keyboard_voicing_plan, register_keyboard_runtime, tonal_package_definition,
+    ChordSymbol, KeyboardMaterializationSpec, KeyboardVoicingPlan, TONAL_FIGURATION_PLAN_SORT,
+    TONAL_KEYBOARD_PLAN_SORT, TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION, TonalChord,
+    TonalFigurationPlan, TonalPackageError, decode_keyboard_voicing_plan,
+    decode_tonal_figuration_plan, register_keyboard_runtime, tonal_package_definition,
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -92,7 +98,7 @@ impl ApplicationCompositionRoot {
     /// Returns the ordinary typed scheduling diagnostics, including
     /// package-aware elaboration and realization failures.
     pub fn schedule(&self, program: &Program) -> Result<Schedule, ScheduleError> {
-        schedule_with_realization(program, &self.packages, &TonalKeyboardBoundary)
+        schedule_with_realization(program, &self.packages, &TonalRealizationBoundary)
     }
 
     /// Schedule like [`Self::schedule`] while retaining the semantic render
@@ -102,7 +108,7 @@ impl ApplicationCompositionRoot {
     ///
     /// Returns the same typed diagnostics as [`Self::schedule`].
     pub fn schedule_traced(&self, program: &Program) -> Result<TracedSchedule, ScheduleError> {
-        schedule_traced_with_realization(program, &self.packages, &TonalKeyboardBoundary)
+        schedule_traced_with_realization(program, &self.packages, &TonalRealizationBoundary)
     }
 }
 
@@ -150,35 +156,43 @@ fn composition_schedule_error(error: &CompositionRootError) -> ScheduleError {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct TonalKeyboardBoundary;
+struct TonalRealizationBoundary;
 
-impl neume_dsl::StructuralRealizationBoundary for TonalKeyboardBoundary {
+impl neume_dsl::StructuralRealizationBoundary for TonalRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
         let package = format!("{TONAL_PACKAGE_ID}@{TONAL_PACKAGE_VERSION}");
-        program
-            .definitions
-            .iter()
-            .filter(|(_, expression)| {
-                matches!(
-                    &expression.ty,
-                    DslType::Domain {
-                        package: expression_package,
-                        sort,
-                    } if expression_package == &package && sort == TONAL_KEYBOARD_PLAN_SORT
-                )
-            })
-            .map(|(binding, expression)| {
-                let value = expression.value.as_ref().ok_or_else(|| {
-                    format!(
-                        "typed tonal keyboard plan `{binding}` has no compile-time package value"
-                    )
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::Domain {
+                package: expression_package,
+                sort,
+            } = &expression.ty
+            else {
+                continue;
+            };
+            if expression_package != &package {
+                continue;
+            }
+            let value = expression.value.as_ref().ok_or_else(|| {
+                format!("typed tonal plan `{binding}` has no compile-time package value")
                     .into_boxed_str()
-                })?;
-                let plan = decode_keyboard_voicing_plan(value)
-                    .map_err(|error| boundary_error(binding, error))?;
-                materialize_keyboard_plan(binding, &plan)
-            })
-            .collect()
+            })?;
+            let materialization = match sort.as_str() {
+                TONAL_KEYBOARD_PLAN_SORT => {
+                    let plan = decode_keyboard_voicing_plan(value)
+                        .map_err(|error| boundary_error(binding, error))?;
+                    materialize_keyboard_plan(binding, &plan)?
+                }
+                TONAL_FIGURATION_PLAN_SORT => {
+                    let plan = decode_tonal_figuration_plan(value)
+                        .map_err(|error| boundary_error(binding, error))?;
+                    materialize_figuration_plan(binding, &plan)?
+                }
+                _ => continue,
+            };
+            materializations.push(materialization);
+        }
+        Ok(materializations)
     }
 }
 
@@ -246,6 +260,213 @@ fn materialize_keyboard_plan(
 
     NamedMaterialization::sequence(binding, segments)
         .map_err(|error| boundary_error(binding, error))
+}
+
+fn materialize_figuration_plan(
+    binding: &str,
+    plan: &TonalFigurationPlan,
+) -> Result<NamedMaterialization, Box<str>> {
+    let harmony = plan.harmony();
+    let context = musical_context(binding).map_err(|error| boundary_error(binding, error))?;
+    let policy = harmony
+        .realization_policy()
+        .map_err(|error| boundary_error(binding, error))?;
+    let requests = harmony
+        .progression()
+        .iter()
+        .enumerate()
+        .map(|(position, chord)| {
+            realization_request(binding, &context, chord, position, policy.clone())
+                .map_err(|error| boundary_error(binding, error))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut generators = CandidateGeneratorRegistry::new();
+    let mut hard = HardConstraintRegistry::new();
+    let mut soft = SoftPolicyRegistry::new();
+    harmony
+        .register_with(context, &mut generators, &mut hard, &mut soft)
+        .map_err(|error| boundary_error(binding, error))?;
+    let search = RealizationEngine::new(generators, hard, soft)
+        .realize(&requests)
+        .map_err(|error| boundary_error(binding, error))?;
+
+    let progression = harmony.progression();
+    let segments = requests
+        .iter()
+        .enumerate()
+        .map(|(position, request)| {
+            let result = search
+                .finalize(position, request)
+                .map_err(|error| boundary_error(binding, error))?;
+            let next = progression.get(position + 1).unwrap_or(&progression[0]);
+            let harmonic = TonalPositionHarmony {
+                current: &progression[position],
+                next,
+            };
+            let transform_context = PatternTransformContext {
+                span: KEYBOARD_POSITION_TICKS,
+                cycle: Meter::standard().to_cycle(),
+                ppq: u32::try_from(PPQ).expect("the built-in PPQ fits u32"),
+                channel: KEYBOARD_CHANNEL,
+                voice_name: binding.to_owned(),
+                seed_path: SeedPath::root(
+                    stable_binding_seed(binding)
+                        .wrapping_add(u64::try_from(position).unwrap_or(u64::MAX)),
+                ),
+                seed_occurrence: 0,
+                seed_override: None,
+            };
+            let range = harmony.spec().range;
+            let pattern = realize_cell(
+                plan.cell(),
+                &harmonic,
+                (range.low, range.high),
+                plan.velocities(),
+                1,
+                &transform_context,
+            )
+            .map_err(|error| boundary_error(binding, error))?;
+            let materialization =
+                figuration_materialization(binding, plan.cell_name(), position, &result, pattern)?;
+            let position =
+                i64::try_from(position).map_err(|error| boundary_error(binding, error))?;
+            let offset = KEYBOARD_POSITION_TICKS
+                .checked_mul(position)
+                .ok_or_else(|| boundary_error(binding, "progression offset overflow"))?;
+            NamedMaterializationSegment::new(offset, materialization)
+                .map_err(|error| boundary_error(binding, error))
+        })
+        .collect::<Result<Vec<_>, Box<str>>>()?;
+
+    NamedMaterialization::sequence(binding, segments)
+        .map_err(|error| boundary_error(binding, error))
+}
+
+struct TonalPositionHarmony<'a> {
+    current: &'a TonalChord,
+    next: &'a TonalChord,
+}
+
+impl TonalPositionHarmony<'_> {
+    fn chord_at(&self, tick: Ticks) -> &TonalChord {
+        if tick >= KEYBOARD_POSITION_TICKS {
+            self.next
+        } else {
+            self.current
+        }
+    }
+}
+
+impl HarmonicContext for TonalPositionHarmony<'_> {
+    fn name(&self) -> &str {
+        "tonal-figuration-position"
+    }
+
+    fn pitch_classes_at(&self, tick: Ticks) -> Vec<u8> {
+        self.chord_at(tick)
+            .realize()
+            .pitch_classes()
+            .into_iter()
+            .collect()
+    }
+
+    fn root_at(&self, tick: Ticks) -> u8 {
+        self.chord_at(tick).root().pitch_class().value() as u8
+    }
+}
+
+fn figuration_materialization(
+    binding: &str,
+    cell_name: &str,
+    position: usize,
+    result: &RealizationResult,
+    pattern: Pattern<MidiEvent>,
+) -> Result<MaterializationPlan<MidiEvent>, Box<str>> {
+    let concrete = result
+        .concrete()
+        .entities()
+        .map(|entity| (entity.id(), entity_midi_note(entity)))
+        .collect::<Vec<_>>();
+    let fallback = concrete
+        .first()
+        .map(|(entity, _)| *entity)
+        .ok_or_else(|| boundary_error(binding, "figuration result has no concrete entity"))?;
+    let mut provenance = Vec::with_capacity(pattern.len());
+    for (index, event) in pattern.events().iter().enumerate() {
+        let entity = concrete
+            .iter()
+            .find(|(_, note)| note.is_some_and(|note| note % 12 == event.pitch() % 12))
+            .map_or(fallback, |(entity, _)| *entity);
+        let fingerprint = ExtensionPayload::from_fields([
+            ExtensionField::new(
+                ExtensionKey::new("start").map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(event.start_tick()),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("duration").map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(event.duration_ticks()),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("pitch").map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(i64::from(event.pitch())),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("velocity").map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(i64::from(event.velocity())),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("channel").map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(i64::from(event.channel())),
+            ),
+        ])
+        .map_err(|error| boundary_error(binding, error))?;
+        let decisions = ExtensionPayload::from_fields([
+            ExtensionField::new(
+                ExtensionKey::new("figuration_cell")
+                    .map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Text(
+                    ExtensionText::new(cell_name)
+                        .map_err(|error| boundary_error(binding, error))?,
+                ),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("progression_position")
+                    .map_err(|error| boundary_error(binding, error))?,
+                ExtensionValue::Integer(
+                    i64::try_from(position).map_err(|error| boundary_error(binding, error))?,
+                ),
+            ),
+        ])
+        .map_err(|error| boundary_error(binding, error))?;
+        provenance.push(
+            OutputProvenance::from_result(
+                result,
+                OutputReference::Event(index),
+                entity,
+                fingerprint,
+                decisions,
+            )
+            .map_err(|error| boundary_error(binding, error))?,
+        );
+    }
+    MaterializationPlan::new(
+        result,
+        MaterializationDraft {
+            pattern,
+            controls: Vec::new(),
+            provenance,
+        },
+    )
+    .map_err(|error| boundary_error(binding, error))
+}
+
+fn entity_midi_note(entity: &Entity) -> Option<u8> {
+    let key = ExtensionKey::new("midi_note").ok()?;
+    let ExtensionValue::Integer(value) = entity.payload().get(&key)? else {
+        return None;
+    };
+    u8::try_from(*value).ok()
 }
 
 fn musical_context(binding: &str) -> Result<MusicalContext, Box<dyn std::error::Error>> {
