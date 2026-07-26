@@ -58,6 +58,8 @@
 - [Install and set up](how-to/install.md)
 - [Parse and evaluate a `.neu` file](how-to/parse-and-evaluate.md)
 - [Write idiomatic `.neu` source](how-to/write-idiomatic-source.md)
+- [Build and realize structure with a package](how-to/use-structural-packages.md)
+- [Author an external musical package](how-to/author-external-package.md)
 - [Play through the built-in synth](how-to/play-with-builtin-synth.md)
 - [Route events to external MIDI](how-to/route-midi-out.md)
 - [Drive neume from external MIDI input](how-to/route-midi-in.md)

@@ -24,6 +24,7 @@ const INCLUDED_SNIPPETS: &[&str] = &[
     "universal_device_inquiry",
     "handler_composition",
     "compose_genres",
+    "external_package",
 ];
 
 fn collect_markdown(root: &std::path::Path, output: &mut String) {
@@ -393,5 +394,108 @@ mod compose_genres {
         assert!(composed.name.contains("techno"));
         let merged = merge_with_policy("techno", "dub", "take_left").unwrap();
         assert_eq!(merged.name, "techno + dub");
+    }
+}
+
+mod external_package {
+    // ANCHOR: external_package
+    use neume_package::{
+        ComponentContract, ComponentError, ComponentImplementation, ComponentKind,
+        ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract,
+        PackageDefinition, PackageId, PackageValue, PackageVersion, Provenance, SourceReference,
+        StableKey, Vocabulary,
+    };
+
+    const SORT: &str = "org.example.echo.call";
+
+    fn key(value: &str) -> StableKey {
+        StableKey::new(value).expect("package keys are stable identifiers")
+    }
+
+    struct EchoComponent(StableKey);
+
+    impl ComponentImplementation for EchoComponent {
+        fn key(&self) -> StableKey {
+            self.0.clone()
+        }
+
+        fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
+            Ok(request.input.clone())
+        }
+    }
+
+    fn external_package() -> PackageDefinition {
+        let component = |name: &str, kind: ComponentKind| {
+            ComponentContract::new(
+                key(name),
+                kind,
+                format!("Public echo-package {kind:?} component"),
+            )
+            .with_input_sort(key(SORT))
+            .with_output_sort(key(SORT))
+        };
+        let constructor = component("org.example.echo.construct", ComponentKind::Constructor);
+        let notation = component("org.example.echo.notation", ComponentKind::Notation);
+        let transform = component("org.example.echo.reverse", ComponentKind::TypedTransform);
+        let realizer = component("org.example.echo.realize", ComponentKind::Realizer);
+        let diagnostic = component("org.example.echo.diagnose", ComponentKind::Diagnostic);
+
+        let mut contract = PackageContract::new(
+            PackageId::new("org.example.echo").expect("reverse-domain package id"),
+            PackageVersion::new(1, 0, 0),
+            "A synthetic downstream package used to demonstrate the public boundary.",
+        );
+        contract.vocabulary = Vocabulary {
+            object_sorts: vec![ObjectSort {
+                key: key(SORT),
+                description: "An ordered call-and-response phrase.".to_owned(),
+            }],
+        };
+        contract.constructors.push(constructor.clone());
+        contract.notation.push(notation.clone());
+        contract.typed_transforms.push(transform.clone());
+        contract.realizers.push(realizer.clone());
+        contract.diagnostics.push(diagnostic.clone());
+        contract.provenance = Provenance {
+            authors: vec!["Package Author".to_owned()],
+            attribution: vec!["Synthetic API example".to_owned()],
+            sources: vec![SourceReference {
+                key: key("org.example.echo.source"),
+                citation: "Synthetic fixture; no cultural model is claimed.".to_owned(),
+                locator: None,
+            }],
+        };
+        contract.documentation = Documentation {
+            overview: "Explain what the model represents.".to_owned(),
+            tutorials: vec!["docs/tutorial.md".to_owned()],
+            reference: vec!["docs/reference.md".to_owned()],
+        };
+        contract.modeling_limits.push(ModelingLimit {
+            key: key("org.example.echo.limit.synthetic"),
+            description: "This example proves API openness, not authenticity.".to_owned(),
+        });
+
+        PackageDefinition::new(contract)
+            .with_component(EchoComponent(constructor.key))
+            .with_component(EchoComponent(notation.key))
+            .with_component(EchoComponent(transform.key))
+            .with_component(EchoComponent(realizer.key))
+            .with_component(EchoComponent(diagnostic.key))
+    }
+    // ANCHOR_END: external_package
+
+    #[test]
+    fn book_snippet_runs() {
+        let mut registry = neume_package::PackageRegistry::new(
+            neume_package::RegistryId::new("book.external.registry").unwrap(),
+        );
+        let snapshot = registry.register(external_package()).unwrap();
+        let output = snapshot
+            .invoke(
+                &key("org.example.echo.construct"),
+                &ComponentRequest::new(PackageValue::Text("call answer".to_owned())),
+            )
+            .unwrap();
+        assert_eq!(output, PackageValue::Text("call answer".to_owned()));
     }
 }
