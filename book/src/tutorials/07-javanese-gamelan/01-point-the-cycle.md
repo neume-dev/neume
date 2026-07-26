@@ -60,7 +60,7 @@ cadence cannot replace that field.
 
 The library makes this boundary executable:
 
-```rust
+```rust,ignore
 {{#include ../../../../crates/neume-book-tests/tests/javanese_pathet_tutorial.rs:javanese_scoped_pathet}}
 ```
 

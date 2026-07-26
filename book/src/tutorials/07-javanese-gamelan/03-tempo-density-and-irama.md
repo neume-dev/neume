@@ -106,7 +106,7 @@ than the shorter source alias.
 
 The Rust side certifies the same transition against a complete cyclic plan:
 
-```rust
+```rust,ignore
 {{#include ../../../../crates/neume-book-tests/tests/javanese_transition_tutorial.rs:coordinated_javanese_transition}}
 ```
 

@@ -14,6 +14,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 - [Parse and evaluate a `.neu` file](./parse-and-evaluate.md)
 - [Write idiomatic `.neu` source](./write-idiomatic-source.md)
 - [Build and realize structure with a package](./use-structural-packages.md)
+- [Verify a structural package from source to inspection](./verify-package-activation.md)
 - [Author an external musical package](./author-external-package.md)
 - [Apply transforms to a voice](./apply-transforms.md)
 - [Write an effect chain](./write-effect-chain.md)

@@ -33,6 +33,7 @@ This section is the canonical specification of every public surface neume expose
 | [Crate map](./crate-map.md) | The current 43 workspace crates, target boundaries, and where to find each implementation |
 | [Generative music surfaces](./generative-surfaces.md) | Cycle punctuation, onset sets, roles, density, modal frames, ornament, walks, and search |
 | [Generalized structural system](./structural-system.md) | Contexts, diagrams, package contracts, typed transforms, realization, materialization, and provenance |
+| [Bundled package activation](./package-activation.md) | The seven fixtures, ten required surfaces, application owner, and executable 70-cell gate |
 
 ## Conventions
 

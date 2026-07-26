@@ -8,6 +8,13 @@ const BOOK_INDEX: &str = include_str!("../../../book/src/index.md");
 const ARCHITECTURE: &str = include_str!("../../../book/src/explanation/architecture.md");
 const WHY_PANPROTO: &str = include_str!("../../../book/src/explanation/why-panproto.md");
 const STRUCTURAL_REFERENCE: &str = include_str!("../../../book/src/reference/structural-system.md");
+const ACTIVATION_REFERENCE: &str =
+    include_str!("../../../book/src/reference/package-activation.md");
+const ACTIVATION_GUIDE: &str =
+    include_str!("../../../book/src/how-to/verify-package-activation.md");
+const ACTIVATION_EXPLANATION: &str =
+    include_str!("../../../book/src/explanation/activation-contract.md");
+const TUTORIAL_INDEX: &str = include_str!("../../../book/src/tutorials/index.md");
 const CRATE_MAP: &str = include_str!("../../../book/src/reference/crate-map.md");
 const INSTALL_GUIDE: &str = include_str!("../../../book/src/how-to/install.md");
 const UPGRADE_GUIDE: &str = include_str!("../../../book/src/how-to/upgrade-prerelease.md");
@@ -177,6 +184,80 @@ fn architecture_inventory_matches_the_workspace_and_acceptance_matrix() {
         normalized_architecture.contains(&claim),
         "architecture package coverage must derive from the executable matrix"
     );
+}
+
+#[test]
+fn activation_docs_match_the_executable_matrix() {
+    let matrix: serde_json::Value =
+        serde_json::from_str(CROSS_THEORY_MATRIX).expect("cross-theory matrix remains valid JSON");
+    let surfaces = matrix["surfaces"]
+        .as_array()
+        .expect("matrix surfaces remain an array");
+    let fixtures = matrix["fixtures"]
+        .as_array()
+        .expect("matrix fixtures remain an array");
+
+    let supported = fixtures
+        .iter()
+        .flat_map(|fixture| {
+            fixture["cells"]
+                .as_array()
+                .expect("fixture cells remain an array")
+        })
+        .filter(|cell| cell["status"].as_str() == Some("supported"))
+        .count();
+    let total = surfaces.len() * fixtures.len();
+
+    for surface in surfaces {
+        let name = surface
+            .as_str()
+            .expect("matrix surface names remain strings");
+        assert!(
+            ACTIVATION_REFERENCE.contains(&format!("| `{name}` |")),
+            "activation reference omits surface `{name}`"
+        );
+    }
+    for fixture in fixtures {
+        let id = fixture["id"]
+            .as_str()
+            .expect("matrix fixture identifiers remain strings");
+        assert!(
+            ACTIVATION_REFERENCE.contains(&format!("| `{id}` |")),
+            "activation reference omits fixture `{id}`"
+        );
+    }
+
+    let claim = format!(
+        "{supported} supported cells and {} unsupported cells out of {total}",
+        total - supported
+    );
+    for (name, document) in [
+        ("reference", ACTIVATION_REFERENCE),
+        ("how-to", ACTIVATION_GUIDE),
+        ("explanation", ACTIVATION_EXPLANATION),
+    ] {
+        let normalized = document.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            normalized.contains(&claim),
+            "activation {name} must derive its coverage claim from the matrix"
+        );
+    }
+
+    for tutorial_contract in [
+        "javanese_pathet_tutorial",
+        "javanese_transition_tutorial",
+        "serial_dsl_tutorial",
+        "spectral_dsl_tutorial",
+        "directional_modal_dsl_tutorial",
+        "cyclic_interlocking_dsl_tutorial",
+        "satb_counterpoint_tutorial",
+        "pitch_gesture_tutorial",
+    ] {
+        assert!(
+            TUTORIAL_INDEX.contains(&format!("`{tutorial_contract}`")),
+            "tutorial index omits executable contract `{tutorial_contract}`"
+        );
+    }
 }
 
 #[test]

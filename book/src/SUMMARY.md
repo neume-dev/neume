@@ -91,6 +91,7 @@
 - [Parse and evaluate a `.neu` file](how-to/parse-and-evaluate.md)
 - [Write idiomatic `.neu` source](how-to/write-idiomatic-source.md)
 - [Build and realize structure with a package](how-to/use-structural-packages.md)
+- [Verify a structural package from source to inspection](how-to/verify-package-activation.md)
 - [Author an external musical package](how-to/author-external-package.md)
 - [Play through the built-in synth](how-to/play-with-builtin-synth.md)
 - [Route events to external MIDI](how-to/route-midi-out.md)
@@ -140,6 +141,7 @@
 - [Generative music surfaces](reference/generative-surfaces.md)
 - [Continuous pitch gestures](reference/pitch-gestures.md)
 - [Generalized structural system](reference/structural-system.md)
+- [Bundled package activation](reference/package-activation.md)
 
 # Explanation
 
@@ -155,6 +157,7 @@
 - [Why Panproto?](explanation/why-panproto.md)
 - [Arrangement vs session](explanation/arrangement-vs-session.md)
 - [Ergonomic syntax and explicit core](explanation/ergonomic-surface.md)
+- [Why activation is a ten-stage claim](explanation/activation-contract.md)
 - [Scheduling and real-time safety](explanation/scheduling-and-rt-safety.md)
 - [Foreign-language bridges as lenses](explanation/foreign-bridges.md)
 - [Playback highlighting](explanation/playback-highlighting.md)

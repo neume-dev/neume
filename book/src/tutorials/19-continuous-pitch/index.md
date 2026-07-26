@@ -31,7 +31,7 @@ synth realization evidence beside the emitted bend events.
 
 The underlying carrier uses normalized time and semitone displacement:
 
-```rust
+```rust,ignore
 {{#include ../../../../crates/neume-book-tests/tests/pitch_gesture_tutorial.rs:pitch_gesture_carrier}}
 ```
 
@@ -75,6 +75,10 @@ Run the focused executable documentation:
 ```sh
 cargo test -p neume-book-tests --test pitch_gesture_tutorial
 ```
+
+This is a focused carrier-and-target contract rather than a new bundled
+structural-package row. It verifies the public DSL gesture surface and the
+three output adapters without relabeling target choice as a musical theory.
 
 The tests also reject zero or oversized bend ranges, a nonconsecutive MPE
 zone, and a three-semitone request sent to a two-semitone target under

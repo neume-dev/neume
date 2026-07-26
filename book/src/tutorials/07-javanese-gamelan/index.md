@@ -79,6 +79,27 @@ cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tem
 Listen on speakers or headphones at a conservative level. The electronic gong
 mapping and bright FM presets can produce sharp transients.
 
+## Verify the activated public paths
+
+The first study uses the public scoped-pathet API. The third composes the
+public cyclic plan and structural-transition APIs with the ordinary DSL
+scheduler. Run their focused contracts:
+
+```text
+cargo test -p neume-book-tests --test javanese_pathet_tutorial
+cargo test -p neume-book-tests --test javanese_transition_tutorial
+```
+
+These tests compile the Rust shown in the chapters, parse and schedule the
+complete `.neu` files, and compare their selected tuning, corpus, route,
+transition, hierarchy, role, leadership, and provenance identities. They
+write no persistent listening artifacts.
+
+The general cyclic package also crosses all ten stages of the executable
+application matrix. The Javanese tests remain separate because a bounded
+pathet corpus and one researched transition profile are not new universal
+pipeline architectures.
+
 ## What “composition” means here
 
 The pieces use original motives and electronic timbres while preserving

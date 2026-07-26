@@ -24,6 +24,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 95 min | [Compose *Bronze Flower*, a cyclic interlocking ensemble](./16-cyclic-interlocking/index.md) | Pointed cycle hierarchy, a density arc, complementary roles, global realization, and metallic paired synthesis |
 | 95 min | [Compose *Afterglow*, a globally voiced jazz-keyboard study](./17-tonal-jazz-keyboard/index.md) | A typed harmonic form, global drop-2 keyboard search, chord-relative walking bass, swung ensemble target, and critical listening |
 | 95 min | [Compose *Evening Canticle* with checked SATB voice leading](./18-satb-counterpoint/index.md) | An original four-part study with authored lines, open alto decisions, named hard rules, global realization, provenance, and a synthetic-choir target |
+| 45 min | [Build one continuous glide and realize it three ways](./19-continuous-pitch/index.md) | One target-independent gesture realized through the built-in synth, ordinary MIDI, and MPE |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six
@@ -67,6 +68,29 @@ notes open, and let the generic realization engine choose one complete path
 through the existing chorale rule set. The tutorial keeps chorale voice
 leading, Fux species, MIDI materialization, and synthetic-choir rendering
 explicitly separate.
+
+## Executable activation paths
+
+The long structural tutorials exercise public application surfaces rather
+than package-private demonstrations:
+
+| Tutorial | Public path | Focused executable contract |
+| --- | --- | --- |
+| Maqam Rast | registered modal frame, tuning, ornament, parse, schedule | `neume-dsl` activation examples |
+| Javanese gongan | scoped modal evidence, cyclic structure, coordinated transition, schedule | `javanese_pathet_tutorial`, `javanese_transition_tutorial` |
+| ordered serial | package import, typed transform, realization, schedule, inspection | `serial_dsl_tutorial` |
+| ratio spectral | exact carrier, retuning transform, capability target, inspection | `spectral_dsl_tutorial` |
+| directional Yaman | framework, route, target transform, realization, inspection | `directional_modal_dsl_tutorial` |
+| cyclic interlocking | pointed cycle, hierarchy, roles, global realization, inspection | `cyclic_interlocking_dsl_tutorial` |
+| SATB counterpoint | frames, anchors, global search, correspondence, materialization | `satb_counterpoint_tutorial` |
+| continuous pitch | target-independent curve, synth, MIDI, MPE | `pitch_gesture_tutorial` |
+
+The six bundled structural package rows also participate in the complete
+70-cell application gate. See
+[Bundled package activation](../reference/package-activation.md) for the exact
+fixture inventory and
+[Why activation is a ten-stage claim](../explanation/activation-contract.md)
+for the boundary rationale.
 
 ## Setup
 

@@ -51,4 +51,16 @@ Build the CLI:
 cargo build -p neume-cli
 ```
 
+Verify every `.neu` study through the public parser, scheduler, canonical
+unparser, and reparser:
+
+```text
+cargo test -p neume-dsl --test activation_examples
+```
+
+The Maqam studies use the registered modal-frame, 24-EDO teaching coordinate,
+ornament, punctuation, and scheduling surfaces. They do not claim a separate
+structural package row in the cross-theory matrix. That distinction prevents
+the same application seam from being counted again under a tradition label.
+
 Then [compose inside the lower jins](01-frame-and-tuning.md).
