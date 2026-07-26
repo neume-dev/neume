@@ -17,6 +17,10 @@ neume-core      = { path = "../neume-core" }
 neume-dsp       = { path = "../neume-dsp" }
 neume-effect    = { path = "../neume-effect" }
 neume-grammar   = { path = "../neume-grammar" }
+neume-cat       = { path = "../neume-cat" }
+neume-structure = { path = "../neume-structure" }
+neume-tonal     = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
 neume-dsl       = { path = "../neume-dsl" }
 neume-synth     = { path = "../neume-synth" }
 tree-sitter     = { workspace = true }

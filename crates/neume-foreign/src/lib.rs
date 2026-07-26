@@ -69,7 +69,10 @@ pub mod target_schemas;
 pub mod views;
 
 pub use bridges::{
-    ImportedScore, ImportedVoice, abc_to_pattern, csound_to_instruments, lilypond_to_pattern,
+    ImportedScore, ImportedVoice, MusicXmlImplementationLoss, MusicXmlNotationLimit,
+    MusicXmlRoundTripAudit, NotationHarmony, NotationVoice, StructuralMusicXmlComplement,
+    StructuralMusicXmlDocument, StructuralMusicXmlError, StructuralMusicXmlOptic,
+    StructuralMusicXmlProjection, abc_to_pattern, csound_to_instruments, lilypond_to_pattern,
     musicxml_to_pattern, pattern_to_lilypond, smf_to_patterns, supercollider_to_synthdefs,
     tidal_mini_to_pattern, tidal_to_patterns,
 };
