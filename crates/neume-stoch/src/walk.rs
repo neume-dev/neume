@@ -968,7 +968,6 @@ mod tests {
         let successor = StochKernel::new(
             carrier
                 .iter()
-                .cloned()
                 .map(|state| (state.clone(), Mass::point(OrderedPitch((state.0 + 2) % 12))))
                 .collect(),
             Mass::point(OrderedPitch(2)),
