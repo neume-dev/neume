@@ -165,7 +165,7 @@ mod tests {
             .events()
             .iter()
             .filter(|e| e.start_tick() < 4 * BAR)
-            .map(|e| e.velocity())
+            .map(neume_core::MidiEvent::velocity)
             .collect();
         for w in in_window.windows(2) {
             assert!(w[0] <= w[1], "fade_in not monotonic: {} > {}", w[0], w[1]);
@@ -196,7 +196,7 @@ mod tests {
             .events()
             .iter()
             .filter(|e| e.start_tick() < 4 * BAR)
-            .map(|e| e.velocity())
+            .map(neume_core::MidiEvent::velocity)
             .collect();
         for w in in_window.windows(2) {
             assert!(w[0] >= w[1], "fade_out not monotonic decreasing");
@@ -218,7 +218,7 @@ mod tests {
             q.events()
                 .iter()
                 .find(|e| e.start_tick().div_euclid(BAR) == b)
-                .map(|e| e.velocity())
+                .map(neume_core::MidiEvent::velocity)
                 .unwrap()
         };
         let peak = by_bar(2);

@@ -16,7 +16,7 @@
 use neume_core::ticks::Ticks;
 use neume_core::{CycleForm, MidiEvent, Pattern};
 use neume_stoch::{SeedLabel, SeedPath};
-use neume_transform::{TransformError, TransformName};
+use neume_transform::TransformName;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use thiserror::Error;
@@ -285,7 +285,12 @@ impl PatternTransformRegistry {
         transform: Arc<dyn PatternTransform>,
     ) -> Result<Option<Arc<dyn PatternTransform>>, PatternTransformError> {
         let text = transform.name().to_owned();
-        let name = TransformName::new(text.clone()).map_err(|error| invalid_name(text, error))?;
+        let name = TransformName::new(text.clone()).map_err(|error| {
+            PatternTransformError::InvalidName {
+                name: text,
+                message: error.to_string(),
+            }
+        })?;
         Ok(self.entries.insert(name, transform))
     }
 
@@ -341,13 +346,6 @@ impl PatternTransformRegistry {
     /// Iterate validated transform names in stable alphabetical order.
     pub fn registered_names(&self) -> impl ExactSizeIterator<Item = &TransformName> {
         self.entries.keys()
-    }
-}
-
-fn invalid_name(name: String, error: TransformError) -> PatternTransformError {
-    PatternTransformError::InvalidName {
-        name,
-        message: error.to_string(),
     }
 }
 
@@ -475,8 +473,7 @@ pub fn expect_symbol<'a>(
     transform: &str,
 ) -> Result<&'a str, PatternTransformError> {
     match args.get(pos) {
-        Some(PatternTransformArg::Symbol(s)) => Ok(s.as_str()),
-        Some(PatternTransformArg::Str(s)) => Ok(s.as_str()),
+        Some(PatternTransformArg::Symbol(s) | PatternTransformArg::Str(s)) => Ok(s.as_str()),
         other => Err(PatternTransformError::BadArg {
             transform: transform.to_owned(),
             position: pos,
@@ -489,7 +486,7 @@ pub fn expect_symbol<'a>(
 /// if the position is absent or non-symbolic. Useful for transforms with
 /// defaultable enum-style arguments.
 #[must_use]
-pub fn opt_symbol<'a>(args: &'a [PatternTransformArg], pos: usize) -> Option<&'a str> {
+pub fn opt_symbol(args: &[PatternTransformArg], pos: usize) -> Option<&str> {
     match args.get(pos)? {
         PatternTransformArg::Symbol(s) | PatternTransformArg::Str(s) => Some(s.as_str()),
         _ => None,
@@ -518,7 +515,7 @@ pub fn expect_list<'a>(
 
 /// Optional list at position `pos`, returning an empty slice if absent.
 #[must_use]
-pub fn opt_list<'a>(args: &'a [PatternTransformArg], pos: usize) -> &'a [PatternTransformArg] {
+pub fn opt_list(args: &[PatternTransformArg], pos: usize) -> &[PatternTransformArg] {
     match args.get(pos) {
         Some(PatternTransformArg::List(items)) => items.as_slice(),
         _ => &[],

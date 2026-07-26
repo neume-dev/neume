@@ -31,7 +31,7 @@ fn bars_to_ticks(bars: i32, bar_ticks: Ticks) -> Ticks {
 /// `transpose(semitones: i32)` -- shift every pitch by `semitones`.
 pub struct Transpose;
 impl crate::registry::PatternTransform for Transpose {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "transpose"
     }
     fn apply(
@@ -48,7 +48,7 @@ impl crate::registry::PatternTransform for Transpose {
 /// `octave(octaves: i32)` -- shift every pitch by `octaves * 12`.
 pub struct Octave;
 impl crate::registry::PatternTransform for Octave {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "octave"
     }
     fn apply(
@@ -66,7 +66,7 @@ impl crate::registry::PatternTransform for Octave {
 /// forward; the span grows by the offset so concatenations stay synced.
 pub struct Delay;
 impl crate::registry::PatternTransform for Delay {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "delay"
     }
     fn apply(
@@ -118,7 +118,7 @@ impl crate::registry::PatternTransform for Delay {
 /// `repeat(n: u32)` -- repeat the pattern `n` times spaced by the input span.
 pub struct Repeat;
 impl crate::registry::PatternTransform for Repeat {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "repeat"
     }
     fn apply(
@@ -136,7 +136,7 @@ impl crate::registry::PatternTransform for Repeat {
 /// `channel(n: u32)` -- route every event to MIDI channel `n & 0xF`.
 pub struct Channel;
 impl crate::registry::PatternTransform for Channel {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "channel"
     }
     fn apply(
@@ -157,7 +157,7 @@ impl crate::registry::PatternTransform for Channel {
 /// `humanize(timing: u32, velocity: u32, [seed: u64])`.
 pub struct Humanize;
 impl crate::registry::PatternTransform for Humanize {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "humanize"
     }
     fn apply(
@@ -187,7 +187,7 @@ impl crate::registry::PatternTransform for Humanize {
 /// `swing(ticks: i32, [grid: i32 = ppq])`.
 pub struct Swing;
 impl crate::registry::PatternTransform for Swing {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "swing"
     }
     fn apply(
@@ -216,7 +216,7 @@ impl crate::registry::PatternTransform for Swing {
 /// `fade_in(start_bar: i32, end_bar: i32, min_velocity: u32)`.
 pub struct FadeIn;
 impl crate::registry::PatternTransform for FadeIn {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "fade_in"
     }
     fn apply(
@@ -238,7 +238,7 @@ impl crate::registry::PatternTransform for FadeIn {
 /// `fade_out(start_bar: i32, end_bar: i32, min_velocity: u32)`.
 pub struct FadeOut;
 impl crate::registry::PatternTransform for FadeOut {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "fade_out"
     }
     fn apply(
@@ -260,7 +260,7 @@ impl crate::registry::PatternTransform for FadeOut {
 /// `velocity_arc(start_bar, end_bar, peak_bar?, min_scale?)`.
 pub struct VelocityArc;
 impl crate::registry::PatternTransform for VelocityArc {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "velocity_arc"
     }
     fn apply(
@@ -297,7 +297,7 @@ impl crate::registry::PatternTransform for VelocityArc {
 /// `vinyl_drift(amount: f64, [seed: u64])`.
 pub struct VinylDrift;
 impl crate::registry::PatternTransform for VinylDrift {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "vinyl_drift"
     }
     fn apply(
@@ -326,7 +326,7 @@ impl crate::registry::PatternTransform for VinylDrift {
 /// `[start_bar, end_bar)` (in bars).
 pub struct Strip;
 impl crate::registry::PatternTransform for Strip {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "strip"
     }
     fn apply(
@@ -347,7 +347,7 @@ impl crate::registry::PatternTransform for Strip {
 /// `accent(offsets: [i32], [grid: i32 = ppq/4], [strength: f64 = 1.0])`.
 pub struct Accent;
 impl crate::registry::PatternTransform for Accent {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "accent"
     }
     fn apply(
@@ -378,7 +378,7 @@ impl crate::registry::PatternTransform for Accent {
 /// `ghost(positions: [i64], velocity: u32, [grid: i64 = ppq/4], [duration: i64?])`.
 pub struct Ghost;
 impl crate::registry::PatternTransform for Ghost {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "ghost"
     }
     fn apply(
@@ -409,7 +409,6 @@ impl crate::registry::PatternTransform for Ghost {
 
 fn parse_grace_direction(s: &str) -> GraceDirection {
     match s {
-        "above" => GraceDirection::Above,
         "below" => GraceDirection::Below,
         "either" => GraceDirection::Either,
         _ => GraceDirection::Above,
@@ -419,7 +418,7 @@ fn parse_grace_direction(s: &str) -> GraceDirection {
 /// `grace(probability, interval, [pre_ticks], [velocity_drop], [direction], [seed])`.
 pub struct Grace;
 impl crate::registry::PatternTransform for Grace {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "grace"
     }
     fn apply(
@@ -452,7 +451,7 @@ impl crate::registry::PatternTransform for Grace {
 /// `approach(target_pos, [offset = ppq/4], [velocity = 60], [duration = ppq/4], [every = 1], [direction = -1])`.
 pub struct Approach;
 impl crate::registry::PatternTransform for Approach {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "approach"
     }
     fn apply(
@@ -478,7 +477,6 @@ impl crate::registry::PatternTransform for Approach {
 
 fn parse_phrase_contour(s: &str) -> PhraseContour {
     match s {
-        "breathe" => PhraseContour::Breathe,
         "swell" => PhraseContour::Swell,
         "accent_one" | "accent-one" => PhraseContour::AccentOne,
         _ => PhraseContour::Breathe,
@@ -488,7 +486,7 @@ fn parse_phrase_contour(s: &str) -> PhraseContour {
 /// `phrase(contour: Symbol, [phrase_bars: u32 = 1], [strength: f64 = 0.5])`.
 pub struct Phrase;
 impl crate::registry::PatternTransform for Phrase {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "phrase"
     }
     fn apply(
@@ -510,7 +508,6 @@ impl crate::registry::PatternTransform for Phrase {
 fn parse_transform_target(s: &str) -> PatternTransformTarget {
     match s {
         "onset" => PatternTransformTarget::Onset,
-        "velocity" => PatternTransformTarget::Velocity,
         "pitch" => PatternTransformTarget::Pitch,
         _ => PatternTransformTarget::Velocity,
     }
@@ -519,7 +516,7 @@ fn parse_transform_target(s: &str) -> PatternTransformTarget {
 /// `noise(target: Symbol, [amplitude: f64 = 1.0], [seed])`.
 pub struct Noise;
 impl crate::registry::PatternTransform for Noise {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "noise"
     }
     fn apply(
@@ -542,7 +539,7 @@ impl crate::registry::PatternTransform for Noise {
 /// `push_pull(offsets: [(beat_idx, offset)], [grid_ticks])`.
 pub struct PushPull;
 impl crate::registry::PatternTransform for PushPull {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "push_pull"
     }
     fn apply(
@@ -588,7 +585,7 @@ impl crate::registry::PatternTransform for PushPull {
 /// per-event pitch substitution.
 pub struct Color;
 impl crate::registry::PatternTransform for Color {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "color"
     }
     fn apply(
@@ -601,7 +598,7 @@ impl crate::registry::PatternTransform for Color {
         let mut notes: Vec<u8> = Vec::with_capacity(notes_list.len());
         for v in notes_list {
             let n = match v {
-                PatternTransformArg::Int(i) => i32::try_from(*i).ok(),
+                PatternTransformArg::Int(i) => Some(*i),
                 _ => None,
             }
             .ok_or_else(|| PatternTransformError::BadArg {
@@ -625,7 +622,7 @@ impl crate::registry::PatternTransform for Color {
 /// downstream with regular `Pattern → Pattern` transforms.
 pub struct Density;
 impl crate::registry::PatternTransform for Density {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "density"
     }
     fn apply(
@@ -638,7 +635,7 @@ impl crate::registry::PatternTransform for Density {
         let mut notes: Vec<u8> = Vec::with_capacity(notes_list.len());
         for v in notes_list {
             let n = match v {
-                PatternTransformArg::Int(i) => i32::try_from(*i).ok(),
+                PatternTransformArg::Int(i) => Some(*i),
                 _ => None,
             }
             .ok_or_else(|| PatternTransformError::BadArg {
@@ -670,7 +667,7 @@ impl crate::registry::PatternTransform for Density {
 /// bend sequence ignoring the input pattern's pitches.
 pub struct NoteWalk;
 impl crate::registry::PatternTransform for NoteWalk {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "note_walk"
     }
     fn apply(

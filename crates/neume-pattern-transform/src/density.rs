@@ -118,7 +118,11 @@ mod tests {
     #[test]
     fn notes_cycle_round_robin_at_full_density() {
         let p = density(&[60, 62, 64], 6, 1.0, 100, Some(0));
-        let pitches: Vec<u8> = p.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = p
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![60, 62, 64, 60, 62, 64]);
     }
 

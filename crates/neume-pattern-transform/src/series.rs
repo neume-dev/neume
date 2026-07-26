@@ -152,8 +152,7 @@ impl PatternTransform for Row {
                     .ok_or_else(|| PatternTransformError::Inapplicable {
                         transform: self.name().to_owned(),
                         message: format!(
-                            "register floor {register_floor} places degree {} outside MIDI range",
-                            degree
+                            "register floor {register_floor} places degree {degree} outside MIDI range"
                         ),
                     })?;
                 MidiEvent::new(

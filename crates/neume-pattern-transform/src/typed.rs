@@ -55,10 +55,10 @@ impl PatternTransformValue {
 /// requires a `mapper` symbol so a pointwise operation is never inferred from
 /// the event carrier.
 pub fn typed_generic_pattern_registry(
-    sort: TransformSort,
-    context: PatternTransformContext,
+    sort: &TransformSort,
+    context: &PatternTransformContext,
 ) -> Result<TransformRegistry<PatternTransformValue>, TransformEvaluationError> {
-    typed_generic_pattern_registry_from(&sort, &context, &Arc::new(default_registry()))
+    typed_generic_pattern_registry_from(sort, context, &Arc::new(default_registry()))
 }
 
 fn typed_generic_pattern_registry_from(
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn existing_transpose_repeat_and_delay_implement_generic_families() {
-        let registry = typed_generic_pattern_registry(sort(), context()).unwrap();
+        let registry = typed_generic_pattern_registry(&sort(), &context()).unwrap();
 
         let transpose = registry
             .evaluate(
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn generic_map_requires_an_explicit_pointwise_mapper() {
-        let registry = typed_generic_pattern_registry(sort(), context()).unwrap();
+        let registry = typed_generic_pattern_registry(&sort(), &context()).unwrap();
         let mut valid = args(vec![ExtensionValue::Count(5)]);
         valid
             .insert(key("mapper"), ExtensionValue::Symbol(key("midi-channel")))

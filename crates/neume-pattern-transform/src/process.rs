@@ -562,7 +562,7 @@ mod tests {
     struct TickDelay;
 
     impl PatternTransform for TickDelay {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "tick_delay"
         }
 
@@ -737,7 +737,7 @@ mod tests {
     fn transform_process_keeps_fixed_cycle_span_when_inner_transform_reports_growth() {
         struct GrowingSpan;
         impl PatternTransform for GrowingSpan {
-            fn name(&self) -> &str {
+            fn name(&self) -> &'static str {
                 "growing_span"
             }
 

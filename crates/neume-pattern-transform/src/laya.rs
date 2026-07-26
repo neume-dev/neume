@@ -227,6 +227,6 @@ mod tests {
             density_level(&source(), &cycle(), 2, 1, LevelMode::FixedElaboration),
             source()
         );
-        assert_eq!(irama_directive(2).unwrap().factor, 2.0);
+        assert!((irama_directive(2).unwrap().factor - 2.0).abs() <= f64::EPSILON);
     }
 }

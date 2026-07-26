@@ -372,7 +372,7 @@ mod tests {
     }
 
     impl ModalFrameView for TestFrame {
-        fn frame_name(&self) -> &str {
+        fn frame_name(&self) -> &'static str {
             "directed"
         }
 

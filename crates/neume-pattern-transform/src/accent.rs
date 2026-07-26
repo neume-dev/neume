@@ -79,7 +79,11 @@ mod tests {
             "p",
         );
         let q = apply_accent_pattern(&p, &[20, -10], SIXTEENTH, 1.0, BAR);
-        let vs: Vec<u8> = q.events().iter().map(|e| e.velocity()).collect();
+        let vs: Vec<u8> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::velocity)
+            .collect();
         assert!(vs[0] > vs[1]);
         assert!(vs[2] > vs[3]);
     }

@@ -84,7 +84,11 @@ mod tests {
             "p",
         );
         let q = strip(&p, 1, 2, half);
-        let starts: Vec<i64> = q.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(starts, vec![0, BAR]);
     }
 }

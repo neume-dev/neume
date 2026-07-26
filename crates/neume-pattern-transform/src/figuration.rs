@@ -440,7 +440,7 @@ mod tests {
     }
 
     impl HarmonicContext for TestHarmony {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             self.name
         }
 

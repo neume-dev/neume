@@ -91,7 +91,11 @@ mod tests {
             "p",
         );
         let q = apply_phrase_contour(&p, 4, PhraseContour::Breathe, 0.5, BAR);
-        let v: Vec<u8> = q.events().iter().map(|e| e.velocity()).collect();
+        let v: Vec<u8> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::velocity)
+            .collect();
         assert!(v[1] > v[0], "mid {} should exceed edge {}", v[1], v[0]);
         assert!(v[1] > v[2], "mid {} should exceed edge {}", v[1], v[2]);
     }

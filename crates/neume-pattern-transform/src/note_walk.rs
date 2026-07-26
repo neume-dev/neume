@@ -65,7 +65,7 @@ pub fn note_walk(
     };
 
     let mut by_time: Vec<MidiEvent> = pattern.events().to_vec();
-    by_time.sort_by_key(|e| e.start_tick());
+    by_time.sort_by_key(neume_core::MidiEvent::start_tick);
 
     let mut walked: Vec<MidiEvent> = Vec::with_capacity(by_time.len());
     let mut current_pitch: Option<i32> = None;

@@ -44,7 +44,11 @@ mod tests {
     fn even_positions_unaffected() {
         let p = Pattern::from_events([ev(0), ev(SIXTEENTH * 2), ev(SIXTEENTH * 4)], "p");
         let q = swing(&p, 15, SIXTEENTH, BAR);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(starts, vec![0, SIXTEENTH * 2, SIXTEENTH * 4]);
     }
 
@@ -55,7 +59,11 @@ mod tests {
             "p",
         );
         let q = swing(&p, 15, SIXTEENTH, BAR);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(
             starts,
             vec![0, SIXTEENTH + 15, SIXTEENTH * 2, SIXTEENTH * 3 + 15]
@@ -98,7 +106,11 @@ mod tests {
         let bar = SIXTEENTH * 3;
         let p = Pattern::from_events((0..6).map(|i| ev(i * SIXTEENTH)), "p");
         let q = swing(&p, 15, SIXTEENTH, bar);
-        let starts: Vec<_> = q.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<_> = q
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(
             starts,
             vec![

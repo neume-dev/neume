@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn reflect_into_range_is_idempotent_inside_interval() {
         for x in [0.0, 0.25, 0.5, 0.99, 1.0] {
-            assert_eq!(reflect_into_range(x, 0.0, 1.0), x);
+            assert!((reflect_into_range(x, 0.0, 1.0) - x).abs() <= f64::EPSILON);
         }
     }
 
