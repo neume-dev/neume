@@ -216,25 +216,22 @@ fn write_part<W: std::io::Write>(
     part_id: &str,
     pattern: &Pattern<MidiEvent>,
     bar_count: usize,
-    bar_ticks: Ticks,
-    divisions: u32,
-    ppq: u32,
-    meter: Meter,
+    opts: &MusicXmlOptions<'_>,
 ) -> quick_xml::Result<()> {
     let mut part_start = BytesStart::new("part");
     part_start.push_attribute(("id", part_id));
     w.write_event(XmlEvent::Start(part_start))?;
 
-    let buckets = bucket_by_bar(pattern, bar_ticks, bar_count);
+    let buckets = bucket_by_bar(pattern, opts.bar_ticks, bar_count);
     for (b, bucket) in buckets.into_iter().enumerate() {
         let mut measure_start = BytesStart::new("measure");
         let measure_no = (b + 1).to_string();
         measure_start.push_attribute(("number", measure_no.as_str()));
         w.write_event(XmlEvent::Start(measure_start))?;
         if b == 0 {
-            write_attributes_block(w, divisions, meter)?;
+            write_attributes_block(w, opts.divisions, opts.meter)?;
         }
-        let mut cursor: Ticks = (b as i64) * bar_ticks;
+        let mut cursor: Ticks = (b as i64) * opts.bar_ticks;
         let mut i = 0;
         while i < bucket.len() {
             let group_start = bucket[i].start_tick();
@@ -243,18 +240,18 @@ fn write_part<W: std::io::Write>(
                 j += 1;
             }
             if group_start > cursor {
-                write_rest(w, group_start - cursor, divisions, ppq)?;
+                write_rest(w, group_start - cursor, opts.divisions, opts.ppq)?;
             }
             let group_duration = bucket[i].duration_ticks();
             for (k, ev) in bucket[i..j].iter().enumerate() {
-                write_note(w, ev, divisions, ppq, k > 0)?;
+                write_note(w, ev, opts.divisions, opts.ppq, k > 0)?;
             }
             cursor = group_start + group_duration;
             i = j;
         }
-        let bar_end = ((b + 1) as i64) * bar_ticks;
+        let bar_end = ((b + 1) as i64) * opts.bar_ticks;
         if cursor < bar_end {
-            write_rest(w, bar_end - cursor, divisions, ppq)?;
+            write_rest(w, bar_end - cursor, opts.divisions, opts.ppq)?;
         }
         w.write_event(XmlEvent::End(BytesEnd::new("measure")))?;
     }
@@ -312,16 +309,7 @@ pub fn write_musicxml_with_composer(
 
         let end = pattern_end(pattern, opts.bar_ticks);
         let bar_count = ceil_div(end, opts.bar_ticks).max(1) as usize;
-        write_part(
-            &mut w,
-            opts.part_id,
-            pattern,
-            bar_count,
-            opts.bar_ticks,
-            opts.divisions,
-            opts.ppq,
-            opts.meter,
-        )?;
+        write_part(&mut w, opts.part_id, pattern, bar_count, opts)?;
 
         w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;
     }
@@ -374,16 +362,7 @@ pub fn write_multi_voice_musicxml(
 
         for (i, (_name, pat)) in voices.iter().enumerate() {
             let id = format!("P{}", i + 1);
-            write_part(
-                &mut w,
-                &id,
-                pat,
-                bar_count,
-                opts.bar_ticks,
-                opts.divisions,
-                opts.ppq,
-                opts.meter,
-            )?;
+            write_part(&mut w, &id, pat, bar_count, opts)?;
         }
 
         w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;

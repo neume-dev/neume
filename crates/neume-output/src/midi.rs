@@ -320,6 +320,11 @@ pub fn write_midi(
 ///   are present) is emitted at tick 0.
 /// - `meta.meter` is emitted as a `MetaMessage::TimeSignature` at
 ///   tick 0 (defaulting to 4/4).
+// Keep the simple writer's scalar calling convention aligned with
+// `write_midi` and the bend-capable variant.  `MidiMetadata` already
+// collects the extensible file-level concerns; wrapping these stable
+// transport arguments in a second options layer would only duplicate it.
+#[allow(clippy::too_many_arguments)]
 pub fn write_midi_with_metadata(
     pattern: &Pattern<MidiEvent>,
     path: impl AsRef<Path>,
@@ -499,10 +504,10 @@ pub fn write_multi_voice_midi(
         .map_or(bpm, |c| c.bpm);
     let header_tempo = bpm_to_tempo_us(header_bpm)?;
 
-    let conductor_name = if !meta.title.is_empty() {
-        meta.title.to_owned()
-    } else {
+    let conductor_name = if meta.title.is_empty() {
         "neume".to_owned()
+    } else {
+        meta.title.to_owned()
     };
     let copyright = meta.copyright_text();
 
@@ -729,7 +734,7 @@ mod tests {
         let smf = Smf::parse(&bytes).unwrap();
         let mut abs: u32 = 0;
         let mut copyright: Option<(u32, String)> = None;
-        for e in smf.tracks[0].iter() {
+        for e in &smf.tracks[0] {
             abs += u32::from(e.delta);
             if let TrackEventKind::Meta(MetaMessage::Copyright(b)) = e.kind {
                 copyright = Some((abs, String::from_utf8_lossy(b).into_owned()));
@@ -856,7 +861,7 @@ mod tests {
         let smf = Smf::parse(&bytes).unwrap();
         let mut abs: u32 = 0;
         let mut out = Vec::new();
-        for e in smf.tracks[0].iter() {
+        for e in &smf.tracks[0] {
             abs += u32::from(e.delta);
             if let TrackEventKind::Meta(MetaMessage::Tempo(us)) = e.kind {
                 out.push((abs, us.as_int()));
