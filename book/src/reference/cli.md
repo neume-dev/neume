@@ -144,6 +144,8 @@ prints a structure-aware view. `VIEW` is one of:
 | `selected-path` | `RealizationSearchResult` | Which globally optimized candidate path was selected? |
 | `cost` | `RealizationSearchResult` | Which exact local and global costs determined the result? |
 | `provenance` | `RealizationResult` | Which package, transform, correspondence, and decisions produced the concrete entities? |
+| `audition` | `RealizationInspection` | Which candidates can I audition, why were others rejected, what is frozen, which anchors are manual, and which provenance and plan belong to the selection? |
+| `source-provenance` | scheduled `.neu` source | Which retained structural result and entity evidence did this source materialize? |
 
 Examples:
 
@@ -153,6 +155,8 @@ neume inspect analysis analysis.json --detail expanded
 neume inspect selected-path search.json --detail expanded
 neume inspect cost search.json
 neume inspect provenance result.json --entity entity1:...
+neume inspect audition realization-inspection.json --detail expanded
+neume inspect source-provenance composition.neu --binding realized
 ```
 
 The `--entity` provenance query explains a concrete entity through the
@@ -162,6 +166,16 @@ request/step identities, and structural provenance. Unknown entity identities
 fail explicitly. Expanded mode shows complete payloads, relations,
 requirements, exact diagnostics, and evidence fields; concise mode keeps stable
 identities and principal decisions.
+
+`audition` is the uniform realization view for tonal, SATB, serial, spectral,
+modal, cyclic, and external packages. It reads the same tradition-neutral
+carrier in every case. Concise output includes deterministic candidate ranks,
+exact local costs, hard rejection rules, the monotone frozen prefix, manual
+anchors, selected package provenance, and immutable materialization plan
+identities. Expanded output adds named cost and evidence payloads. A selected
+rank is finalized through the retained request and search evidence before its
+registered package materializer receives it, so audition does not bypass
+structural validation.
 
 ### `neume play FILE [OPTIONS]`
 

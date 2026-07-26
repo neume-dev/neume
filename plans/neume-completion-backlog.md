@@ -680,7 +680,7 @@ Completion:
 - Focused runtime tests cover monotonic underruns, fatal stream errors,
   bounded CPU publication, and both TUI presentations.
 
-### [ ] UX-103: Complete cross-package audition and inspection
+### [x] UX-103: Complete cross-package audition and inspection
 
 Priority: P1.
 Depends on: ACT-002 through ACT-007.
@@ -694,6 +694,21 @@ Acceptance:
 
 - Tonal, SATB, serial, spectral, modal, and cyclic artifacts use the same
   composer-facing commands.
+
+Completion:
+
+- Exact search retains every hard-feasible candidate in deterministic local
+  audition order without replacing the globally optimal selected path.
+- `RealizationInspection` joins requests, ranked candidates, hard rejections,
+  provenance-bearing manual anchors, the monotone frozen prefix, finalized
+  selections, and immutable materialization plan identities.
+- Any retained rank can be finalized into a complete provenance-bearing result
+  and sent through the same registered materializer as the selected result.
+- `neume inspect audition` and the TUI realization pane consume the same
+  tradition-neutral carrier. The TUI resolves emitted audition identities
+  without interrupting transport.
+- Acceptance coverage exercises the identical CLI and TUI path for tonal,
+  SATB, serial, spectral, modal, and cyclic package identities.
 
 ### [x] UX-104: Publish editor support
 
