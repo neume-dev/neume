@@ -19,8 +19,8 @@ use crate::voice::Voice;
 /// performer, instrument hint, copyright) used by foreign-DSL bridges
 /// that emit section-scoped headers: Lilypond `\header { }` in a
 /// `\score { }`, ABC `T:`/`C:`/`O:` per tune, MusicXML `<work>` /
-/// `<identification>`. Defaults to the empty record so existing
-/// serialised fixtures deserialise unchanged.
+/// `<identification>`. It is explicit in the serialized representation so
+/// there is one canonical schema.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(bound(serialize = "E: Event", deserialize = "E: Event"))]
 pub struct Section<E: Event> {
@@ -33,7 +33,6 @@ pub struct Section<E: Event> {
     /// Voices playing within the section.
     pub voices: Vec<Voice<E>>,
     /// Free-form section-scoped header / engraving metadata.
-    #[serde(default, skip_serializing_if = "SectionMetadata::is_empty")]
     pub metadata: SectionMetadata,
 }
 
@@ -109,13 +108,22 @@ mod tests {
     }
 
     #[test]
-    fn legacy_json_without_metadata_deserialises_via_default() {
-        // Older snapshots predate the metadata field; serde-default
-        // ensures they still parse.
+    fn serialized_section_requires_metadata() {
         let j = r#"{
             "name":"A","start_tick":0,"duration_ticks":1920,"voices":[]
         }"#;
-        let s: Section<MidiEvent> = serde_json::from_str(j).unwrap();
-        assert!(s.metadata.is_empty());
+        let error = serde_json::from_str::<Section<MidiEvent>>(j).unwrap_err();
+        assert!(error.to_string().contains("missing field `metadata`"));
+    }
+
+    #[test]
+    fn empty_metadata_round_trips_explicitly() {
+        let section: Section<MidiEvent> = Section::new("A", 0, 1920, Vec::new());
+        let value = serde_json::to_value(&section).unwrap();
+        assert!(value.get("metadata").is_some());
+        assert_eq!(
+            serde_json::from_value::<Section<MidiEvent>>(value).unwrap(),
+            section
+        );
     }
 }

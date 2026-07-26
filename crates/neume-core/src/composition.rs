@@ -21,8 +21,8 @@ use crate::timeline::TimelineMeter;
 /// span a tempo change or a meter change can fall inside a section.
 ///
 /// `metadata` carries piece-level header data (title, composer, ...).
-/// Defaults to the empty record so existing serialised fixtures
-/// deserialise unchanged.
+/// Both structural fields are explicit in the serialized representation so
+/// there is one canonical schema.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(bound(serialize = "E: Event", deserialize = "E: Event"))]
 pub struct Composition<E: Event> {
@@ -37,10 +37,8 @@ pub struct Composition<E: Event> {
     /// Piecewise overrides of `(meter, bpm)` over absolute tick ranges.
     /// Empty timeline means "the ambient `bpm` and `meter` apply
     /// everywhere".
-    #[serde(default, skip_serializing_if = "TimelineMeter::is_empty")]
     pub timeline: TimelineMeter,
     /// Piece-level header / engraving metadata.
-    #[serde(default, skip_serializing_if = "SectionMetadata::is_empty")]
     pub metadata: SectionMetadata,
 }
 
@@ -163,14 +161,26 @@ mod tests {
     }
 
     #[test]
-    fn legacy_json_without_new_fields_deserialises() {
+    fn serialized_composition_requires_structural_fields() {
         let j = r#"{
             "title":"X","bpm":120.0,
             "meter":{"beats_per_bar":4,"beat_unit":4},
             "sections":[]
         }"#;
-        let c: Composition<MidiEvent> = serde_json::from_str(j).unwrap();
-        assert!(c.timeline.is_empty());
-        assert!(c.metadata.is_empty());
+        let error = serde_json::from_str::<Composition<MidiEvent>>(j).unwrap_err();
+        assert!(error.to_string().contains("missing field `timeline`"));
+    }
+
+    #[test]
+    fn empty_structural_fields_round_trip_explicitly() {
+        let composition: Composition<MidiEvent> =
+            Composition::new("X", 120.0, Meter::standard(), Vec::new());
+        let value = serde_json::to_value(&composition).unwrap();
+        assert!(value.get("timeline").is_some());
+        assert!(value.get("metadata").is_some());
+        assert_eq!(
+            serde_json::from_value::<Composition<MidiEvent>>(value).unwrap(),
+            composition
+        );
     }
 }
