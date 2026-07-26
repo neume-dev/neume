@@ -18,15 +18,11 @@ pub const CURRENT_OBJECTIVE_VERSION: u32 = 1;
 
 const NUMERIC_TOLERANCE: f64 = 1.0e-10;
 
-const fn default_objective_version() -> u32 {
-    CURRENT_OBJECTIVE_VERSION
-}
-
 /// A named, versioned weighted sum of feature-space distances.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Objective {
     /// Data schema version.
-    #[serde(default = "default_objective_version")]
     pub version: u32,
     /// Human-readable objective name.
     pub name: String,
@@ -1040,6 +1036,17 @@ mod tests {
             value.validate(),
             Err(ObjectiveError::UnsupportedVersion { .. })
         ));
+    }
+
+    #[test]
+    fn objective_wire_requires_an_explicit_schema_version() {
+        let missing_version = r#"{"name":"strict","terms":[]}"#;
+        let error = serde_json::from_str::<Objective>(missing_version).unwrap_err();
+        assert!(error.to_string().contains("version"), "{error}");
+
+        let unknown_field = r#"{"version":1,"name":"strict","terms":[],"legacy_terms":[]}"#;
+        let error = serde_json::from_str::<Objective>(unknown_field).unwrap_err();
+        assert!(error.to_string().contains("legacy_terms"), "{error}");
     }
 
     #[test]

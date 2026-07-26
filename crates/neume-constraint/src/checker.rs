@@ -813,4 +813,24 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn rule_set_wire_requires_the_current_explicit_schema() {
+        let missing_version = r#"{"name":"strict","rules":[]}"#;
+        let error = serde_json::from_str::<RuleSet>(missing_version).unwrap_err();
+        assert!(error.to_string().contains("schema_version"), "{error}");
+
+        let unknown_field = r#"{"schema_version":1,"name":"strict","rules":[],"legacy_rules":[]}"#;
+        let error = serde_json::from_str::<RuleSet>(unknown_field).unwrap_err();
+        assert!(error.to_string().contains("legacy_rules"), "{error}");
+
+        let obsolete_version = r#"{"schema_version":0,"name":"strict","rules":[]}"#;
+        let error = serde_json::from_str::<RuleSet>(obsolete_version).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported rule-set schema version 0"),
+            "{error}"
+        );
+    }
 }

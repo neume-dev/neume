@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 
 /// Current serialized rule-set schema version.
 ///
-/// Callers that persist rule sets can carry this value in their containing
-/// document. The rule data itself stays compatible with the concise
-/// `RuleSet { name, rules }` shape used by registries.
+/// Serialized rule sets carry this value as a required field. The workspace
+/// is prerelease, so readers reject missing or non-current versions instead
+/// of guessing which historical shape the author intended.
 pub const RULE_SET_SCHEMA_VERSION: u16 = 1;
 
 /// Stable identifier for one scheduled voice.
@@ -131,15 +131,11 @@ pub struct RuleSet {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RuleSetWire {
-    #[serde(default = "current_rule_set_schema_version")]
     schema_version: u16,
     name: String,
     rules: Vec<Rule>,
-}
-
-const fn current_rule_set_schema_version() -> u16 {
-    RULE_SET_SCHEMA_VERSION
 }
 
 impl Serialize for RuleSet {
