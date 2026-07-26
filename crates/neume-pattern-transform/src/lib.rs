@@ -45,6 +45,7 @@ pub mod solve;
 pub mod strip;
 pub mod swing;
 pub mod timing;
+pub mod typed;
 
 pub mod instances;
 pub mod registry;
@@ -99,4 +100,5 @@ pub use crate::solve::Solve;
 pub use crate::strip::strip;
 pub use crate::swing::swing;
 pub use crate::timing::{apply_vinyl_drift, apply_vinyl_drift_periodic, push_pull_beats};
+pub use crate::typed::{PatternTransformValue, typed_generic_pattern_registry};
 pub use neume_ornament::OrnamentRegistry;

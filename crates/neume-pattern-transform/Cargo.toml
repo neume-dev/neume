@@ -19,6 +19,7 @@ neume-core = { path = "../neume-core" }
 neume-ornament = { path = "../neume-ornament" }
 neume-solve = { path = "../neume-solve" }
 neume-stoch = { path = "../neume-stoch" }
+neume-structure = { path = "../neume-structure" }
 neume-synth = { path = "../neume-synth" }
 neume-transform = { path = "../neume-transform" }
 serde      = { workspace = true }
