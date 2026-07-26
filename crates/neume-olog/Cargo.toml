@@ -15,6 +15,9 @@ workspace = true
 
 [dependencies]
 neume-panproto = { path = "../neume-panproto" }
+neume-realize   = { path = "../neume-realize" }
+neume-structure = { path = "../neume-structure" }
+neume-transform = { path = "../neume-transform" }
 panproto-gat    = { workspace = true }
 panproto-schema = { workspace = true }
 thiserror = { workspace = true }

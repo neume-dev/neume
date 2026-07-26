@@ -1236,7 +1236,10 @@ Progress:
 - Named schema paths cover context/model, analysis/provenance,
   transform/package, realization/correspondence, realization/provenance, and
   registry/package relationships.
-- Concrete score queries and their CLI/TUI surfaces remain.
+- Concrete score queries now execute over stable correspondence, analysis,
+  derivation, policy, and provenance identities, with tests for every question
+  in the architecture plan.
+- CLI/TUI surfaces remain.
 
 ## Epic UX — Composer-facing tools
 

@@ -30,9 +30,14 @@
 #![doc(html_root_url = "https://docs.rs/neume-olog/0.1.0")]
 
 mod architecture;
+mod instance;
 
 pub use architecture::{
     ArchitectureOlogError, ArchitectureQuery, architecture_olog, architecture_query_path,
+};
+pub use instance::{
+    CompetingAnalysisRegion, DoublingExplanation, InstanceQueryError, competing_analysis_regions,
+    explain_doubling, introducing_transform, operation_packages, realizing_entities,
 };
 
 use std::collections::{HashMap, HashSet, VecDeque};

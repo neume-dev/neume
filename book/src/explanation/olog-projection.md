@@ -63,9 +63,20 @@ object would silently assert a false model relationship. The qualified local
 name retains both abstractions and makes the disagreement visible.
 
 `architecture_query_path` executes named schema-path queries. These paths are
-relationship templates, not answers about a particular score. Instance
-queries additionally need a concrete diagram, analysis overlay,
-correspondence, realization result, or package registry.
+relationship templates, not answers about a particular score. The
+identity-preserving instance queries consume canonical structural carriers:
+
+| Question | Query |
+| --- | --- |
+| Which notes realize this abstract member? | `realizing_entities(result, member)` follows correspondence branches. |
+| Which transform introduced this pitch? | `introducing_transform(result, pitch)` follows the concrete-entity trace into the derivation graph. |
+| Which regions have competing analyses? | `competing_analysis_regions(overlays)` groups distinct stable analysis identities. |
+| Which policy selected this doubling? | `explain_doubling(request, result, member)` returns the full policy, branch evidence, derivation nodes, and provenance. |
+| Which package supplied this operation? | `operation_packages(result, operation)` follows structural provenance without parsing display text. |
+
+The doubling query deliberately does not invent a more specific causal term
+than the evidence records. Package-defined branch or derivation payloads may
+name the decisive term; the generic layer returns those payloads intact.
 
 ## Olog operations
 
@@ -78,6 +89,7 @@ The neume-olog crate exposes a small algebra over ologs:
 | `Olog::from_schema(schema)` | Build an olog from a panproto Schema (the program-level projection). |
 | `architecture_olog()` | Unite all generalized architecture schemas without coercing kind conflicts. |
 | `architecture_query_path(olog, query)` | Execute a named architecture relationship query. |
+| instance query functions | Traverse stable correspondence, analysis, derivation, policy, and provenance identities. |
 | `Olog::union(a, b)` | Coproduct: disjoint union of concepts and arrows. |
 | `Olog::rename(o, f)` | Apply a renaming function to concept names; functoriality is enforced. |
 | `Olog::intersect(a, b)` | Categorical intersection: concepts that exist in both. |
@@ -130,6 +142,7 @@ The olog projection is the *answer key* to "what is in this program?". Three use
 | --- | --- |
 | `Olog`, `OlogError` | [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs) |
 | `architecture_olog`, `ArchitectureQuery` | [`crates/neume-olog/src/architecture.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/architecture.rs) |
+| Concrete structural queries | [`crates/neume-olog/src/instance.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/instance.rs) |
 | `from_theory`, `from_schema` | same file |
 | `union`, `intersect`, `rooted_at`, `reverse`, `transitive_closure` | same file |
 | `to_dot` | same file |
