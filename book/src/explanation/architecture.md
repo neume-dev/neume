@@ -152,17 +152,13 @@ out of 70.
 | Cyclic interlocking | 10 of 10 | none in the tested pipeline |
 | External echo | 10 of 10 | none in the tested pipeline |
 
-An unsupported cell is not an assertion that the package has no useful
-implementation. SATB already has global search and a four-part materializer.
-Spectral realization already preserves exact ratios while selecting an
-explicit approximation target. Cyclic realization already selects
-complementary roles globally. The missing work is to wire those existing
-abstractions through the public package and application boundaries.
-
 The machine-readable source of truth is
 `crates/neume-cli/tests/fixtures/cross_theory_acceptance.json`. Its test runs
-the claimed public path for every supported cell and requires a concrete
-missing-seam explanation for every unsupported cell.
+all 70 claimed public paths. Each fixture records successful execution of
+parse, elaborate, denote, transform, realize, schedule, unparse, reparse,
+render, and inspect in an execution ledger. The test rejects a row if its
+ledger and supported cells differ, if any status is not supported, or if the
+runtime evidence diverges from the checked-in JSON.
 
 ## Panproto and structural persistence
 
