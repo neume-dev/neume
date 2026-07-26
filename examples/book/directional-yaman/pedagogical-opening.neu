@@ -1,0 +1,24 @@
+# Directional Yaman opening
+#
+# This finite teaching example preserves named movements and register-aware
+# positions until the fixed-MIDI target is selected. The basic_neum synth
+# keeps the line clear enough to hear direction, dwell, and cadence.
+
+@bpm 54
+@meter 4/4
+@bars 4
+
+use org.neume.theory.directional_modal exposing [pedagogical_yaman, yaman_opening, target_fixed_midi, fixed_midi]
+
+bus melody @ ch=1 : synth 'basic_neum'
+
+# ANCHOR: modal_framework
+framework = pedagogical_yaman()
+opening = yaman_opening(framework)
+# ANCHOR_END: modal_framework
+
+# ANCHOR: modal_target
+plan = opening |> target_fixed_midi(framework=framework, base_midi=60, step_ticks=360, velocity=82, gesture_policy=:discrete_positions)
+rendered = realize(plan, with=fixed_midi(), seed=1506)
+voice yaman_opening on melody = rendered
+# ANCHOR_END: modal_target

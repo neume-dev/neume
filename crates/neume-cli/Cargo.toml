@@ -28,6 +28,7 @@ neume-genres  = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
 neume-pattern-transform    = { path = "../neume-pattern-transform" }
 neume-live    = { path = "../neume-live" }
+neume-modal   = { path = "../neume-modal" }
 neume-olog    = { path = "../neume-olog" }
 neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
@@ -57,6 +58,5 @@ thiserror     = { workspace = true }
 assert_cmd = "2"
 midly      = { workspace = true }
 neume-cyclic   = { path = "../neume-cyclic" }
-neume-modal    = { path = "../neume-modal" }
 predicates = "3"
 tempfile   = "3"

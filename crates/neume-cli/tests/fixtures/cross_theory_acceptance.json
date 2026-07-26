@@ -243,13 +243,13 @@
       "cells": [
         {
           "surface": "parse",
-          "status": "unsupported",
-          "evidence": "neume-modal has no PackageDefinition notation or DSL syntax adapter"
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts concise framework, route, target, and realization notation"
         },
         {
           "surface": "elaborate",
-          "status": "unsupported",
-          "evidence": "neume-modal has no package component contract for generic elaboration"
+          "status": "supported",
+          "evidence": "the public modal PackageDefinition resolves constructors, target transform, and realizer"
         },
         {
           "surface": "denote",
@@ -263,33 +263,33 @@
         },
         {
           "surface": "realize",
-          "status": "unsupported",
-          "evidence": "the modal package models phrase structure but declares no concrete-pitch realizer"
+          "status": "supported",
+          "evidence": "the modal realizer preserves framework, approach, direction, register, cadence, gesture, and policy evidence"
         },
         {
           "surface": "schedule",
-          "status": "unsupported",
-          "evidence": "no modal StructuralRealizationBoundary or event materializer exists"
+          "status": "supported",
+          "evidence": "the installed modal StructuralRealizationBoundary feeds retained MIDI materialization to the generic scheduler"
         },
         {
           "surface": "unparse",
-          "status": "unsupported",
-          "evidence": "without modal DSL notation there is no package source form to unparse"
+          "status": "supported",
+          "evidence": "the directional modal source unparses to canonical Neume"
         },
         {
           "surface": "reparse",
-          "status": "unsupported",
-          "evidence": "without modal DSL notation there is no canonical source form to reparse"
+          "status": "supported",
+          "evidence": "canonical directional modal source reparses and formats idempotently"
         },
         {
           "surface": "render",
-          "status": "unsupported",
-          "evidence": "the route remains structural and has no playback target"
+          "status": "supported",
+          "evidence": "the fixed-MIDI modal materialization serializes through neume-output"
         },
         {
           "surface": "inspect",
           "status": "supported",
-          "evidence": "generic diagram and analysis inspectors render route kinds without chord assumptions"
+          "evidence": "retained provenance exposes framework, approach, direction, register, cadence, gesture policy, trace, and correspondence"
         }
       ]
     },

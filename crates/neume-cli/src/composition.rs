@@ -21,6 +21,11 @@ use neume_genres::{
     CounterpointHarmony, CounterpointMaterializer, CounterpointPackageError, CounterpointPlan,
     counterpoint_package_definition, decode_counterpoint_plan,
 };
+use neume_modal::{
+    MODAL_PACKAGE_ID, MODAL_PACKAGE_VERSION, MODAL_REALIZATION_PLAN_SORT, ModalMidiEvent,
+    ModalPackageError, ModalRealizationPlan, decode_modal_realization_plan,
+    modal_package_definition,
+};
 use neume_package::{
     PackageDefinition, PackageId, PackageRegistry, PackageRegistryError, RegistryId,
     RegistrySnapshot,
@@ -86,6 +91,9 @@ pub enum CompositionRootError {
     /// The bundled spectral package could not be constructed.
     #[error("could not construct bundled spectral package: {0}")]
     SpectralPackage(#[from] SpectralPackageError),
+    /// The bundled directional modal package could not be constructed.
+    #[error("could not construct bundled directional modal package: {0}")]
+    ModalPackage(#[from] ModalPackageError),
     /// A bundled package could not be registered atomically.
     #[error("could not register bundled package: {0}")]
     PackageRegistry(#[from] PackageRegistryError),
@@ -200,6 +208,8 @@ impl ApplicationCompositionRoot {
             [
                 BundledPackage::new(counterpoint_package_definition()?)
                     .with_realization(CounterpointRealizationBoundary),
+                BundledPackage::new(modal_package_definition()?)
+                    .with_realization(ModalRealizationBoundary),
                 BundledPackage::new(serial_package_definition()?)
                     .with_realization(SerialRealizationBoundary),
                 BundledPackage::new(spectral_package_definition()?)
@@ -365,6 +375,9 @@ struct SerialRealizationBoundary;
 
 #[derive(Clone, Copy, Debug)]
 struct SpectralRealizationBoundary;
+
+#[derive(Clone, Copy, Debug)]
+struct ModalRealizationBoundary;
 
 impl neume_dsl::StructuralRealizationBoundary for CounterpointRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
@@ -608,6 +621,474 @@ fn counterpoint_request(
 
 fn counterpoint_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
     format!("counterpoint plan `{binding}`: {error}").into_boxed_str()
+}
+
+impl neume_dsl::StructuralRealizationBoundary for ModalRealizationBoundary {
+    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
+        let package = format!("{MODAL_PACKAGE_ID}@{MODAL_PACKAGE_VERSION}");
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::RealizationRequest { source, .. } = &expression.ty else {
+                continue;
+            };
+            let DslType::Domain {
+                package: source_package,
+                sort,
+            } = source.as_ref()
+            else {
+                continue;
+            };
+            if source_package != &package || sort != MODAL_REALIZATION_PLAN_SORT {
+                continue;
+            }
+            let CoreForm::Realize { value, .. } = &expression.form else {
+                return Err(modal_boundary_error(
+                    binding,
+                    "modal realization request lost its source plan",
+                ));
+            };
+            let encoded = value.value.as_ref().ok_or_else(|| {
+                modal_boundary_error(binding, "modal realization plan is not structural")
+            })?;
+            let plan = decode_modal_realization_plan(encoded)
+                .map_err(|error| modal_boundary_error(binding, error))?;
+            materializations.push(materialize_modal_plan(binding, &plan)?);
+        }
+        Ok(materializations)
+    }
+}
+
+fn materialize_modal_plan(
+    binding: &str,
+    plan: &ModalRealizationPlan,
+) -> Result<NamedMaterialization, Box<str>> {
+    let context = modal_context(binding).map_err(|error| modal_boundary_error(binding, error))?;
+    let request = modal_request(binding, &context, plan)
+        .map_err(|error| modal_boundary_error(binding, error))?;
+    let events = plan
+        .realize_midi()
+        .map_err(|error| modal_boundary_error(binding, error))?;
+    let result = modal_result(binding, &context, plan, &events, &request)
+        .map_err(|error| modal_boundary_error(binding, error))?;
+    let pattern = Pattern::from_events(
+        events.iter().map(|realized| realized.event),
+        format!("{binding}-directional-modal"),
+    );
+    let traces = result
+        .traces()
+        .iter()
+        .map(ConcreteEntityTrace::concrete_entity_id)
+        .collect::<Vec<_>>();
+    let provenance = events
+        .iter()
+        .enumerate()
+        .map(|(position, realized)| {
+            OutputProvenance::from_result(
+                &result,
+                OutputReference::Event(position),
+                traces[position],
+                modal_event_output_evidence(realized)?,
+                modal_event_structural_evidence(realized)?,
+            )
+            .map_err(Into::into)
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()
+        .map_err(|error| modal_boundary_error(binding, error))?;
+    let materialization = MaterializationPlan::new(
+        &result,
+        MaterializationDraft {
+            pattern,
+            controls: Vec::new(),
+            provenance,
+        },
+    )
+    .map_err(|error| modal_boundary_error(binding, error))?;
+    Ok(NamedMaterialization::new(binding, materialization))
+}
+
+fn modal_context(binding: &str) -> Result<MusicalContext, Box<dyn std::error::Error>> {
+    let theory = TheoryRef::new("neume.modal.theory", "1")?;
+    let model = ModelRef::new(
+        &theory,
+        "neume.modal.model.fixed_midi",
+        "1",
+        ModelContextRequirements::new(),
+    )?;
+    Ok(MusicalContext::builder(
+        theory,
+        model,
+        TemporalContext::Free,
+        DeterministicSeedPath::root(stable_binding_seed(binding)),
+    )
+    .with_ensemble(EnsembleCapabilities::new().with_max_simultaneous_entities(1)?)
+    .build()?)
+}
+
+fn modal_request(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &ModalRealizationPlan,
+) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
+    let evidence = modal_plan_evidence(plan)?;
+    let entity = Entity::new(
+        context,
+        EntityKey::new(format!("{binding}.directional_route"))?,
+        EntityKind::new("neume.modal.directional_route")?,
+        evidence.clone(),
+    );
+    let entity_id = entity.id();
+    let mut builder = MusicalDiagram::builder(context);
+    builder.add_entity(entity)?;
+    let diagram = builder.build()?;
+    let positions = plan
+        .route()
+        .movements
+        .iter()
+        .map(|movement| movement.positions.len())
+        .sum::<usize>();
+    let end = i64::try_from(positions)?
+        .checked_mul(plan.step_ticks())
+        .ok_or("modal route duration overflow")?
+        .max(1);
+    let region = MusicalRegion::new(
+        &diagram,
+        RegionSupport::Interval(FiniteInterval::new(0, end)?),
+        [entity_id],
+        [],
+    )?;
+    let package = PackageRef::new(MODAL_PACKAGE_ID, MODAL_PACKAGE_VERSION.to_string())?;
+    let analysis = Analysis::new(
+        context,
+        &region,
+        AnalysisSpec::new(
+            AnalysisFrameRef::new("neume.modal.frame.directional_route", "1")?,
+            AnalysisKind::new("neume.modal.authored_directional_route")?,
+            evidence.clone(),
+            AnalysisProvenance::new(
+                AnalysisMethod::new("neume.modal.authored_framework_route")?,
+                package.clone(),
+                [],
+                evidence.clone(),
+            )?,
+            AnalysisAuthority::Authored,
+            AnalysisStatus::Prescriptive,
+        ),
+    )?;
+    let analysis_id = analysis.id();
+    let mut overlay = AnalysisOverlay::new(&region);
+    overlay.add(analysis)?;
+    let selected = overlay.select_for_realization(
+        analysis_id,
+        RealizationKind::new("neume.modal.fixed_midi")?,
+        evidence.clone(),
+    )?;
+    let source_sort = TransformSort::atom(TransformSortRef::new(
+        package.clone(),
+        context.model(),
+        TransformSortName::new("directional_route")?,
+    ));
+    let target_sort = TransformSort::atom(TransformSortRef::new(
+        package.clone(),
+        context.model(),
+        TransformSortName::new("fixed_midi")?,
+    ));
+    let transform = TransformTerm::primitive(
+        TransformSignature::new(
+            source_sort,
+            target_sort,
+            TransformClass::TotalDeterministicPure,
+        ),
+        TransformName::new("neume.modal.realize.fixed_midi")?,
+        evidence.clone(),
+        None,
+    )?;
+    Ok(RealizationRequest::new(
+        selected,
+        RealizationRequestSpec::new(
+            diagram,
+            context.model().clone(),
+            context.ensemble().clone(),
+            transform,
+            RealizationPolicy::new([], [])?,
+            DeterministicSeedPath::root(stable_binding_seed(binding).wrapping_add(6_006)),
+            modal_provenance(binding, "modal.request", plan)?,
+        ),
+    )?)
+}
+
+fn modal_result(
+    binding: &str,
+    context: &MusicalContext,
+    plan: &ModalRealizationPlan,
+    events: &[ModalMidiEvent],
+    request: &RealizationRequest,
+) -> Result<RealizationResult, Box<dyn std::error::Error>> {
+    let abstract_diagram = request.abstract_material();
+    let abstract_id = abstract_diagram
+        .entities()
+        .next()
+        .map(Entity::id)
+        .ok_or("modal request has no abstract route entity")?;
+    let mut concrete_builder = MusicalDiagram::builder(context);
+    let mut concrete_ids = Vec::with_capacity(events.len());
+    for (position, event) in events.iter().enumerate() {
+        let entity = Entity::new(
+            context,
+            EntityKey::new(format!("{binding}.event.{position}"))?,
+            EntityKind::new("neume.modal.fixed_midi_event")?,
+            modal_event_structural_evidence(event)?,
+        );
+        concrete_ids.push(entity.id());
+        concrete_builder.add_entity(entity)?;
+    }
+    let concrete = concrete_builder.build()?;
+    let branches = concrete_ids
+        .iter()
+        .copied()
+        .zip(events)
+        .map(|(concrete, event)| {
+            Ok(CorrespondenceBranch::new(
+                abstract_id,
+                concrete,
+                modal_event_structural_evidence(event)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    let correspondence = CorrespondenceRecord::new(
+        abstract_diagram,
+        &concrete,
+        branches,
+        modal_provenance(binding, "modal.correspondence", plan)?,
+    )?;
+    let trace_step = TransformTraceStep::new(
+        request.id(),
+        context.id(),
+        request.transform().clone(),
+        [abstract_id],
+        concrete_ids.clone(),
+        PackageRef::new(MODAL_PACKAGE_ID, MODAL_PACKAGE_VERSION.to_string())?,
+        modal_plan_evidence(plan)?,
+    )?;
+    let derivation = DerivationStep::new(
+        request.id(),
+        [],
+        trace_step.clone(),
+        modal_plan_evidence(plan)?,
+        modal_provenance(binding, "modal.derivation", plan)?,
+    )?;
+    let traces = concrete_ids
+        .iter()
+        .copied()
+        .map(|concrete| {
+            ConcreteEntityTrace::new(
+                concrete,
+                [abstract_id],
+                correspondence.id(),
+                derivation.id(),
+                trace_step.id(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(RealizationResult::new(
+        request,
+        abstract_diagram,
+        concrete,
+        correspondence,
+        [derivation],
+        traces,
+        [],
+        ExactCost::zero(),
+        [],
+        modal_provenance(binding, "modal.result", plan)?,
+    )?)
+}
+
+fn modal_plan_evidence(
+    plan: &ModalRealizationPlan,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    let movements = plan
+        .route()
+        .movements
+        .iter()
+        .map(|movement| {
+            let (kind, reference, direction) = modal_movement_identity(&movement.kind);
+            Ok(ExtensionValue::Record(ExtensionPayload::from_fields([
+                ExtensionField::new(
+                    ExtensionKey::new("label")?,
+                    ExtensionValue::Text(ExtensionText::new(&movement.label)?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("kind")?,
+                    ExtensionValue::Symbol(ExtensionKey::new(kind)?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("reference")?,
+                    ExtensionValue::Text(ExtensionText::new(reference.unwrap_or(""))?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("direction")?,
+                    ExtensionValue::Symbol(ExtensionKey::new(direction.unwrap_or("none"))?),
+                ),
+                ExtensionField::new(
+                    ExtensionKey::new("register_band")?,
+                    ExtensionValue::Text(ExtensionText::new(
+                        movement.register_band.as_deref().unwrap_or(""),
+                    )?),
+                ),
+            ])?))
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("framework")?,
+            ExtensionValue::Text(ExtensionText::new(plan.framework().name())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("tuning_reference")?,
+            ExtensionValue::Text(ExtensionText::new(plan.framework().tuning_reference())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("route")?,
+            ExtensionValue::Text(ExtensionText::new(&plan.route().name)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("gesture_policy")?,
+            ExtensionValue::Symbol(ExtensionKey::new(plan.gesture_policy().as_str())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("target")?,
+            ExtensionValue::Symbol(ExtensionKey::new("fixed_midi")?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("movements")?,
+            ExtensionValue::Sequence(movements),
+        ),
+    ])?)
+}
+
+fn modal_event_structural_evidence(
+    event: &ModalMidiEvent,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("framework")?,
+            ExtensionValue::Text(ExtensionText::new(&event.framework)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("movement_index")?,
+            ExtensionValue::Count(u64::try_from(event.movement_index)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("position_index")?,
+            ExtensionValue::Count(u64::try_from(event.position_index)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("movement_label")?,
+            ExtensionValue::Text(ExtensionText::new(&event.movement_label)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("movement_kind")?,
+            ExtensionValue::Symbol(ExtensionKey::new(event.movement_kind)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("movement_reference")?,
+            ExtensionValue::Text(ExtensionText::new(
+                event.movement_reference.as_deref().unwrap_or(""),
+            )?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("direction")?,
+            ExtensionValue::Symbol(ExtensionKey::new(
+                event.direction.map_or("none", modal_direction_name),
+            )?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("register_band")?,
+            ExtensionValue::Text(ExtensionText::new(
+                event.register_band.as_deref().unwrap_or(""),
+            )?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("degree")?,
+            ExtensionValue::Count(u64::from(event.degree)),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("register")?,
+            ExtensionValue::Integer(i64::from(event.register)),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("continuous_gestures")?,
+            ExtensionValue::Count(u64::try_from(event.continuous_gestures)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("gesture_policy")?,
+            ExtensionValue::Symbol(ExtensionKey::new(event.gesture_policy.as_str())?),
+        ),
+    ])?)
+}
+
+fn modal_event_output_evidence(
+    event: &ModalMidiEvent,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("start")?,
+            ExtensionValue::Integer(event.event.start_tick()),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("duration")?,
+            ExtensionValue::Integer(event.event.duration_ticks()),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("pitch")?,
+            ExtensionValue::Integer(i64::from(event.event.pitch())),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("velocity")?,
+            ExtensionValue::Integer(i64::from(event.event.velocity())),
+        ),
+    ])?)
+}
+
+fn modal_movement_identity(
+    kind: &neume_modal::MovementKind,
+) -> (&'static str, Option<&str>, Option<&'static str>) {
+    match kind {
+        neume_modal::MovementKind::Establish { pole } => ("establish", Some(pole), None),
+        neume_modal::MovementKind::Approach { pole } => ("approach", Some(pole), None),
+        neume_modal::MovementKind::Dwell { pole } => ("dwell", Some(pole), None),
+        neume_modal::MovementKind::Traverse { direction } => {
+            ("traverse", None, Some(modal_direction_name(*direction)))
+        }
+        neume_modal::MovementKind::Gesture { gesture } => ("gesture", Some(gesture), None),
+        neume_modal::MovementKind::Cadence { cadence } => ("cadence", Some(cadence), None),
+    }
+}
+
+const fn modal_direction_name(direction: neume_modal::MelodicDirection) -> &'static str {
+    match direction {
+        neume_modal::MelodicDirection::Ascending => "ascending",
+        neume_modal::MelodicDirection::Descending => "descending",
+    }
+}
+
+fn modal_provenance(
+    binding: &str,
+    operation: &str,
+    plan: &ModalRealizationPlan,
+) -> Result<StructuralProvenance, Box<dyn std::error::Error>> {
+    Ok(StructuralProvenance::new(
+        PackageRef::new(MODAL_PACKAGE_ID, MODAL_PACKAGE_VERSION.to_string())?,
+        StructuralOperation::new(operation)?,
+        [ProvenanceSource::whole(SourceReference::new(format!(
+            "dsl.definition.{binding}"
+        ))?)],
+        modal_plan_evidence(plan)?,
+    )?)
+}
+
+fn modal_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
+    format!("modal realization plan `{binding}`: {error}").into_boxed_str()
 }
 
 impl neume_dsl::StructuralRealizationBoundary for SerialRealizationBoundary {

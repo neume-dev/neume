@@ -7,6 +7,7 @@ use neume_cyclic::{
     BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
     DensityLevel, cyclic_package_contract, realize,
 };
+use neume_dsl::{denote::denote, elaborate, parse, unparse};
 use neume_modal::{analyze_route, decode_route, pedagogical_yaman, pedagogical_yaman_opening};
 use neume_output::write_midi;
 use neume_pattern_transform::ModalNeighborResolver;
@@ -18,6 +19,56 @@ use neume_structure::{
 use crate::{FixtureRow, Surface, row, supported, unsupported};
 
 pub(crate) fn modal_row() -> FixtureRow {
+    const SOURCE: &str =
+        include_str!("../../../../../examples/book/directional-yaman/pedagogical-opening.neu");
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let program = parse(SOURCE).expect("directional modal source parses");
+    let expanded = elaborate(&program, root.packages()).expect("modal source elaborates");
+    assert!(
+        expanded
+            .canonical()
+            .contains("neume.modal.transform.target_fixed_midi")
+    );
+    assert!(
+        !denote(&program)
+            .expect("directional modal source denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    assert_eq!(
+        formatted,
+        unparse(&parse(&formatted).expect("canonical modal source reparses"))
+    );
+    let schedule = root
+        .schedule(&program)
+        .expect("directional modal plan realizes and schedules");
+    let pattern = schedule.voices["yaman_opening"].clone();
+    assert_eq!(pattern.events().len(), 16);
+    let result = schedule.materializations["rendered"].segments()[0]
+        .plan()
+        .realization();
+    let realized_text = neume_cli::inspect::render_provenance(
+        result,
+        None,
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("retained modal realization inspects");
+    for evidence in [
+        "tradition.hindustani.yaman.pedagogical",
+        "approach.Ga.through.Re",
+        "descending",
+        "madhya.to.tara",
+        "cadence.n.R.S",
+        "discrete_positions",
+    ] {
+        assert!(
+            realized_text.contains(evidence),
+            "modal inspection omitted `{evidence}`:\n{realized_text}"
+        );
+    }
+    render_midi(&pattern, "modal");
+
     let framework = pedagogical_yaman().expect("Yaman framework builds");
     let route = pedagogical_yaman_opening().expect("Yaman opening builds");
     let context = modal_context();
@@ -65,13 +116,13 @@ pub(crate) fn modal_row() -> FixtureRow {
         "directional_modal",
         "Directional modal route with register-aware positions",
         [
-            unsupported(
+            supported(
                 Surface::Parse,
-                "neume-modal has no PackageDefinition notation or DSL syntax adapter",
+                "neume_dsl::parse accepts concise framework, route, target, and realization notation",
             ),
-            unsupported(
+            supported(
                 Surface::Elaborate,
-                "neume-modal has no package component contract for generic elaboration",
+                "the public modal PackageDefinition resolves constructors, target transform, and realizer",
             ),
             supported(
                 Surface::Denote,
@@ -81,29 +132,29 @@ pub(crate) fn modal_row() -> FixtureRow {
                 Surface::Transform,
                 "DirectionalFramework supplies both a directed sub-GIS and ModalNeighborResolver",
             ),
-            unsupported(
+            supported(
                 Surface::Realize,
-                "the modal package models phrase structure but declares no concrete-pitch realizer",
+                "the modal realizer preserves framework, approach, direction, register, cadence, gesture, and policy evidence",
             ),
-            unsupported(
+            supported(
                 Surface::Schedule,
-                "no modal StructuralRealizationBoundary or event materializer exists",
+                "the installed modal StructuralRealizationBoundary feeds retained MIDI materialization to the generic scheduler",
             ),
-            unsupported(
+            supported(
                 Surface::Unparse,
-                "without modal DSL notation there is no package source form to unparse",
+                "the directional modal source unparses to canonical Neume",
             ),
-            unsupported(
+            supported(
                 Surface::Reparse,
-                "without modal DSL notation there is no canonical source form to reparse",
+                "canonical directional modal source reparses and formats idempotently",
             ),
-            unsupported(
+            supported(
                 Surface::Render,
-                "the route remains structural and has no playback target",
+                "the fixed-MIDI modal materialization serializes through neume-output",
             ),
             supported(
                 Surface::Inspect,
-                "generic diagram and analysis inspectors render route kinds without chord assumptions",
+                "retained provenance exposes framework, approach, direction, register, cadence, gesture policy, trace, and correspondence",
             ),
         ],
     )
