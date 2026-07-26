@@ -1951,7 +1951,7 @@ Completion:
   and enter scheduling only through provenance-complete structural
   realization.
 
-### [ ] DEL-006 — Remove compatibility and duplicate representations
+### [x] DEL-006 — Remove compatibility and duplicate representations
 
 Priority: P0 final gate.
 Depends on: all replacement and conversion items.
@@ -1968,6 +1968,27 @@ Acceptance:
 - A workspace-wide dependency and dead-code audit is clean.
 - `cargo machete`, Clippy, all tests, examples, book builds, export tests, and
   render tests pass.
+
+Completion:
+
+- Removed the final migration-on-load defaults from persisted objectives,
+  rule sets, and timeline segments. Persisted data now requires explicit
+  structural versions and cycle information, rejects unknown fields, and
+  follows the same clean prerelease contract documented for project snapshots
+  and audio takes.
+- Deleted or migrated the remaining compatibility paths, duplicate harmony
+  representations, deprecated wrappers, scheduler special cases, unused
+  dependencies, and dead code. The retained protocol negotiation, categorical
+  migrations, terminal spelling aliases, and device/plugin rebinding are
+  active domain abstractions rather than legacy source compatibility.
+- Audited all 141 checked-in `.neu` examples directly: every file parses and
+  formats idempotently; production scheduling, diagnostics, and MIDI export
+  either succeed or produce their intentional typed errors; exported files
+  have valid MIDI headers; and all README paths resolve.
+- `cargo machete`, workspace-wide strict Clippy and formatting, the full
+  all-feature Rust test suite, the separate PyO3 extension checks, the
+  external-package fixture, mdBook build and code tests, and the repository's
+  export and render tests pass.
 
 ## Milestones
 
