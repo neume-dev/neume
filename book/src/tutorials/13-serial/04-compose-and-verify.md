@@ -85,8 +85,8 @@ target/book/serial-study.mid
 ```
 
 Import that file into a DAW or a MIDI player with a pitched instrument. Assign
-contrasting but related timbres to channels 1 and 2—for example, a dry piano
-and a soft mallet patch—so the overlapping forms remain distinguishable.
+contrasting but related timbres to channels 1 and 2, for example, a dry piano
+and a soft mallet patch, so the overlapping forms remain distinguishable.
 Avoid a long release or dense reverb on the first listen; both can blur order.
 
 ## Listen in three passes
@@ -133,7 +133,7 @@ Change one domain at a time and keep the verification assertions:
 If a structural assertion fails after a rhythm-only or timbre-only change,
 you have found a layer leak.
 
-## What is verified—and what is not
+## What is verified and what is not
 
 The tests verify:
 

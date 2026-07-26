@@ -34,6 +34,51 @@ fn workspace_crates() -> Vec<(String, PathBuf)> {
     crates
 }
 
+fn collect_authored_markdown(root: &Path, path: &Path, files: &mut Vec<PathBuf>) {
+    if path == root.join(".git")
+        || path == root.join("target")
+        || path == root.join("book/book")
+        || path == root.join("notes")
+    {
+        return;
+    }
+
+    if path.is_dir() {
+        for entry in fs::read_dir(path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()))
+        {
+            let entry = entry.unwrap_or_else(|error| {
+                panic!("an entry under {} is unreadable: {error}", path.display())
+            });
+            collect_authored_markdown(root, &entry.path(), files);
+        }
+    } else if path.extension().is_some_and(|extension| extension == "md") {
+        files.push(path.to_owned());
+    }
+}
+
+#[test]
+fn authored_markdown_avoids_em_and_en_dashes() {
+    let root = workspace_root();
+    let mut files = Vec::new();
+    collect_authored_markdown(&root, &root, &mut files);
+    files.sort();
+
+    assert!(!files.is_empty(), "workspace Markdown inventory is empty");
+    for path in files {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()));
+        for (line_index, line) in source.lines().enumerate() {
+            assert!(
+                !line.contains('\u{2013}') && !line.contains('\u{2014}'),
+                "{}:{} contains a prohibited en dash or em dash",
+                path.display(),
+                line_index + 1
+            );
+        }
+    }
+}
+
 #[test]
 fn root_readme_lists_every_workspace_crate() {
     let crates = workspace_crates();

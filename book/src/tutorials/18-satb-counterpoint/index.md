@@ -7,8 +7,8 @@ those notes as part of one legal path, materialize all four structural voices,
 and render a synthetic-choir listening target.
 
 ```text
-bars 1–4    C–G7 | C–G | Dm–Am | G–C
-bars 5–8    Am–Dm | G–F | Em–Dm | G7–C
+bars 1-4    C-G7 | C-G | Dm-Am | G-C
+bars 5-8    Am-Dm | G-F | Em-Dm | G7-C
 ```
 
 Every harmonic frame lasts a half note at the target. The final tonic lasts a

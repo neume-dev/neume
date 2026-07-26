@@ -13,7 +13,7 @@ as important tones and gives characteristic curved phrases including
 explains why a raga cannot be reduced to its pitch collection: hierarchy,
 direction, characteristic approach, duration, intonation, and ornament all
 participate in its identity. The examples therefore begin with a recurring
-Ni–Re–Ga idea, leave rests around arrivals, move between tonal regions, and
+Ni-Re-Ga idea, leave rests around arrivals, move between tonal regions, and
 return deliberately. They never run straight up and down the registered frame.
 
 The rhythmic chapters follow Amy Bauer's
@@ -25,7 +25,7 @@ the third, and a theka realizes rather than defines the tala.
 
 ## What you will make
 
-1. [Shape a Yaman motif](01-yaman-frame.md): make Ni–Re–Ga, Ga, and Ni
+1. [Shape a Yaman motif](01-yaman-frame.md): make Ni-Re-Ga, Ga, and Ni
    perceptible as phrase functions rather than scale entries.
 2. [Open the phrase](02-alap-space.md): create a sparse, tabla-free,
    alap-like finite opening.

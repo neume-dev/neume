@@ -14,19 +14,19 @@ dominant. None of those symbols dictates register or voicing.
 
 ## Read the form as three sentences
 
-Bars 1–8 establish the main sentence:
+Bars 1-8 establish the main sentence:
 
 ```text
 Dm9 | G13 | Cmaj9 | A7(b9) |
 Dm9 | G13 | Cmaj9 | A7(b9) |
 ```
 
-The first three bars make a ii–V–I route in C. `A7(b9)` then points back
+The first three bars make a ii-V-I route in C. `A7(b9)` then points back
 toward D minor as an applied dominant. The broad `Dominant` enum value records
 what this piece asks the chord to do; it does not erase the more specific
 secondary relation, nor does it claim a single possible hearing.
 
-Bars 9–16 vary the sentence. `C#dim7` connects C-major space to D minor by
+Bars 9-16 vary the sentence. `C#dim7` connects C-major space to D minor by
 chromatic voice-leading before two tonic bars create room:
 
 ```text
@@ -34,7 +34,7 @@ Dm9 | G13 | Cmaj9 | C#dim7 |
 Dm9 | G13 | Cmaj9 | Cmaj9  |
 ```
 
-Bars 17–24 move briefly through E minor, continue around the cycle, intensify
+Bars 17-24 move briefly through E minor, continue around the cycle, intensify
 the final dominant, and settle:
 
 ```text
@@ -92,7 +92,7 @@ only the keyboard-placement part.
 
 Berklee's
 [jazz-piano course outline](https://online.berklee.edu/courses/jazz-piano)
-places ii–V–I interpretation, tensions, voice leading, bass lines, comping,
+places ii-V-I interpretation, tensions, voice leading, bass lines, comping,
 melodic interpretation, and arranging in distinct lessons. Neume's type
 boundaries reflect the same practical warning: a chord label is not yet an
 arrangement or a performance.

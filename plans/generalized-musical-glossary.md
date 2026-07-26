@@ -445,7 +445,7 @@ obsolete formats.
 A **chord** is a package-domain object defined only by a package whose theory
 specifies chordal structure. Its semantics may include membership, voicing,
 spelling, root or bass, inversion, function, quality, omission, duplication,
-and contextual interpretation—but no universal subset of those properties is
+and contextual interpretation, but no universal subset of those properties is
 assumed.
 
 The shared architecture must not use "chord" as a synonym for:

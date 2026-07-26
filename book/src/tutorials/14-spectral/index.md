@@ -79,10 +79,10 @@ The tutorial draws on these primary or institutional sources:
 
 - Gérard Grisey,
   [“Did You Say Spectral?”](https://doi.org/10.1080/07494460000640311),
-  *Contemporary Music Review* 19/3 (2000), 1–3;
+  *Contemporary Music Review* 19/3 (2000), 1-3;
 - Tristan Murail,
   [“The Revolution of Complex Sounds”](https://doi.org/10.1080/07494460500154780),
-  *Contemporary Music Review* 24/2–3 (2005), 121–135;
+  *Contemporary Music Review* 24/2-3 (2005), 121-135;
 - IRCAM,
   [analysis of Grisey's *Prologue*](https://ressources.ircam.fr/en/analysis/analyse-de-i-prologue-i-%281976%29-de-gerard-grisey),
   including its discussion of selected partials, approximation, neumes, and
@@ -94,7 +94,7 @@ The tutorial draws on these primary or institutional sources:
   for careful physical terminology and real-instrument qualifications;
 - William Sethares,
   [“Local Consonance and the Relationship Between Timbre and Scale”](https://minds.wisconsin.edu/handle/1793/9496),
-  *Journal of the Acoustical Society of America* 94/3 (1993), 1218–1228,
+  *Journal of the Acoustical Society of America* 94/3 (1993), 1218-1228,
   for one explicit computational account of relationships between spectra and
   tuning.
 

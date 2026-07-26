@@ -2,7 +2,7 @@
 
 Neume's generalized architecture is intended to describe musical structure without deciding
 that every piece is made from twelve-tone chords, fixed voices, or a sequence
-of simultaneous note stacks. Those are useful models, but they are models—not
+of simultaneous note stacks. Those are useful models, but they are models, not
 the definition of music.
 
 This chapter explains the implemented prerelease architecture that replaced
@@ -46,9 +46,9 @@ Transforming a diagram and making it sound are separate operations:
 4. a **materializer** is the sole boundary that emits scheduled backend
    events.
 
-The separation lets a composer ask for a high-level result—such as a smooth
+The separation lets a composer ask for a high-level result, such as a smooth
 keyboard voicing, a serial inversion, a ratio realization, or complementary
-interlocking parts—without teaching the scheduler any of those traditions.
+interlocking parts, without teaching the scheduler any of those traditions.
 
 ## The semantic pipeline
 

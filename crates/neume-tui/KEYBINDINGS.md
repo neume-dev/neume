@@ -58,21 +58,21 @@ Type `:` to open the command bar; the registry supports tab completion.
 | `:quit` | `:q` | Exit the TUI |
 | `:save` | `:w` | Save current buffer |
 | `:open <path>` | `:e` | Open file |
-| `:parse` | — | Re-parse current buffer |
-| `:export` | — | Export to MIDI / MusicXML / Lilypond / RPP |
-| `:schedule` | — | Print Schedule structure |
-| `:denote` | — | Print Schema denotation |
-| `:theory` | — | Print resolved Theories |
+| `:parse` | None | Re-parse current buffer |
+| `:export` | None | Export to MIDI / MusicXML / Lilypond / RPP |
+| `:schedule` | None | Print Schedule structure |
+| `:denote` | None | Print Schema denotation |
+| `:theory` | None | Print resolved Theories |
 | `:eval <expr>` | n/a | Evaluate persistently; schedule music as a live clip |
 | `:goto <bar>` | n/a | Move the composition timeline highlight to a bar number |
 | `:help` | `:h` | Toggle help overlay |
 | `:language` | `:lang`, `:view` | Open language-view picker |
-| `:run` | — | Toggle to improv mode |
-| `:genres ...` | — | Genre composition commands (see `neume genres --help`) |
-| `:recipes ...` | — | Recipe axis browsing |
-| `:midi ...` | — | MIDI port helpers |
-| `:plugin ...` | — | Plugin / VST3 / CLAP helpers |
-| `:group ...` | — | Voice group helpers |
+| `:run` | None | Toggle to improv mode |
+| `:genres ...` | None | Genre composition commands (see `neume genres --help`) |
+| `:recipes ...` | None | Recipe axis browsing |
+| `:midi ...` | None | MIDI port helpers |
+| `:plugin ...` | None | Plugin / VST3 / CLAP helpers |
+| `:group ...` | None | Voice group helpers |
 
 ## Modal interception
 

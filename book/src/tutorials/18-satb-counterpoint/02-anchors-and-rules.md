@@ -36,10 +36,10 @@ space, or add an alto anchor when you know exactly which line you want.
 The helper constructs four explicit inclusive domains:
 
 ```text
-bass       G2–G3     MIDI 43–55
-tenor      C3–E4     MIDI 48–64
-alto       G3–C5     MIDI 55–72
-soprano    C5–A5     MIDI 72–81
+bass       G2-G3     MIDI 43-55
+tenor      C3-E4     MIDI 48-64
+alto       G3-C5     MIDI 55-72
+soprano    C5-A5     MIDI 72-81
 ```
 
 These are deliberately narrower than `SatbRanges::choral()`. They keep a

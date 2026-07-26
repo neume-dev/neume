@@ -31,7 +31,7 @@ ghammaz, upper answer, contraction, renewed ascent, and final qafla.
 `rast_theme` carries the composed arc. `breath_answer` leaves space and marks
 selected poles. `tonic_field` keeps the tonal region audible at low level.
 The final voice plays an eighth-slot electronic proxy for the commonly taught
-Maqsum skeleton, `D T – T D – T –`, using bass-drum and rim sounds merely to
+Maqsum skeleton, `D T - T D - T -`, using bass-drum and rim sounds merely to
 distinguish low and dry strokes.
 
 MaqamWorld's [iqa‘ overview](https://maqamworld.com/en/iqaa.php) emphasizes

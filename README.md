@@ -86,67 +86,67 @@ Development is organized across 42 workspace crates:
 
 ### Structural and algebraic foundations
 
-- `crates/neume-core` — immutable events, patterns, timelines, voices,
+- `crates/neume-core`: immutable events, patterns, timelines, voices,
   sections, compositions, and albums.
-- `crates/neume-structure` — theory-indexed identities, contexts, diagrams,
+- `crates/neume-structure`: theory-indexed identities, contexts, diagrams,
   regions, analyses, correspondences, and derivations.
-- `crates/neume-cat` — categorical traits and bounded law checkers.
-- `crates/neume-analysis` — registered musical feature analyzers.
-- `crates/neume-constraint` — reusable multi-voice constraints.
-- `crates/neume-solve` — finite-domain score solving.
-- `crates/neume-stoch` — reproducible stochastic kernels and walks.
-- `crates/neume-features` — the nine shared feature-axis records.
-- `crates/neume-transform` — typed structural transform terms and traces.
-- `crates/neume-realize` — deterministic candidate search, correspondence,
+- `crates/neume-cat`: categorical traits and bounded law checkers.
+- `crates/neume-analysis`: registered musical feature analyzers.
+- `crates/neume-constraint`: reusable multi-voice constraints.
+- `crates/neume-solve`: finite-domain score solving.
+- `crates/neume-stoch`: reproducible stochastic kernels and walks.
+- `crates/neume-features`: the nine shared feature-axis records.
+- `crates/neume-transform`: typed structural transform terms and traces.
+- `crates/neume-realize`: deterministic candidate search, correspondence,
   provenance, and materialization plans.
-- `crates/neume-hierarchy` — free event hierarchies and reductions.
-- `crates/neume-ornament` — tuning-aware ornament realization.
-- `crates/neume-effect` — typed effect terms and handler composition.
+- `crates/neume-hierarchy`: free event hierarchies and reductions.
+- `crates/neume-ornament`: tuning-aware ornament realization.
+- `crates/neume-effect`: typed effect terms and handler composition.
 
 ### Packages and registries
 
-- `crates/neume-package` — certified package contracts and immutable
+- `crates/neume-package`: certified package contracts and immutable
   registries.
-- `crates/neume-tonal` — spelling-aware Western tonal structures and
+- `crates/neume-tonal`: spelling-aware Western tonal structures and
   realization.
-- `crates/neume-serial` — pitch-class sets and ordered serial structures.
-- `crates/neume-spectral` — exact-ratio lattices and spectral models.
-- `crates/neume-modal` — directional modal and melodic frameworks.
-- `crates/neume-cyclic` — cyclic hierarchies and complementary ensembles.
-- `crates/neume-genres` — genre and tradition recipe data.
-- `crates/neume-recipe` — recipe resolution and checked bundle construction.
-- `crates/neume-corpus` — validated repertoire ingestion and feature pooling.
-- `crates/neume-steer` — objective-guided transform exploration.
+- `crates/neume-serial`: pitch-class sets and ordered serial structures.
+- `crates/neume-spectral`: exact-ratio lattices and spectral models.
+- `crates/neume-modal`: directional modal and melodic frameworks.
+- `crates/neume-cyclic`: cyclic hierarchies and complementary ensembles.
+- `crates/neume-genres`: genre and tradition recipe data.
+- `crates/neume-recipe`: recipe resolution and checked bundle construction.
+- `crates/neume-corpus`: validated repertoire ingestion and feature pooling.
+- `crates/neume-steer`: objective-guided transform exploration.
 
 ### Language, bridges, and output
 
-- `crates/neume-grammar` — tree-sitter grammar for `.neu`.
-- `crates/neume-dsl` — AST, parser, canonical formatter, expansion, checking,
+- `crates/neume-grammar`: tree-sitter grammar for `.neu`.
+- `crates/neume-dsl`: AST, parser, canonical formatter, expansion, checking,
   realization, and scheduling.
-- `crates/neume-pattern-transform` — one-way transforms over materialized
+- `crates/neume-pattern-transform`: one-way transforms over materialized
   patterns.
-- `crates/neume-ext` — fuel-metered WebAssembly transform extensions.
-- `crates/neume-foreign` — grammar-driven foreign-language bridges and views.
-- `crates/neume-panproto` — generalized structural schemas and strict wire
+- `crates/neume-ext`: fuel-metered WebAssembly transform extensions.
+- `crates/neume-foreign`: grammar-driven foreign-language bridges and views.
+- `crates/neume-panproto`: generalized structural schemas and strict wire
   adapters.
-- `crates/neume-olog` — finite olog presentation graphs and queries.
-- `crates/neume-history` — schema-level composition history and merge.
-- `crates/neume-output` — MIDI, MPE, MusicXML, and Reaper writers.
+- `crates/neume-olog`: finite olog presentation graphs and queries.
+- `crates/neume-history`: schema-level composition history and merge.
+- `crates/neume-output`: MIDI, MPE, MusicXML, and Reaper writers.
 
 ### Runtime and applications
 
-- `crates/neume-bus` — typed routing and colored-operad substitution.
-- `crates/neume-rt` — sample-accurate transport, scheduling, I/O, and plugin
+- `crates/neume-bus`: typed routing and colored-operad substitution.
+- `crates/neume-rt`: sample-accurate transport, scheduling, I/O, and plugin
   hosting.
-- `crates/neume-dsp` — built-in real-time audio effects and meters.
-- `crates/neume-synth` — built-in polyphonic synthesizer and drum engine.
-- `crates/neume-live` — tracks, scenes, clips, mixer, and launch runtime.
-- `crates/neume-devices` — external-device profiles and capability projection.
-- `crates/neume-cli` — command-line authoring, inspection, playback, and
+- `crates/neume-dsp`: built-in real-time audio effects and meters.
+- `crates/neume-synth`: built-in polyphonic synthesizer and drum engine.
+- `crates/neume-live`: tracks, scenes, clips, mixer, and launch runtime.
+- `crates/neume-devices`: external-device profiles and capability projection.
+- `crates/neume-cli`: command-line authoring, inspection, playback, and
   export.
-- `crates/neume-tui` — interactive composition and performance interface.
-- `crates/neume-py` — Python bindings.
-- `crates/neume-book-tests` — executable documentation contracts.
+- `crates/neume-tui`: interactive composition and performance interface.
+- `crates/neume-py`: Python bindings.
+- `crates/neume-book-tests`: executable documentation contracts.
 
 The full dependency and responsibility map is in the
 [crate reference](book/src/reference/crate-map.md).

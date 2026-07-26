@@ -102,10 +102,9 @@ single authoritative grammar.
 
 ## Model boundary
 
-The study does not model a gharānā, guru–śiṣya transmission, intonation learned
+The study does not model a gharānā, guru-śiṣya transmission, intonation learned
 from a performer, bandish or gat, tāl, bol, laykārī, improvisational
 development, ornament vocabulary, breath, instrumental technique, or
 audience-facing aesthetic judgment. It should be evaluated as executable
-software documentation and a prompt for informed listening—not as a
+software documentation and a prompt for informed listening, not as a
 substitute for learning the tradition from musicians.
-

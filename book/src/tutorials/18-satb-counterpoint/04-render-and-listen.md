@@ -72,21 +72,21 @@ instruments in a DAW if you want to audit the lines more easily.
 
 ## Listen through the score
 
-### 0:00–0:13.3 — first phrase
+### 0:00 to 0:13.3: first phrase
 
 Hear the soprano climb from C5 to G5 over the first two bars, then fold back
 through F5, E5, and D5. Follow the bass separately: its mostly stepwise and
 third-related path should sound like a line, not just a sequence of roots. At
 the phrase-ending C major, all parts shorten enough to expose a breath.
 
-### 0:13.3–0:26.7 — second phrase
+### 0:13.3 to 0:26.7: second phrase
 
 The soprano opens at E5 and reaches the piece's A5 high point over F major.
 The descent through G5 and F5 leads to a third-inversion G7 color: F remains
 in the bass before the final C-major resolution. Listen for whether any inner
 voice disappears behind the soprano.
 
-### 0:26.7–0:31.3 — final hold and tail
+### 0:26.7 to 0:31.3: final hold and tail
 
 The final tonic lasts one whole note. After note-off, the envelopes and reverb
 decay without new structural material. This tail belongs to the audio target,

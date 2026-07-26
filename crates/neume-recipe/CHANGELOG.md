@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased — Phase 4 slice 6
+## Unreleased: Phase 4 slice 6
 
 ### Added
 
 - `AxisBridge` enum: `Identity { axis }` | `Bridge { axis, src_recipe, dst_recipe, bridge }` | `Missing { axis, src_recipe, dst_recipe }`. Surfaces the per-axis translation a cross-recipe merge requires.
-- `NeumeAxisBridges { pitch, rhythm, space }` aggregate carrying one `AxisBridge` per wired axis, with `is_identity()`, `is_exact()`, `total_complement()`. `total_complement()` returns `usize::MAX` when any axis is `Missing` — a sentinel forcing the caller to either install a bridge or accept the gap explicitly.
+- `NeumeAxisBridges { pitch, rhythm, space }` aggregate carrying one `AxisBridge` per wired axis, with `is_identity()`, `is_exact()`, `total_complement()`. `total_complement()` returns `usize::MAX` when any axis is `Missing`. The sentinel forces the caller to either install a bridge or accept the gap explicitly.
 - `NeumeGenreSectionMerge::axis_bridges(src, dst, &registry) -> NeumeAxisBridges` computing the per-axis bridges needed to translate `src`'s content into the lex-max winner's recipe.
 - 5 integration tests covering the 5 categorical cases: identity (recipes agree), exact bridge (12→24 doubling), lossy bridge (19→12 rounding), missing bridge (19↔24 unregistered), and `None`-as-identity (unconstrained axes).
 
@@ -29,7 +29,7 @@
 
 ### Added
 
-- `bridge::RecipeBridge` — a typed cross-recipe translation pair `(forward, backward)` between two `Arc<dyn DynGis>` domains, with an explicit exceptional source set on which the round trip is not faithful. This carrier is not itself an asymmetric state-based lens.
+- `bridge::RecipeBridge`: a typed cross-recipe translation pair `(forward, backward)` between two `Arc<dyn DynGis>` domains, with an explicit exceptional source set on which the round trip is not faithful. This carrier is not itself an asymmetric state-based lens.
 - `bridge::check_round_trip` (forward → backward = id off-complement) and `bridge::check_dual_round_trip` (backward → forward = id on the forward-image).
 - Four bundled bridges:
   - `twelve_to_twenty_four_edo`: **exact** (empty complement) via `x ↦ 2x mod 24`. Both round-trip laws hold universally on the 12-element source carrier.
@@ -45,7 +45,7 @@
 
 ### Mathematical notes
 
-- The complement on a lossy bridge is *computed* by enumeration, not asserted: for each source element we check whether `backward(forward(x)) = x` and add `x` to the complement only when it fails. This is the categorical definition of complement and produces a falsifiable invariant rather than a developer's guess. The `24edo → 12tet` complement having exactly 12 elements (the odd classes) is the natural consequence of halving — and the test pins this exact size as a mathematical invariant.
+- The complement on a lossy bridge is *computed* by enumeration, not asserted: for each source element we check whether `backward(forward(x)) = x` and add `x` to the complement only when it fails. This is the categorical definition of complement and produces a falsifiable invariant rather than a developer's guess. The `24edo → 12tet` complement having exactly 12 elements (the odd classes) is the natural consequence of halving, and the test pins this exact size as a mathematical invariant.
 - The composition test exploits that exact and lossy bridges *compose*: an exact embedding followed by its lossy inverse is the identity on the embedding's image. This is the put-then-get law in the Foster-Pierce calculus.
 
 ### Pending in subsequent slices
@@ -59,7 +59,7 @@
 
 ### Added
 
-- `instances::neume_genre_section_merge::NeumeGenreSectionMerge` — the *multi-axis* concrete neume bundle-section merge. `Genre = NeumeGenre { pitch: Option<String>, rhythm: Option<String>, space: Option<String> }`; `Bundle = NeumeBundle { genre, pitch: Option<Arc<dyn DynGis>>, rhythm: Option<Arc<dyn DynCyclicTower>>, space: Option<Arc<dyn DynAbelianGroup>> }`.
+- `instances::neume_genre_section_merge::NeumeGenreSectionMerge`: the *multi-axis* concrete neume bundle-section merge. `Genre = NeumeGenre { pitch: Option<String>, rhythm: Option<String>, space: Option<String> }`; `Bundle = NeumeBundle { genre, pitch: Option<Arc<dyn DynGis>>, rhythm: Option<Arc<dyn DynCyclicTower>>, space: Option<Arc<dyn DynAbelianGroup>> }`.
 - Per-axis recipe registries:
   - **pitch** (4): `twelve_tet`, `nineteen_edo`, `twenty_two_edo`, `twenty_four_edo` → `PitchClassN<N>`/`Zn<N>` instances.
   - **rhythm** (4): `teental` (Z16→Z4), `jhaptaal` (Z10→Z5), `gamelan_kenong` (Z32→Z8), `common_4_4` (Z48→Z4) → `CyclicTower2<M,N>` instances.
@@ -84,10 +84,10 @@
 
 ### Added
 
-- `dyn_traits::DynCyclicTower` + `CyclicTowerAdapter` — object-safe adapter over `neume-cat::CyclicTower`. Pass-through `depth`/`period`/`project`; certified on `CyclicTower2<24, 8>`.
-- `dyn_traits::DynAbelianGroup` + `AbelianGroupAdapter` — object-safe adapter over `neume-cat::AbelianGroup`, erasing the group carrier to `ModelValue` via `Group::to_value`/`from_value`. Exposes `identity`, `op`, `inverse`, `generators`. Certified on `FreeAbelian<3>`.
-- `dyn_traits::DynOperad` + `OperadAdapter` — object-safe adapter over `neume-cat::Operad`, erasing `Op` to `ModelValue` via `ValueRoundTrip`. Certified on `TemporalMedia`: `compose(Seq(Hole, Hole), [LeafA, LeafB]) = Seq(LeafA, LeafB)` (normalised) with arity 0.
-- `dyn_traits::DynGroupoid` + `GroupoidAdapter` — object-safe adapter over `neume-cat::Groupoid`, erasing both `Obj` and `Mor` via `GroupoidValueRoundTrip`. Certified on `IndiscreteGroupoid<4>`: source/target round-trip, inverse swaps endpoints, `compose(f, inverse(f)) = id(src(f))`.
+- `dyn_traits::DynCyclicTower` + `CyclicTowerAdapter`: object-safe adapter over `neume-cat::CyclicTower`. Pass-through `depth`/`period`/`project`; certified on `CyclicTower2<24, 8>`.
+- `dyn_traits::DynAbelianGroup` + `AbelianGroupAdapter`: object-safe adapter over `neume-cat::AbelianGroup`, erasing the group carrier to `ModelValue` via `Group::to_value`/`from_value`. Exposes `identity`, `op`, `inverse`, `generators`. Certified on `FreeAbelian<3>`.
+- `dyn_traits::DynOperad` + `OperadAdapter`: object-safe adapter over `neume-cat::Operad`, erasing `Op` to `ModelValue` via `ValueRoundTrip`. Certified on `TemporalMedia`: `compose(Seq(Hole, Hole), [LeafA, LeafB]) = Seq(LeafA, LeafB)` (normalised) with arity 0.
+- `dyn_traits::DynGroupoid` + `GroupoidAdapter`: object-safe adapter over `neume-cat::Groupoid`, erasing both `Obj` and `Mor` via `GroupoidValueRoundTrip`. Certified on `IndiscreteGroupoid<4>`: source/target round-trip, inverse swaps endpoints, `compose(f, inverse(f)) = id(src(f))`.
 - `instances::pitch_axis_section_merge::PitchAxisSectionMerge` resolves registered pitch recipes into real `DynGis` bundles. Complete finite checking covers every recipe and ordered merge pair.
 
 ### Test totals after slice 3
@@ -97,7 +97,7 @@
 
 ### Pending in subsequent slices
 
-- Adapters for the remaining neume-cat traits (`DynFunctor`, `DynMonad`, `DynComonad`, `DynApplicative`, `DynCoalgebra`, `DynLattice` — though `DynAbelianGroup` already covers the lattice case) wherever they appear as bundle fields.
+- Adapters for the remaining neume-cat traits (`DynFunctor`, `DynMonad`, `DynComonad`, `DynApplicative`, `DynCoalgebra`, and `DynLattice`) wherever they appear as bundle fields. `DynAbelianGroup` already covers the lattice case.
 - Multi-axis `NeumeGenreBundle` carrying `Arc<dyn DynTrait>` for every neume axis (pitch + rhythm + form + motif + interaction + timbre + space + control + groove) and the corresponding `NeumeGenreSectionMerge` instance.
 - Deletion of `crates/neume-features/src/core.rs` passive enums and replacement of `PitchFeatures`/`RhythmFeatures`/etc. with `AxisFeatures<dyn DynTrait>`.
 - Cross-recipe bridge synthesis via `Bridge::from_lens` registered in the panproto-vcs lens registry.
@@ -129,8 +129,8 @@
 - New crate `neume-recipe`.
 - `theories::section_merge::theory()` defines the two-sorted `BundleSectionMerge` algebra with `lift`, `project`, `merge_genre`, and `merge_bundle`, checked by `section_retraction` and `merge_preservation`.
 - `laws::BundleSectionMerge` trait + `check_section_merge_model` bridge invoking `panproto_gat::check_model_with_options` with unbounded enumeration.
-- `instances::identity_section_merge::IdentitySectionMerge` — `Genre = Bundle = i64`, `lift = project = id`, both merges `max`.
-- `instances::string_modulus_section_merge::StringModulusSectionMerge` — `Genre = RecipeName`, `Bundle = (RecipeName, Modulus)` with `merge_bundle = lift ∘ merge_genre` (forced by `merge_preservation`).
+- `instances::identity_section_merge::IdentitySectionMerge`: `Genre = Bundle = i64`, `lift = project = id`, both merges `max`.
+- `instances::string_modulus_section_merge::StringModulusSectionMerge`: `Genre = RecipeName`, `Bundle = (RecipeName, Modulus)` with `merge_bundle = lift ∘ merge_genre` (forced by `merge_preservation`).
 - Complete finite carriers pass with zero violations: `IdentitySectionMerge` over 11 values checks 11 section-retraction assignments and 121 merge-preservation pairs; `StringModulusSectionMerge` over four recipes checks 4 and 16 respectively.
 
 ### Pending in subsequent Phase 4 slices

@@ -15,7 +15,7 @@ realize package objects, and schedule materialized voices.
 ## Highlights
 
 - Tree-sitter-backed parser and typed AST.
-- Canonical formatter with parse–format–parse stability.
+- Canonical formatter with parse-format-parse stability.
 - Module, macro, package, effect, and transform resolution.
 - Structural type checking and provenance-complete realization.
 - Generic pattern scheduling and source diagnostics.

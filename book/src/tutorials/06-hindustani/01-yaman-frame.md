@@ -12,9 +12,9 @@ cargo run -p neume-cli -- play examples/book/hindustani/01-yaman-frame.neu
 
 Listen for two relationships:
 
-- the opening rest gives the lower Ni–Re–Ga gesture room to sound like an
+- the opening rest gives the lower Ni-Re-Ga gesture room to sound like an
   entrance;
-- the final `Pa–Ga–Re–Ni–Re–Sa`-shaped contraction answers the upper-register
+- the final `Pa-Ga-Re-Ni-Re-Sa`-shaped contraction answers the upper-register
   third bar.
 
 Stop with Ctrl-C, then inspect the source:

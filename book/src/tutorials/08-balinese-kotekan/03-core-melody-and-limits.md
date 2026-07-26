@@ -56,7 +56,7 @@ Listen in four passes:
 
 Four one-bar sources supply contrasting contours. Each is passed separately
 through the `kotekan_polos_sangsih` role scheme. The eight-bar voices order
-the resulting fragments as A–B–C–D, then A–C–B–D.
+the resulting fragments as A-B-C-D, then A-C-B-D.
 
 That order creates memory without exact repetition. The first half introduces
 the materials; the second revisits them with the middle pair exchanged. Both
@@ -93,7 +93,7 @@ The presets and parameters are role-sensitive electronic choices:
 - `evolving_bell` reserves a longer gesture for boundaries.
 
 Polos has a slow normalized cutoff LFO. Its `depth` and `center` lie in the
-runtime's normalized 0–1 modulation domain and are rescaled to the patch's
+runtime's normalized 0-1 modulation domain and are rescaled to the patch's
 cutoff range. Static gain and pan keep the complementary streams distinct.
 A short damped courtyard reverb receives each bus at a role-specific level.
 
@@ -127,4 +127,4 @@ pitch field, select a documented pattern vocabulary with regional and
 repertorial scope, use the existing role scheme for complementary onset
 ownership, permit shared attacks, and validate convergence and instrumental
 range. It should add those abstractions through collaboration with
-practitioners—not hide the gaps behind a more convincing sample library.
+practitioners, not hide the gaps behind a more convincing sample library.

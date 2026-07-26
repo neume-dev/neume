@@ -243,9 +243,9 @@ ARC-006 does **not** preserve:
 - the current numerical capacity values forever.
 
 The exclusion of compatibility is not permission to remove an abstraction.
-When an existing abstraction represents the relationship under test—harmonic
+When an existing abstraction represents the relationship under test, harmonic
 context, modal tuning, cyclic punctuation, complementary roles, or commit
-horizon—the architecture should wire that abstraction through the new path.
+horizon, the architecture should wire that abstraction through the new path.
 
 ## Verification
 

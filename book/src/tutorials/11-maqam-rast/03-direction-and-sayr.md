@@ -29,7 +29,7 @@ makes the registered ghammaz audible as a secondary point, briefly stabilizes
 the upper octave, and then returns to the lower jins.
 
 The final bar is a composed *qafla*, a cadence: `^4 ^3`, a small turn through
-`^2–^3`, and a sustained `^1`. Calling it qafla identifies its formal job,
+`^2-^3`, and a sustained `^1`. Calling it qafla identifies its formal job,
 not a claim that this one formula exhausts cadence practice.
 
 AMAR's [taqsim discussion](https://www.amar-foundation.org/107-the-taqsim-1/)

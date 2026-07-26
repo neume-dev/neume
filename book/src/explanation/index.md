@@ -15,7 +15,7 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | [Transform classes and free typed terms](./typed-transform-terms.md) | How qualified sorts, conservative evaluation profiles, generic term syntax, focus laws, and traces describe transformations before evaluation. |
 | [Correspondence and changing cardinality](./correspondences-and-cardinality.md) | Why identity continuity is a labelled relation that supports continuation, split, merge, entry, and exit. |
 | [Realization: feasibility, preference, and materialization](./realization-boundary.md) | How hard feasibility, soft policy, global choice, evidence, and event materialization remain separate boundaries. |
-| [Verification scopes and claim boundaries](./verification-limits.md) | What types, constructors, property tests, finite law checks, round trips, and cultural review can—and cannot—establish. |
+| [Verification scopes and claim boundaries](./verification-limits.md) | What types, constructors, property tests, finite law checks, round trips, and cultural review can and cannot establish. |
 | [Why Panproto?](./why-panproto.md) | Why native Rust carriers cross an explicit structural interchange boundary for schemas, views, history, and checking. |
 | [Arrangement vs session](./arrangement-vs-session.md) | The two ways a `.neu` file can describe a piece, and when to choose each. |
 | [Ergonomic syntax and explicit core](./ergonomic-surface.md) | Why concise authoring forms lower to explicit routing and transform operations without discarding registry-backed abstractions. |

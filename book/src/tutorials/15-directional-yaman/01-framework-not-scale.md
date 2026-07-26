@@ -56,7 +56,7 @@ chord qualities, functional harmony, or a universal theory of tonal
 attraction.
 
 The source materials justify paying attention to Ga, Ni, Pa, and Sa, but also
-warn against rigidly reducing practice to a two-note vādī–samvādī theory.
+warn against rigidly reducing practice to a two-note vādī-samvādī theory.
 Bonnie Wade's
 [Hindustani rāga overview](https://music.arts.uci.edu/abauer/148_2018/readings/Hindustani%20Raga_India_Garland.pdf)
 notes that performance may distribute emphasis among more than two pitches

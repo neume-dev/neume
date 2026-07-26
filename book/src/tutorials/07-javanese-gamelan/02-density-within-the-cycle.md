@@ -38,7 +38,7 @@ cargo run --release -p neume-cli -- play examples/book/javanese/02-fixed-cycle-d
 ```
 
 First follow `middle_line`; it contains rests, unequal activity from bar to
-bar, a registral opening in bars 5–6, and a contraction into the final
+bar, a registral opening in bars 5-6, and a contraction into the final
 cadence. Then listen for `dense_line` as a transformed reflection rather than
 an independent tune.
 

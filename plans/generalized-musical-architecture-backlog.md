@@ -112,9 +112,9 @@ generated parser artifacts, walker, AST, unparser, formatter, and round-trip
 tests form one collision cluster. Likewise, one owner should land protocol
 kind changes together with denotation changes.
 
-## Epic ARC — Architectural decisions and prerequisites
+## Epic ARC: Architectural decisions and prerequisites
 
-### [x] ARC-001 — Ratify the prerelease clean-break policy
+### [x] ARC-001: Ratify the prerelease clean-break policy
 
 Priority: P0.
 
@@ -131,7 +131,7 @@ Acceptance:
   deletes.
 - No document describes unreleased syntax as a compatibility contract.
 
-### [x] ARC-002 — Reconcile the semantic plan with the homogeneous DSL RFC
+### [x] ARC-002: Reconcile the semantic plan with the homogeneous DSL RFC
 
 Priority: P0.
 Depends on: ARC-001.
@@ -152,7 +152,7 @@ Acceptance:
 - The result supports package-provided high-level vocabulary without new
   grammar keywords per tradition.
 
-### [x] ARC-003 — Inventory current implementations and write the deletion map
+### [x] ARC-003: Inventory current implementations and write the deletion map
 
 Priority: P0.
 Depends on: ARC-001.
@@ -171,7 +171,7 @@ Acceptance:
 - No existing harmony or transformation path lacks an owner and disposition.
 - The map distinguishes reuse, generalization, and deletion.
 
-### [x] ARC-004 — Settle crate boundaries and names
+### [x] ARC-004: Settle crate boundaries and names
 
 Priority: P0.
 Depends on: ARC-003.
@@ -192,7 +192,7 @@ Acceptance:
 - The chosen rename/split is applied directly when implementation begins; no
   compatibility facade is planned.
 
-### [x] ARC-005 — Define the semantic glossary
+### [x] ARC-005: Define the semantic glossary
 
 Priority: P0.
 Depends on: ARC-002, ARC-004.
@@ -210,7 +210,7 @@ Acceptance:
 - Rust types, DSL docs, panproto theories, and book prose use the same terms.
 - “Chord” and “scale” are domain terms, not aliases for universal carriers.
 
-### [x] ARC-006 — Capture behavior and performance baselines
+### [x] ARC-006: Capture behavior and performance baselines
 
 Priority: P1.
 Depends on: ARC-003.
@@ -228,9 +228,9 @@ Acceptance:
   playback regressions.
 - No baseline test requires legacy syntax to remain accepted.
 
-## Epic STR — Generalized structural carriers and schemas
+## Epic STR: Generalized structural carriers and schemas
 
-### [x] STR-001 — Introduce stable structural and derivation identities
+### [x] STR-001: Introduce stable structural and derivation identities
 
 Priority: P0.
 Depends on: ARC-004, ARC-005.
@@ -248,7 +248,7 @@ Acceptance:
 - Repeated realization with equal inputs produces equal derived IDs.
 - IDs survive schema denotation and schedule materialization.
 
-### [x] STR-002 — Define theory, model, and context carriers
+### [x] STR-002: Define theory, model, and context carriers
 
 Priority: P0.
 Depends on: STR-001.
@@ -267,7 +267,7 @@ Acceptance:
 - A model can reject missing or incompatible context with a typed diagnostic.
 - Test contexts cover 12-TET, non-12-TET, non-pitched, and live-horizon cases.
 
-### [x] STR-003 — Implement the theory-indexed musical diagram
+### [x] STR-003: Implement the theory-indexed musical diagram
 
 Priority: P0.
 Depends on: STR-001, STR-002.
@@ -289,7 +289,7 @@ Acceptance:
 - Invalid references and cross-theory relationships fail during construction.
 - Schema and Rust value round trips are tested.
 
-### [x] STR-004 — Generalize temporal support into musical regions
+### [x] STR-004: Generalize temporal support into musical regions
 
 Priority: P0.
 Depends on: STR-003.
@@ -308,7 +308,7 @@ Acceptance:
   share one analytical region.
 - Region restriction and composition preserve valid support.
 
-### [x] STR-005 — Implement multiple contextual analyses
+### [x] STR-005: Implement multiple contextual analyses
 
 Priority: P0.
 Depends on: STR-003, STR-004.
@@ -326,7 +326,7 @@ Acceptance:
 - Removing an analysis does not remove sounding entities.
 - Explicit realization from an analysis records a new derivation edge.
 
-### [x] STR-006 — Implement transformation, realization, and derivation schemas
+### [x] STR-006: Implement transformation, realization, and derivation schemas
 
 Priority: P0.
 Depends on: STR-003, STR-005.
@@ -344,7 +344,7 @@ Acceptance:
 - Every concrete entity in a realization can refer to its abstract source and
   derivation step.
 
-### [x] STR-007 — Replace opaque harmony denotation
+### [x] STR-007: Replace opaque harmony denotation
 
 Priority: P0.
 Depends on: STR-002 through STR-006.
@@ -375,7 +375,7 @@ Completion:
   identities, and a committed history revision remains traversable from the
   harmony root to typed leaves through its olog.
 
-### [x] STR-008 — Add canonical schema/Rust round-trip harnesses
+### [x] STR-008: Add canonical schema/Rust round-trip harnesses
 
 Priority: P1.
 Depends on: STR-002 through STR-007.
@@ -403,9 +403,9 @@ Completion:
   noncanonical collections, stale identities, and unknown open-value variants;
   recursively typed extension payloads round-trip exactly.
 
-## Epic CAT — Algebraic theories and law checking
+## Epic CAT: Algebraic theories and law checking
 
-### [x] CAT-001 — Add an ordinary category theory and Rust trait
+### [x] CAT-001: Add an ordinary category theory and Rust trait
 
 Priority: P0.
 Depends on: ARC-005.
@@ -422,7 +422,7 @@ Acceptance:
 - Positive and deliberately broken finite models prove the checker.
 - PLR can embed as an invertible submodel.
 
-### [x] CAT-002 — Add projection-functor theory
+### [x] CAT-002: Add projection-functor theory
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
@@ -438,7 +438,7 @@ Acceptance:
   transformation fails a named equation.
 - Carrier scope is printed in failures and documentation.
 
-### [x] CAT-003 — Add weighted-path algebra
+### [x] CAT-003: Add weighted-path algebra
 
 Priority: P0.
 Depends on: CAT-001.
@@ -456,7 +456,7 @@ Acceptance:
 - Associativity, identity, deterministic ordering, and tie behavior are tested.
 - Infinity/unreachable has explicit semantics.
 
-### [x] CAT-004 — Add generalized correspondence composition
+### [x] CAT-004: Add generalized correspondence composition
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
@@ -474,7 +474,7 @@ Acceptance:
   voices all use the same correspondence interface.
 - Finite exhaustive law checks cover a bounded carrier.
 
-### [x] CAT-005 — Specify admissible realization lifts
+### [x] CAT-005: Specify admissible realization lifts
 
 Priority: P0.
 Depends on: CAT-002, CAT-004.
@@ -494,7 +494,7 @@ Acceptance:
   chosen-lift property.
 - Optimization remains a separate layer.
 
-### [x] CAT-006 — Define monoidal/operadic realization laws
+### [x] CAT-006: Define monoidal/operadic realization laws
 
 Priority: P1.
 Depends on: CAT-001, STR-004.
@@ -512,7 +512,7 @@ Acceptance:
 - Unsupported structures fail explicitly rather than using an accidental
   event-list interpretation.
 
-### [x] CAT-007 — Add theory/model registration contract
+### [x] CAT-007: Add theory/model registration contract
 
 Priority: P0.
 Depends on: CAT-001 through CAT-006.
@@ -529,7 +529,7 @@ Acceptance:
 - Infinite/sample-based models advertise incomplete verification clearly.
 - A test-only external model registers without central scheduler changes.
 
-### [x] CAT-008 — Audit categorical claims workspace-wide
+### [x] CAT-008: Audit categorical claims workspace-wide
 
 Priority: P2.
 Depends on: CAT-007.
@@ -545,9 +545,9 @@ Acceptance:
 - Every claim has an implementation link and declared verification boundary.
 - The new architecture does not inherit inaccurate terminology.
 
-## Epic TRN — Typed transformation calculus
+## Epic TRN: Typed transformation calculus
 
-### [x] TRN-001 — Define sort references and transform signatures
+### [x] TRN-001: Define sort references and transform signatures
 
 Priority: P0.
 Depends on: STR-002, CAT-007.
@@ -562,7 +562,7 @@ Acceptance:
 - Inapplicable transforms are rejected before evaluation.
 - Sort diagnostics use package vocabulary and expanded core names.
 
-### [x] TRN-002 — Implement the free typed transformation term
+### [x] TRN-002: Implement the free typed transformation term
 
 Priority: P0.
 Depends on: TRN-001, CAT-001.
@@ -580,7 +580,7 @@ Acceptance:
   provenance.
 - Schema denotation is structural.
 
-### [x] TRN-003 — Implement evaluation classes and handlers
+### [x] TRN-003: Implement evaluation classes and handlers
 
 Priority: P0.
 Depends on: TRN-002.
@@ -599,7 +599,7 @@ Acceptance:
 - Interactive terms cannot enter offline-pure paths without an explicit
   handler.
 
-### [x] TRN-004 — Implement lawful structural focus
+### [x] TRN-004: Implement lawful structural focus
 
 Priority: P1.
 Depends on: TRN-002, STR-003.
@@ -623,7 +623,7 @@ Completion:
   ratio/lattice, and structural MusicXML focuses retain exact complements and
   stable source identities. Lossy summaries are explicitly read-only.
 
-### [x] TRN-005 — Implement transform derivation and explanation
+### [x] TRN-005: Implement transform derivation and explanation
 
 Priority: P1.
 Depends on: TRN-002, STR-006.
@@ -638,7 +638,7 @@ Acceptance:
 - `inspect` can explain an output entity back to source and transform steps.
 - Equivalent renderings with different derivations remain distinguishable.
 
-### [x] TRN-006 — Register generic transformation families
+### [x] TRN-006: Register generic transformation families
 
 Priority: P1.
 Depends on: TRN-003, TRN-004.
@@ -665,9 +665,9 @@ Completion:
   effects, contexts, and output bounds; materialized pattern transforms adapt
   through that registry rather than a scheduler-owned name switch.
 
-## Epic RZN — Correspondence, realization, and optimization
+## Epic RZN: Correspondence, realization, and optimization
 
-### [x] RZN-001 — Define realization request and result APIs
+### [x] RZN-001: Define realization request and result APIs
 
 Priority: P0.
 Depends on: STR-006, CAT-005, TRN-003.
@@ -684,7 +684,7 @@ Acceptance:
 - API does not mention chord, MIDI, or SATB in universal types.
 - Results retain rejected-constraint and tie-break explanations.
 
-### [x] RZN-002 — Implement bounded candidate generation
+### [x] RZN-002: Implement bounded candidate generation
 
 Priority: P0.
 Depends on: RZN-001.
@@ -701,7 +701,7 @@ Acceptance:
 - The same engine accepts tonal voicings, ratio realizations, and non-pitched
   role assignments through registered realizers.
 
-### [x] RZN-003 — Separate hard constraints from cost policies
+### [x] RZN-003: Separate hard constraints from cost policies
 
 Priority: P0.
 Depends on: RZN-002, CAT-003.
@@ -717,7 +717,7 @@ Acceptance:
 - No forbidden result can win through a lower soft cost.
 - Diagnostics identify the exact failed rule and structural entities.
 
-### [x] RZN-004 — Implement global path optimization
+### [x] RZN-004: Implement global path optimization
 
 Priority: P0.
 Depends on: RZN-002, RZN-003, CAT-004.
@@ -735,7 +735,7 @@ Acceptance:
 - A regression demonstrates why greedy local voicing is insufficient.
 - Results are reproducible across runs.
 
-### [x] RZN-005 — Support changing cardinality and entity identity
+### [x] RZN-005: Support changing cardinality and entity identity
 
 Priority: P1.
 Depends on: RZN-004.
@@ -750,7 +750,7 @@ Acceptance:
 - Triad→seventh, solo→divisi, and merge/exit fixtures produce valid
   correspondences and explain their costs.
 
-### [x] RZN-006 — Add ensemble and instrument capability models
+### [x] RZN-006: Add ensemble and instrument capability models
 
 Priority: P1.
 Depends on: RZN-002, STR-002.
@@ -767,7 +767,7 @@ Acceptance:
   impossible realizations before rendering.
 - No universal type assumes a keyboard layout.
 
-### [x] RZN-007 — Add anytime/live-horizon realization
+### [x] RZN-007: Add anytime/live-horizon realization
 
 Priority: P3.
 Depends on: RZN-004, RZN-006.
@@ -783,7 +783,7 @@ Acceptance:
 - The audio callback never searches.
 - Prefix identity remains stable as future results improve.
 
-### [x] RZN-008 — Materialize realized diagrams into patterns
+### [x] RZN-008: Materialize realized diagrams into patterns
 
 Priority: P1.
 Depends on: RZN-001 through RZN-006, CAT-006.
@@ -802,9 +802,9 @@ Acceptance:
 - Materialization is the only boundary where abstract structures become
   backend events.
 
-## Epic DSL — Clean language replacement
+## Epic DSL: Clean language replacement
 
-### [x] DSL-001 — Write the final language ADR
+### [x] DSL-001: Write the final language ADR
 
 Priority: P0.
 Depends on: ARC-002, TRN-001, RZN-001.
@@ -822,7 +822,7 @@ Acceptance:
   material.
 - No domain concept requires a bespoke top-level declaration kind.
 
-### [x] DSL-002 — Replace harmony strings with typed structural values
+### [x] DSL-002: Replace harmony strings with typed structural values
 
 Priority: P0.
 Depends on: DSL-001, STR-007.
@@ -848,7 +848,7 @@ Completion:
 - Legacy chord-token/progression productions and the string-based
   `HarmonyBody` carrier are gone, with rejection tests for the removed forms.
 
-### [x] DSL-003 — Add typed transform and realization expressions
+### [x] DSL-003: Add typed transform and realization expressions
 
 Priority: P0.
 Depends on: DSL-001, TRN-002, RZN-001.
@@ -872,7 +872,7 @@ Completion:
   interactive, continuous, and package capability effects; mismatched
   transform/realization sorts fail during compilation.
 
-### [x] DSL-004 — Implement theory/package selection and qualification
+### [x] DSL-004: Implement theory/package selection and qualification
 
 Priority: P0.
 Depends on: CAT-007, DSL-001.
@@ -897,7 +897,7 @@ Completion:
 - Core component identities retain exact package version, theory/model
   dependencies, operation key, and source-to-core mapping.
 
-### [x] DSL-005 — Implement structural type inference and checking
+### [x] DSL-005: Implement structural type inference and checking
 
 Priority: P0.
 Depends on: DSL-002 through DSL-004.
@@ -924,7 +924,7 @@ Completion:
   remediation; polymorphic functions unify without acquiring package-specific
   assumptions.
 
-### [x] DSL-006 — Implement `expand` for the new surface
+### [x] DSL-006: Implement `expand` for the new surface
 
 Priority: P1.
 Depends on: DSL-005.
@@ -948,7 +948,7 @@ Completion:
 - Exact tonal, modal, and cyclic snapshots pin the generalized core output;
   removed harmony and dedicated PLR forms cannot appear in expansion.
 
-### [x] DSL-007 — Update formatter, unparser, lint, and round-trip laws
+### [x] DSL-007: Update formatter, unparser, lint, and round-trip laws
 
 Priority: P1.
 Depends on: DSL-002 through DSL-006.
@@ -973,7 +973,7 @@ Completion:
 - Low-level-construction lints are derived from the selected package's
   registered notation components and offer conservative replacements only.
 
-### [x] DSL-008 — Add domain-aware diagnostics
+### [x] DSL-008: Add domain-aware diagnostics
 
 Priority: P1.
 Depends on: DSL-004, DSL-005, PKG-001.
@@ -998,7 +998,7 @@ Completion:
   diagnostics; tonal, modal, and cyclic fixtures verify domain-specific
   errors without scheduler package-name branches.
 
-### [x] DSL-009 — Replace the scheduling boundary
+### [x] DSL-009: Replace the scheduling boundary
 
 Priority: P1.
 Depends on: DSL-005, RZN-008.
@@ -1023,7 +1023,7 @@ Completion:
 - The tonal package exercises this boundary with registered PLR transforms and
   keyboard voicing policies without package-name checks in the scheduler.
 
-### [x] DSL-010 — Convert all repository sources and reject old syntax
+### [x] DSL-010: Convert all repository sources and reject old syntax
 
 Priority: P1.
 Depends on: DSL-002 through DSL-009, first package slices.
@@ -1050,9 +1050,9 @@ Completion:
   deleted. Clean-break tests reject their source forms and prevent their API,
   crate, feature, or documentation surfaces from returning.
 
-## Epic PKG — Model and tradition packages
+## Epic PKG: Model and tradition packages
 
-### [x] PKG-001 — Define the package contract and registry
+### [x] PKG-001: Define the package contract and registry
 
 Priority: P0.
 Depends on: CAT-007, TRN-001, RZN-001, DSL-004.
@@ -1070,7 +1070,7 @@ Acceptance:
 - Package registration performs law and capability validation off the audio
   thread.
 
-### [x] PKG-002 — Prove external extensibility
+### [x] PKG-002: Prove external extensibility
 
 Priority: P1.
 Depends on: PKG-001.
@@ -1095,7 +1095,7 @@ Completion:
   structural realization boundary; source audits reject fixture-specific core
   dispatch.
 
-### [x] PKG-003 — Build the Western tonal sonority model
+### [x] PKG-003: Build the Western tonal sonority model
 
 Priority: P1.
 Depends on: PKG-001, STR-005, CAT-001.
@@ -1113,7 +1113,7 @@ Acceptance:
 - Enharmonic spelling and pitch-class realization are separate.
 - Round-trip notation tests cover complex chord forms.
 
-### [x] PKG-004 — Build Scaler-class tonal transformation and discovery
+### [x] PKG-004: Build Scaler-class tonal transformation and discovery
 
 Priority: P1.
 Depends on: PKG-003, TRN-006.
@@ -1131,7 +1131,7 @@ Acceptance:
 - PLR uses the existing law-checked groupoid through the generic registry.
 - Discovery results identify context and ranking policy.
 
-### [x] PKG-005 — Build keyboard/chord voicing ergonomics
+### [x] PKG-005: Build keyboard/chord voicing ergonomics
 
 Priority: P1.
 Depends on: PKG-003, RZN-004 through RZN-006.
@@ -1148,7 +1148,7 @@ Acceptance:
   MIDI stacks.
 - Global voice leading and instrument range are audible and inspectable.
 
-### [x] PKG-006 — Build SATB/counterpoint realization
+### [x] PKG-006: Build SATB/counterpoint realization
 
 Priority: P2.
 Depends on: RZN-004 through RZN-006, existing constraint rules.
@@ -1164,7 +1164,7 @@ Acceptance:
   leaps, preparation, and global displacement.
 - Harmony may be inferred from or prescribed to the voices.
 
-### [x] PKG-007 — Build pitch-class set and serial models
+### [x] PKG-007: Build pitch-class set and serial models
 
 Priority: P2.
 Depends on: PKG-001, TRN-006.
@@ -1182,7 +1182,7 @@ Acceptance:
 - Ordered and unordered objects remain distinct sorts.
 - All operations declare invertibility and applicability correctly.
 
-### [x] PKG-008 — Build non-12-TET ratio and spectral models
+### [x] PKG-008: Build non-12-TET ratio and spectral models
 
 Priority: P2.
 Depends on: PKG-001, STR-002, RZN-006.
@@ -1200,7 +1200,7 @@ Acceptance:
 - A microtonal-capable instrument and a limited MIDI target produce different
   explicit realization results.
 
-### [x] PKG-009 — Build a directional modal/melodic package
+### [x] PKG-009: Build a directional modal/melodic package
 
 Priority: P2.
 Depends on: PKG-001, STR-004, STR-005.
@@ -1217,7 +1217,7 @@ Acceptance:
 - Package documentation states approximation and authenticity limits.
 - Directional constraints affect realization and diagnostics.
 
-### [x] PKG-010 — Build a cyclic/interlocking ensemble package
+### [x] PKG-010: Build a cyclic/interlocking ensemble package
 
 Priority: P2.
 Depends on: PKG-001, CAT-006, RZN-005.
@@ -1246,7 +1246,7 @@ Completion:
 - The executable `cycle_flower` example realizes a five-cycle ensemble arc;
   law, integration, capability, and negative tests cover the package contract.
 
-### [x] PKG-011 — Rebuild microhouse through the new tonal package
+### [x] PKG-011: Rebuild microhouse through the new tonal package
 
 Priority: P2.
 Depends on: PKG-004, PKG-005, DSL-010.
@@ -1275,9 +1275,9 @@ Completion:
   reuse while leaving synth, groove, mix, and arrangement decisions in the
   composition.
 
-## Epic VIEW — Panproto views, history, and inspection
+## Epic VIEW: Panproto views, history, and inspection
 
-### [x] VIEW-001 — Write and execute the one-time schema rewrite
+### [x] VIEW-001: Write and execute the one-time schema rewrite
 
 Priority: P1.
 Depends on: STR-007, DSL-002.
@@ -1302,7 +1302,7 @@ Completion:
 - Ambiguous `harmony` declarations and the PLR island now fail intentionally;
   the transient rewrite path is absent from normal parsing and loading.
 
-### [x] VIEW-002 — Add chord-symbol and functional-analysis lenses
+### [x] VIEW-002: Add chord-symbol and functional-analysis lenses
 
 Priority: P2.
 Depends on: PKG-003, STR-005.
@@ -1330,7 +1330,7 @@ Completion:
   projection; compact lossy summaries are typed read-only and reject
   write-back explicitly.
 
-### [x] VIEW-003 — Add set, ratio, and graph views
+### [x] VIEW-003: Add set, ratio, and graph views
 
 Priority: P3.
 Depends on: PKG-007, PKG-008.
@@ -1354,7 +1354,7 @@ Completion:
   interval-vector, and undirected-adjacency summaries reject write-back rather
   than guessing discarded structure.
 
-### [x] VIEW-004 — Extend MusicXML and notation bridges
+### [x] VIEW-004: Extend MusicXML and notation bridges
 
 Priority: P2.
 Depends on: STR-007, PKG-003, RZN-008.
@@ -1381,7 +1381,7 @@ Completion:
   inspecting notes. Missing extension identities are audited as notation
   limits, separately from an empty implementation-loss record.
 
-### [x] VIEW-005 — Add structural history semantics
+### [x] VIEW-005: Add structural history semantics
 
 Priority: P2.
 Depends on: STR-006, STR-007.
@@ -1396,7 +1396,7 @@ Acceptance:
 - Independent abstract-structure and realization-policy edits merge cleanly.
 - Conflicting edits report semantic node identities.
 
-### [x] VIEW-006 — Extend the olog projection and queries
+### [x] VIEW-006: Extend the olog projection and queries
 
 Priority: P2.
 Depends on: STR-007.
@@ -1427,9 +1427,9 @@ Progress:
 - The TUI exposes the same generalized and concrete queries through a
   scrollable `:olog` popup while delegating traversal to `neume-olog`.
 
-## Epic UX — Composer-facing tools
+## Epic UX: Composer-facing tools
 
-### [x] UX-001 — Add structure and derivation inspection commands
+### [x] UX-001: Add structure and derivation inspection commands
 
 Priority: P1.
 Depends on: TRN-005, RZN-001.
@@ -1444,7 +1444,7 @@ Acceptance:
 
 - A user can ask why a specific note, doubling, or substitution exists.
 
-### [x] UX-002 — Add package discovery and contextual help
+### [x] UX-002: Add package discovery and contextual help
 
 Priority: P1.
 Depends on: PKG-001, DSL-008.
@@ -1473,7 +1473,7 @@ Completion:
 - Unit tests cover complete contract output, public-taxonomy filtering, JSON,
   active-source inclusion, and exclusion of packages outside the composition.
 
-### [x] UX-003 — Add TUI structure and analysis panes
+### [x] UX-003: Add TUI structure and analysis panes
 
 Priority: P3.
 Depends on: STR-005, UX-001.
@@ -1494,7 +1494,7 @@ Completion:
   correspondences, and concrete realization through read-only structure
   views while preserving the playback cursor and canonical source state.
 
-### [x] UX-004 — Add realization audition and manual anchoring
+### [x] UX-004: Add realization audition and manual anchoring
 
 Priority: P3.
 Depends on: RZN-004, RZN-007.
@@ -1517,7 +1517,7 @@ Completion:
 - Voice/entity pins become provenance-bearing structural anchors; reoptimization
   freezes the committed prefix and solves only the unfrozen region.
 
-### [x] UX-005 — Add context-aware completion metadata
+### [x] UX-005: Add context-aware completion metadata
 
 Priority: P3.
 Depends on: PKG-001, DSL-005.
@@ -1540,9 +1540,9 @@ Completion:
 - The TUI filters against inferred sorts and labels bridge requirements
   explicitly; package metadata is not duplicated in the UI.
 
-## Epic TEST — Validation and executable documentation
+## Epic TEST: Validation and executable documentation
 
-### [x] TEST-001 — Build the generalized law-test harness
+### [x] TEST-001: Build the generalized law-test harness
 
 Priority: P0.
 Depends on: CAT-007.
@@ -1557,7 +1557,7 @@ Acceptance:
 - New package authors can add a model without writing bespoke checker
   plumbing.
 
-### [x] TEST-002 — Build solver oracle fixtures
+### [x] TEST-002: Build solver oracle fixtures
 
 Priority: P0.
 Depends on: RZN-004.
@@ -1572,7 +1572,7 @@ Acceptance:
 
 - Any non-optimal selected result fails with the complete competing path.
 
-### [x] TEST-003 — Add cross-theory acceptance matrix
+### [x] TEST-003: Add cross-theory acceptance matrix
 
 Priority: P2.
 Depends on: PKG-005 through PKG-010.
@@ -1603,7 +1603,7 @@ Completion:
   non-chordal carrier structure, while the external fixture crosses the
   realization and scheduling boundary without a central package switch.
 
-### [x] TEST-004 — Add extension-boundary tests
+### [x] TEST-004: Add extension-boundary tests
 
 Priority: P1.
 Depends on: PKG-002.
@@ -1626,7 +1626,7 @@ Completion:
 - CI compiles and tests that workspace independently on Linux, macOS, and
   Windows in addition to exercising it through the registry integration suite.
 
-### [x] TEST-005 — Add provenance and identity property tests
+### [x] TEST-005: Add provenance and identity property tests
 
 Priority: P1.
 Depends on: STR-008, RZN-008.
@@ -1655,7 +1655,7 @@ Completion:
   source layout is itself versioned; the preserved semantic derivation
   identities inside those revisions must not.
 
-### [x] TEST-006 — Add performance and real-time regression gates
+### [x] TEST-006: Add performance and real-time regression gates
 
 Priority: P1.
 Depends on: ARC-006, RZN-008.
@@ -1693,7 +1693,7 @@ Completion:
   `book/src/explanation/scheduling-and-rt-safety.md`. Capacity tests prove
   schedule and teardown buffers do not grow on their callback paths.
 
-### [x] TEST-007 — Add clean-break negative tests
+### [x] TEST-007: Add clean-break negative tests
 
 Priority: P1.
 Depends on: DSL-010, final deletion tasks.
@@ -1716,9 +1716,9 @@ Completion:
 - The tests intentionally permit historical design records while preventing
   runnable or reference surfaces from becoming a compatibility facade.
 
-## Epic DOC — Diátaxis documentation
+## Epic DOC: Diátaxis documentation
 
-### [x] DOC-001 — Add architecture explanations
+### [x] DOC-001: Add architecture explanations
 
 Priority: P1.
 Depends on: ARC-005, STR-006, CAT-007.
@@ -1733,7 +1733,7 @@ Acceptance:
 - Explanations distinguish mathematical structure from implementation and
   cultural claims.
 
-### [x] DOC-002 — Add core how-to guides
+### [x] DOC-002: Add core how-to guides
 
 Priority: P1.
 Depends on: DSL-006, UX-001.
@@ -1758,7 +1758,7 @@ Completion:
   external package snippet is compiled and invoked by `neume-book-tests`; the
   standalone downstream workspace and CLI commands have dedicated gates.
 
-### [x] DOC-003 — Add complete reference pages
+### [x] DOC-003: Add complete reference pages
 
 Priority: P1.
 Depends on: DSL-007, PKG-001.
@@ -1781,7 +1781,7 @@ Completion:
   pattern transform, and every Panproto structural schema family with the
   corresponding reference tables.
 
-### [x] DOC-004 — Write contrasting in-depth tutorials
+### [x] DOC-004: Write contrasting in-depth tutorials
 
 Priority: P2.
 Depends on: PKG-005 through PKG-010.
@@ -1815,7 +1815,7 @@ Completion:
   validate every tutorial composition; artifact writers produce playable MIDI
   and audio on explicit request.
 
-### [x] DOC-005 — Rewrite existing affected tutorials and compositions
+### [x] DOC-005: Rewrite existing affected tutorials and compositions
 
 Priority: P1.
 Depends on: DSL-010, PKG-011.
@@ -1839,9 +1839,9 @@ Completion:
   harmony API names in current book pages and examples; historical planning
   records are explicitly identified as such.
 
-## Epic DEL — Consolidation and deletion
+## Epic DEL: Consolidation and deletion
 
-### [x] DEL-001 — Delete the fixed `ChordObject` universal API
+### [x] DEL-001: Delete the fixed `ChordObject` universal API
 
 Priority: P1.
 Depends on: STR-003, PKG-003, DSL-002.
@@ -1864,7 +1864,7 @@ Completion:
   by `org.neume.tonal.western`; generic structure and realization APIs carry no
   universal chord object.
 
-### [x] DEL-002 — Delete the nearest-tone `chord` transform as the harmony API
+### [x] DEL-002: Delete the nearest-tone `chord` transform as the harmony API
 
 Priority: P1.
 Depends on: TRN-006, DSL-009.
@@ -1887,7 +1887,7 @@ Completion:
   through an explicit harmonic context at the application composition
   boundary; package-owned structural plans handle chord construction.
 
-### [x] DEL-003 — Delete fixed PLR scheduling
+### [x] DEL-003: Delete fixed PLR scheduling
 
 Priority: P1.
 Depends on: PKG-004, RZN-008, DSL-009.
@@ -1909,7 +1909,7 @@ Completion:
 - The same typed PLR path is tested against full and shell voicing policies
   without scheduler changes; legacy PLR scheduling has no materializer.
 
-### [x] DEL-004 — Replace the flattened voice-leading metric
+### [x] DEL-004: Replace the flattened voice-leading metric
 
 Priority: P1.
 Depends on: CAT-004, RZN-004.
@@ -1924,7 +1924,7 @@ Acceptance:
 
 - Simultaneous chord members are not mistaken for temporal voice motion.
 
-### [x] DEL-005 — Delete old progression and harmony registry paths
+### [x] DEL-005: Delete old progression and harmony registry paths
 
 Priority: P1.
 Depends on: PKG-003, PKG-004, DSL-010.
@@ -1951,7 +1951,7 @@ Completion:
   and enter scheduling only through provenance-complete structural
   realization.
 
-### [x] DEL-006 — Remove compatibility and duplicate representations
+### [x] DEL-006: Remove compatibility and duplicate representations
 
 Priority: P0 final gate.
 Depends on: all replacement and conversion items.
@@ -1992,21 +1992,21 @@ Completion:
 
 ## Milestones
 
-### M0 — Architecture ratified
+### M0: Architecture ratified
 
 Includes: ARC-001 through ARC-005.
 
 Exit gate: one glossary, one language direction, one crate plan, and one
 deletion map.
 
-### M1 — Structural kernel proven
+### M1: Structural kernel proven
 
 Includes: STR, CAT-001 through CAT-007, TRN-001 through TRN-003, TEST-001.
 
 Exit gate: an external test theory can construct, transform, structurally
 denote, law-check, and round-trip a non-chordal diagram.
 
-### M2 — First end-to-end tonal slice
+### M2: First end-to-end tonal slice
 
 Includes: RZN-001 through RZN-006 and RZN-008, DSL-001 through DSL-009,
 PKG-001 through PKG-005, UX-001.
@@ -2014,21 +2014,21 @@ PKG-001 through PKG-005, UX-001.
 Exit gate: a rich tonal progression is authored without MIDI stacks, globally
 voiced, explained, rendered, and structurally inspected.
 
-### M3 — Generality demonstrated
+### M3: Generality demonstrated
 
 Includes: PKG-006 through PKG-010, TEST-002 through TEST-005.
 
 Exit gate: SATB, serial/set, non-12-TET, modal/melodic, and
 cyclic/interlocking examples use the same kernel without core special cases.
 
-### M4 — Repository conversion and tooling
+### M4: Repository conversion and tooling
 
 Includes: DSL-010, VIEW, UX, DOC, PKG-011.
 
 Exit gate: all repository-owned material uses the new architecture, and
 history/views/olog/TUI understand it.
 
-### M5 — Clean consolidation
+### M5: Clean consolidation
 
 Includes: DEL and TEST-006 through TEST-007.
 
@@ -2046,8 +2046,8 @@ package hard-codes an answer:
    superseded?
 3. How are theory-specific payloads represented efficiently in Rust while
    remaining open to external packages?
-4. Which correspondence construction—span, cospan, or another typed
-   relation—best supports identity, split/merge, and composition?
+4. Which correspondence construction (span, cospan, or another typed
+   relation) best supports identity, split/merge, and composition?
 5. Which fibration or opfibration claim can the implementation honestly
    satisfy, and what checker witnesses it?
 6. How are multi-objective costs ordered without burying musical policy in

@@ -103,7 +103,7 @@ Every public path in the crate has a disposition:
 | `ChordObject { root: PitchClassN<12>, quality, extensions: Vec<i8> }` | Fixed 12-EDO rooted chord representation presented as the universal object. Extensions are untyped semitone offsets. | **Replace / delete** | `MusicalDiagram` plus tonal sonority entities/analyses (STR-003/005, PKG-003). DEL-001. |
 | `From<Triad> for ChordObject` | Collapses a PLR triad into the universal chord object and loses the transformation derivation. | **Delete after adapting** | Package-owned projection/correspondence with derivation (CAT-002/004, STR-006, PKG-004). DEL-001/003. |
 | `HarmonyError` | Mixes timeline validation, chord parsing, production validation, and transform applicability. | **Replace** | Structure validation errors in STR; package parsing/transform diagnostics in PKG-003/004 and DSL-008; solver errors in RZN. Delete with crate. |
-| `parse_chord_symbol` | Small fixed parser for A–G, one accidental, and nine closed suffix families. It erases spelling and analysis into `ChordObject`. | **Move / replace** | Chord-symbol notation lens/parser in PKG-003 and VIEW-002, producing typed structural values or analyses. DSL-002 removes raw harmony strings. DEL-001/006. |
+| `parse_chord_symbol` | Small fixed parser for A-G, one accidental, and nine closed suffix families. It erases spelling and analysis into `ChordObject`. | **Move / replace** | Chord-symbol notation lens/parser in PKG-003 and VIEW-002, producing typed structural values or analyses. DSL-002 removes raw harmony strings. DEL-001/006. |
 | `HarmonicTimeline` | Piecewise `ChordObject`; repeats the useful invariant of positive ordered non-overlapping spans, but endpoint extension and “one chord per span” are domain policy. | **Adapt, then delete type** | Preserve validation logic in generic `MusicalRegion`/analysis timelines (STR-004/005). Replace scheduler storage under DSL-009. DEL-001/005. |
 | `StateId` | Local positional `usize`, not stable across edits or registry versions. | **Replace** | Stable structural IDs (STR-001) and generic weighted-path nodes (CAT-003). DEL-005. |
 | `ChordClass` | State membership is only optional `QualityId`. | **Replace** | Typed sorts/predicates and package-defined relations (TRN-001, PKG-003/004). DEL-005. |
@@ -392,7 +392,7 @@ voice_leading_smoothness
 
 The bare words `chord`, `harmony`, and `PLR` may remain only in correctly scoped
 package/domain names, notation views, MusicXML simultaneity handling, and
-historical prose—not as universal core concepts.
+historical prose; they are not universal core concepts.
 
 ## Migration risks and controls
 

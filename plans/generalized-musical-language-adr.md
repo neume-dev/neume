@@ -48,8 +48,8 @@ Neume will be one statically typed, expression-oriented language with:
 - a final materialization boundary that produces bounded schedules and typed
   runtime commands before anything reaches the audio callback.
 
-The language keeps the homogenization RFC's central insight—musical nouns are
-values, not top-level grammar productions—but rejects a literal Haskell clone.
+The language keeps the homogenization RFC's central insight that musical nouns
+are values, not top-level grammar productions, but rejects a literal Haskell clone.
 Neume will use familiar call syntax with positional and named arguments:
 
 ```neume
@@ -207,7 +207,7 @@ scheduler.
 
 ### Type system
 
-The target is Hindley–Milner-style inference extended with:
+The target is Hindley-Milner-style inference extended with:
 
 - nominal algebraic data types;
 - parameterized types;
@@ -877,7 +877,7 @@ obsolete construct merely to show its replacement.
 The compiler's in-process semantic values are the ordinary typed carriers
 owned by `neume-structure`, `neume-transform`, `neume-realize`, and the package
 contract. Their canonical persisted/interchange projection is a versioned
-Panproto program graph—not the current Serde-tagged `Program`/`Stmt`/`Expr`
+Panproto program graph, not the current Serde-tagged `Program`/`Stmt`/`Expr`
 union and not opaque unparsed source constraints. Semantic crates do not
 expose Panproto `ModelValue` as their public carrier; `neume-panproto` owns the
 structural projection.

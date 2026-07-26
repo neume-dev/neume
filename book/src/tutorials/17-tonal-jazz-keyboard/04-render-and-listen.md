@@ -61,26 +61,26 @@ the parts.
 
 ## Listen through the form
 
-### 0:00–0:17.8 — A1
+### 0:00 to 0:17.8: A1
 
-Listen for the opening Dm9–G13–Cmaj9 motion and the A7(b9) turn back toward D
+Listen for the opening Dm9-G13-Cmaj9 motion and the A7(b9) turn back toward D
 minor. The melody first rises into the upper register, then answers downward.
 Comping should sit left of center and leave the melodic attacks clear.
 
-### 0:17.8–0:35.6 — A2
+### 0:17.8 to 0:35.6: A2
 
 The melodic contour begins higher. In bar 12, C#dim7 should sound like a
 voice-leading hinge rather than an isolated chord demonstration. Two Cmaj9
 bars at the end of the section create audible space before the bridge.
 
-### 0:35.6–0:53.3 — B
+### 0:35.6 to 0:53.3: B
 
-F#hdim7–B7(b9) points through E minor before A13 continues the cycle. The
+F#hdim7-B7(b9) points through E minor before A13 continues the cycle. The
 melody reaches its peak above Dm9, while G7(b9,#5) supplies the strongest
 dominant color. The final two Cmaj9 bars descend and settle instead of tagging
 another turnaround.
 
-### 0:53.3–0:56.3 — tail
+### 0:53.3 to 0:56.3: tail
 
 No new structural events occur. Reverb and envelope release decay. The tail
 belongs to the audio target, not the twenty-four-bar progression.
@@ -114,4 +114,3 @@ historical understanding, or cultural authority.
 
 [Previous: turn harmony into an ensemble](./03-figuration-and-groove.md) ·
 [Tutorial overview](./index.md)
-

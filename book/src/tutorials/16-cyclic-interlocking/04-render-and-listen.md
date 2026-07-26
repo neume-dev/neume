@@ -14,8 +14,8 @@ multitimbral instrument. It configures:
 
 | Target layer | Channels | Built-in preset |
 |---|---:|---|
-| polos pair | 0–1 | `fm_bell` |
-| sangsih pair | 2–3 | `glass_bell` |
+| polos pair | 0-1 | `fm_bell` |
+| sangsih pair | 2-3 | `glass_bell` |
 | cycle boundary | 4 | `fm_bell_chain` |
 | midpoint boundary | 5 | `bell` |
 | slower core | 6 | `evolving_bell` |
@@ -84,26 +84,26 @@ bank. A DAW playing it in ordinary 12-EDO will not reproduce the WAV.
 
 ## Listen through the thirty-second form
 
-### 0–7.5 seconds: emergence
+### 0 to 7.5 seconds: emergence
 
 Eight interlocking attacks occupy each cycle instead of sixteen. Listen for
 the 2.5-second return of the low boundary and the halfway marker. The slower
 four-tone core should remain distinguishable from the fast metallic layer.
 
-### 7.5–22.5 seconds: full flower
+### 7.5 to 22.5 seconds: full flower
 
 All sixteen phase positions sound. Polos and sangsih remain individually
 disjoint, but their paired target voices make each owned attack shimmer.
 Listen for the combined contour rising into the second half of the cycle and
 turning back before the next anchor.
 
-### 22.5–30 seconds: release
+### 22.5 to 30 seconds: release
 
 Density returns to one half without changing BPM or cycle length. This is a
 real thinning of attacks, not a half-time relabeling. The boundary and core
 continue to orient the remaining space.
 
-### 30–34 seconds: resonance
+### 30 to 34 seconds: resonance
 
 No new structural events occur. Four target seconds let the built-in bell
 patches and reverb decay. The tail is audio-target behavior, not an extra
@@ -157,4 +157,3 @@ membership, or cultural authority.
 
 [Previous: split and realize roles](./03-roles-and-realization.md) ·
 [Tutorial overview](./index.md)
-

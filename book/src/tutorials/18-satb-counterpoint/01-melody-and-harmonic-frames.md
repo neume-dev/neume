@@ -31,14 +31,14 @@ bar 3     Dm      Am
 bar 4     G       C
 ```
 
-The soprano rises C5–D5–E5–G5, turns through F5 and E5, then descends D5–C5.
+The soprano rises C5-D5-E5-G5, turns through F5 and E5, then descends D5-C5.
 That contour supplies an audible question and return. The second phrase
 reopens on E5, reaches A5 over F major, and descends to C5 through the final
-G7–C cadence.
+G7-C cadence.
 
 The progression deliberately uses common diatonic materials. Its individuality
 comes from the complete combination of line, bass inversion, inner-voice
-motion, rhythm, dynamics, and target sound—not from an exotic chord label.
+motion, rhythm, dynamics, and target sound, not from an exotic chord label.
 
 ## Keep pitch-class membership honest
 

@@ -115,7 +115,7 @@ tradition.
 ## Completion and next design step
 
 The piece succeeds pedagogically if the final return feels prepared by
-register, thinning, and formal punctuation—not merely because the last pitch
+register, thinning, and formal punctuation, not merely because the last pitch
 is low.
 
 A stronger Neume model should coordinate a tempo curve, density relations,

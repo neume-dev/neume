@@ -19,9 +19,9 @@ cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-st
 
 Listen for:
 
-- cycles 1–4 asking and partially closing;
+- cycles 1-4 asking and partially closing;
 - cycle 5 reopening in a higher register;
-- cycles 6–7 extending the answer;
+- cycles 6-7 extending the answer;
 - cycle 8 descending into a clear return;
 - the long final group continuing to turn each cycle underneath the melodic
   changes.

@@ -17,7 +17,7 @@ The request crosses the theory-neutral package registry as `PackageValue`.
 The tonal package owns the interpretation:
 
 - the input list must decode as individual `TonalChord` values;
-- the bass range is MIDI 36–57;
+- the bass range is MIDI 36-57;
 - the named registry cell is `walking_4`;
 - velocity tiers become concrete values;
 - the returned `TonalFigurationPlan` retains its underlying harmony plan.

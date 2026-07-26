@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Phase 1 slice 5 (Phase 1 complete)
+## Unreleased: Phase 1 slice 5 (Phase 1 complete)
 
 ### Added
 
@@ -18,7 +18,7 @@
 
 ### Mathematical notes
 
-- The HKT trait surface uses Rust GATs (`type Wrapped<T>`) for the type-constructor argument; concrete-instance certification under panproto-gat's flat-sort `check_model` fixes the base set at a finite type (`i64` restricted to a small range in tests) and samples a closed sub-monoid of arrows / Kleisli arrows. Closure under composition is asserted at test setup time via `assert_closed` helpers — a violation panics before `check_model` runs, ensuring that any equation enumeration `check_model` performs is well-typed.
+- The HKT trait surface uses Rust GATs (`type Wrapped<T>`) for the type-constructor argument; concrete-instance certification under panproto-gat's flat-sort `check_model` fixes the base set at a finite type (`i64` restricted to a small range in tests) and samples a closed sub-monoid of arrows / Kleisli arrows. Closure under composition is asserted at test setup time via `assert_closed` helpers. A violation panics before `check_model` runs, ensuring that any equation enumeration `check_model` performs is well-typed.
 - The Applicative `interchange` law and the "composition" law (in their standard formulations) require lifting arrows to arrows-of-arrows; we capture the equivalent first-order content via `ap_const_pure` (which combined with `homomorphism` and `identity` implies function-extensionality on a finite base) without exploding the sampled-arrow carrier size.
 - The Comonad `left_identity` law is stated symmetrically `extract(extend(f, wa)) = apply_ck(f, wa)` so both sides type as `A` (enumerable); the asymmetric Haskell form `extract . extend(f) = f` is identical up to η-expansion.
 

@@ -24,7 +24,7 @@ movements:
 Read the rows as one directed route:
 
 ```text
-S  | n R G— | G M G— | M P N— | P G R— | n R S——
+S  | n R G- | G M G- | M P N- | P G R- | n R S--
 ```
 
 The dashes suggest duration only. Timing remains a target decision until the
@@ -76,7 +76,7 @@ returning an unstructured “invalid route.”
 
 ## Close with a characteristic return
 
-The final low-Ni–Re–Sa phrase is intentionally oblique: it rises across the
+The final low-Ni-Re-Sa phrase is intentionally oblique: it rises across the
 register boundary, then falls to Sa. A cadence check therefore cannot be
 replaced by one global “descending” flag.
 
@@ -113,4 +113,3 @@ package adds: movement function, direction, register, approach, and return.
 
 [Previous: inspect the framework](./01-framework-not-scale.md) ·
 [Next: project and diagnose](./03-structure-and-diagnostics.md)
-

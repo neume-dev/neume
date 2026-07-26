@@ -33,7 +33,7 @@ the four-bar span. The source phrase therefore remains the single point of
 revision.
 
 The example uses a real answer: every interval is transposed exactly. A tonal
-answer would alter selected intervals to preserve tonic–dominant relations;
+answer would alter selected intervals to preserve tonic-dominant relations;
 write that as its own phrase when the musical design requires it.
 
 ## Check the event result

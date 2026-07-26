@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Phase 2
+## Unreleased: Phase 2
 
 ### Added
 
@@ -16,7 +16,7 @@
 
 ### Removed
 
-- The monomorphic `Event` struct — now superseded by the `MidiEvent` struct + `Event` trait.
+- The monomorphic `Event` struct. The `MidiEvent` struct and `Event` trait supersede it.
 
 ### Downstream lockstep updates (no shims, per R4)
 
@@ -40,4 +40,4 @@
 - `PerformancePlan` Schema + panproto-mig migration from symbolic Pattern to compact realtime form (the realtime-boundary half of Phase 2, deferred to a follow-up slice once an additional non-MidiEvent instance, e.g. `SvaraEvent`, justifies the abstraction).
 - ~~Parallel panproto Schema declarations for Pattern/Voice/Section/Composition/Album under `crates/neume-core/schemas/` (per F1, declared by hand because panproto-schema 0.47.3 has no codegen). Will be added in a follow-up slice and exercised by panproto-vcs in Phase 7f.~~ **Shipped**: `src/schema.rs` carries every type's Schema factory plus `neume_core_protocol()`, exposed at the crate root. Covers `midi_event`, `pitch_bend_event`, `annotated_midi_event`, `pattern`, `voice`, `section`, `composition`, `album`, `timeline_meter`, `event_decoration`, `dynamic_timeline`, `sample_bank_ref`, `section_metadata`, `time_pattern`.
 - ~~panproto-vcs operational integration~~ **Shipped**: `tests/vcs_registry.rs` exercises every neume-core Schema through `panproto_vcs::Repository` (FsStore-backed, tempdir lifecycle). Six integration tests cover init, add+commit+log, linear-chain parents, fresh-repo absent-HEAD semantics, persistence round-trip via `Repository::open`, and "alternative arrangements as branches": divergent commits on `main` and `arrangement-b` over a shared baseline, followed by a conflict-free three-way Schema merge producing a two-parent merge commit. `panproto-vcs` and `tempfile` added as dev-dependencies.
-- Docs (book chapter under `book/core-types/`) — deferred to a follow-up slice with the schema declarations.
+- Docs (book chapter under `book/core-types/`): deferred to a follow-up slice with the schema declarations.

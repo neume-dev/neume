@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased — Phase 5 slice 2
+## Unreleased: Phase 5 slice 2
 
 ### Added
 
 - `schema` module with three exported builders:
-  - `neume_bus_protocol()` — the open `panproto-schema::Protocol` for the bus subsystem (no per-kind edge rules; the schema builder's structural construction is the discipline).
-  - `port_schema()` — `Port` + `PortKind` as a `panproto-schema::Schema`. 10 vertices (`port`, `port.{name,kind}`, `port_kind`, `port_kind.{midi,osc,cv,audio,custom}`, `port_kind.custom.tag`) + 9+ edges (`prop` for record fields, `variant` for enum cases, `type` for the kind reference).
-  - `typed_bus_schema()` — `TypedBus` as a `panproto-schema::Schema` with 12 vertices (root union + 4 variant records + 7 variant fields) + 15+ edges including **4 recursive `type` edges** linking `series.left/right` and `parallel.left/right` back to the `typed_bus` union — the categorical recursion.
+  - `neume_bus_protocol()`: the open `panproto-schema::Protocol` for the bus subsystem (no per-kind edge rules; the schema builder's structural construction is the discipline).
+  - `port_schema()`: `Port` + `PortKind` as a `panproto-schema::Schema`. 10 vertices (`port`, `port.{name,kind}`, `port_kind`, `port_kind.{midi,osc,cv,audio,custom}`, `port_kind.custom.tag`) + 9+ edges (`prop` for record fields, `variant` for enum cases, `type` for the kind reference).
+  - `typed_bus_schema()`: `TypedBus` as a `panproto-schema::Schema` with 12 vertices (root union + 4 variant records + 7 variant fields) + 15+ edges, including **4 recursive `type` edges** linking `series.left/right` and `parallel.left/right` back to the `typed_bus` union.
 - 4 schema tests certifying: both builders succeed; full vertex set is present; the 4 recursive edges are present (counted exactly); the two schemas occupy disjoint namespaces (`port*` vs `typed_bus*`).
 
 ### Test totals after slice 2

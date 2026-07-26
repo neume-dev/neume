@@ -10,7 +10,7 @@ label.
 cargo run -p neume-cli -- play examples/book/hindustani/05-kampita-study.neu
 ```
 
-Listen for the same Ni–Re–Ga entrance, upper Ni arrival, and final contraction
+Listen for the same Ni-Re-Ga entrance, upper Ni arrival, and final contraction
 used earlier. Then make a scratch copy and temporarily remove:
 
 ```text

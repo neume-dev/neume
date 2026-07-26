@@ -13,8 +13,8 @@ cargo run -p neume-cli -- play examples/book/hindustani/04-yaman-in-teental.neu
 
 Listen in three passes:
 
-1. follow only the Ni–Re–Ga entrance and recognize its return;
-2. follow the upper-register expansion in bars 3 and 5–7;
+1. follow only the Ni-Re-Ga entrance and recognize its return;
+2. follow the upper-register expansion in bars 3 and 5-7;
 3. follow tabla and hear the last contraction settle as the cycle renews.
 
 ```neume
@@ -23,8 +23,8 @@ Listen in three passes:
 
 ## Trace the form
 
-Bars 1–2 state and answer the opening idea. Bars 3–4 reach upward and return.
-Bars 5–6 reopen the range with denser subdivisions. Bars 7–8 contract through
+Bars 1-2 state and answer the opening idea. Bars 3-4 reach upward and return.
+Bars 5-6 reopen the range with denser subdivisions. Bars 7-8 contract through
 the characteristic Ga/Re region and leave space after Sa. Repetition makes
 the material recognizable; altered register and density create development.
 

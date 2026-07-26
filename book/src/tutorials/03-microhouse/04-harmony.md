@@ -7,10 +7,10 @@ supplies the harmonic bed, the air voice supplies a high haze, and the Rhodes
 stab supplies rhythmic punctuation. These are three production roles, but they
 share one harmonic sentence:
 
-**Dm7 – Cmaj9 – G – Dm7**
+**Dm7 - Cmaj9 - G - Dm7**
 
 Against the piece's declared D-Dorian center, hear this as
-**i – VII – IV – i**. The G-major chord exposes Dorian's raised sixth, B
+**i - VII - IV - i**. The G-major chord exposes Dorian's raised sixth, B
 natural. The sixteen-bar pace is deliberately slow: each harmony occupies four
 bars, so timbre, groove, and small arrangement changes can do more work than
 harmonic turnover.
@@ -171,10 +171,10 @@ Restore `:drop2`, then lower `high=84` to `high=76`. If no candidate can satisfy
 the range, the realization stage reports infeasibility instead of clipping or
 silently transposing notes.
 
-## What the model does—and does not—claim
+## What the model does and does not claim
 
 The chord symbols are a Western-tonal view used deliberately for this modal
-electronic composition. Calling the cycle i–VII–IV–i describes its relation to
+electronic composition. Calling the cycle i-VII-IV-i describes its relation to
 the chosen D center; it does not turn Dorian practice into common-practice
 functional harmony. Likewise, a keyboard voicing policy is appropriate for the
 pad, air, and stab targets in this score. It is not a universal representation

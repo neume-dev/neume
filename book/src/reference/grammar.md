@@ -161,7 +161,7 @@ weighted_choice [EXPR, EXPR, ...]
 ```
 
 Each string in a `pattern` block is exactly one visible bar. The
-mini-notation surface inside those bars—and inside a standalone `"..."` bar—
+mini-notation surface inside those bars, and inside a standalone `"..."` bar,
 has its own grammar; see [Reference: mini-notation](./mini-notation.md).
 
 ## External scanner

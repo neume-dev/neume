@@ -19,7 +19,7 @@ using:
 - target-specific log-frequency glides between positions;
 - slow attacks and releases rather than equal percussive notes;
 - longer durations on structurally emphasized Sa, Ga, and Ni;
-- a separately synthesized, repeating Sa–Pa reference texture.
+- a separately synthesized, repeating Sa-Pa reference texture.
 
 The reference texture is **tanpura-like**, not a physical model or sampled
 tanpura. The lead is **flute-like**, not a bansuri model and not a claim about

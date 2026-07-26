@@ -67,27 +67,27 @@ tuning comparison by adding its own upper partials.
 
 ## Listen in four regions
 
-### 0–8 seconds: emergence and perturbation
+### 0 to 8 seconds: emergence and perturbation
 
 The six components enter 420 milliseconds apart, quickly enough to fuse into a
 single evolving object rather than a scalar line. The initially harmonic
 frequencies drift toward nearby rational perturbations. Listen for beating
 appearing inside the sound.
 
-### 8–16 seconds: compression
+### 8 to 16 seconds: compression
 
 The wide spectrum contracts into the seven-limit lattice
 `1/1, 5/4, 3/2, 7/4, 2/1, 5/2`. Register and timbre change together. Depending
 on playback level and speakers, the result may become more chord-like or more
 rough. That perceptual outcome is not encoded in the type.
 
-### 16–24 seconds: reopening
+### 16 to 24 seconds: reopening
 
 The six entities spread toward
 `1/1, 2/1, 13/4, 21/4, 29/4, 37/4`. The target interpolates continuously in
 log-frequency space, so the middle voices do not jump between note names.
 
-### 24–32 seconds: return and release
+### 24 to 32 seconds: return and release
 
 The harmonic spectrum returns while the global envelope falls away. Because
 the opening amplitudes and entity identities persisted, the return is exact at

@@ -59,7 +59,7 @@ The three pitched layers have different jobs:
 | `high_anticipation` | delayed entries, gaps, and approaches in the upper register |
 
 The middle line avoids scalar exercise logic. Its contour revisits tones,
-changes direction, opens its range in bars 5–6, and contracts into the final
+changes direction, opens its range in bars 5-6, and contracts into the final
 48. The high line does not double it continuously. It appears intermittently,
 often late in the bar, creating expectation before dropping out at the end.
 The low line makes the return physically obvious without claiming to be an

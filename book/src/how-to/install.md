@@ -22,7 +22,7 @@ cargo build --release
 The first build compiles the Panproto crates selected by the workspace's
 current feature graph plus the tree-sitter grammars under the `group-music`
 feature. The exact crate count can change when Panproto reorganizes packages,
-so the pinned tag in the root `Cargo.toml` is authoritative. Expect 5–10
+so the pinned tag in the root `Cargo.toml` is authoritative. Expect 5-10
 minutes on a recent workstation.
 
 Subsequent builds are incremental.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — Phase 3 slice 2
+## Unreleased: Phase 3 slice 2
 
 ### Added
 

@@ -85,7 +85,7 @@ differentiated density in cyclic ensemble music. It does not infer Javanese
 *irama*, Balinese tempo leadership, idiomatic elaboration, or instrument
 register.
 
-This tutorial therefore uses plain names—`half-density`, `full-interlock`—and
+This tutorial therefore uses plain names, `half-density`, `full-interlock`, and
 describes exactly what the software does.
 
 ## Develop the form structurally
@@ -104,4 +104,3 @@ exist so the composition remains editable at the level you can hear.
 
 [Previous: point the cycle](./01-pointed-cycle.md) ·
 [Next: split and realize roles](./03-roles-and-realization.md)
-

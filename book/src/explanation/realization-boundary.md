@@ -227,7 +227,7 @@ Playback, offline rendering, export, and highlighting all borrow the same
 immutable plan through `MaterializationUse`; they do not independently
 reconstruct events and risk identity drift.
 
-## What the implementation proves—and what it does not
+## What the implementation proves and what it does not
 
 Implemented and tested:
 

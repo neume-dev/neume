@@ -5,9 +5,9 @@ electronic jazz study for electric piano, walking bass, melody, and drums. It
 is a complete listening piece rather than a catalogue of chord shapes:
 
 ```text
-A1, bars 1–8     statement and secondary-dominant return
-A2, bars 9–16    varied statement through C#dim7, then tonic space
-B,  bars 17–24   minor ii–V, circle motion, altered dominant, final tonic
+A1, bars 1-8     statement and secondary-dominant return
+A2, bars 9-16    varied statement through C#dim7, then tonic space
+B,  bars 17-24   minor ii-V, circle motion, altered dominant, final tonic
 ```
 
 The structural layer uses Neume's Western-tonal package. Chord symbols become
@@ -121,5 +121,4 @@ grid, one written melody, one comping cell, and one walking-bass cell. It has
 no live improvisation, interaction, blues-pitch inflection, performer-specific
 articulation, tempo elasticity, transcription corpus, or claim about a
 particular jazz community. Call the result an original electronic study
-informed by selected jazz practices—not a jazz-authentication test.
-
+informed by selected jazz practices, not a jazz-authentication test.

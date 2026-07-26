@@ -17,7 +17,7 @@ You will use two structural carriers:
 - `PitchClassSet` when membership matters and order does not.
 
 That distinction is the foundation of the tutorial. Robert Morris's concise
-terminology distinguishes a row—an ordering without duplication—from an
+terminology distinguishes a row, an ordering without duplication, from an
 unordered set, and notes that the classical operations are only one possible
 transformation family. The
 [Cambridge Introduction to Serialism excerpt](https://assets.cambridge.org/97805218/63414/excerpt/9780521863414_excerpt.htm)

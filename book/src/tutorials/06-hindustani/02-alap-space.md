@@ -11,7 +11,7 @@ cargo run -p neume-cli -- play examples/book/hindustani/02-alap-space.neu
 ```
 
 Listen for the long arc: approach Ga from below, dwell around Ga and tivra Ma,
-touch the upper Ni, then contract through Pa–Ma–Ga toward Sa. Notice that the
+touch the upper Ni, then contract through Pa-Ma-Ga toward Sa. Notice that the
 rests are not evenly placed. They separate thoughts rather than marking a
 drum pattern.
 
