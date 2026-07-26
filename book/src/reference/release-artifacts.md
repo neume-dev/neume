@@ -4,6 +4,10 @@ This page defines the current prerelease distribution contract. A release tag,
 workspace packages, Python distribution, and VS Code extension share one
 version.
 
+No Neume release has been published yet. The tables specify the artifacts and
+channels enforced by the checked-in construction and publication workflow for
+the first tag.
+
 ## Canonical channels
 
 | Surface | Canonical channel | Artifact |

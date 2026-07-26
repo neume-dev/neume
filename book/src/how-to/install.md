@@ -2,6 +2,10 @@
 
 Neume is a Cargo workspace. The minimum prerequisite is a Rust toolchain via `rustup`.
 
+No Neume release has been published yet. Build from source today. The archive,
+wheel, and extension procedures below define the installation path that the
+checked-in release workflow will publish for the first tagged prerelease.
+
 ## Prerequisites
 
 - **Rust**: stable toolchain 1.94 or newer. Install via [rustup](https://rustup.rs):
