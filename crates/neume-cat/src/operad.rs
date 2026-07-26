@@ -70,7 +70,7 @@ pub struct SingleColor;
 ///
 /// This wires the existing abstraction into the stronger checker without
 /// duplicating or erasing it. The adapter rejects arity mismatches before
-/// calling the legacy total-on-domain `Operad::compose` method.
+/// calling the total-on-domain `Operad::compose` operation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UncoloredOperad<O>(PhantomData<fn() -> O>);
 

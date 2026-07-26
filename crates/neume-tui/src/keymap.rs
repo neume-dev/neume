@@ -136,6 +136,13 @@ pub const COMMAND_BAR: KeyBinding = KeyBinding {
     description: "command bar",
 };
 
+/// Open typed package completion at the source cursor.
+pub const PACKAGE_COMPLETION: KeyBinding = KeyBinding {
+    label: "M-/",
+    chords: &["M-/"],
+    description: "typed package completion",
+};
+
 /// Save the source buffer to disk.
 pub const SAVE: KeyBinding = KeyBinding {
     label: "M-s / :w",
@@ -202,6 +209,7 @@ pub const KEYMAP: &[KeyBinding] = &[
     MIDI_MONITOR,
     LANGUAGE_VIEW,
     COMMAND_BAR,
+    PACKAGE_COMPLETION,
     SAVE,
     REPARSE,
     RELOAD,

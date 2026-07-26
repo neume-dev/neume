@@ -189,9 +189,7 @@ pub fn lower(expr: &Expr) -> PExpr {
             "at",
             vec![
                 lower(inner),
-                PExpr::Lit(Literal::Str(crate::unparse::unparse_zoom_selector_pub(
-                    range,
-                ))),
+                PExpr::Lit(Literal::Str(crate::unparse::unparse_zoom_selector(range))),
             ],
         ),
         Expr::Perform { op, args } => prim_call_app(

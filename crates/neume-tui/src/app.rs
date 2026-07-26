@@ -30,6 +30,7 @@ use crate::bridge::live::{
 };
 use crate::bridge::snapshot::{Mode, Snapshot, TrackPlayState};
 use crate::commands::registry::{CommandContext, CommandRegistry};
+use crate::completion::SourceCompletionState;
 use crate::event::InputEvent;
 use crate::modes::composition::CompositionMode;
 use crate::modes::improv::ImprovMode;
@@ -224,6 +225,10 @@ pub struct App {
     pub window_manager: Option<neume_rt::WindowManagerHandle>,
     /// Local registry of textual commands; bound to ex-style prompt.
     pub registry: CommandRegistry,
+    /// Immutable package registry queried by source completion.
+    pub completion_registry: Option<neume_package::RegistrySnapshot>,
+    /// Typed contextual package-completion menu and selection outbox.
+    pub source_completion: SourceCompletionState,
     /// `true` if the source buffer has unsaved changes since load.
     pub modified: bool,
     /// Cached result of `neume_rt::discovery::enumerate_plugins()`.
@@ -386,6 +391,8 @@ impl App {
             runtime: None,
             window_manager: None,
             registry: CommandRegistry::with_defaults(),
+            completion_registry: None,
+            source_completion: SourceCompletionState::default(),
             modified: false,
             plugin_cache: Vec::new(),
             plugin_cache_loaded: false,
@@ -1544,6 +1551,10 @@ impl App {
             // overlay toggles into the workspace underneath it.
             return;
         }
+        if self.source_completion.is_open() {
+            self.handle_source_completion_key(key);
+            return;
+        }
         // Global keys (command bar must consume Esc first).
         if self.command_bar_open() {
             self.handle_command_bar_key(key);
@@ -1724,6 +1735,11 @@ impl App {
             }
             (KeyCode::Char('x'), KeyModifiers::ALT) => {
                 self.open_command_bar();
+                return;
+            }
+            // M-/ requests typed package completion at the source cursor.
+            (KeyCode::Char('/'), KeyModifiers::ALT) if self.focus == Focus::Source => {
+                self.open_source_completion();
                 return;
             }
             // M-s save, M-r reparse, M-o reload, M-l log-toggle.
@@ -2075,6 +2091,61 @@ impl App {
         let idx = entries.iter().position(|v| *v == active).unwrap_or(0);
         self.language_view_menu = crate::language_view::LanguageMenu { selected: idx };
         self.show_language_view = true;
+    }
+
+    /// Install the immutable package registry used by source completion.
+    ///
+    /// Registration and law checking remain control-side responsibilities;
+    /// the TUI only queries this frozen snapshot.
+    pub fn install_completion_registry(&mut self, registry: neume_package::RegistrySnapshot) {
+        self.completion_registry = Some(registry);
+    }
+
+    /// Query active imports plus the typed cursor context and open completion.
+    pub fn open_source_completion(&mut self) {
+        let Some(registry) = self.completion_registry.as_ref() else {
+            self.snapshot
+                .push_message("package completion registry is not installed", true);
+            return;
+        };
+        self.source_completion
+            .open(registry, self.snapshot.program.as_deref());
+        if !self.source_completion.is_open() {
+            self.snapshot
+                .push_message("no applicable package completions", false);
+        }
+    }
+
+    fn handle_source_completion_key(&mut self, key: KeyEvent) {
+        match (key.code, key.modifiers) {
+            (KeyCode::Esc, _) => self.source_completion.close(),
+            (KeyCode::Up | KeyCode::Char('k'), _) => {
+                self.source_completion.select_previous();
+            }
+            (KeyCode::Down | KeyCode::Char('j'), _) => {
+                self.source_completion.select_next();
+            }
+            (KeyCode::Enter, _) => {
+                if let Some(selection) = self.source_completion.accept_selected() {
+                    let applicability = match selection.record.applicability {
+                        crate::completion::ApplicabilityRecord::Applicable => {
+                            "applicable".to_owned()
+                        }
+                        crate::completion::ApplicabilityRecord::RequiresBridge { from, to } => {
+                            format!("requires bridge {from} -> {to}")
+                        }
+                    };
+                    self.snapshot.push_message(
+                        format!(
+                            "selected package completion `{}` ({applicability})",
+                            selection.record.key
+                        ),
+                        false,
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 
     fn handle_language_view_key(&mut self, key: KeyEvent) {

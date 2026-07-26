@@ -11,8 +11,8 @@
 //!
 //! The translation is *total but partial-information*: every supported
 //! statement is denoted. Generic top-level values and domain declarations
-//! retain recursively addressable syntax/structure; legacy effectful bodies
-//! that do not yet have a structural carrier remain `code` vertices.
+//! retain recursively addressable syntax/structure. Runtime expressions use
+//! explicit `code` vertices at the materialized execution boundary.
 
 use std::collections::BTreeSet;
 

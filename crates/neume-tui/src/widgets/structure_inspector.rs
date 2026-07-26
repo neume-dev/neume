@@ -120,7 +120,37 @@ fn lines(app: &App) -> Vec<Line<'static>> {
         ),
         StructurePane::Realization => {
             let candidates = app.realization_editor.candidates();
-            if !candidates.is_empty() {
+            if candidates.is_empty() {
+                app.structure_view.realization().map_or_else(
+                    || vec![Line::from(Span::styled("(no concrete realization)", dim))],
+                    |result| {
+                        vec![
+                            Line::from(vec![
+                                Span::styled("result  ", dim),
+                                Span::styled(short_id(&result.id), normal),
+                            ]),
+                            Line::from(vec![
+                                Span::styled("diagram ", dim),
+                                Span::styled(short_id(&result.diagram_id), normal),
+                            ]),
+                            Line::from(Span::styled(
+                                format!(
+                                    "{} entities / {} assignments  ·  exact cost {}/{}",
+                                    result.entity_count,
+                                    result.assignment_count,
+                                    result.cost.0,
+                                    result.cost.1
+                                ),
+                                normal,
+                            )),
+                            Line::from(Span::styled(
+                                format!("{} · {}", result.package, result.operation),
+                                dim,
+                            )),
+                        ]
+                    },
+                )
+            } else {
                 let selected = app.realization_editor.selected();
                 let auditioning = app.realization_editor.auditioning();
                 let mut rows = candidates
@@ -159,36 +189,6 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                     dim,
                 )));
                 rows
-            } else {
-                app.structure_view.realization().map_or_else(
-                    || vec![Line::from(Span::styled("(no concrete realization)", dim))],
-                    |result| {
-                        vec![
-                            Line::from(vec![
-                                Span::styled("result  ", dim),
-                                Span::styled(short_id(&result.id), normal),
-                            ]),
-                            Line::from(vec![
-                                Span::styled("diagram ", dim),
-                                Span::styled(short_id(&result.diagram_id), normal),
-                            ]),
-                            Line::from(Span::styled(
-                                format!(
-                                    "{} entities / {} assignments  ·  exact cost {}/{}",
-                                    result.entity_count,
-                                    result.assignment_count,
-                                    result.cost.0,
-                                    result.cost.1
-                                ),
-                                normal,
-                            )),
-                            Line::from(Span::styled(
-                                format!("{} · {}", result.package, result.operation),
-                                dim,
-                            )),
-                        ]
-                    },
-                )
             }
         }
     }

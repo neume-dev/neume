@@ -7,6 +7,7 @@
 
 pub mod ast_inspector;
 pub mod command_bar;
+pub mod completion_popup;
 pub mod diagnostic_pane;
 pub mod effect_picker;
 pub mod genre_tree;

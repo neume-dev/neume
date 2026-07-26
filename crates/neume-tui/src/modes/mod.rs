@@ -84,6 +84,9 @@ pub fn draw_overlays(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
     if app.tutorial_step.is_some() {
         crate::widgets::tutorial_overlay::draw(frame, area, app);
     }
+    if app.source_completion.is_open() {
+        crate::widgets::completion_popup::draw(frame, area, app);
+    }
 }
 
 /// Centre a `pct_w` x `pct_h` percent box inside `area`, floored to a

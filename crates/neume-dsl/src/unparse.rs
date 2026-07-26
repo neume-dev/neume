@@ -581,7 +581,7 @@ pub fn unparse_expr(e: &Expr) -> String {
             format!(
                 "{} at {}",
                 unparse_expr(inner),
-                crate::unparse::unparse_zoom_selector_pub(range)
+                unparse_zoom_selector(range)
             )
         }
         Expr::Perform { op, args } => {
@@ -714,15 +714,6 @@ fn unparse_do_stmt(s: &DoStmt) -> String {
         DoStmt::Yield { value } => format!("yield {}", unparse_expr(value)),
         DoStmt::Expr { value } => unparse_expr(value),
     }
-}
-
-/// Public alias used by the `at` expression unparser to invoke the
-/// zoom-selector unparser without exposing it twice.
-/// Render a zoom selector back to source. Used by callers (e.g.
-/// `to_panproto::lower`) that need a stable string representation of
-/// the `at` range argument.
-pub fn unparse_zoom_selector_pub(s: &ZoomSelector) -> String {
-    unparse_zoom_selector(s)
 }
 
 fn attr_value(v: &AttrValue) -> String {
@@ -1700,7 +1691,11 @@ fn unparse_binding_modifier(m: &BindingModifier) -> String {
     out
 }
 
-fn unparse_zoom_selector(s: &ZoomSelector) -> String {
+/// Render a zoom selector to its canonical source spelling.
+///
+/// This is crate-visible because Panproto lowering records the same spelling
+/// for the structural `at` range argument.
+pub(crate) fn unparse_zoom_selector(s: &ZoomSelector) -> String {
     match s {
         ZoomSelector::Section { name } => format!("section '{name}'"),
         ZoomSelector::Voice { name, inner } => {

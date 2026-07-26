@@ -19,8 +19,8 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 
 use crate::app::App;
 use crate::keymap::{
-    COMMAND_BAR, COUNT_IN, DIAGNOSTIC, EFFECT_PICKER, FOCUS, HELP, INSTRUMENT_PICKER, MODE, PANIC,
-    PLAY_STOP, PLUGIN_PANE, PRESET_PICKER,
+    COMMAND_BAR, COUNT_IN, DIAGNOSTIC, EFFECT_PICKER, FOCUS, HELP, INSTRUMENT_PICKER, MODE,
+    PACKAGE_COMPLETION, PANIC, PLAY_STOP, PLUGIN_PANE, PRESET_PICKER,
 };
 use crate::theme::Role;
 
@@ -243,6 +243,7 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv("F2", "switch to Improv mode", t),
         kv("F5", "play / stop (universal, ignores focus)", t),
         kv("F6", "rewind to tick 0", t),
+        kv(PACKAGE_COMPLETION.label, PACKAGE_COMPLETION.description, t),
         kv(
             crate::keymap::SAVE.label,
             crate::keymap::SAVE.description,

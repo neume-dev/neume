@@ -42,6 +42,8 @@ fn protocol_exposes_parameters_and_labels_bridge_requirements() {
             component_key.clone(),
             ComponentKind::TypedTransform,
             "Revoice a sonority.",
+            "Tonal sonorities in the fixture register.",
+            "Select a sonority in the supported register.",
         )
         .with_input_sort(key("example.sort.sonority"))
         .with_output_sort(key("example.sort.sonority"))
@@ -65,7 +67,7 @@ fn protocol_exposes_parameters_and_labels_bridge_requirements() {
             ..CompletionQuery::default()
         },
     );
-    assert_eq!(response.version, 1);
+    assert_eq!(response.version, 2);
     assert_eq!(response.items.len(), 1);
     assert_eq!(response.items[0].parameters[0].key, "texture");
     assert!(matches!(
@@ -80,4 +82,12 @@ fn protocol_exposes_parameters_and_labels_bridge_requirements() {
         "requires_bridge"
     );
     assert_eq!(json["items"][0]["parameters"][0]["value_kind"], "text");
+    assert_eq!(
+        json["items"][0]["applicability_explanation"],
+        "Tonal sonorities in the fixture register."
+    );
+    assert_eq!(
+        json["items"][0]["remediation"],
+        "Select a sonority in the supported register."
+    );
 }

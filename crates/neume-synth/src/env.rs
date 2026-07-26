@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn hold_zero_keeps_legacy_adsr_curve() {
+    fn hold_zero_starts_decay_immediately() {
         // hold=0 should match the no-hold path: attack peaks, decay
         // starts immediately. Equivalent test to the snappy default.
         let mut env = Adsr::new(48_000.0);
