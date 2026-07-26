@@ -40,7 +40,6 @@ pub mod punctuate;
 pub mod quantize;
 pub mod random_walk;
 pub mod series;
-pub mod solve;
 pub mod strip;
 pub mod swing;
 pub mod timing;
@@ -94,7 +93,6 @@ pub use crate::quantize::{
 };
 pub use crate::random_walk::{RandomWalkPoint, random_walk};
 pub use crate::series::{Row, SeriesTransform, realize_degree_series};
-pub use crate::solve::Solve;
 pub use crate::strip::strip;
 pub use crate::swing::swing;
 pub use crate::timing::{apply_vinyl_drift, apply_vinyl_drift_periodic, push_pull_beats};

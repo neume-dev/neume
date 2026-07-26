@@ -755,7 +755,6 @@ pub fn default_registry() -> PatternTransformRegistry {
     register_builtin(&mut reg, NoteWalk);
     register_builtin(&mut reg, crate::punctuate::Punctuate);
     register_builtin(&mut reg, crate::interlock::Role);
-    register_builtin(&mut reg, crate::solve::Solve);
     register_builtin(&mut reg, crate::euclid::Euclid);
     register_builtin(&mut reg, crate::euclid::Onsets);
     register_builtin(&mut reg, crate::series::Row);
