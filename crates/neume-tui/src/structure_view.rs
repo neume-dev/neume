@@ -262,6 +262,19 @@ impl StructureViewState {
         });
     }
 
+    /// Refresh directly from the selected results retained by a schedule.
+    ///
+    /// Materializations are canonically ordered by binding and position, so
+    /// the first selected result is deterministic. The projection reads the
+    /// retained structural evidence and never infers provenance from MIDI.
+    pub fn refresh_from_schedule(&mut self, schedule: Option<&neume_dsl::Schedule>) {
+        let realization = schedule
+            .and_then(|schedule| schedule.materializations.values().next())
+            .and_then(|materialization| materialization.segments().first())
+            .map(|segment| segment.plan().realization());
+        self.refresh(&[], &[], realization);
+    }
+
     /// Canonically ordered region rows.
     #[must_use]
     pub fn regions(&self) -> &[RegionView] {

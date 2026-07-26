@@ -1088,6 +1088,8 @@ impl App {
         self.modified = false;
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
+        self.structure_view
+            .refresh_from_schedule(loaded.schedule.as_deref());
         self.snapshot.loaded = Some(loaded.clone());
         if let Some(err) = &loaded.schedule_error {
             // Surface the bare error one-line on the status bar, and
@@ -1388,6 +1390,8 @@ impl App {
         self.loaded = Some(loaded.clone());
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
+        self.structure_view
+            .refresh_from_schedule(loaded.schedule.as_deref());
         self.snapshot.loaded = Some(loaded.clone());
         self.show_diagnostic =
             loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();

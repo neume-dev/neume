@@ -12,7 +12,7 @@ use std::sync::Arc;
 use neume_constraint::Violation;
 use neume_dsl::diagnostic::Diagnostic;
 use neume_dsl::resolver::resolve_imports;
-use neume_dsl::{Program, Schedule, parse, schedule};
+use neume_dsl::{Program, Schedule, parse};
 
 /// Parsed program plus its source buffer.
 #[derive(Clone, Debug)]
@@ -61,17 +61,18 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
     let base = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
     let program = resolve_imports(&program, base)
         .map_err(|e| anyhow::anyhow!("import resolution failed: {e}"))?;
-    let (sched, sched_err, sched_diag, constraint_violations) = match schedule(&program) {
-        Ok(s) => {
-            let violations = neume_genres::rule_set("fux_species")
-                .map_or_else(Vec::new, |rules| rules.check(&s.voices));
-            (Some(Arc::new(s)), None, None, violations)
-        }
-        Err(e) => {
-            let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
-            (None, Some(e.to_string()), Some(diag), Vec::new())
-        }
-    };
+    let (sched, sched_err, sched_diag, constraint_violations) =
+        match neume_cli::composition::schedule(&program) {
+            Ok(s) => {
+                let violations = neume_genres::rule_set("fux_species")
+                    .map_or_else(Vec::new, |rules| rules.check(&s.voices));
+                (Some(Arc::new(s)), None, None, violations)
+            }
+            Err(e) => {
+                let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
+                (None, Some(e.to_string()), Some(diag), Vec::new())
+            }
+        };
     Ok(LoadedProgram {
         path: path.to_owned(),
         source: source.to_owned(),
@@ -148,5 +149,29 @@ mod tests {
         assert!(p.schedule.is_some());
         assert_eq!(p.constraint_violations.len(), 1);
         assert_eq!(p.constraint_violations[0].tick, 960);
+    }
+
+    #[test]
+    fn tonal_schedule_projects_the_retained_result_into_the_inspector() {
+        let source = "\
+use org.neume.tonal.western exposing [chord_symbol, keyboard_voicing_plan]
+bus synth : synth 'default'
+plan = keyboard_voicing_plan([chord_symbol('Cmaj7')], texture=:shell, low=40, high=76, voices=3, doubling=:none, maximum_candidates=16)
+voice pads on synth = plan
+";
+        let loaded = load_source("tonal.neu", source).expect("tonal source loads");
+        let schedule = loaded.schedule.as_deref().expect("tonal plan schedules");
+        let retained = schedule.materializations["plan"].segments()[0]
+            .plan()
+            .realization();
+        let mut view = crate::structure_view::StructureViewState::default();
+
+        view.refresh_from_schedule(Some(schedule));
+
+        let projected = view.realization().expect("TUI projects selected result");
+        assert_eq!(projected.id, retained.id());
+        assert_eq!(projected.package, "org.neume.tonal.western@1.0.0");
+        assert_eq!(projected.operation, "keyboard.request");
+        assert!(!view.derivation().is_empty());
     }
 }

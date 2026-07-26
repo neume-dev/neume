@@ -36,6 +36,35 @@ voice pads on synth = plan
     let schedule = root
         .schedule(&program)
         .expect("tonal plan realizes and schedules");
+    let selected = schedule.materializations["plan"].segments()[0]
+        .plan()
+        .realization();
+    let keyboard_note = selected
+        .traces()
+        .first()
+        .expect("tonal result traces a concrete keyboard note")
+        .concrete_entity_id();
+    let inspection = neume_cli::inspect::render_provenance(
+        selected,
+        Some(keyboard_note),
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("retained tonal realization inspects");
+    for evidence in [
+        "package=org.neume.tonal.western@1.0.0",
+        "source_sonority",
+        "soft_policies",
+        "neume.tonal.keyboard.policy.voice_leading",
+        "neume.tonal.realize.keyboard",
+        "correspondence=",
+        "chord",
+        "notes",
+    ] {
+        assert!(
+            inspection.contains(evidence),
+            "tonal inspection omitted `{evidence}`:\n{inspection}"
+        );
+    }
     let pattern = Pattern::from_events(
         schedule
             .voices
@@ -86,9 +115,9 @@ voice pads on synth = plan
                 Surface::Render,
                 "scheduled MIDI events serialize through neume-output",
             ),
-            unsupported(
+            supported(
                 Surface::Inspect,
-                "the application keyboard boundary retains plans but does not expose its selected RealizationResult",
+                "the retained selected RealizationResult traces a keyboard note through package, sonority, policy, candidate, transform, and correspondence evidence",
             ),
         ],
     )

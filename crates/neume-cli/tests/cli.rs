@@ -4,6 +4,43 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[test]
+fn source_provenance_inspects_the_retained_tonal_result() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("tonal.neu");
+    std::fs::write(
+        &source,
+        "\
+use org.neume.tonal.western exposing [chord_symbol, keyboard_voicing_plan]
+bus synth : synth 'default'
+plan = keyboard_voicing_plan([chord_symbol('Cmaj7')], texture=:shell, low=40, high=76, voices=3, doubling=:none, maximum_candidates=16)
+voice pads on synth = plan
+",
+    )
+    .unwrap();
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "inspect",
+            "--detail",
+            "expanded",
+            "source-provenance",
+            source.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "package=org.neume.tonal.western@1.0.0",
+        ))
+        .stdout(predicate::str::contains("source_sonority"))
+        .stdout(predicate::str::contains(
+            "neume.tonal.keyboard.policy.voice_leading",
+        ))
+        .stdout(predicate::str::contains("neume.tonal.realize.keyboard"))
+        .stdout(predicate::str::contains("correspondence="));
+}
+
+#[test]
 fn replay_help_documents_performance_source_and_output() {
     Command::cargo_bin("neume")
         .unwrap()

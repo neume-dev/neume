@@ -243,7 +243,7 @@ pub struct MaterializationDraft<E: Event> {
 #[derive(Clone, Debug)]
 pub struct MaterializationPlan<E: Event> {
     id: RealizationId,
-    realization_result_id: RealizationId,
+    realization: Arc<RealizationResult>,
     pattern: Pattern<E>,
     controls: Vec<ControlSignal>,
     provenance: Vec<OutputProvenance>,
@@ -265,7 +265,7 @@ impl<E: Event> MaterializationPlan<E> {
         let id = derive_plan_id(result.id(), &draft);
         Ok(Self {
             id,
-            realization_result_id: result.id(),
+            realization: Arc::new(result.clone()),
             pattern: draft.pattern,
             controls: draft.controls,
             provenance: draft.provenance,
@@ -280,8 +280,24 @@ impl<E: Event> MaterializationPlan<E> {
 
     /// Return source realization result.
     #[must_use]
-    pub const fn realization_result_id(&self) -> RealizationId {
-        self.realization_result_id
+    pub fn realization_result_id(&self) -> RealizationId {
+        self.realization.id()
+    }
+
+    /// Return the selected realization that this plan materializes.
+    ///
+    /// Inspection, playback, rendering, and export all consume this same
+    /// immutable evidence object. No downstream surface needs to reconstruct
+    /// musical reasoning from emitted events.
+    #[must_use]
+    pub fn realization(&self) -> &RealizationResult {
+        self.realization.as_ref()
+    }
+
+    /// Clone the selected realization handle without duplicating its evidence.
+    #[must_use]
+    pub fn shared_realization(&self) -> Arc<RealizationResult> {
+        Arc::clone(&self.realization)
     }
 
     /// Return immutable generic event pattern.

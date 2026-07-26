@@ -76,6 +76,12 @@ pub enum InspectAction {
         after_help = "EXAMPLES:\n  neume inspect provenance result.json\n  neume inspect provenance result.json --entity entity1:..."
     )]
     Provenance(InspectProvenanceArgs),
+    /// Realize a Neume source file and inspect its retained selected result.
+    #[command(
+        name = "source-provenance",
+        after_help = "EXAMPLES:\n  neume inspect source-provenance song.neu\n  neume inspect source-provenance song.neu --binding harmony --position 2"
+    )]
+    SourceProvenance(InspectSourceProvenanceArgs),
 }
 
 /// One canonical JSON artifact, or `-` for standard input.
@@ -90,6 +96,22 @@ pub struct InspectFileArgs {
 pub struct InspectProvenanceArgs {
     /// Canonical realization-result JSON path, or `-` for standard input.
     pub file: PathBuf,
+    /// Explain only this concrete entity.
+    #[arg(long)]
+    pub entity: Option<EntityId>,
+}
+
+/// Provenance lookup against a package-aware scheduled source file.
+#[derive(Args, Debug)]
+pub struct InspectSourceProvenanceArgs {
+    /// Neume source file to elaborate, realize, and schedule.
+    pub file: PathBuf,
+    /// Structural binding to inspect. Required when several are materialized.
+    #[arg(long)]
+    pub binding: Option<String>,
+    /// Zero-based realization position within the selected binding.
+    #[arg(long, default_value_t = 0)]
+    pub position: usize,
     /// Explain only this concrete entity.
     #[arg(long)]
     pub entity: Option<EntityId>,
@@ -120,9 +142,64 @@ pub fn run_into<W: std::io::Write>(args: &InspectArgs, out: &mut W) -> Result<()
             args.detail,
         )
         .map_err(|error| CliError::Usage(error.to_string()))?,
+        InspectAction::SourceProvenance(provenance) => {
+            render_source_provenance(provenance, args.detail)?
+        }
     };
     write!(out, "{rendered}")?;
     Ok(())
+}
+
+fn render_source_provenance(
+    args: &InspectSourceProvenanceArgs,
+    detail: InspectDetail,
+) -> Result<String, CliError> {
+    let loaded = crate::source::load_program(&args.file)?;
+    let schedule = crate::source::render_schedule(&loaded.program, &loaded.source, &loaded.path)?;
+    let (binding, materialization) = match &args.binding {
+        Some(binding) => schedule
+            .materializations
+            .get_key_value(binding)
+            .ok_or_else(|| {
+                CliError::Usage(format!(
+                    "structural binding `{binding}` is not materialized; available bindings: {}",
+                    schedule
+                        .materializations
+                        .keys()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            })?,
+        None if schedule.materializations.len() == 1 => schedule
+            .materializations
+            .first_key_value()
+            .expect("one materialization has a first entry"),
+        None => {
+            return Err(CliError::Usage(format!(
+                "source has {} materialized structural bindings; pass --binding with one of: {}",
+                schedule.materializations.len(),
+                schedule
+                    .materializations
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+    };
+    let segment = materialization
+        .segments()
+        .get(args.position)
+        .ok_or_else(|| {
+            CliError::Usage(format!(
+                "binding `{binding}` has {} realization positions; position {} is out of range",
+                materialization.segments().len(),
+                args.position
+            ))
+        })?;
+    render_provenance(segment.plan().realization(), args.entity, detail)
+        .map_err(|error| CliError::Usage(error.to_string()))
 }
 
 pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, CliError> {

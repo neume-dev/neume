@@ -64,8 +64,8 @@
         },
         {
           "surface": "inspect",
-          "status": "unsupported",
-          "evidence": "the application keyboard boundary retains plans but does not expose its selected RealizationResult"
+          "status": "supported",
+          "evidence": "the retained selected RealizationResult traces a keyboard note through package, sonority, policy, candidate, transform, and correspondence evidence"
         }
       ]
     },

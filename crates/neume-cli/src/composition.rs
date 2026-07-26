@@ -657,6 +657,7 @@ fn realization_request(
     position: usize,
     policy: RealizationPolicy,
 ) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
+    let request_provenance = provenance(binding, chord, &policy)?;
     let entity = Entity::new(
         context,
         EntityKey::new(format!("{binding}.{position}"))?,
@@ -726,19 +727,69 @@ fn realization_request(
                     .wrapping_add(position_seed)
                     .wrapping_add(1),
             ),
-            provenance(binding)?,
+            request_provenance,
         ),
     )?)
 }
 
-fn provenance(binding: &str) -> Result<StructuralProvenance, Box<dyn std::error::Error>> {
+fn provenance(
+    binding: &str,
+    chord: &TonalChord,
+    policy: &RealizationPolicy,
+) -> Result<StructuralProvenance, Box<dyn std::error::Error>> {
+    let symbols = |values: Vec<&str>| -> Result<ExtensionValue, Box<dyn std::error::Error>> {
+        Ok(ExtensionValue::Sequence(
+            values
+                .into_iter()
+                .map(ExtensionKey::new)
+                .collect::<Result<Vec<_>, _>>()?
+                .into_iter()
+                .map(ExtensionValue::Symbol)
+                .collect(),
+        ))
+    };
     Ok(StructuralProvenance::new(
         PackageRef::new(TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION.to_string())?,
         StructuralOperation::new("keyboard.request")?,
         [ProvenanceSource::whole(SourceReference::new(format!(
             "dsl.definition.{binding}"
         ))?)],
-        ExtensionPayload::new(),
+        ExtensionPayload::from_fields([
+            ExtensionField::new(
+                ExtensionKey::new("source_sonority")?,
+                ExtensionValue::Text(ExtensionText::new(ChordSymbol::from(chord.clone()).emit())?),
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("hard_constraints")?,
+                symbols(
+                    policy
+                        .hard_constraints()
+                        .iter()
+                        .map(|constraint| constraint.kind().as_str())
+                        .collect(),
+                )?,
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("soft_policies")?,
+                symbols(
+                    policy
+                        .soft_terms()
+                        .iter()
+                        .map(|term| term.kind().as_str())
+                        .collect(),
+                )?,
+            ),
+            ExtensionField::new(
+                ExtensionKey::new("tie_break_order")?,
+                symbols(
+                    policy
+                        .tie_break_order()
+                        .iter()
+                        .map(|kind| kind.as_str())
+                        .collect(),
+                )?,
+            ),
+        ])?,
     )?)
 }
 
