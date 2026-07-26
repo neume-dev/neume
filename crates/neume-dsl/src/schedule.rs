@@ -4645,6 +4645,13 @@ fn schedule_impl_traced_with_registry(
                     binding: name.clone(),
                 });
             }
+            Stmt::LetDecl { name, .. } if scheduled_materializations.contains_key(name) => {
+                // A validated structural plan is the executable meaning of this
+                // binding. Re-entering the generic pattern evaluator would both
+                // discard its realization provenance and require that evaluator
+                // to understand the package-specific source expression.
+                continue;
+            }
             Stmt::LetDecl {
                 name, value, span, ..
             } => {

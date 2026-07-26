@@ -47,3 +47,4 @@ tree-sitter     = { workspace = true }
 tempfile = "3"
 proptest = { workspace = true }
 neume-structure = { path = "../neume-structure" }
+neume-tonal = { path = "../neume-tonal" }
