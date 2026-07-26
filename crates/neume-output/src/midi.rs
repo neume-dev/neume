@@ -8,13 +8,21 @@ use midly::{
     TrackEventKind,
 };
 use neume_core::ticks::{Meter, Ticks};
-use neume_core::{CycleForm, Event, MidiEvent, Pattern, PitchBendEvent, StrokeClass};
+use neume_core::{
+    CycleForm, Event, MidiEvent, MidiPitchScope, Pattern, PitchBendEvent, PitchBendRange,
+    PitchGesture, PitchGestureApproximation, PitchGestureError, PitchGestureEvidence,
+    PitchGestureTarget, StrokeClass,
+};
 
-use crate::control::ControlPattern;
+use crate::control::{ControlEvent, ControlPattern};
 
 /// Errors raised while writing a MIDI file.
 #[derive(Debug, thiserror::Error)]
 pub enum MidiWriteError {
+    /// A typed continuous pitch gesture could not be represented under the
+    /// caller's explicit target policy.
+    #[error(transparent)]
+    PitchGesture(#[from] PitchGestureError),
     /// The supplied tempo did not fit into the 24-bit microseconds-per-
     /// quarter-note field of a `MetaMessage::Tempo`.
     #[error("tempo {bpm} BPM is out of the MIDI tempo range")]
@@ -32,6 +40,17 @@ pub enum MidiWriteError {
     /// I/O error while creating directories or writing the file.
     #[error("MIDI write I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Explicit ordinary MIDI capabilities and approximation policy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MidiPitchGestureOptions {
+    /// Symmetric pitch-bend sensitivity configured through RPN 0,0.
+    pub bend_range: PitchBendRange,
+    /// Required acknowledgement of channel-wide MIDI pitch semantics.
+    pub scope: MidiPitchScope,
+    /// Finite curve sampling and overflow behavior.
+    pub approximation: PitchGestureApproximation,
 }
 
 /// One tempo change on a Standard MIDI File's conductor timeline.
@@ -437,6 +456,84 @@ pub fn write_midi_with_metadata_and_bends(
     Ok(())
 }
 
+/// Write target-independent pitch gestures to ordinary MIDI.
+///
+/// Unlike the low-level bend writer, this entry point requires a declared bend
+/// range, a finite approximation, and an explicit channel sharing decision.
+/// It configures Pitch Bend Sensitivity with RPN 0,0 on every affected channel
+/// and returns stable evidence for every realized gesture.
+#[allow(clippy::too_many_arguments)]
+pub fn write_midi_with_metadata_and_gestures(
+    pattern: &Pattern<MidiEvent>,
+    gestures: &[PitchGesture],
+    options: MidiPitchGestureOptions,
+    path: impl AsRef<Path>,
+    bpm: f64,
+    ppq: u32,
+    track_name: &str,
+    controls: &[ControlPattern],
+    min_end_tick: Option<Ticks>,
+    meta: &MidiMetadata<'_>,
+) -> Result<Vec<PitchGestureEvidence>, MidiWriteError> {
+    let mut bends = Vec::new();
+    let mut evidence = Vec::with_capacity(gestures.len());
+    let mut channels = Vec::new();
+    for gesture in gestures {
+        let channel = gesture.source_channel();
+        if !channels.contains(&channel) {
+            channels.push(channel);
+        }
+        let target = PitchGestureTarget::midi(channel, options.bend_range, options.scope)?;
+        let realized = gesture.realize(&target, options.approximation)?;
+        let (gesture_bends, gesture_evidence) = realized.into_parts();
+        bends.extend(gesture_bends);
+        evidence.push(gesture_evidence);
+    }
+    let bends = Pattern::from_events(bends, format!("{}:pitch-gestures", pattern.name));
+    let mut configured_controls = controls.to_vec();
+    configured_controls.extend(
+        channels
+            .into_iter()
+            .map(|channel| pitch_bend_range_controls(channel, options.bend_range)),
+    );
+    write_midi_with_metadata_and_bends(
+        pattern,
+        &bends,
+        path,
+        bpm,
+        ppq,
+        track_name,
+        &configured_controls,
+        min_end_tick,
+        meta,
+    )?;
+    Ok(evidence)
+}
+
+fn pitch_bend_range_controls(channel: u8, range: PitchBendRange) -> ControlPattern {
+    let semitones = range.semitones().floor() as u8;
+    let cents = ((range.semitones() - f32::from(semitones)) * 100.0).round() as u8;
+    ControlPattern::new(
+        format!("pitch-bend-range-ch{channel}"),
+        [
+            (101, 0),
+            (100, 0),
+            (6, semitones),
+            (38, cents.min(99)),
+            (101, 127),
+            (100, 127),
+        ]
+        .into_iter()
+        .map(|(cc_number, value)| ControlEvent {
+            start_tick: 0,
+            cc_number,
+            value,
+            channel,
+        })
+        .collect(),
+    )
+}
+
 fn pitch_bend_events(bends: &Pattern<PitchBendEvent>) -> Vec<AbsoluteEvent<'static>> {
     bends
         .events()
@@ -577,7 +674,10 @@ pub fn write_multi_voice_midi(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use neume_core::{MidiEvent, Pattern};
+    use neume_core::{
+        MidiEvent, MidiPitchScope, Pattern, PitchBendRange, PitchGesture,
+        PitchGestureApproximation, PitchGestureCurve, PitchRangeOverflow,
+    };
 
     #[test]
     fn ppq_out_of_range_is_rejected() {
@@ -642,6 +742,57 @@ mod tests {
             }
         });
         assert_eq!(bend, Some((120, 3, 2048)));
+    }
+
+    #[test]
+    fn typed_midi_gesture_requires_and_records_channel_scope() {
+        let notes = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 3).unwrap()], "gesture");
+        let gestures =
+            [
+                PitchGesture::new(0, 480, 3, 60, PitchGestureCurve::smooth(0.0, 1.0).unwrap())
+                    .unwrap(),
+            ];
+        let options = MidiPitchGestureOptions {
+            bend_range: PitchBendRange::new(2.0).unwrap(),
+            scope: MidiPitchScope::IsolatedChannel,
+            approximation: PitchGestureApproximation::new(12, PitchRangeOverflow::Reject).unwrap(),
+        };
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let evidence = write_midi_with_metadata_and_gestures(
+            &notes,
+            &gestures,
+            options,
+            file.path(),
+            120.0,
+            480,
+            "",
+            &[],
+            None,
+            &MidiMetadata::default(),
+        )
+        .unwrap();
+        assert_eq!(evidence.len(), 1);
+        assert_eq!(
+            evidence[0].midi_scope(),
+            Some(MidiPitchScope::IsolatedChannel)
+        );
+        let bytes = std::fs::read(file.path()).unwrap();
+        let smf = Smf::parse(&bytes).unwrap();
+        let controllers = smf.tracks[0]
+            .iter()
+            .filter_map(|event| match event.kind {
+                TrackEventKind::Midi {
+                    channel,
+                    message: MidiMessage::Controller { controller, value },
+                } => Some((channel.as_int(), controller.as_int(), value.as_int())),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            controllers
+                .windows(4)
+                .any(|events| { events == [(3, 101, 0), (3, 100, 0), (3, 6, 2), (3, 38, 0)] })
+        );
     }
 
     #[test]

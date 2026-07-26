@@ -431,6 +431,7 @@ mod tests {
             0,
             120,
             0,
+            60,
             crate::PitchGestureCurve::linear(0.0, 1.0).unwrap(),
         )
         .unwrap();
@@ -438,6 +439,7 @@ mod tests {
             120,
             120,
             0,
+            62,
             crate::PitchGestureCurve::linear(1.0, 0.0).unwrap(),
         )
         .unwrap();

@@ -261,6 +261,7 @@ pub struct PitchGesture {
     start_tick: Ticks,
     duration_ticks: Ticks,
     source_channel: u8,
+    source_pitch: u8,
     curve: PitchGestureCurve,
 }
 
@@ -269,6 +270,7 @@ struct RawPitchGesture {
     start_tick: Ticks,
     duration_ticks: Ticks,
     source_channel: u8,
+    source_pitch: u8,
     curve: PitchGestureCurve,
 }
 
@@ -280,6 +282,7 @@ impl TryFrom<RawPitchGesture> for PitchGesture {
             raw.start_tick,
             raw.duration_ticks,
             raw.source_channel,
+            raw.source_pitch,
             raw.curve,
         )
     }
@@ -301,6 +304,7 @@ impl PitchGesture {
         start_tick: Ticks,
         duration_ticks: Ticks,
         source_channel: u8,
+        source_pitch: u8,
         curve: PitchGestureCurve,
     ) -> Result<Self, PitchGestureError> {
         if start_tick < 0 {
@@ -316,6 +320,7 @@ impl PitchGesture {
             start_tick,
             duration_ticks,
             source_channel,
+            source_pitch,
             curve,
         })
     }
@@ -327,6 +332,7 @@ impl PitchGesture {
         bytes.push_i64("start_tick", self.start_tick);
         bytes.push_i64("duration_ticks", self.duration_ticks);
         bytes.push_u64("source_channel", u64::from(self.source_channel));
+        bytes.push_u64("source_pitch", u64::from(self.source_pitch));
         bytes.push_u64(
             "interpolation",
             match self.curve.interpolation {
@@ -358,6 +364,12 @@ impl PitchGesture {
     #[must_use]
     pub const fn source_channel(&self) -> u8 {
         self.source_channel
+    }
+
+    /// Source host pitch before target-specific channel allocation.
+    #[must_use]
+    pub const fn source_pitch(&self) -> u8 {
+        self.source_pitch
     }
 
     /// Continuous semitone curve.
@@ -801,7 +813,14 @@ mod tests {
     use super::*;
 
     fn glide() -> PitchGesture {
-        PitchGesture::new(120, 480, 3, PitchGestureCurve::smooth(0.0, 1.0).unwrap()).unwrap()
+        PitchGesture::new(
+            120,
+            480,
+            3,
+            60,
+            PitchGestureCurve::smooth(0.0, 1.0).unwrap(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -835,15 +854,21 @@ mod tests {
         let left = glide();
         let right = glide();
         assert_eq!(left.id(), right.id());
-        let changed =
-            PitchGesture::new(121, 480, 3, PitchGestureCurve::smooth(0.0, 1.0).unwrap()).unwrap();
+        let changed = PitchGesture::new(
+            121,
+            480,
+            3,
+            60,
+            PitchGestureCurve::smooth(0.0, 1.0).unwrap(),
+        )
+        .unwrap();
         assert_ne!(left.id(), changed.id());
     }
 
     #[test]
     fn unsupported_range_is_rejected_without_silent_clipping() {
         let gesture =
-            PitchGesture::new(0, 480, 0, PitchGestureCurve::linear(0.0, 3.0).unwrap()).unwrap();
+            PitchGesture::new(0, 480, 0, 60, PitchGestureCurve::linear(0.0, 3.0).unwrap()).unwrap();
         let target =
             PitchGestureTarget::built_in_synth(0, PitchBendRange::new(2.0).unwrap()).unwrap();
         let error = gesture
@@ -858,7 +883,7 @@ mod tests {
     #[test]
     fn explicit_clamping_is_visible_in_evidence() {
         let gesture =
-            PitchGesture::new(0, 480, 0, PitchGestureCurve::linear(0.0, 3.0).unwrap()).unwrap();
+            PitchGesture::new(0, 480, 0, 60, PitchGestureCurve::linear(0.0, 3.0).unwrap()).unwrap();
         let target = PitchGestureTarget::midi(
             4,
             PitchBendRange::new(2.0).unwrap(),
@@ -885,6 +910,7 @@ mod tests {
             "start_tick": 0,
             "duration_ticks": 480,
             "source_channel": 0,
+            "source_pitch": 60,
             "curve": {
                 "points": [
                     {"phase": 0.2, "semitones": 0.0},

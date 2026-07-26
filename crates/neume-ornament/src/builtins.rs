@@ -172,8 +172,14 @@ fn kampita(
         .collect::<Vec<_>>();
     let curve = PitchGestureCurve::new(points, PitchCurveInterpolation::Smooth)
         .expect("kampita points cover normalized time");
-    let pitch = PitchGesture::new(host.start_tick(), duration, host.channel(), curve)
-        .expect("host timing and channel are validated");
+    let pitch = PitchGesture::new(
+        host.start_tick(),
+        duration,
+        host.channel(),
+        host.pitch(),
+        curve,
+    )
+    .expect("host timing and channel are validated");
     OrnamentGesture {
         notes: vec![*host],
         pitch_gestures: vec![pitch],
@@ -199,6 +205,7 @@ fn directed_glide(
         host.start_tick(),
         host.duration_ticks().max(1),
         host.channel(),
+        host.pitch(),
         curve,
     )
     .expect("host timing and channel are validated");

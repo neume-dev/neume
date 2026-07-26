@@ -11,7 +11,10 @@ use midly::{
     Format, Header, MetaMessage, MidiMessage, PitchBend, Smf, Timing, Track, TrackEvent,
     TrackEventKind,
 };
-use neume_core::{DegreeEvent, Pattern, Ticks};
+use neume_core::{
+    DegreeEvent, MidiEvent, Pattern, PitchBendEvent, PitchBendRange, PitchGesture,
+    PitchGestureApproximation, PitchGestureError, PitchGestureEvidence, PitchGestureTarget, Ticks,
+};
 use neume_rt::{ChannelPool, RetuneError};
 use neume_synth::TuningTable;
 
@@ -24,6 +27,9 @@ use crate::{ControlPattern, MidiMetadata, MidiWriteError};
 /// Failures while realizing or writing an MPE Standard MIDI File.
 #[derive(Debug, thiserror::Error)]
 pub enum MpeWriteError {
+    /// A typed continuous pitch gesture could not be represented.
+    #[error(transparent)]
+    PitchGesture(#[from] PitchGestureError),
     /// Degree realization exhausted the configured channels or bend range.
     #[error(transparent)]
     Retune(#[from] RetuneError),
@@ -75,6 +81,131 @@ pub enum MpeWriteError {
     /// File creation or writing failed.
     #[error("MPE write I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// No independently controllable member channel remained at a note onset.
+    #[error("no MPE member channel is available at tick {tick}")]
+    GestureChannelPoolExhausted {
+        /// Tick at which allocation failed.
+        tick: Ticks,
+    },
+    /// A pitch gesture did not identify a note in the supplied pattern.
+    #[error(
+        "pitch gesture {gesture_id} has no host note at tick {tick}, pitch {pitch}, channel {channel}"
+    )]
+    GestureHostMissing {
+        /// Stable source gesture identity.
+        gesture_id: neume_core::SemanticId,
+        /// Expected note onset.
+        tick: Ticks,
+        /// Expected source pitch.
+        pitch: u8,
+        /// Expected source channel.
+        channel: u8,
+    },
+}
+
+/// MPE-assigned note and bend streams plus stable realization evidence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MpeGestureRealization {
+    /// Notes remapped to independently controlled member channels.
+    pub notes: Pattern<MidiEvent>,
+    /// Per-note pitch bend stream.
+    pub bends: Pattern<PitchBendEvent>,
+    /// One audit record per input gesture.
+    pub evidence: Vec<PitchGestureEvidence>,
+}
+
+/// Allocate MPE member channels and realize continuous pitch gestures.
+///
+/// A gesture identifies its host by source onset, pitch, and channel. Every
+/// overlapping note receives a distinct MPE member channel, even when two
+/// gestures request the same pitch curve.
+pub fn realize_mpe_gestures(
+    pattern: &Pattern<MidiEvent>,
+    gestures: &[PitchGesture],
+    pool: &ChannelPool,
+    approximation: PitchGestureApproximation,
+) -> Result<MpeGestureRealization, MpeWriteError> {
+    validate_mpe_capabilities(pool)?;
+    let bend_range = PitchBendRange::new(pool.bend_range())?;
+    let mut active = Vec::<(Ticks, u8)>::new();
+    let mut assignments = Vec::with_capacity(pattern.len());
+    let mut notes = Vec::with_capacity(pattern.len());
+    for note in pattern.events() {
+        active.retain(|(end, _)| *end > note.start_tick());
+        let channel = pool
+            .channels()
+            .iter()
+            .copied()
+            .find(|candidate| active.iter().all(|(_, used)| used != candidate))
+            .ok_or(MpeWriteError::GestureChannelPoolExhausted {
+                tick: note.start_tick(),
+            })?;
+        let end = note.start_tick().checked_add(note.duration_ticks()).ok_or(
+            MpeWriteError::EventEndOutOfRange {
+                start: note.start_tick(),
+                duration: note.duration_ticks(),
+            },
+        )?;
+        active.push((end, channel));
+        assignments.push((note.start_tick(), note.pitch(), note.channel(), channel));
+        notes.push(
+            MidiEvent::new(
+                note.start_tick(),
+                note.duration_ticks(),
+                note.pitch(),
+                note.velocity(),
+                channel,
+            )
+            .expect("MPE allocation preserves validated note fields"),
+        );
+    }
+
+    let mut bends = Vec::new();
+    let mut evidence = Vec::with_capacity(gestures.len());
+    for gesture in gestures {
+        let assigned = assignments
+            .iter()
+            .find(|(tick, pitch, source, _)| {
+                *tick == gesture.start_tick()
+                    && *pitch == gesture.source_pitch()
+                    && *source == gesture.source_channel()
+            })
+            .map(|(_, _, _, assigned)| *assigned)
+            .ok_or(MpeWriteError::GestureHostMissing {
+                gesture_id: gesture.id(),
+                tick: gesture.start_tick(),
+                pitch: gesture.source_pitch(),
+                channel: gesture.source_channel(),
+            })?;
+        let target = PitchGestureTarget::mpe(pool.channels().iter().copied(), bend_range)?
+            .assigned_channel(assigned)?;
+        let realized = gesture.realize(&target, approximation)?;
+        let (gesture_bends, gesture_evidence) = realized.into_parts();
+        bends.extend(gesture_bends);
+        evidence.push(gesture_evidence);
+    }
+    bends.sort_by_key(|bend| (bend.start_tick(), bend.channel(), bend.value()));
+    Ok(MpeGestureRealization {
+        notes: Pattern::from_events(notes, pattern.name.clone()),
+        bends: Pattern::from_events(bends, format!("{}:mpe-gestures", pattern.name)),
+        evidence,
+    })
+}
+
+fn validate_mpe_capabilities(pool: &ChannelPool) -> Result<(), MpeWriteError> {
+    let expected_channels: Vec<u8> = (1..=pool.channels().len() as u8).collect();
+    if pool.channels() != expected_channels {
+        return Err(MpeWriteError::InvalidZoneChannels {
+            expected_max: expected_channels.last().copied().unwrap_or(0),
+            channels: pool.channels().to_vec(),
+        });
+    }
+    if !pool.bend_range().is_finite() || pool.bend_range() <= 0.0 || pool.bend_range() > 127.99 {
+        return Err(MpeWriteError::BendRangeOutOfRange {
+            semitones: pool.bend_range(),
+        });
+    }
+    Ok(())
 }
 
 /// Write tuning-relative notes as a Type 0 MPE Standard MIDI File.
@@ -124,18 +255,7 @@ pub fn write_mpe_with_metadata(
     if ppq == 0 || ppq > 0x7fff {
         return Err(MpeWriteError::PpqOutOfRange { ppq });
     }
-    let expected_channels: Vec<u8> = (1..=pool.channels().len() as u8).collect();
-    if pool.channels() != expected_channels {
-        return Err(MpeWriteError::InvalidZoneChannels {
-            expected_max: expected_channels.last().copied().unwrap_or(0),
-            channels: pool.channels().to_vec(),
-        });
-    }
-    if !pool.bend_range().is_finite() || pool.bend_range() <= 0.0 || pool.bend_range() > 127.99 {
-        return Err(MpeWriteError::BendRangeOutOfRange {
-            semitones: pool.bend_range(),
-        });
-    }
+    validate_mpe_capabilities(pool)?;
     // Retuning schedules releases from the canonical event end, so reject
     // an unrepresentable end before handing the pattern to the allocator.
     for event in pattern.events() {
@@ -324,11 +444,56 @@ mod tests {
     use std::collections::{HashMap, HashSet};
 
     use midly::{MetaMessage, MidiMessage, Smf, TrackEventKind};
-    use neume_core::DegreeEvent;
     use neume_core::ticks::Meter;
+    use neume_core::{
+        DegreeEvent, MidiEvent, PitchGesture, PitchGestureApproximation, PitchGestureCurve,
+        PitchRangeOverflow,
+    };
 
     use super::*;
     use crate::{ControlEvent, TempoChange};
+
+    #[test]
+    fn continuous_gestures_follow_distinct_mpe_member_allocations() {
+        let notes = Pattern::from_events(
+            [
+                MidiEvent::new(0, 480, 60, 100, 0).unwrap(),
+                MidiEvent::new(0, 480, 64, 100, 0).unwrap(),
+            ],
+            "dyad",
+        );
+        let gestures = [60, 64].map(|pitch| {
+            PitchGesture::new(
+                0,
+                480,
+                0,
+                pitch,
+                PitchGestureCurve::smooth(0.0, 1.0).unwrap(),
+            )
+            .unwrap()
+        });
+        let realized = realize_mpe_gestures(
+            &notes,
+            &gestures,
+            &ChannelPool::new([1, 2]),
+            PitchGestureApproximation::new(8, PitchRangeOverflow::Reject).unwrap(),
+        )
+        .unwrap();
+        assert_ne!(
+            realized.notes.events()[0].channel(),
+            realized.notes.events()[1].channel()
+        );
+        assert_eq!(realized.evidence.len(), 2);
+        assert_eq!(
+            realized
+                .bends
+                .events()
+                .iter()
+                .map(PitchBendEvent::channel)
+                .collect::<HashSet<_>>(),
+            HashSet::from([1, 2])
+        );
+    }
 
     #[test]
     fn mpe_channel_allocation_is_distinct_and_bend_local() {

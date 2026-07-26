@@ -33,6 +33,31 @@ pub const EVENT_QUEUE_LEN: usize = 256;
 /// Drum-channel MIDI channel index (channel 10 in 1-based MIDI).
 pub const DRUM_CHANNEL: u8 = 9;
 
+/// Invalid built-in synth pitch-bend capability.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PitchBendRangeError {
+    /// MIDI channels are limited to `0..=15`.
+    InvalidChannel(u8),
+    /// The range must be finite, positive, and MIDI representable.
+    InvalidRange(f32),
+}
+
+impl std::fmt::Display for PitchBendRangeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidChannel(channel) => {
+                write!(formatter, "MIDI channel {channel} is outside 0..=15")
+            }
+            Self::InvalidRange(range) => write!(
+                formatter,
+                "pitch-bend range {range} must be finite and in 0..=127.99 semitones"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PitchBendRangeError {}
+
 #[derive(Copy, Clone, Debug, PartialEq)]
 enum PendingKind {
     NoteOn {
@@ -82,6 +107,8 @@ struct ChannelState {
     pan: f32,
     mod_wheel: f32,
     pitch_bend_semi: f32,
+    pitch_bend_normalized: f32,
+    pitch_bend_range_semitones: f32,
     sustain: bool,
     reverb_send: f32,
 }
@@ -96,6 +123,8 @@ impl ChannelState {
             pan,
             mod_wheel: 0.0,
             pitch_bend_semi: 0.0,
+            pitch_bend_normalized: 0.0,
+            pitch_bend_range_semitones: 2.0,
             sustain: false,
             reverb_send,
         }
@@ -363,6 +392,40 @@ impl DefaultSynth {
             frame_offset,
             kind: PendingKind::PitchBend { channel, value },
         });
+    }
+
+    /// Configure one channel's symmetric pitch-bend range in semitones.
+    ///
+    /// Existing bend state is recalculated immediately, so changing the range
+    /// cannot leave held voices using stale pitch displacement.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PitchBendRangeError`] when the channel is outside `0..=15`
+    /// or the range is not finite and in `0..=127.99`.
+    pub fn set_pitch_bend_range(
+        &mut self,
+        channel: u8,
+        semitones: f32,
+    ) -> Result<(), PitchBendRangeError> {
+        if channel > 15 {
+            return Err(PitchBendRangeError::InvalidChannel(channel));
+        }
+        if !semitones.is_finite() || semitones <= 0.0 || semitones > 127.99 {
+            return Err(PitchBendRangeError::InvalidRange(semitones));
+        }
+        let state = &mut self.channels[usize::from(channel)];
+        state.pitch_bend_range_semitones = semitones;
+        state.pitch_bend_semi = state.pitch_bend_normalized * semitones;
+        Ok(())
+    }
+
+    /// Read one channel's configured symmetric bend range.
+    #[must_use]
+    pub fn pitch_bend_range(&self, channel: u8) -> Option<f32> {
+        self.channels
+            .get(usize::from(channel))
+            .map(|state| state.pitch_bend_range_semitones)
     }
 
     /// Force-release every voice on every channel.
@@ -866,7 +929,8 @@ fn apply_event(targets: EventTargets<'_>, ev: PendingEvent) {
         PendingKind::PitchBend { channel, value } => {
             let ch = &mut channels[channel as usize & 0x0F];
             let n = f32::from(value) / 8_192.0;
-            ch.pitch_bend_semi = n * 2.0; // ±2 semitones default range
+            ch.pitch_bend_normalized = n;
+            ch.pitch_bend_semi = n * ch.pitch_bend_range_semitones;
         }
         PendingKind::AllNotesOff { channel } => {
             for v in &mut *voices {
@@ -1137,12 +1201,25 @@ mod tests {
     #[test]
     fn pitch_bend_persists_on_channel() {
         let mut synth = DefaultSynth::new(48_000.0);
+        synth.set_pitch_bend_range(0, 12.0).unwrap();
         synth.pitch_bend(0, 4_096, 0);
         let mut buf = vec![0.0_f32; 512];
         synth.render_block(&mut buf, 128);
-        // We can't easily measure pitch, but the channel state must
-        // have absorbed the bend without panicking.
-        assert!(buf.len() == 512);
+        assert_eq!(synth.pitch_bend_range(0), Some(12.0));
+        assert!((synth.channels[0].pitch_bend_semi - 6.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn pitch_bend_range_rejects_invalid_capabilities() {
+        let mut synth = DefaultSynth::new(48_000.0);
+        assert!(matches!(
+            synth.set_pitch_bend_range(16, 2.0),
+            Err(PitchBendRangeError::InvalidChannel(16))
+        ));
+        assert!(matches!(
+            synth.set_pitch_bend_range(0, f32::NAN),
+            Err(PitchBendRangeError::InvalidRange(_))
+        ));
     }
 
     #[test]
