@@ -54,6 +54,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
+      - name: Compile the public downstream package contract
+        run: >-
+          cargo test
+          --manifest-path
+          crates/neume-package/tests/fixtures/external-tradition/Cargo.toml
 
   docs:
     name: mdbook
