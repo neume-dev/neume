@@ -1,0 +1,316 @@
+#![allow(missing_docs)]
+
+#[path = "../../../../neume-package/tests/fixtures/external-tradition/src/lib.rs"]
+mod external_echo_package;
+
+use neume_core::Pattern;
+use neume_dsl::{compile, denote::denote, elaborate, parse, unparse};
+use neume_output::write_midi;
+use neume_package::{PackageRegistry, PackageValue, RegistryId};
+use neume_serial::{
+    decode_ordered_series_value, serial_package_contract, serial_package_definition,
+};
+use neume_tonal::tonal_package_definition;
+
+use crate::{FixtureRow, Surface, row, supported, unsupported};
+
+use super::echo_runtime;
+
+pub(crate) fn tonal_keyboard() -> FixtureRow {
+    const SOURCE: &str = "\
+@bars 2
+use org.neume.tonal.western exposing [chord_symbol, plr, keyboard_voicing_plan]
+bus synth : synth 'default'
+plan = keyboard_voicing_plan([chord_symbol('C'), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats)], texture=:shell, low=40, high=76, voices=3, doubling=:none, maximum_candidates=16)
+voice pads on synth = plan
+";
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let program = parse(SOURCE).expect("tonal source parses");
+    let expanded = elaborate(&program, root.packages()).expect("tonal source elaborates");
+    assert!(expanded.canonical().contains("neume.tonal.transform.plr"));
+    let schema = denote(&program).expect("tonal AST denotes");
+    assert!(!schema.vertices.is_empty());
+    let formatted = unparse(&program);
+    let reparsed = parse(&formatted).expect("canonical tonal source reparses");
+    assert_eq!(formatted, unparse(&reparsed));
+    let schedule = root
+        .schedule(&program)
+        .expect("tonal plan realizes and schedules");
+    let pattern = Pattern::from_events(
+        schedule
+            .voices
+            .values()
+            .flat_map(|voice| voice.events().iter().copied()),
+        "cross-theory-tonal",
+    );
+    assert!(!pattern.is_empty());
+    render_midi(&pattern, "tonal");
+
+    row(
+        "tonal_keyboard",
+        "Western tonal keyboard progression",
+        [
+            supported(
+                Surface::Parse,
+                "neume_dsl::parse accepts the package-importing source",
+            ),
+            supported(
+                Surface::Elaborate,
+                "public tonal PackageDefinition resolves constructors and typed PLR",
+            ),
+            supported(
+                Surface::Denote,
+                "the parsed program denotes to a non-empty panproto schema",
+            ),
+            supported(
+                Surface::Transform,
+                "typed PLR is invoked during elaboration and remains in canonical core",
+            ),
+            supported(
+                Surface::Realize,
+                "ApplicationCompositionRoot selects keyboard candidates through RealizationEngine",
+            ),
+            supported(
+                Surface::Schedule,
+                "the generic DSL scheduler consumes retained named materialization plans",
+            ),
+            supported(
+                Surface::Unparse,
+                "the AST unparses to canonical Neume source",
+            ),
+            supported(
+                Surface::Reparse,
+                "canonical source reparses and formats idempotently",
+            ),
+            supported(
+                Surface::Render,
+                "scheduled MIDI events serialize through neume-output",
+            ),
+            unsupported(
+                Surface::Inspect,
+                "the application keyboard boundary retains plans but does not expose its selected RealizationResult",
+            ),
+        ],
+    )
+}
+
+pub(crate) fn serial_row() -> FixtureRow {
+    const SOURCE: &str = "\
+use org.neume.theory.pitch_class_set_serial exposing [ordered_series, retrograde]
+row = ordered_series([0, 1, 4, 2]) |> retrograde()
+";
+    let mut registry =
+        PackageRegistry::new(RegistryId::new("test.cross-theory.serial").expect("valid id"));
+    let snapshot = registry
+        .register(serial_package_definition().expect("serial package builds"))
+        .expect("serial package registers");
+    let program = parse(SOURCE).expect("serial source parses");
+    let expanded = elaborate(&program, &snapshot).expect("serial source elaborates");
+    let encoded = expanded.definitions[0]
+        .1
+        .value
+        .as_ref()
+        .expect("serial transform evaluates structurally");
+    assert_eq!(
+        decode_ordered_series_value(encoded)
+            .expect("ordered series decodes")
+            .pitch_classes(),
+        &[2, 4, 1, 0]
+    );
+    assert!(
+        !denote(&program)
+            .expect("serial program denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    assert_eq!(
+        formatted,
+        unparse(&parse(&formatted).expect("serial source reparses"))
+    );
+
+    let contract = serial_package_contract().expect("serial contract builds");
+    assert!(
+        contract
+            .vocabulary
+            .object_sorts
+            .iter()
+            .any(|sort| sort.description.contains("no root or chord quality")),
+        "serial package must state its root-free carrier"
+    );
+    let mut mixed =
+        PackageRegistry::new(RegistryId::new("test.cross-theory.anti-western").expect("valid id"));
+    mixed
+        .register(serial_package_definition().expect("serial package builds"))
+        .expect("serial package registers");
+    let mixed = mixed
+        .register(tonal_package_definition().expect("tonal package builds"))
+        .expect("tonal package registers");
+    let diagnostics = compile(
+        "\
+use org.neume.theory.pitch_class_set_serial as serial
+use org.neume.tonal.western as tonal
+row = serial.ordered_series([0, 1, 4, 2])
+wrong = row |> tonal.plr(generator=:parallel, spelling=:flats)
+",
+        &mixed,
+    )
+    .expect_err("a root-free serial row must not be accepted as a chord");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code.as_ref() == "dsl.transform-source-mismatch"),
+        "unexpected cross-theory diagnostics: {diagnostics:#?}"
+    );
+
+    row(
+        "pitch_class_serial",
+        "Root-free ordered pitch-class series",
+        [
+            supported(
+                Surface::Parse,
+                "neume_dsl::parse accepts the serial package source",
+            ),
+            supported(
+                Surface::Elaborate,
+                "public serial PackageDefinition constructs and transforms the ordered series",
+            ),
+            supported(
+                Surface::Denote,
+                "the serial AST denotes to a non-empty panproto schema",
+            ),
+            supported(
+                Surface::Transform,
+                "registered retrograde evaluates to the exact reversed ordered carrier",
+            ),
+            unsupported(
+                Surface::Realize,
+                "the serial package intentionally declares no realizer or concrete target",
+            ),
+            unsupported(
+                Surface::Schedule,
+                "the serial package has no StructuralRealizationBoundary scheduler adapter",
+            ),
+            supported(
+                Surface::Unparse,
+                "the serial AST unparses to canonical source",
+            ),
+            supported(
+                Surface::Reparse,
+                "canonical serial source reparses idempotently",
+            ),
+            unsupported(
+                Surface::Render,
+                "no playback materializer is declared for an abstract ordered series",
+            ),
+            unsupported(
+                Surface::Inspect,
+                "the serial package has no projection into a canonical MusicalDiagram yet",
+            ),
+        ],
+    )
+}
+
+pub(crate) fn external_echo() -> FixtureRow {
+    const SOURCE: &str = "\
+use org.example.echo exposing [construct, reverse]
+bus echo : synth 'default'
+call = construct('call answer return') |> reverse()
+voice response on echo = call
+";
+    let mut registry =
+        PackageRegistry::new(RegistryId::new("test.cross-theory.echo").expect("valid id"));
+    let snapshot = registry
+        .register(external_echo_package::definition())
+        .expect("downstream package registers");
+    let program = parse(SOURCE).expect("external package source parses");
+    let expanded = elaborate(&program, &snapshot).expect("external package source elaborates");
+    let transformed = expanded.definitions[0]
+        .1
+        .value
+        .clone()
+        .expect("external transform evaluates structurally");
+    assert_eq!(
+        transformed,
+        PackageValue::List(vec![
+            PackageValue::Text("return".to_owned()),
+            PackageValue::Text("answer".to_owned()),
+            PackageValue::Text("call".to_owned()),
+        ])
+    );
+    assert!(
+        !denote(&program)
+            .expect("echo source denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    assert_eq!(
+        formatted,
+        unparse(&parse(&formatted).expect("external source reparses"))
+    );
+    let scheduled = echo_runtime::schedule(&program, &snapshot);
+    assert_eq!(scheduled.pattern.len(), 3);
+    let inspection = neume_cli::inspect::render_provenance(
+        &scheduled.realization,
+        None,
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("downstream realization provenance inspects");
+    assert!(inspection.contains("fixture.echo"));
+    render_midi(&scheduled.pattern, "echo");
+
+    row(
+        "external_echo",
+        "Standalone downstream call-and-response extension",
+        [
+            supported(
+                Surface::Parse,
+                "generic Neume syntax parses without fixture-specific grammar",
+            ),
+            supported(
+                Surface::Elaborate,
+                "a standalone PackageDefinition installs through the public registry",
+            ),
+            supported(
+                Surface::Denote,
+                "the external-package AST denotes through the generic schema path",
+            ),
+            supported(
+                Surface::Transform,
+                "the downstream reverse component executes during generic elaboration",
+            ),
+            supported(
+                Surface::Realize,
+                "the downstream realizer executes inside its application-owned boundary through RegistrySnapshot::invoke",
+            ),
+            supported(
+                Surface::Schedule,
+                "an external StructuralRealizationBoundary feeds a retained plan to the unchanged generic scheduler",
+            ),
+            supported(
+                Surface::Unparse,
+                "generic AST unparse needs no package switch",
+            ),
+            supported(
+                Surface::Reparse,
+                "canonical downstream source reparses idempotently",
+            ),
+            supported(
+                Surface::Render,
+                "realized downstream event records adapt to MIDI and serialize without core switches",
+            ),
+            supported(
+                Surface::Inspect,
+                "the external boundary emits standard realization provenance for the generic inspector",
+            ),
+        ],
+    )
+}
+
+fn render_midi(pattern: &Pattern<neume_core::MidiEvent>, stem: &str) {
+    let directory = tempfile::tempdir().expect("temporary render directory");
+    let path = directory.path().join(format!("{stem}.mid"));
+    write_midi(pattern, &path, 120.0, 480, stem, &[], None).expect("MIDI renders");
+    assert!(std::fs::metadata(path).expect("rendered file exists").len() > 0);
+}

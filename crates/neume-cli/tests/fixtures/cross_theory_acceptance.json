@@ -1,0 +1,409 @@
+{
+  "version": 1,
+  "surfaces": [
+    "parse",
+    "elaborate",
+    "denote",
+    "transform",
+    "realize",
+    "schedule",
+    "unparse",
+    "reparse",
+    "render",
+    "inspect"
+  ],
+  "fixtures": [
+    {
+      "id": "tonal_keyboard",
+      "classification": "Western tonal keyboard progression",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts the package-importing source"
+        },
+        {
+          "surface": "elaborate",
+          "status": "supported",
+          "evidence": "public tonal PackageDefinition resolves constructors and typed PLR"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "the parsed program denotes to a non-empty panproto schema"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "typed PLR is invoked during elaboration and remains in canonical core"
+        },
+        {
+          "surface": "realize",
+          "status": "supported",
+          "evidence": "ApplicationCompositionRoot selects keyboard candidates through RealizationEngine"
+        },
+        {
+          "surface": "schedule",
+          "status": "supported",
+          "evidence": "the generic DSL scheduler consumes retained named materialization plans"
+        },
+        {
+          "surface": "unparse",
+          "status": "supported",
+          "evidence": "the AST unparses to canonical Neume source"
+        },
+        {
+          "surface": "reparse",
+          "status": "supported",
+          "evidence": "canonical source reparses and formats idempotently"
+        },
+        {
+          "surface": "render",
+          "status": "supported",
+          "evidence": "scheduled MIDI events serialize through neume-output"
+        },
+        {
+          "surface": "inspect",
+          "status": "unsupported",
+          "evidence": "the application keyboard boundary retains plans but does not expose its selected RealizationResult"
+        }
+      ]
+    },
+    {
+      "id": "satb_counterpoint",
+      "classification": "Four-part contrapuntal realization with global voice-leading",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "unsupported",
+          "evidence": "neume-genres CounterpointPlan has no PackageDefinition notation or DSL adapter"
+        },
+        {
+          "surface": "elaborate",
+          "status": "unsupported",
+          "evidence": "CounterpointPlan is a Rust API and has no generic package component contract"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "the realization request carries prescribed harmony in a canonical abstract diagram"
+        },
+        {
+          "surface": "transform",
+          "status": "unsupported",
+          "evidence": "counterpoint search is registered realization behavior, not a typed TransformRegistry primitive"
+        },
+        {
+          "surface": "realize",
+          "status": "supported",
+          "evidence": "CounterpointPlan registers candidates, hard constraints, and policies for global search"
+        },
+        {
+          "surface": "schedule",
+          "status": "unsupported",
+          "evidence": "no CounterpointPlan StructuralRealizationBoundary is installed in the DSL scheduler"
+        },
+        {
+          "surface": "unparse",
+          "status": "unsupported",
+          "evidence": "without counterpoint DSL notation there is no package source form to unparse"
+        },
+        {
+          "surface": "reparse",
+          "status": "unsupported",
+          "evidence": "without counterpoint DSL notation there is no canonical source form to reparse"
+        },
+        {
+          "surface": "render",
+          "status": "supported",
+          "evidence": "CounterpointMaterializer emits four-channel MIDI serialized through neume-output"
+        },
+        {
+          "surface": "inspect",
+          "status": "supported",
+          "evidence": "the generic candidate and provenance inspectors consume selected SATB artifacts"
+        }
+      ]
+    },
+    {
+      "id": "pitch_class_serial",
+      "classification": "Root-free ordered pitch-class series",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts the serial package source"
+        },
+        {
+          "surface": "elaborate",
+          "status": "supported",
+          "evidence": "public serial PackageDefinition constructs and transforms the ordered series"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "the serial AST denotes to a non-empty panproto schema"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "registered retrograde evaluates to the exact reversed ordered carrier"
+        },
+        {
+          "surface": "realize",
+          "status": "unsupported",
+          "evidence": "the serial package intentionally declares no realizer or concrete target"
+        },
+        {
+          "surface": "schedule",
+          "status": "unsupported",
+          "evidence": "the serial package has no StructuralRealizationBoundary scheduler adapter"
+        },
+        {
+          "surface": "unparse",
+          "status": "supported",
+          "evidence": "the serial AST unparses to canonical source"
+        },
+        {
+          "surface": "reparse",
+          "status": "supported",
+          "evidence": "canonical serial source reparses idempotently"
+        },
+        {
+          "surface": "render",
+          "status": "unsupported",
+          "evidence": "no playback materializer is declared for an abstract ordered series"
+        },
+        {
+          "surface": "inspect",
+          "status": "unsupported",
+          "evidence": "the serial package has no projection into a canonical MusicalDiagram yet"
+        }
+      ]
+    },
+    {
+      "id": "ratio_spectral",
+      "classification": "Exact-ratio lattice sonority with explicit MIDI approximation target",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "unsupported",
+          "evidence": "neume-spectral has no PackageDefinition notation or DSL adapter"
+        },
+        {
+          "surface": "elaborate",
+          "status": "unsupported",
+          "evidence": "SpectralRealizationPlan is a Rust API and has no generic package component contract"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "the spectral request carries a canonical abstract ratio-sonority diagram"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "FreeAbelian lattice realization and retuning preserve exact rational structure"
+        },
+        {
+          "surface": "realize",
+          "status": "supported",
+          "evidence": "capability-aware spectral generators select an explicit MIDI approximation candidate"
+        },
+        {
+          "surface": "schedule",
+          "status": "unsupported",
+          "evidence": "no spectral StructuralRealizationBoundary is installed in the DSL scheduler"
+        },
+        {
+          "surface": "unparse",
+          "status": "unsupported",
+          "evidence": "without spectral DSL notation there is no package source form to unparse"
+        },
+        {
+          "surface": "reparse",
+          "status": "unsupported",
+          "evidence": "without spectral DSL notation there is no canonical source form to reparse"
+        },
+        {
+          "surface": "render",
+          "status": "supported",
+          "evidence": "MidiApproximationMaterializer output serializes through neume-output"
+        },
+        {
+          "surface": "inspect",
+          "status": "supported",
+          "evidence": "generic selected-path and provenance inspectors consume spectral artifacts"
+        }
+      ]
+    },
+    {
+      "id": "directional_modal",
+      "classification": "Directional modal route with register-aware positions",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "unsupported",
+          "evidence": "neume-modal has no PackageDefinition notation or DSL syntax adapter"
+        },
+        {
+          "surface": "elaborate",
+          "status": "unsupported",
+          "evidence": "neume-modal has no package component contract for generic elaboration"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "project_route denotes every movement into canonical entities, relations, and regions"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "DirectionalFramework supplies both a directed sub-GIS and ModalNeighborResolver"
+        },
+        {
+          "surface": "realize",
+          "status": "unsupported",
+          "evidence": "the modal package models phrase structure but declares no concrete-pitch realizer"
+        },
+        {
+          "surface": "schedule",
+          "status": "unsupported",
+          "evidence": "no modal StructuralRealizationBoundary or event materializer exists"
+        },
+        {
+          "surface": "unparse",
+          "status": "unsupported",
+          "evidence": "without modal DSL notation there is no package source form to unparse"
+        },
+        {
+          "surface": "reparse",
+          "status": "unsupported",
+          "evidence": "without modal DSL notation there is no canonical source form to reparse"
+        },
+        {
+          "surface": "render",
+          "status": "unsupported",
+          "evidence": "the route remains structural and has no playback target"
+        },
+        {
+          "surface": "inspect",
+          "status": "supported",
+          "evidence": "generic diagram and analysis inspectors render route kinds without chord assumptions"
+        }
+      ]
+    },
+    {
+      "id": "cyclic_interlocking",
+      "classification": "Pointed cycle, hierarchical density, and complementary ensemble roles",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "unsupported",
+          "evidence": "neume-cyclic has no PackageDefinition notation or DSL syntax adapter"
+        },
+        {
+          "surface": "elaborate",
+          "status": "unsupported",
+          "evidence": "the cyclic contract is descriptive and has no registered component implementations"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "realization request carries an abstract MusicalDiagram for source and boundary roles"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "existing density, role-splitting, and punctuation abstractions derive the parts"
+        },
+        {
+          "surface": "realize",
+          "status": "supported",
+          "evidence": "the public cyclic realizer globally selects all complementary and boundary roles"
+        },
+        {
+          "surface": "schedule",
+          "status": "unsupported",
+          "evidence": "the cyclic package has no StructuralRealizationBoundary adapter for DSL voices"
+        },
+        {
+          "surface": "unparse",
+          "status": "unsupported",
+          "evidence": "without cyclic DSL notation there is no package source form to unparse"
+        },
+        {
+          "surface": "reparse",
+          "status": "unsupported",
+          "evidence": "without cyclic DSL notation there is no canonical source form to reparse"
+        },
+        {
+          "surface": "render",
+          "status": "supported",
+          "evidence": "the concrete combined MIDI pattern serializes through neume-output"
+        },
+        {
+          "surface": "inspect",
+          "status": "supported",
+          "evidence": "generic provenance inspection renders global correspondence evidence"
+        }
+      ]
+    },
+    {
+      "id": "external_echo",
+      "classification": "Standalone downstream call-and-response extension",
+      "cells": [
+        {
+          "surface": "parse",
+          "status": "supported",
+          "evidence": "generic Neume syntax parses without fixture-specific grammar"
+        },
+        {
+          "surface": "elaborate",
+          "status": "supported",
+          "evidence": "a standalone PackageDefinition installs through the public registry"
+        },
+        {
+          "surface": "denote",
+          "status": "supported",
+          "evidence": "the external-package AST denotes through the generic schema path"
+        },
+        {
+          "surface": "transform",
+          "status": "supported",
+          "evidence": "the downstream reverse component executes during generic elaboration"
+        },
+        {
+          "surface": "realize",
+          "status": "supported",
+          "evidence": "the downstream realizer executes inside its application-owned boundary through RegistrySnapshot::invoke"
+        },
+        {
+          "surface": "schedule",
+          "status": "supported",
+          "evidence": "an external StructuralRealizationBoundary feeds a retained plan to the unchanged generic scheduler"
+        },
+        {
+          "surface": "unparse",
+          "status": "supported",
+          "evidence": "generic AST unparse needs no package switch"
+        },
+        {
+          "surface": "reparse",
+          "status": "supported",
+          "evidence": "canonical downstream source reparses idempotently"
+        },
+        {
+          "surface": "render",
+          "status": "supported",
+          "evidence": "realized downstream event records adapt to MIDI and serialize without core switches"
+        },
+        {
+          "surface": "inspect",
+          "status": "supported",
+          "evidence": "the external boundary emits standard realization provenance for the generic inspector"
+        }
+      ]
+    }
+  ]
+}

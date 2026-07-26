@@ -1,0 +1,258 @@
+#![allow(missing_docs)]
+
+use neume_cat::Operad;
+use neume_cat::instances::ensemble_operad::{EnsembleOp, EnsembleOperad};
+use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
+use neume_cyclic::{
+    BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
+    DensityLevel, cyclic_package_contract, realize,
+};
+use neume_modal::{analyze_route, decode_route, pedagogical_yaman, pedagogical_yaman_opening};
+use neume_output::write_midi;
+use neume_pattern_transform::ModalNeighborResolver;
+use neume_structure::{
+    DeterministicSeedPath, ModelContextRequirements, ModelRef, MusicalContext, TemporalContext,
+    TheoryRef,
+};
+
+use crate::{FixtureRow, Surface, row, supported, unsupported};
+
+pub(crate) fn modal_row() -> FixtureRow {
+    let framework = pedagogical_yaman().expect("Yaman framework builds");
+    let route = pedagogical_yaman_opening().expect("Yaman opening builds");
+    let context = modal_context();
+    let analyzed = analyze_route(&context, &framework, &route).expect("modal route analyzes");
+    assert_eq!(
+        decode_route(analyzed.projection().diagram()).expect("modal projection decodes"),
+        route
+    );
+    let carrier = framework
+        .directed_sub_gis()
+        .expect("directional sub-GIS builds");
+    assert_ne!(
+        framework.neighbor(69, 1),
+        framework.neighbor(69, -1),
+        "modal transform must retain direction"
+    );
+    assert!(!format!("{carrier:?}").is_empty());
+    assert!(
+        analyzed
+            .projection()
+            .diagram()
+            .entities()
+            .all(|entity| entity.kind().as_str() == "neume.modal.entity.route_movement")
+    );
+    let diagram_text = neume_cli::inspect::render_diagram(
+        analyzed.projection().diagram(),
+        neume_cli::inspect::InspectDetail::Expanded,
+        "modal",
+    );
+    let analysis_text = neume_cli::inspect::render_analysis(
+        analyzed.analysis(),
+        neume_cli::inspect::InspectDetail::Expanded,
+    );
+    assert!(diagram_text.contains("route_movement"));
+    assert!(analysis_text.contains("neume.modal.route_admissibility"));
+    let anti_western = format!(
+        "{:?}{:?}",
+        analyzed.projection().diagram(),
+        analyzed.analysis()
+    )
+    .to_lowercase();
+    assert!(!anti_western.contains("chord quality"));
+
+    row(
+        "directional_modal",
+        "Directional modal route with register-aware positions",
+        [
+            unsupported(
+                Surface::Parse,
+                "neume-modal has no PackageDefinition notation or DSL syntax adapter",
+            ),
+            unsupported(
+                Surface::Elaborate,
+                "neume-modal has no package component contract for generic elaboration",
+            ),
+            supported(
+                Surface::Denote,
+                "project_route denotes every movement into canonical entities, relations, and regions",
+            ),
+            supported(
+                Surface::Transform,
+                "DirectionalFramework supplies both a directed sub-GIS and ModalNeighborResolver",
+            ),
+            unsupported(
+                Surface::Realize,
+                "the modal package models phrase structure but declares no concrete-pitch realizer",
+            ),
+            unsupported(
+                Surface::Schedule,
+                "no modal StructuralRealizationBoundary or event materializer exists",
+            ),
+            unsupported(
+                Surface::Unparse,
+                "without modal DSL notation there is no package source form to unparse",
+            ),
+            unsupported(
+                Surface::Reparse,
+                "without modal DSL notation there is no canonical source form to reparse",
+            ),
+            unsupported(
+                Surface::Render,
+                "the route remains structural and has no playback target",
+            ),
+            supported(
+                Surface::Inspect,
+                "generic diagram and analysis inspectors render route kinds without chord assumptions",
+            ),
+        ],
+    )
+}
+
+pub(crate) fn cyclic_row() -> FixtureRow {
+    let plan = cyclic_plan();
+    let realized = realize(&plan, 0xC1C1_E123).expect("cyclic ensemble realizes");
+    assert_eq!(realized.role_patterns().len(), 4);
+    assert!(!realized.combined().is_empty());
+    assert!(!realized.structural().correspondence().branches().is_empty());
+    let contract = cyclic_package_contract().expect("cyclic contract builds");
+    let vocabulary = contract
+        .vocabulary
+        .object_sorts
+        .iter()
+        .map(|sort| format!("{} {}", sort.key, sort.description))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    assert!(!vocabulary.contains("chord"));
+    assert!(!vocabulary.contains("root quality"));
+    let inspected = neume_cli::inspect::render_provenance(
+        realized.structural(),
+        None,
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("cyclic provenance inspects");
+    assert!(inspected.contains("provenance"));
+    render_midi(realized.combined(), "cyclic");
+
+    row(
+        "cyclic_interlocking",
+        "Pointed cycle, hierarchical density, and complementary ensemble roles",
+        [
+            unsupported(
+                Surface::Parse,
+                "neume-cyclic has no PackageDefinition notation or DSL syntax adapter",
+            ),
+            unsupported(
+                Surface::Elaborate,
+                "the cyclic contract is descriptive and has no registered component implementations",
+            ),
+            supported(
+                Surface::Denote,
+                "realization request carries an abstract MusicalDiagram for source and boundary roles",
+            ),
+            supported(
+                Surface::Transform,
+                "existing density, role-splitting, and punctuation abstractions derive the parts",
+            ),
+            supported(
+                Surface::Realize,
+                "the public cyclic realizer globally selects all complementary and boundary roles",
+            ),
+            unsupported(
+                Surface::Schedule,
+                "the cyclic package has no StructuralRealizationBoundary adapter for DSL voices",
+            ),
+            unsupported(
+                Surface::Unparse,
+                "without cyclic DSL notation there is no package source form to unparse",
+            ),
+            unsupported(
+                Surface::Reparse,
+                "without cyclic DSL notation there is no canonical source form to reparse",
+            ),
+            supported(
+                Surface::Render,
+                "the concrete combined MIDI pattern serializes through neume-output",
+            ),
+            supported(
+                Surface::Inspect,
+                "generic provenance inspection renders global correspondence evidence",
+            ),
+        ],
+    )
+}
+
+fn modal_context() -> MusicalContext {
+    let theory = TheoryRef::new("neume.modal.theory", "1").expect("theory is valid");
+    let model = ModelRef::new(
+        &theory,
+        "neume.modal.model.directional",
+        "1",
+        ModelContextRequirements::new(),
+    )
+    .expect("model is valid");
+    MusicalContext::builder(
+        theory,
+        model,
+        TemporalContext::Free,
+        DeterministicSeedPath::root(900),
+    )
+    .build()
+    .expect("modal context is valid")
+}
+
+fn cyclic_plan() -> CyclicEnsemblePlan {
+    let cycle = CycleForm::new(
+        120,
+        vec![4, 4],
+        0,
+        vec![StrokeClass::Anchor, StrokeClass::Stressed],
+    )
+    .expect("cycle is valid");
+    let source = Pattern::from_events(
+        [60, 64, 62, 67, 65, 69, 67, 62]
+            .into_iter()
+            .enumerate()
+            .map(|(phase, pitch)| {
+                MidiEvent::new(
+                    i64::try_from(phase).expect("phase fits") * 120,
+                    90,
+                    pitch,
+                    92,
+                    0,
+                )
+                .expect("source event is valid")
+            }),
+        "cross-theory-cycle",
+    );
+    let pair = EnsembleOp::scheme("register_pair", ["low", "high"]).expect("outer roles");
+    let hands = EnsembleOp::scheme("interlock_pair", ["first", "second"]).expect("inner roles");
+    let tree = EnsembleOperad::compose(&pair, &[hands.clone(), hands]);
+    let roles = vec![
+        ComplementaryRole::with_velocity_ratio("low.first", [0, 4], 0, 4, 5).unwrap(),
+        ComplementaryRole::with_velocity_ratio("low.second", [1, 5], 1, 4, 5).unwrap(),
+        ComplementaryRole::new("high.first", [2, 6], 2).unwrap(),
+        ComplementaryRole::new("high.second", [3, 7], 3).unwrap(),
+    ];
+    let form = CycleHierarchy::sections(
+        "two-cycle flower",
+        vec![CycleSection::new("flower", 2, DensityLevel::one()).unwrap()],
+    )
+    .unwrap();
+    CyclicEnsemblePlan::builder(cycle, source)
+        .form(form)
+        .roles(tree, roles)
+        .boundary(vec![
+            BoundaryStroke::new("cycle_anchor", 0, 2, 108, 36, 9).unwrap(),
+        ])
+        .build()
+        .expect("cyclic plan is valid")
+}
+
+fn render_midi(pattern: &Pattern<MidiEvent>, stem: &str) {
+    let directory = tempfile::tempdir().expect("temporary render directory");
+    let path = directory.path().join(format!("{stem}.mid"));
+    write_midi(pattern, &path, 120.0, 480, stem, &[], None).expect("MIDI renders");
+    assert!(std::fs::metadata(path).expect("rendered file exists").len() > 0);
+}
