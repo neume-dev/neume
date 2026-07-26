@@ -426,17 +426,17 @@ pub struct EvalContext {
 
 impl Default for EvalContext {
     fn default() -> Self {
-        Self { seed: 0xC0FFEE }
+        Self { seed: 0x00C0_FFEE }
     }
 }
 
 impl EvalContext {
     fn next_u64(&mut self) -> u64 {
         // SplitMix64: high-quality, deterministic, no external state.
-        self.seed = self.seed.wrapping_add(0x9E3779B97F4A7C15);
+        self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.seed;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
     fn next_unit(&mut self) -> f64 {
@@ -460,7 +460,7 @@ fn step_weight(node: &MiniNode) -> f64 {
 }
 
 /// Bjorklund's algorithm for Euclidean rhythms: distribute `pulses`
-/// beats over `steps` slots as evenly as possible. Returns a Vec<bool>
+/// beats over `steps` slots as evenly as possible. Returns a `Vec<bool>`
 /// of length `steps` where `true` means "emit on this slot".
 pub fn bjorklund(pulses: u32, steps: u32) -> Vec<bool> {
     let pulses = pulses.min(steps) as usize;
@@ -492,10 +492,10 @@ pub fn bjorklund(pulses: u32, steps: u32) -> Vec<bool> {
         }
     }
     let mut out: Vec<bool> = Vec::with_capacity(steps);
-    for grp in front.iter() {
+    for grp in &front {
         out.extend(grp.iter().copied());
     }
-    for grp in back.iter() {
+    for grp in &back {
         out.extend(grp.iter().copied());
     }
     out
@@ -624,7 +624,7 @@ fn evaluate(
         MiniNode::Replicate(inner, n) => {
             // `!n`: emit n literal copies. Same as Repeat semantically,
             // but with integer count and no fractional slot.
-            let n = (*n).max(1) as i64;
+            let n = i64::from((*n).max(1));
             let sub = span / n;
             for i in 0..n {
                 evaluate(inner, cursor + i * sub, sub, ctx, out)?;
@@ -649,7 +649,7 @@ fn evaluate(
             // (k, n, ?rot): emit inner at every "on" position in the
             // Bjorklund pattern of length steps. Slot width = span/steps.
             let mask = rotate(bjorklund(*beats, *steps), rotation.unwrap_or(0));
-            let n = *steps as i64;
+            let n = i64::from(*steps);
             if n == 0 {
                 return Ok(());
             }

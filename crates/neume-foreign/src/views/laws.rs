@@ -27,12 +27,12 @@ fn sample_pv() -> ProgramView {
             VoiceView {
                 name: "snare".into(),
                 bus: "drums".into(),
-                body: r#"(snare_2bar |> repeat(64))"#.into(),
+                body: r"(snare_2bar |> repeat(64))".into(),
             },
             VoiceView {
                 name: "bass".into(),
                 bus: "synth".into(),
-                body: r#"(bass_line |> repeat(32) |> fade_in(0, 4, 0))"#.into(),
+                body: r"(bass_line |> repeat(32) |> fade_in(0, 4, 0))".into(),
             },
         ],
         complement: vec![],

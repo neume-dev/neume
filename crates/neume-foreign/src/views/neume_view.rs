@@ -30,9 +30,8 @@ use super::{ProgramView, VoiceView};
 #[must_use]
 pub fn extract_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
     let reg = Registry::global();
-    let schema = match reg.parse(Language::Neume, src.as_bytes(), "spans.neu") {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
+    let Ok(schema) = reg.parse(Language::Neume, src.as_bytes(), "spans.neu") else {
+        return Vec::new();
     };
     let mut out: Vec<(i64, String, SourceSpan)> = Vec::new();
     for vid in collect_vertices_of_kind(&schema, "voice_decl") {
@@ -173,9 +172,8 @@ pub fn schema_to_program_view(schema: &Schema, src: &[u8]) -> ProgramView {
         if line.is_empty() {
             continue;
         }
-        let line_str = match std::str::from_utf8(line) {
-            Ok(s) => s,
-            Err(_) => continue,
+        let Ok(line_str) = std::str::from_utf8(line) else {
+            continue;
         };
         let trimmed = line_str.trim_start();
         if trimmed.is_empty() {
@@ -291,7 +289,7 @@ mod tests {
                 VoiceView {
                     name: "lead".into(),
                     bus: "synth".into(),
-                    body: r#"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))"#.into(),
+                    body: r"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))".into(),
                 },
             ],
             complement: vec![],

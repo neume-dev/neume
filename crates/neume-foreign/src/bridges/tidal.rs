@@ -67,7 +67,7 @@ const PATTERN_FNS: &[&str] = &["s", "n", "note", "sound"];
 pub fn tidal_to_patterns(source: &[u8]) -> Result<Vec<Pattern<MidiEvent>>, TidalBridgeError> {
     let registry = Registry::global();
     let host_schema = registry.parse(Language::Tidal, source, "tidal.hs")?;
-    extract_mini_patterns(&host_schema, source, &registry)
+    extract_mini_patterns(&host_schema, source, registry)
 }
 
 /// Extract every embedded mini-notation pattern from a parsed Haskell
@@ -104,14 +104,10 @@ pub fn extract_mini_patterns(
         // `string` vertices with `start-byte` / `end-byte` constraints.
         let mut best: Option<(String, i64, i64)> = None;
         for (vid, constraints) in &host_schema.constraints {
-            let kind_is_string = host_schema
-                .vertices
-                .get(vid)
-                .map(|v| {
-                    let k: &str = v.kind.as_ref();
-                    k == "string"
-                })
-                .unwrap_or(false);
+            let kind_is_string = host_schema.vertices.get(vid).is_some_and(|v| {
+                let k: &str = v.kind.as_ref();
+                k == "string"
+            });
             if !kind_is_string {
                 continue;
             }
@@ -241,7 +237,11 @@ mod tests {
         let patterns = tidal_to_patterns(source).unwrap();
         assert_eq!(patterns.len(), 1);
         assert_eq!(patterns[0].len(), 4);
-        let pitches: Vec<u8> = patterns[0].events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = patterns[0]
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![36, 38, 39, 42]);
     }
 
@@ -257,6 +257,6 @@ mod tests {
         let source = b"d1 $ n \"bd sn\" # s \"arpy\"\n";
         let patterns = tidal_to_patterns(source).unwrap();
         // We find at least 2 string literals: one for `n`, one for `s`.
-        assert!(patterns.len() >= 1);
+        assert!(!patterns.is_empty());
     }
 }

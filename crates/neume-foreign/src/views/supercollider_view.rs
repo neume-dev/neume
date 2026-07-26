@@ -10,7 +10,7 @@
 //! `literal-value` constraint is the explicit R2 exception (see
 //! [`super`] docs).
 //!
-//! Parse re-uses [`super::foreign_common::parse_foreign_view`], which
+//! Parse re-uses the private `foreign_common::parse_foreign_view` helper, which
 //! walks `line_comment` vertices by byte range and pipes their bodies
 //! through the real neume grammar.
 
@@ -109,7 +109,7 @@ mod tests {
             voices: vec![VoiceView {
                 name: "kick".into(),
                 bus: "drums".into(),
-                body: r#"(kick_4ofloor |> repeat(80))"#.into(),
+                body: r"(kick_4ofloor |> repeat(80))".into(),
             }],
             complement: vec![],
         };

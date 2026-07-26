@@ -25,6 +25,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tree_sitter::{ParseOptions, Parser};
 
+use crate::evidence::{
+    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
+    EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+};
+
 /// Wall-clock budget for a single grammar parse.
 ///
 /// Certain malformed inputs put a tree-sitter LR parser into an
@@ -130,6 +135,9 @@ pub enum LanguageError {
     /// Registration of an external grammar failed.
     #[error("grammar registration failed: {0}")]
     Register(String),
+    /// Claimed bridge evidence was absent or stale.
+    #[error(transparent)]
+    Evidence(#[from] EvidenceError),
 }
 
 /// `'static` bytes for `neume-grammar`'s vendored grammar artifacts.
@@ -144,6 +152,7 @@ const NEUME_NODE_TYPES_JSON: &[u8] = include_bytes!("../../neume-grammar/src/nod
 /// music DSL parser (including native neume) preselected.
 pub struct Registry {
     inner: ParserRegistry,
+    evidence: EvidenceManifest,
     /// The `tree_sitter::Language` behind each protocol name, keyed by
     /// the same name [`Language::protocol_name`] returns.
     ///
@@ -155,6 +164,69 @@ pub struct Registry {
     /// cancels at [`PARSE_BUDGET`]) before delegating to the registry,
     /// bounding every parse without a fork of panproto.
     grammars: HashMap<&'static str, tree_sitter::Language>,
+}
+
+/// One grammar runtime bound to its exact schema optic and evidence.
+///
+/// The [`panproto_lens::Protolens`] is the schema-level descriptor.
+/// The [`panproto_parse::ParseEmitLens`] is the operational byte/schema
+/// relationship on which Panproto's law checker runs. Keeping both in
+/// one value prevents callers from accidentally reporting a law result
+/// for a different protocol or layout witness.
+pub struct GrammarBridge<'registry> {
+    language: Language,
+    evidence: &'registry BridgeEvidence,
+    optic: panproto_lens::Protolens,
+    runtime: panproto_parse::ParseEmitLens<'registry>,
+}
+
+impl GrammarBridge<'_> {
+    /// Language and protocol governed by this bridge.
+    #[must_use]
+    pub const fn language(&self) -> Language {
+        self.language
+    }
+
+    /// Exact evidence record accepted by the registry.
+    #[must_use]
+    pub const fn evidence(&self) -> &BridgeEvidence {
+        self.evidence
+    }
+
+    /// Schema-level parse/decorate/emit witness.
+    #[must_use]
+    pub const fn optic(&self) -> &panproto_lens::Protolens {
+        &self.optic
+    }
+
+    /// Operational byte/schema runtime for this same protocol.
+    #[must_use]
+    pub const fn runtime(&self) -> &panproto_parse::ParseEmitLens<'_> {
+        &self.runtime
+    }
+
+    /// Run Panproto v0.65.0's `ParseEmit` law check on `source`.
+    ///
+    /// # Errors
+    ///
+    /// Returns Panproto's typed law violation when canonical emission
+    /// changes the parsed kind/edge shape or an operation fails.
+    pub fn check_source(&self, source: &[u8]) -> Result<(), panproto_parse::ParseEmitLawViolation> {
+        panproto_parse::check_parse_emit(&self.runtime, source)
+    }
+
+    /// Run Panproto v0.65.0's `EmitParse` law check on `schema`.
+    ///
+    /// # Errors
+    ///
+    /// Returns Panproto's typed law violation when canonical emission
+    /// changes the schema's kind/edge shape or an operation fails.
+    pub fn check_schema(
+        &self,
+        schema: &Schema,
+    ) -> Result<(), panproto_parse::ParseEmitLawViolation> {
+        panproto_parse::check_emit_parse(&self.runtime, schema)
+    }
 }
 
 impl Default for Registry {
@@ -178,6 +250,50 @@ impl Registry {
     /// use surfaces the misconfiguration immediately.
     #[must_use]
     pub fn new() -> Self {
+        Self::try_new().expect("construct foreign registry with current optic evidence")
+    }
+
+    /// Build a registry and its current built-in evidence manifest.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanguageError`] if grammar registration or optic
+    /// descriptor construction fails.
+    pub fn try_new() -> Result<Self, LanguageError> {
+        let (inner, grammars) = Self::build_runtime()?;
+        let evidence = Self::current_evidence(&inner)?;
+        Ok(Self {
+            inner,
+            evidence,
+            grammars,
+        })
+    }
+
+    /// Build a registry only if `claimed` exactly matches this build's
+    /// optic descriptors and checked capability matrix.
+    ///
+    /// This is the deserialization boundary for cached evidence. A
+    /// missing language, old evidence revision, changed Protolens
+    /// descriptor, or altered capability result is rejected before the
+    /// registry can parse or emit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanguageError::Evidence`] for absent or stale claims,
+    /// or a registration error if the runtime cannot be constructed.
+    pub fn with_evidence(claimed: EvidenceManifest) -> Result<Self, LanguageError> {
+        let (inner, grammars) = Self::build_runtime()?;
+        let current = Self::current_evidence(&inner)?;
+        claimed.validate_against(&current)?;
+        Ok(Self {
+            inner,
+            evidence: claimed,
+            grammars,
+        })
+    }
+
+    fn build_runtime()
+    -> Result<(ParserRegistry, HashMap<&'static str, tree_sitter::Language>), LanguageError> {
         let mut inner = ParserRegistry::new();
         let language: tree_sitter::Language = neume_grammar::LANGUAGE.into();
         inner
@@ -189,7 +305,7 @@ impl Registry {
                 None,
                 Some(NEUME_GRAMMAR_JSON),
             )
-            .expect("register neume grammar with panproto-parse");
+            .map_err(|error| LanguageError::Register(error.to_string()))?;
 
         // Build the watchdog side table. `ParserRegistry::new`
         // populates the foreign music grammars from the same
@@ -205,7 +321,43 @@ impl Registry {
             grammars.insert(grammar.name, grammar.language);
         }
 
-        Self { inner, grammars }
+        Ok((inner, grammars))
+    }
+
+    fn current_evidence(inner: &ParserRegistry) -> Result<EvidenceManifest, LanguageError> {
+        let policy = panproto_parse::LayoutPolicy::default();
+        let mut bridges = Vec::with_capacity(Language::all().len());
+        for language in Language::all() {
+            let optic = if language.uses_dedicated_parser() {
+                OpticBinding::Unavailable {
+                    reason: format!(
+                        "{} uses a dedicated structural decoder/encoder, not a registered Panproto grammar",
+                        language.protocol_name()
+                    ),
+                }
+            } else {
+                let optic = inner
+                    .parse_emit_protolens(language.protocol_name(), &policy)
+                    .map_err(|error| LanguageError::Parse(error.to_string()))?;
+                OpticBinding::PanprotoProtolens {
+                    panproto_version: PANPROTO_EVIDENCE_VERSION.to_owned(),
+                    protocol: language.protocol_name().to_owned(),
+                    name: optic.name.to_string(),
+                    descriptor_json: optic
+                        .to_json()
+                        .map_err(|error| LanguageError::Parse(error.to_string()))?,
+                }
+            };
+            bridges.push(BridgeEvidence {
+                language,
+                optic,
+                capabilities: capabilities_for(language),
+            });
+        }
+        Ok(EvidenceManifest {
+            revision: EVIDENCE_REVISION,
+            bridges,
+        })
     }
 
     /// Process-wide singleton initialised on first use.
@@ -229,14 +381,81 @@ impl Registry {
         &self.inner
     }
 
+    /// The validated evidence governing every runtime bridge.
+    #[must_use]
+    pub const fn evidence(&self) -> &EvidenceManifest {
+        &self.evidence
+    }
+
+    /// Evidence for one registered runtime bridge.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LanguageError::Evidence`] if the manifest has no
+    /// record for `language`. A normally constructed registry cannot
+    /// reach this state; the error keeps the invariant explicit at the
+    /// operational boundary.
+    pub fn bridge_evidence(&self, language: Language) -> Result<&BridgeEvidence, LanguageError> {
+        self.evidence
+            .get(language)
+            .ok_or(EvidenceError::MissingLanguage(language).into())
+    }
+
+    /// Bind one grammar's operational parse/emit lens to its exact
+    /// schema-level Protolens and accepted law evidence.
+    ///
+    /// Dedicated MusicXML, SMF, and SCL decoders return
+    /// [`LanguageError::LanguageNotRegistered`] because their evidence
+    /// explicitly records that no Panproto grammar optic exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns an evidence error if the runtime optic descriptor no
+    /// longer matches the accepted witness, or a registration/parse
+    /// error if Panproto cannot construct the optic.
+    pub fn grammar_bridge(
+        &self,
+        language: Language,
+        policy: &panproto_parse::LayoutPolicy,
+    ) -> Result<GrammarBridge<'_>, LanguageError> {
+        let evidence = self.bridge_evidence(language)?;
+        let OpticBinding::PanprotoProtolens {
+            panproto_version,
+            protocol,
+            name,
+            descriptor_json,
+        } = &evidence.optic
+        else {
+            return Err(LanguageError::LanguageNotRegistered(language));
+        };
+        let optic = self
+            .inner
+            .parse_emit_protolens(language.protocol_name(), policy)
+            .map_err(|error| LanguageError::Parse(error.to_string()))?;
+        if panproto_version != PANPROTO_EVIDENCE_VERSION
+            || protocol != language.protocol_name()
+            || name != &optic.name.to_string()
+            || descriptor_json
+                != &optic
+                    .to_json()
+                    .map_err(|error| LanguageError::Parse(error.to_string()))?
+        {
+            return Err(EvidenceError::StaleOptic(language).into());
+        }
+        Ok(GrammarBridge {
+            language,
+            evidence,
+            optic,
+            runtime: panproto_parse::ParseEmitLens::new(&self.inner, language.protocol_name()),
+        })
+    }
+
     /// The parse / decorate / emit
     /// [`panproto_lens::Protolens`] for `language` under the given
-    /// layout policy. This is the schema-level *dependent optic* that
-    /// witnesses the round-trip relationship between source text and
-    /// the language's abstract Schema; it composes with every other
-    /// protolens in `panproto_lens` (vertically and horizontally) and
-    /// makes the cross-language translation a value-level chain in
-    /// the protolens 2-category.
+    /// layout policy. This is the schema-level dependent optic that
+    /// describes layout enrichment for the language's abstract Schema.
+    /// It composes with other protolenses for schema-level reasoning,
+    /// but it is not by itself proof of byte or semantic-view laws.
     ///
     /// Operational round-trip still goes through
     /// [`Self::parse`] / [`Self::emit`] / [`Self::pretty`]; the
@@ -247,12 +466,8 @@ impl Registry {
         language: Language,
         policy: &panproto_parse::LayoutPolicy,
     ) -> Result<panproto_lens::Protolens, LanguageError> {
-        if language.uses_dedicated_parser() {
-            return Err(LanguageError::LanguageNotRegistered(language));
-        }
-        self.inner
-            .parse_emit_protolens(language.protocol_name(), policy)
-            .map_err(|e| LanguageError::Parse(format!("{e}")))
+        self.grammar_bridge(language, policy)
+            .map(|bridge| bridge.optic)
     }
 
     /// Grammar-driven pretty emission. Delegates to
@@ -268,6 +483,7 @@ impl Registry {
         schema: &panproto_schema::AbstractSchema,
         policy: &panproto_parse::LayoutPolicy,
     ) -> Result<Vec<u8>, LanguageError> {
+        self.bridge_evidence(language)?;
         if language.uses_dedicated_parser() {
             return Err(LanguageError::LanguageNotRegistered(language));
         }
@@ -282,7 +498,7 @@ impl Registry {
     /// The parse is wall-clock bounded: before delegating to the
     /// underlying registry (whose `AstParser` exposes no cancellation
     /// hook) this runs the same grammar over the same bytes under a
-    /// [`PARSE_BUDGET`] watchdog. Adversarial input that would drive
+    /// `PARSE_BUDGET` watchdog. Adversarial input that would drive
     /// tree-sitter's error recovery into a non-terminating blowup is
     /// cancelled and reported as [`LanguageError::Parse`] instead of
     /// hanging the calling thread. Well-formed input clears the
@@ -300,6 +516,7 @@ impl Registry {
         source: &[u8],
         path: &str,
     ) -> Result<Schema, LanguageError> {
+        self.bridge_evidence(language)?;
         match language {
             Language::MusicXml => {
                 return crate::importers::parse_musicxml(source)
@@ -368,17 +585,16 @@ impl Registry {
     /// Emit a [`Schema`] back to source bytes through the named
     /// language's grammar-driven emitter.
     ///
-    /// This is the reverse of [`parse`](Self::parse): when `schema` is
-    /// the result of `parse(lang, src, _)`, the round-trip
-    /// `emit(lang, parse(lang, src, _))` reconstructs `src` modulo
-    /// whitespace, with `emit ∘ parse = id` on the language's
-    /// well-typed source subset (the section law of the parse-emit
-    /// lens).
+    /// This is the operational reverse of [`parse`](Self::parse).
+    /// Exact or canonical preservation depends on the language and is
+    /// stated by [`Self::bridge_evidence`], rather than inferred merely
+    /// from the presence of a Protolens.
     ///
     /// # Errors
     ///
     /// As [`parse`](Self::parse).
     pub fn emit(&self, language: Language, schema: &Schema) -> Result<Vec<u8>, LanguageError> {
+        self.bridge_evidence(language)?;
         if language == Language::Scl {
             return crate::importers::emit_scl(schema)
                 .map_err(|error| LanguageError::Parse(error.to_string()));
@@ -427,6 +643,76 @@ impl Registry {
         };
         let path = std::path::Path::new("probe").with_extension(ext);
         self.inner.detect_language(&path).is_some()
+    }
+}
+
+fn verified(equivalence: EvidenceEquivalence, corpus: &str, cases: usize) -> CapabilityEvidence {
+    CapabilityEvidence::Verified {
+        equivalence,
+        corpus: corpus.to_owned(),
+        cases,
+    }
+}
+
+fn unsupported(reason: &str) -> CapabilityEvidence {
+    CapabilityEvidence::Unsupported {
+        reason: reason.to_owned(),
+    }
+}
+
+fn capabilities_for(language: Language) -> BridgeCapabilities {
+    use EvidenceEquivalence::{
+        ExactSourceBytes, PanprotoKindsAndEdges, SchemaSection, SemanticProgramView,
+    };
+
+    let syntax = match language {
+        Language::Scl => verified(SchemaSection, "score-io-v1/scl", 1),
+        _ => verified(
+            ExactSourceBytes,
+            &format!("foreign-syntax-v1/{}", language.protocol_name()),
+            1,
+        ),
+    };
+    let grammar_round_trip = match language {
+        Language::Abc => CapabilityEvidence::Counterexample {
+            equivalence: PanprotoKindsAndEdges,
+            witness: "panproto-v0.65/abc-beam-count".to_owned(),
+            detail: "canonical pretty round-trip changes beam multiplicity from 3 to 2".to_owned(),
+        },
+        Language::Tidal => CapabilityEvidence::Counterexample {
+            equivalence: PanprotoKindsAndEdges,
+            witness: "panproto-v0.65/haskell-apply-loss".to_owned(),
+            detail: "canonical pretty round-trip drops two apply vertices".to_owned(),
+        },
+        Language::MusicXml | Language::Smf | Language::Scl => {
+            unsupported("dedicated structural decoder/encoder has no Panproto ParseEmitLens")
+        }
+        _ => verified(
+            PanprotoKindsAndEdges,
+            &format!("panproto-v0.65/{}", language.protocol_name()),
+            1,
+        ),
+    };
+    let semantic_view_equivalence = match language {
+        Language::TidalMini => CapabilityEvidence::Counterexample {
+            equivalence: SemanticProgramView,
+            witness: "tidal-mini-v1/metadata-and-second-voice".to_owned(),
+            detail: "mini-notation carries one body but cannot carry bpm, bus, complement, or additional voices"
+                .to_owned(),
+        },
+        Language::MusicXml | Language::Smf | Language::Scl => {
+            unsupported("score interchange bridge does not expose ProgramView")
+        }
+        _ => verified(
+            SemanticProgramView,
+            &format!("program-view-v1/{}", language.protocol_name()),
+            1,
+        ),
+    };
+    BridgeCapabilities {
+        grammar_round_trip,
+        syntax_preservation: syntax,
+        semantic_view_equivalence,
     }
 }
 

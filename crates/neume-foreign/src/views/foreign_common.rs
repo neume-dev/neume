@@ -159,9 +159,9 @@ pub(super) fn parse_foreign_view(
 
 fn collect_comment_bodies(schema: &Schema, src: &[u8], spec: &ForeignViewSpec) -> Vec<String> {
     let mut hits: Vec<(i64, String)> = Vec::new();
-    for (id, v) in schema.vertices.iter() {
+    for (id, v) in &schema.vertices {
         let k: &str = v.kind.as_ref();
-        if !spec.comment_vertex_kinds.iter().any(|c| *c == k) {
+        if !spec.comment_vertex_kinds.contains(&k) {
             continue;
         }
         let Some(start) = i64_constraint(schema, id, "start-byte") else {
@@ -175,9 +175,8 @@ fn collect_comment_bodies(schema: &Schema, src: &[u8], spec: &ForeignViewSpec) -
         if eu <= su || eu > src.len() {
             continue;
         }
-        let raw = match std::str::from_utf8(&src[su..eu]) {
-            Ok(s) => s,
-            Err(_) => continue,
+        let Ok(raw) = std::str::from_utf8(&src[su..eu]) else {
+            continue;
         };
         // Some grammars (notably Haskell, for Tidal) bundle consecutive
         // single-line comments into one `comment` vertex. Split on

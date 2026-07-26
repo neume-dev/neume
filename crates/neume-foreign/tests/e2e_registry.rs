@@ -65,8 +65,8 @@ fn parse_emit_protolens_is_constructible_for_every_grammar() {
 fn global_returns_a_stable_singleton_reference() {
     let a = Registry::global();
     let b = Registry::global();
-    let a_ptr = a as *const Registry;
-    let b_ptr = b as *const Registry;
+    let a_ptr = std::ptr::from_ref::<Registry>(a);
+    let b_ptr = std::ptr::from_ref::<Registry>(b);
     assert_eq!(
         a_ptr, b_ptr,
         "Registry::global() must return the same process-wide instance"
@@ -130,7 +130,7 @@ fn neume_grammar_distinguishes_voice_decl_from_directive() {
     let schema = reg.parse(Language::Neume, src, "audit.neu").unwrap();
     let mut kind_counts: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
-    for (_, v) in &schema.vertices {
+    for v in schema.vertices.values() {
         let k: &str = v.kind.as_ref();
         *kind_counts.entry(k.to_string()).or_insert(0) += 1;
     }

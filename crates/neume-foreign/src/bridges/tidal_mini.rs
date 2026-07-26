@@ -46,7 +46,7 @@ pub enum TidalMiniBridgeError {
 /// General-MIDI drum-kit mapping for common Tidal sample names.
 ///
 /// Returns `None` for non-drum samples; non-drum names are handled as
-/// melodic samples by [`resolve_sample`].
+/// melodic samples by [`resolve_sample_fields`].
 #[must_use]
 pub fn sample_name_to_drum_pitch(name: &str) -> Option<u8> {
     match name {
@@ -175,7 +175,7 @@ fn extract_constraint<'a>(constraints: &'a [Constraint], sort: &str) -> Option<&
 /// owned string if present.
 fn vertex_literal_value(schema: &Schema, vertex_id: &str) -> Option<String> {
     let constraints = schema.constraints.get(&Name::from(vertex_id))?;
-    extract_constraint(constraints, "literal-value").map(|s| s.to_owned())
+    extract_constraint(constraints, "literal-value").map(std::borrow::ToOwned::to_owned)
 }
 
 /// Find the root vertex of a parsed Tidal-mini Schema: the unique
@@ -213,25 +213,19 @@ pub fn tidal_mini_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Tida
     for (idx, child) in children.iter().enumerate() {
         let kind: &str = child.kind.as_ref();
         let tick = slot_ticks * idx as i64;
-        match kind {
-            "rest" => continue,
-            "event" => {
-                let child_id: &str = child.id.as_ref();
-                // The event has up to two named edges:
-                //   - `name` → identifier (the sample name string)
-                //   - `sample` → number (the colon-suffix offset/index)
-                // We read both fields structurally.
-                let name = find_named_child_literal(schema, child_id, "name")
-                    .ok_or_else(|| TidalMiniBridgeError::UnresolvableEvent(child_id.to_owned()))?;
-                let suffix = find_named_child_literal(schema, child_id, "sample");
-                let resolved = resolve_sample_fields(&name, suffix.as_deref());
-                let event = MidiEvent::new(tick, slot_ticks, resolved.pitch, 100, resolved.channel)
-                    .map_err(|e| TidalMiniBridgeError::InvalidMidi(format!("{e}")))?;
-                events.push(event);
-            }
-            _ => {
-                // Unknown child kinds, such as nested groupings, are skipped.
-            }
+        if kind == "event" {
+            let child_id: &str = child.id.as_ref();
+            // The event has up to two named edges:
+            //   - `name` → identifier (the sample name string)
+            //   - `sample` → number (the colon-suffix offset/index)
+            // We read both fields structurally.
+            let name = find_named_child_literal(schema, child_id, "name")
+                .ok_or_else(|| TidalMiniBridgeError::UnresolvableEvent(child_id.to_owned()))?;
+            let suffix = find_named_child_literal(schema, child_id, "sample");
+            let resolved = resolve_sample_fields(&name, suffix.as_deref());
+            let event = MidiEvent::new(tick, slot_ticks, resolved.pitch, 100, resolved.channel)
+                .map_err(|e| TidalMiniBridgeError::InvalidMidi(format!("{e}")))?;
+            events.push(event);
         }
     }
 
@@ -284,7 +278,7 @@ pub fn pattern_to_mini_string_for_bus(pattern: &Pattern<MidiEvent>, bus: &str) -
     }
     let min_dur: Ticks = events
         .iter()
-        .map(|e| e.duration_ticks())
+        .map(neume_core::MidiEvent::duration_ticks)
         .min()
         .unwrap_or(BAR);
     let slot_ticks = min_dur.max(1);
@@ -331,7 +325,7 @@ fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
 /// Render a MIDI pitch as a tidal-mini *pitched* token in
 /// `letter[accidental]octave` form (e.g. `c2`, `ds5`, `a4`).
 ///
-/// This is the inverse of [`crate::mini::resolve_token`]'s pitched
+/// This is the inverse of [`neume_dsl::mini::resolve_token`]'s pitched
 /// branch: a token `c2` resolves to `(0 + (2+1)*12) = 36` via the
 /// neume mini parser's "absolute" octave convention; this function
 /// reverses the same convention. `pitch / 12 - 1` recovers the
@@ -438,7 +432,11 @@ mod tests {
         let schema = parse_tidal("bd ~ bd ~");
         let pattern = tidal_mini_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 2);
-        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         // 4 slots; events at slots 0 and 2 (positions 0 and BAR/2).
         assert_eq!(starts, vec![0, BAR / 2]);
         // Both are kicks.
@@ -452,7 +450,11 @@ mod tests {
         let schema = parse_tidal("bd sn cp hh");
         let pattern = tidal_mini_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![36, 38, 39, 42]);
     }
 
@@ -516,7 +518,11 @@ mod tests {
             assert_eq!(e.duration_ticks(), BAR / 4);
         }
         // Starts are 0, BAR/4, BAR/2, 3*BAR/4.
-        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * BAR / 4]);
     }
 }

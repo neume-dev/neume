@@ -9,7 +9,7 @@
 //! usage builds the marker text inside a `literal-value` constraint
 //! (R2 exception).
 //!
-//! Parse re-uses [`super::foreign_common::parse_foreign_view`] to walk
+//! Parse re-uses the private `foreign_common::parse_foreign_view` helper to walk
 //! `comment` vertices by byte range and pipe canonical markers
 //! through the real neume grammar.
 
@@ -108,7 +108,7 @@ mod tests {
             voices: vec![VoiceView {
                 name: "kick".into(),
                 bus: "drums".into(),
-                body: r#"(kick_4ofloor |> repeat(80))"#.into(),
+                body: r"(kick_4ofloor |> repeat(80))".into(),
             }],
             complement: vec![],
         };

@@ -150,7 +150,7 @@ fn vertex_start_byte(schema: &Schema, vertex_id: &str) -> Option<i64> {
 
 fn vertex_literal(schema: &Schema, vertex_id: &str) -> Option<String> {
     let cs = schema.constraints.get(&Name::from(vertex_id))?;
-    constraint_value(cs, "literal-value").map(|s| s.to_owned())
+    constraint_value(cs, "literal-value").map(std::borrow::ToOwned::to_owned)
 }
 
 fn constraint_value<'a>(cs: &'a [Constraint], sort: &str) -> Option<&'a str> {
@@ -193,9 +193,8 @@ pub fn articulation_from_lilypond_mark(mark: &str) -> Option<Articulation> {
     match mark {
         ">" => Some(Articulation::Accent),
         "^" => Some(Articulation::Marcato),
-        "." => Some(Articulation::Staccato),
+        "." | "!" => Some(Articulation::Staccato), // `!` is staccatissimo: nearest fit
         "_" => Some(Articulation::Tenuto),
-        "!" => Some(Articulation::Staccato), // staccatissimo: nearest fit
         _ => None,
     }
 }
@@ -206,7 +205,7 @@ pub fn articulation_from_lilypond_mark(mark: &str) -> Option<Articulation> {
 ///
 /// Excludes `\grace` because grace notes have a different structural
 /// shape (the next note in source position carries a grace prefix
-/// referring to a separate pitch); see [`consume_grace_prefix`] for
+/// referring to a separate pitch); see `consume_grace_prefix` for
 /// that handling.
 #[must_use]
 pub fn articulation_from_lilypond_escaped(word: &str) -> Option<Articulation> {
@@ -230,8 +229,8 @@ pub fn articulation_from_lilypond_escaped(word: &str) -> Option<Articulation> {
 ///   * `\trill`, `\turn`, `\mordent`, `\fermata`: `escaped_word`
 ///     vertices following the note's duration. `\grace` is *not*
 ///     consumed here; see [`consume_grace_prefix`] for its handling.
-fn consume_articulation_run<'a>(
-    children: &[&'a Vertex],
+fn consume_articulation_run(
+    children: &[&Vertex],
     start: usize,
     schema: &Schema,
 ) -> (usize, Vec<Articulation>) {
@@ -247,17 +246,14 @@ fn consume_articulation_run<'a>(
                     "~" => {
                         arts.push(Articulation::Tie);
                         j += 1;
-                        continue;
                     }
                     "(" => {
                         arts.push(Articulation::Slur(Side::Start));
                         j += 1;
-                        continue;
                     }
                     ")" => {
                         arts.push(Articulation::Slur(Side::End));
                         j += 1;
-                        continue;
                     }
                     "-" => {
                         if j + 1 < children.len() {
@@ -303,8 +299,8 @@ fn consume_articulation_run<'a>(
 /// resumes after it. Reuses the same pitch / accidental / octave
 /// state machine as the main walk: a `\grace` followed by `c'8` then
 /// the host note `d'4` extracts grace_pitch = 60 (middle C).
-fn consume_grace_prefix<'a>(
-    children: &[&'a Vertex],
+fn consume_grace_prefix(
+    children: &[&Vertex],
     start: usize,
     schema: &Schema,
 ) -> Option<(usize, u8)> {
@@ -416,12 +412,9 @@ pub fn lilypond_to_annotated_pattern(
                 i += 1;
                 continue;
             }
-            let sym = match vertex_literal(schema, v.id.as_ref()) {
-                Some(s) => s,
-                None => {
-                    i += 1;
-                    continue;
-                }
+            let Some(sym) = vertex_literal(schema, v.id.as_ref()) else {
+                i += 1;
+                continue;
             };
             let Some(semitone_offset) = parse_lilypond_pitch(&sym) else {
                 i += 1;
@@ -529,12 +522,9 @@ pub fn lilypond_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Lilypo
                 continue;
             }
             // Read the symbol's literal-value.
-            let sym = match vertex_literal(schema, v.id.as_ref()) {
-                Some(s) => s,
-                None => {
-                    i += 1;
-                    continue;
-                }
+            let Some(sym) = vertex_literal(schema, v.id.as_ref()) else {
+                i += 1;
+                continue;
             };
             // Rest symbol `r`: advance the cursor by the next duration
             // (or `last_duration_ticks` if none follows) without
@@ -705,7 +695,11 @@ mod tests {
         let schema = parse_ly("{ c'4 d'4 e'4 f'4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 4);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         // Lilypond absolute: bare c is C3 (48); c' adds 12 → middle C = 60,
         // d' = 62, e' = 64, f' = 65.
         assert_eq!(pitches, vec![60, 62, 64, 65]);
@@ -715,7 +709,11 @@ mod tests {
     fn quarter_notes_advance_cursor_by_quarter_bar() {
         let schema = parse_ly("{ c'4 d'4 e'4 f'4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
-        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(starts, vec![0, BAR / 4, 2 * (BAR / 4), 3 * (BAR / 4)]);
         for e in pattern.events() {
             assert_eq!(e.duration_ticks(), BAR / 4);
@@ -727,11 +725,15 @@ mod tests {
         // c'2 (half note at middle C = 60) followed by d'4 (62, quarter) and e'8 (64, eighth).
         let schema = parse_ly("{ c'2 d'4 e'8 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
-        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         let durs: Vec<i64> = pattern
             .events()
             .iter()
-            .map(|e| e.duration_ticks())
+            .map(neume_core::MidiEvent::duration_ticks)
             .collect();
         assert_eq!(starts, vec![0, BAR / 2, BAR / 2 + BAR / 4]);
         assert_eq!(durs, vec![BAR / 2, BAR / 4, BAR / 8]);
@@ -742,7 +744,11 @@ mod tests {
         // cis'4 = C♯4 above middle C = 61; bes'4 = B♭4 = 70.
         let schema = parse_ly("{ cis'4 bes'4 }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![61, 70]);
     }
 
@@ -848,7 +854,11 @@ mod tests {
         let schema = parse_ly("{ c'4-> d'4-. }");
         let pattern = lilypond_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 2);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![60, 62]);
     }
 

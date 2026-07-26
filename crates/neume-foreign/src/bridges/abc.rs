@@ -224,7 +224,11 @@ mod tests {
         let schema = parse_abc("X:1\nT:T\nM:4/4\nK:C\nCDEF GABc|\n");
         let pattern = abc_to_pattern(&schema).unwrap();
         assert_eq!(pattern.len(), 8);
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![48, 50, 52, 53, 55, 57, 59, 60]);
     }
 
@@ -232,7 +236,11 @@ mod tests {
     fn notes_tile_at_quarter_ticks() {
         let schema = parse_abc("X:1\nT:T\nK:C\nCDEF|\n");
         let pattern = abc_to_pattern(&schema).unwrap();
-        let starts: Vec<i64> = pattern.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::start_tick)
+            .collect();
         assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
         for e in pattern.events() {
             assert_eq!(e.duration_ticks(), BAR / 4);
@@ -244,7 +252,11 @@ mod tests {
         // ABc | → 3 notes: A3 (57), B3 (59), c4 (60).
         let schema = parse_abc("X:1\nT:T\nK:C\nABc|\n");
         let pattern = abc_to_pattern(&schema).unwrap();
-        let pitches: Vec<u8> = pattern.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = pattern
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(pitches, vec![57, 59, 60]);
     }
 }

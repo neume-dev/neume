@@ -119,7 +119,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
                 InfixAtom::Integer("4".into()),
             ],
         )?;
-        let dollar = build_dollar_infix(&mut b, &mut counter, setcps_var, chain)?;
+        let dollar = build_dollar_infix(&mut b, &mut counter, &setcps_var, &chain);
         b = b
             .edge(&splice, &dollar, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
@@ -133,7 +133,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
             .map_err(|e| format!("schema: {e}"))?
             .edge("decls", &splice, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
-        let voice_root = build_voice_expr(&mut b, &mut counter, v)?;
+        let voice_root = build_voice_expr(&mut b, &mut counter, v);
         b = b
             .edge(&splice, &voice_root, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
@@ -190,11 +190,7 @@ struct ApplyArgs<'a> {
     argument: AppArg,
 }
 
-fn build_apply(
-    b: &mut SchemaBuilder,
-    counter: &mut usize,
-    args: ApplyArgs<'_>,
-) -> Result<String, String> {
+fn build_apply(b: &mut SchemaBuilder, counter: &mut usize, args: ApplyArgs<'_>) -> String {
     let apply_id = next_id(counter);
     take_mut(b, |bld| {
         bld.vertex(&apply_id, "apply", None).expect("apply vertex")
@@ -218,20 +214,16 @@ fn build_apply(
     });
 
     // argument
-    let arg_id = build_app_arg(b, counter, args.argument)?;
+    let arg_id = build_app_arg(b, counter, args.argument);
     take_mut(b, |bld| {
         bld.edge(&apply_id, &arg_id, "argument", None)
             .expect("argument edge")
     });
 
-    Ok(apply_id)
+    apply_id
 }
 
-fn build_app_arg(
-    b: &mut SchemaBuilder,
-    counter: &mut usize,
-    arg: AppArg,
-) -> Result<String, String> {
+fn build_app_arg(b: &mut SchemaBuilder, counter: &mut usize, arg: AppArg) -> String {
     match arg {
         AppArg::StringLit(text) => build_string_literal(b, counter, &text),
     }
@@ -240,11 +232,7 @@ fn build_app_arg(
 /// Build a `literal` -> `string` chain with the quoted literal text
 /// (e.g. `"\"kick\""`). The Haskell grammar's `string` vertex
 /// stores the entire quoted form in `literal-value`.
-fn build_string_literal(
-    b: &mut SchemaBuilder,
-    counter: &mut usize,
-    quoted_text: &str,
-) -> Result<String, String> {
+fn build_string_literal(b: &mut SchemaBuilder, counter: &mut usize, quoted_text: &str) -> String {
     let lit_id = next_id(counter);
     let str_id = next_id(counter);
     take_mut(b, |bld| {
@@ -256,7 +244,7 @@ fn build_string_literal(
             .expect("literal -> string edge")
             .constraint(&str_id, "literal-value", quoted_text)
     });
-    Ok(lit_id)
+    lit_id
 }
 
 /// Build a left-associative infix chain like `a op b op c op d` as
@@ -281,7 +269,7 @@ fn build_infix_chain(
     let left = build_infix_atom(b, counter, &atoms[0])?;
     let op_text = match &atoms[1] {
         InfixAtom::Op(s) => *s,
-        _ => return Err("expected operator in infix chain".into()),
+        InfixAtom::Integer(_) => return Err("expected operator in infix chain".into()),
     };
     let right = build_infix_chain(b, counter, &atoms[2..])?;
     let infix_id = next_id(counter);
@@ -329,11 +317,7 @@ fn build_infix_atom(
 /// Build the full `p "name" $ source-fn "body" # ctrl1 "..." # ctrl2 "..." ...`
 /// expression tree for one voice. Returns the id of the outermost
 /// infix node (or the apply itself, if no `#`-chained controls).
-fn build_voice_expr(
-    b: &mut SchemaBuilder,
-    counter: &mut usize,
-    v: &VoiceView,
-) -> Result<String, String> {
+fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -> String {
     let (source_fn, mini_source) = decompose_body(&v.body);
 
     // p "name"
@@ -344,7 +328,7 @@ fn build_voice_expr(
             function: AppFn::Variable("p"),
             argument: AppArg::StringLit(quote(&v.name)),
         },
-    )?;
+    );
 
     // <source_fn> "body"
     let source_apply = build_apply_owned(
@@ -352,7 +336,7 @@ fn build_voice_expr(
         counter,
         &source_fn,
         AppArg::StringLit(quote(&mini_source)),
-    )?;
+    );
 
     // Controls: bus carrier, then any user-controls in name-sorted order.
     let mut controls: BTreeMap<String, String> = BTreeMap::new();
@@ -361,13 +345,12 @@ fn build_voice_expr(
     // Build the source `#`-chain right-to-left.
     let mut right_side = source_apply;
     for (name, mini) in &controls {
-        let ctrl_apply = build_apply_owned(b, counter, name, AppArg::StringLit(quote(mini)))?;
-        right_side = build_hash_infix(b, counter, right_side, ctrl_apply)?;
+        let ctrl_apply = build_apply_owned(b, counter, name, AppArg::StringLit(quote(mini)));
+        right_side = build_hash_infix(b, counter, &right_side, &ctrl_apply);
     }
 
     // p_apply $ right_side
-    let outer = build_dollar_infix(b, counter, p_apply, right_side)?;
-    Ok(outer)
+    build_dollar_infix(b, counter, &p_apply, &right_side)
 }
 
 fn build_apply_owned(
@@ -375,7 +358,7 @@ fn build_apply_owned(
     counter: &mut usize,
     fn_name: &str,
     arg: AppArg,
-) -> Result<String, String> {
+) -> String {
     let apply_id = next_id(counter);
     let fn_id = next_id(counter);
     take_mut(b, |bld| {
@@ -387,39 +370,34 @@ fn build_apply_owned(
             .edge(&apply_id, &fn_id, "constructor", None)
             .expect("constructor edge")
     });
-    let arg_id = build_app_arg(b, counter, arg)?;
+    let arg_id = build_app_arg(b, counter, arg);
     take_mut(b, |bld| {
         bld.edge(&apply_id, &arg_id, "argument", None)
             .expect("argument edge")
     });
-    Ok(apply_id)
+    apply_id
 }
 
 fn build_dollar_infix(
     b: &mut SchemaBuilder,
     counter: &mut usize,
-    left: String,
-    right: String,
-) -> Result<String, String> {
+    left: &str,
+    right: &str,
+) -> String {
     build_named_infix(b, counter, left, "$", right)
 }
 
-fn build_hash_infix(
-    b: &mut SchemaBuilder,
-    counter: &mut usize,
-    left: String,
-    right: String,
-) -> Result<String, String> {
+fn build_hash_infix(b: &mut SchemaBuilder, counter: &mut usize, left: &str, right: &str) -> String {
     build_named_infix(b, counter, left, "#", right)
 }
 
 fn build_named_infix(
     b: &mut SchemaBuilder,
     counter: &mut usize,
-    left: String,
+    left: &str,
     op: &str,
-    right: String,
-) -> Result<String, String> {
+    right: &str,
+) -> String {
     let infix_id = next_id(counter);
     let op_id = next_id(counter);
     take_mut(b, |bld| {
@@ -428,14 +406,14 @@ fn build_named_infix(
             .vertex(&op_id, "operator", None)
             .expect("operator vertex")
             .constraint(&op_id, "literal-value", op)
-            .edge(&infix_id, &left, "left_operand", None)
+            .edge(&infix_id, left, "left_operand", None)
             .expect("left_operand edge")
             .edge(&infix_id, &op_id, "operator", None)
             .expect("operator edge")
-            .edge(&infix_id, &right, "right_operand", None)
+            .edge(&infix_id, right, "right_operand", None)
             .expect("right_operand edge")
     });
-    Ok(infix_id)
+    infix_id
 }
 
 /// `SchemaBuilder`'s API is take-self-return-self; this helper lets
@@ -492,17 +470,14 @@ fn decompose_body(body: &str) -> (String, String) {
 /// body parses to a `mini_string` vertex.
 fn body_is_mini_string(body: &str) -> bool {
     let probe = neume_probe(body);
-    let schema = match Registry::global().parse(
+    let Ok(schema) = Registry::global().parse(
         crate::registry::Language::Neume,
         probe.as_bytes(),
         "probe.neu",
-    ) {
-        Ok(s) => s,
-        Err(_) => return false,
+    ) else {
+        return false;
     };
-    voice_body_kind(&schema)
-        .as_deref()
-        .map_or(false, |k| k == "mini_string")
+    voice_body_kind(&schema).as_deref() == Some("mini_string")
 }
 
 /// Parse `body` through the neume grammar (again wrapped in a
@@ -651,8 +626,7 @@ fn connection_to_voice(c: &TidalConnection) -> VoiceView {
     // pattern-matching the display string. `tidal_full` already
     // walked the schema for this; we use its typed output directly.
     let name = match &c.channel_kind {
-        ChannelKind::PName(n) => n.clone(),
-        ChannelKind::Dn(n) => n.clone(),
+        ChannelKind::PName(n) | ChannelKind::Dn(n) => n.clone(),
     };
     let bus = c
         .controls
@@ -769,9 +743,8 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
         }) else {
             continue;
         };
-        let outer_kind = match vkind(schema, &outer_id) {
-            Some(k) => k,
-            None => continue,
+        let Some(outer_kind) = vkind(schema, &outer_id) else {
+            continue;
         };
         match outer_kind {
             // `setcps $ <chain>` shape
@@ -814,7 +787,7 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
                     return Some(bpm);
                 }
             }
-            _ => continue,
+            _ => {}
         }
     }
     None
@@ -849,7 +822,7 @@ mod tests {
         let text = emit(&pv()).expect("emit tidal");
         eprintln!("EMITTED:\n{text}");
         // setcps tempo preamble.
-        assert!(text.contains("setcps"), "expected setcps in:\n{text}",);
+        assert!(text.contains("setcps"), "expected setcps in:\n{text}");
         // Real Tidal channel-binding shape.
         assert!(
             text.contains(r#"p "kick""#),
@@ -892,7 +865,7 @@ mod tests {
             voices: vec![VoiceView {
                 name: "lead".into(),
                 bus: "synth".into(),
-                body: r#"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))"#.into(),
+                body: r"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))".into(),
             }],
             complement: vec![],
         };

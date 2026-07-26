@@ -4,7 +4,7 @@
 //!
 //! The mathematical structure (panproto/panproto#102):
 //!
-//! 1. Build an [`AbstractSchema`] over the Lilypond grammar: vertex
+//! 1. Build a [`panproto_schema::AbstractSchema`] over the Lilypond grammar: vertex
 //!    kinds, `child_of` edges, leaf `literal-value` constraints only.
 //!    No layout decoration (no `start-byte`, no `interstitial-*`, no
 //!    `chose-alt-*`).
@@ -73,14 +73,12 @@ pub fn midi_pitch_to_lilypond(pitch: u8) -> (char, &'static str, String) {
         11 => ('b', ""),
         _ => unreachable!(),
     };
-    let octave_index = pitch as i32 / 12;
+    let octave_index = i32::from(pitch) / 12;
     let octave_delta: i32 = octave_index - 4;
-    let octave_punct: String = if octave_delta > 0 {
-        "'".repeat(octave_delta as usize)
-    } else if octave_delta < 0 {
-        ",".repeat((-octave_delta) as usize)
-    } else {
-        String::new()
+    let octave_punct: String = match octave_delta.cmp(&0) {
+        std::cmp::Ordering::Greater => "'".repeat(octave_delta as usize),
+        std::cmp::Ordering::Less => ",".repeat((-octave_delta) as usize),
+        std::cmp::Ordering::Equal => String::new(),
     };
     (letter, accidental, octave_punct)
 }
@@ -110,7 +108,7 @@ pub fn ticks_to_lilypond_duration(duration_ticks: Ticks) -> u32 {
 /// Emit a `Pattern<MidiEvent>` as Lilypond source bytes via the
 /// `parse / decorate / emit` lens of panproto 0.48.0.
 ///
-/// Builds a layout-free [`AbstractSchema`] whose vertices encode the
+/// Builds a layout-free [`panproto_schema::AbstractSchema`] whose vertices encode the
 /// abstract Lilypond syntax tree (a `lilypond_program` containing one
 /// `expression_block` containing a sequence of `symbol`,
 /// `punctuation`, and `unsigned_integer` leaves) and hands it to
@@ -139,7 +137,7 @@ pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, Lily
 
     let mut cursor_tick: Ticks = 0;
     let mut tok_counter: usize = 0;
-    for ev in pattern.events().iter() {
+    for ev in pattern.events() {
         if ev.pitch() > 127 {
             return Err(LilypondEmitError::UnsupportedPitch(ev.pitch()));
         }
@@ -319,7 +317,7 @@ impl LilypondToken {
 /// * `Fermata`           → `[escaped("\fermata")]`
 /// * `Grace(_)`          → `None` (uses prefix encoding instead)
 #[must_use]
-pub fn articulation_to_lilypond_tokens(art: Articulation) -> Option<Vec<LilypondToken>> {
+pub fn articulation_to_lilypond_tokens(art: &Articulation) -> Option<Vec<LilypondToken>> {
     match art {
         Articulation::Accent => Some(vec![LilypondToken::punct("-"), LilypondToken::punct(">")]),
         Articulation::Marcato => Some(vec![LilypondToken::punct("-"), LilypondToken::punct("^")]),
@@ -370,30 +368,25 @@ pub fn grace_prefix_tokens(grace_pitch: u8) -> Vec<LilypondToken> {
     out
 }
 
-/// Back-compat alias: the punctuation-only emit table used by callers
-/// that pre-date the kind-aware variant. Retained for compatibility
-/// with the original `articulation_to_lilypond_marks` API; new code
-/// should use [`articulation_to_lilypond_tokens`].
-#[must_use]
-pub fn articulation_to_lilypond_marks(art: Articulation) -> Option<Vec<&'static str>> {
-    match art {
-        Articulation::Accent => Some(vec!["-", ">"]),
-        Articulation::Marcato => Some(vec!["-", "^"]),
-        Articulation::Staccato => Some(vec!["-", "."]),
-        Articulation::Tenuto => Some(vec!["-", "_"]),
-        Articulation::Tie => Some(vec!["~"]),
-        Articulation::Slur(Side::Start) => Some(vec!["("]),
-        Articulation::Slur(Side::End) => Some(vec![")"]),
-        // The new kind-aware API encodes these; the punctuation-only
-        // alias cannot.
-        Articulation::Grace(_)
-        | Articulation::Trill
-        | Articulation::Turn
-        | Articulation::Mordent
-        | Articulation::Fermata
-        | Articulation::Glissando
-        | Articulation::Ornament(_) => None,
-    }
+fn emit_lilypond_token(
+    builder: SchemaBuilder,
+    token: &LilypondToken,
+    counter: &mut usize,
+) -> Result<SchemaBuilder, LilypondEmitError> {
+    let kind = match token.kind {
+        LilypondTokenKind::Symbol => "symbol",
+        LilypondTokenKind::Punctuation => "punctuation",
+        LilypondTokenKind::UnsignedInteger => "unsigned_integer",
+        LilypondTokenKind::EscapedWord => "escaped_word",
+    };
+    let id = format!("tok_{}", *counter);
+    *counter += 1;
+    builder
+        .vertex(&id, kind, None)
+        .map_err(|error| LilypondEmitError::Schema(error.to_string()))?
+        .edge("blk", &id, "child_of", None)
+        .map_err(|error| LilypondEmitError::Schema(error.to_string()))
+        .map(|builder| builder.constraint(&id, "literal-value", &token.literal))
 }
 
 /// Emit a `Pattern<AnnotatedMidiEvent>` as Lilypond source bytes,
@@ -429,32 +422,8 @@ pub fn annotated_pattern_to_lilypond(
         .edge("root", "blk", "child_of", None)
         .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
 
-    // Free function (not a closure) so it can re-take the builder
-    // by value across iterations without lifetime gymnastics.
-    fn emit_token(
-        builder: SchemaBuilder,
-        tok: &LilypondToken,
-        counter: &mut usize,
-    ) -> Result<SchemaBuilder, LilypondEmitError> {
-        let kind_str = match tok.kind {
-            LilypondTokenKind::Symbol => "symbol",
-            LilypondTokenKind::Punctuation => "punctuation",
-            LilypondTokenKind::UnsignedInteger => "unsigned_integer",
-            LilypondTokenKind::EscapedWord => "escaped_word",
-        };
-        let id = format!("tok_{}", *counter);
-        *counter += 1;
-        let b = builder
-            .vertex(&id, kind_str, None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .edge("blk", &id, "child_of", None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .constraint(&id, "literal-value", &tok.literal);
-        Ok(b)
-    }
-
     let mut tok_counter: usize = 0;
-    for ev in pattern.events().iter() {
+    for ev in pattern.events() {
         if ev.event.pitch() > 127 {
             return Err(LilypondEmitError::UnsupportedPitch(ev.event.pitch()));
         }
@@ -467,7 +436,7 @@ pub fn annotated_pattern_to_lilypond(
                     return Err(LilypondEmitError::UnsupportedPitch(*g_pitch));
                 }
                 for tok in grace_prefix_tokens(*g_pitch) {
-                    builder = emit_token(builder, &tok, &mut tok_counter)?;
+                    builder = emit_lilypond_token(builder, &tok, &mut tok_counter)?;
                 }
             }
         }
@@ -481,20 +450,20 @@ pub fn annotated_pattern_to_lilypond(
             s.push_str(accidental);
             s
         };
-        builder = emit_token(
+        builder = emit_lilypond_token(
             builder,
             &LilypondToken::symbol(&symbol_literal),
             &mut tok_counter,
         )?;
         for ch in octave_punct.chars() {
-            builder = emit_token(
+            builder = emit_lilypond_token(
                 builder,
                 &LilypondToken::punct(&ch.to_string()),
                 &mut tok_counter,
             )?;
         }
         let dur_n = ticks_to_lilypond_duration(ev.event.duration_ticks());
-        builder = emit_token(
+        builder = emit_lilypond_token(
             builder,
             &LilypondToken::integer(&dur_n.to_string()),
             &mut tok_counter,
@@ -505,11 +474,11 @@ pub fn annotated_pattern_to_lilypond(
             if matches!(art, Articulation::Grace(_)) {
                 continue;
             }
-            let toks = articulation_to_lilypond_tokens(art.clone()).ok_or_else(|| {
+            let toks = articulation_to_lilypond_tokens(art).ok_or_else(|| {
                 LilypondEmitError::Emit(format!("articulation {art:?} has no Lilypond encoding"))
             })?;
             for tok in &toks {
-                builder = emit_token(builder, tok, &mut tok_counter)?;
+                builder = emit_lilypond_token(builder, tok, &mut tok_counter)?;
             }
         }
     }
@@ -614,7 +583,11 @@ mod tests {
         let reg = Registry::global();
         let reparsed = reg.parse(Language::Lilypond, &bytes, "rt.ly").unwrap();
         let recovered = crate::bridges::lilypond::lilypond_to_pattern(&reparsed).unwrap();
-        let pitches: Vec<u8> = recovered.events().iter().map(|e| e.pitch()).collect();
+        let pitches: Vec<u8> = recovered
+            .events()
+            .iter()
+            .map(neume_core::MidiEvent::pitch)
+            .collect();
         assert_eq!(
             pitches,
             vec![60, 62, 64, 65],
@@ -628,19 +601,18 @@ mod tests {
     // ───────────────────────────────────────────────────────────────
 
     #[test]
-    fn articulation_mark_table_is_total_on_supported_set() {
+    fn articulation_token_table_is_total_on_supported_set() {
         // Every articulation the forward bridge recognises must have
         // an emit encoding (otherwise the round-trip law fails).
-        assert!(articulation_to_lilypond_marks(Articulation::Accent).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Marcato).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Staccato).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Tenuto).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Tie).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Slur(Side::Start)).is_some());
-        assert!(articulation_to_lilypond_marks(Articulation::Slur(Side::End)).is_some());
-        // Lacks one-token suffix encoding.
-        assert!(articulation_to_lilypond_marks(Articulation::Trill).is_none());
-        assert!(articulation_to_lilypond_marks(Articulation::Fermata).is_none());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Accent).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Marcato).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Staccato).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Tenuto).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Tie).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Slur(Side::Start)).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Slur(Side::End)).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Trill).is_some());
+        assert!(articulation_to_lilypond_tokens(&Articulation::Fermata).is_some());
     }
 
     #[test]

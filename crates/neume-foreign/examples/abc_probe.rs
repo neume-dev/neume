@@ -1,3 +1,5 @@
+//! Print one grammar-driven ABC emission for manual inspection.
+
 fn main() {
     use neume_foreign::views::{ProgramView, VoiceView, abc_view::emit};
     let p = ProgramView {

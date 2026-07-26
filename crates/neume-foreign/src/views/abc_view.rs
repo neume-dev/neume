@@ -2,7 +2,7 @@
 //!
 //! ABC has no first-class comment node the pretty driver renders from
 //! a hand-built `COMMENT` vertex (verified by the
-//! [`crate::tests::foreign_comment_probe`] probe). Canonical neume
+//! `foreign_comment_probe` integration test). Canonical neume
 //! markers therefore ride inside ABC `N:` (Notes) tune-header lines.
 //! Each marker becomes one `tune_header_info_line` vertex with a
 //! `notes` type-edge and a `noCommentText` child_of carrying the
@@ -161,7 +161,7 @@ mod tests {
             voices: vec![VoiceView {
                 name: "kick".into(),
                 bus: "drums".into(),
-                body: r#"(kick_4ofloor |> repeat(80))"#.into(),
+                body: r"(kick_4ofloor |> repeat(80))".into(),
             }],
             complement: vec![],
         };

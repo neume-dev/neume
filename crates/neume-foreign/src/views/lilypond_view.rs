@@ -15,8 +15,8 @@
 //! ## Parse
 //!
 //! `parse` runs the same registered grammar over foreign source,
-//! walks the parsed [`panproto_schema::Schema`] for `named_context`
-//! + `expression_block` sibling pairs under `lilypond_program`, and
+//! walks the parsed [`panproto_schema::Schema`] for sibling
+//! `named_context` and `expression_block` pairs under `lilypond_program`, and
 //! reconstructs a [`ProgramView`]. Mini-notation voice bodies are
 //! recovered by running
 //! [`crate::bridges::lilypond_to_pattern`] on the music block and
@@ -262,7 +262,7 @@ fn emit_pattern_into_block(
 ) -> Result<SchemaBuilder, String> {
     use neume_core::ticks::{BAR, Ticks};
     let mut cursor: Ticks = 0;
-    for ev in pattern.events().iter() {
+    for ev in pattern.events() {
         // Emit `r<n>` rests to bridge any gap before this event.
         let gap = ev.start_tick() - cursor;
         if gap > 0 {
@@ -427,7 +427,7 @@ fn extract_voices(schema: &Schema, src: &[u8]) -> Vec<VoiceView> {
 }
 
 fn root_program_id(schema: &Schema) -> Option<panproto_gat::Name> {
-    for (id, v) in schema.vertices.iter() {
+    for (id, v) in &schema.vertices {
         let k: &str = v.kind.as_ref();
         if k == "lilypond_program" {
             return Some(id.clone());
@@ -484,10 +484,10 @@ fn neume_expression_body(schema: &Schema, block: &panproto_schema::Vertex) -> Op
         let v = schema.vertices.get(&e.tgt)?;
         let k: &str = v.kind.as_ref();
         match k {
-            "escaped_word" => {
-                if literal_value(schema, v.id.as_ref()).as_deref() == Some("\\neumeExpression") {
-                    saw_marker = true;
-                }
+            "escaped_word"
+                if literal_value(schema, v.id.as_ref()).as_deref() == Some("\\neumeExpression") =>
+            {
+                saw_marker = true;
             }
             "string" if saw_marker => {
                 if let Some(frag) = first_child_of_kind(schema, v.id.as_ref(), "string_fragment") {
@@ -522,8 +522,8 @@ fn sub_schema_for_block(schema: &Schema, block: &panproto_schema::Vertex) -> Sch
     let block_id = block.id.clone();
     let to_keep: Vec<panproto_schema::Edge> = sub
         .outgoing
-        .iter()
-        .flat_map(|(_, edges)| edges.iter().cloned())
+        .values()
+        .flat_map(|edges| edges.iter().cloned())
         .filter(|e| {
             let tgt_kind = sub
                 .vertices
@@ -545,7 +545,7 @@ fn sub_schema_for_block(schema: &Schema, block: &panproto_schema::Vertex) -> Sch
     sub.edges = new_edges;
     sub.outgoing.clear();
     sub.incoming.clear();
-    for (e, _) in sub.edges.iter() {
+    for e in sub.edges.keys() {
         sub.outgoing
             .entry(e.src.clone())
             .or_default()
@@ -684,7 +684,7 @@ mod tests {
             voices: vec![VoiceView {
                 name: "lead".into(),
                 bus: "synth".into(),
-                body: r#"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))"#.into(),
+                body: r"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))".into(),
             }],
             complement: vec![],
         };

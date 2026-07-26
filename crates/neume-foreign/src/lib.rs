@@ -15,13 +15,21 @@
 //!
 //! ## Optic surface
 //!
-//! For every registered language the registry exposes the parse /
-//! decorate / emit relationship as a first-class
-//! [`panproto_lens::Protolens`] via
-//! [`Registry::parse_emit_protolens`]. Composition lives in the
-//! panproto-lens 2-category: vertical and horizontal composition,
-//! laws checks, and chain reasoning all work the way they do for any
-//! other protolens in the workspace.
+//! Every grammar-backed language exposes the parse / decorate / emit
+//! relationship as a first-class [`panproto_lens::Protolens`] via
+//! [`Registry::grammar_bridge`]. That value binds the exact Protolens
+//! descriptor to the same protocol's operational
+//! [`panproto_parse::ParseEmitLens`] and a typed capability record.
+//! MusicXML, SMF, and SCL instead carry explicit `Unavailable` optic
+//! evidence because their dedicated structural decoders are not
+//! Panproto grammars.
+//!
+//! The capability record keeps three claims separate: Panproto's
+//! grammar-shape round trip, exact/canonical syntax preservation, and
+//! semantic [`views::ProgramView`] equivalence. ABC and full Tidal have
+//! recorded negative witnesses for Panproto's canonical pretty law;
+//! tidal-mini has a negative semantic-view witness. The crate therefore
+//! makes no blanket “real lens” claim.
 //!
 //! ## No regex on foreign source
 //!
@@ -33,7 +41,7 @@
 //!
 //! ## Grammar-driven emission
 //!
-//! As of panproto v0.50.0 (fix for upstream issue #113), every
+//! As of panproto v0.65.0, every
 //! music grammar's `pretty_with_protocol` driver emits
 //! reconstructible source from a hand-built
 //! [`panproto_schema::AbstractSchema`]. The Lilypond view is the
@@ -54,6 +62,7 @@
 
 pub mod bridge;
 pub mod bridges;
+pub mod evidence;
 pub mod importers;
 pub mod registry;
 pub mod target_schemas;
@@ -64,8 +73,12 @@ pub use bridges::{
     musicxml_to_pattern, pattern_to_lilypond, smf_to_patterns, supercollider_to_synthdefs,
     tidal_mini_to_pattern, tidal_to_patterns,
 };
+pub use evidence::{
+    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
+    EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+};
 pub use importers::{ImportError, parse_musicxml, parse_scl, parse_smf, scl_to_tuning};
-pub use registry::{Language, LanguageError, Registry};
+pub use registry::{GrammarBridge, Language, LanguageError, Registry};
 pub use target_schemas::{
     midi_event_schema, neume_protocol, pattern_schema, section_schema, voice_schema,
 };

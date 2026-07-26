@@ -127,15 +127,14 @@ fn marker_comment_spans(
         return Vec::new();
     }
     let reg = Registry::global();
-    let schema = match reg.parse(language, src.as_bytes(), "spans") {
-        Ok(s) => s,
-        Err(_) => return Vec::new(),
+    let Ok(schema) = reg.parse(language, src.as_bytes(), "spans") else {
+        return Vec::new();
     };
     let src_bytes = src.as_bytes();
     let mut hits: Vec<(usize, String, SourceSpan)> = Vec::new();
-    for (id, v) in schema.vertices.iter() {
+    for (id, v) in &schema.vertices {
         let k: &str = v.kind.as_ref();
-        if !vertex_kinds.iter().any(|c| *c == k) {
+        if !vertex_kinds.contains(&k) {
             continue;
         }
         let Some(start) = byte_of(&schema, id, "start-byte") else {
@@ -149,9 +148,8 @@ fn marker_comment_spans(
         if eu <= su || eu > src_bytes.len() {
             continue;
         }
-        let raw = match std::str::from_utf8(&src_bytes[su..eu]) {
-            Ok(s) => s,
-            Err(_) => continue,
+        let Ok(raw) = std::str::from_utf8(&src_bytes[su..eu]) else {
+            continue;
         };
         // Some grammars (notably Haskell, ABC) bundle adjacent
         // marker lines into one vertex. Split on `\n` so each
@@ -161,7 +159,7 @@ fn marker_comment_spans(
         let mut line_byte = su;
         for line in raw.split('\n') {
             let body = strip_prefix_and_trim(line, prefix);
-            if let Some(name) = parse_voice_name(body) {
+            if let Some(name) = parse_voice_name(&body) {
                 let line_start = u32::try_from(line_byte).ok();
                 let line_end = u32::try_from(line_byte + line.len()).ok();
                 if let (Some(s), Some(e)) = (line_start, line_end) {
@@ -193,7 +191,7 @@ fn strip_prefix_and_trim(line: &str, prefix: &str) -> String {
 
 /// If `body` begins with `@neume voice NAME on BUS = BODY`, return
 /// `NAME`. Otherwise return `None`.
-fn parse_voice_name(body: String) -> Option<String> {
+fn parse_voice_name(body: &str) -> Option<String> {
     let rest = body.strip_prefix("@neume voice ")?;
     let name_end = rest.find(' ')?;
     let name = rest[..name_end].to_owned();
@@ -219,15 +217,14 @@ fn marker_comment_event_spans(
         return VoiceEventSpans::new();
     }
     let reg = Registry::global();
-    let schema = match reg.parse(language, src.as_bytes(), "spans") {
-        Ok(s) => s,
-        Err(_) => return VoiceEventSpans::new(),
+    let Ok(schema) = reg.parse(language, src.as_bytes(), "spans") else {
+        return VoiceEventSpans::new();
     };
     let src_bytes = src.as_bytes();
     let mut out = VoiceEventSpans::new();
-    for (id, v) in schema.vertices.iter() {
+    for (id, v) in &schema.vertices {
         let k: &str = v.kind.as_ref();
-        if !vertex_kinds.iter().any(|c| *c == k) {
+        if !vertex_kinds.contains(&k) {
             continue;
         }
         let Some(start) = byte_of(&schema, id, "start-byte") else {
@@ -241,14 +238,13 @@ fn marker_comment_event_spans(
         if eu <= su || eu > src_bytes.len() {
             continue;
         }
-        let raw = match std::str::from_utf8(&src_bytes[su..eu]) {
-            Ok(s) => s,
-            Err(_) => continue,
+        let Ok(raw) = std::str::from_utf8(&src_bytes[su..eu]) else {
+            continue;
         };
         let mut line_byte = su;
         for line in raw.split('\n') {
             let body = strip_prefix_and_trim(line, prefix);
-            if let Some(name) = parse_voice_name(body.clone()) {
+            if let Some(name) = parse_voice_name(&body) {
                 if let Some(spans) = mini_event_spans_in_line(line, line_byte) {
                     if !spans.is_empty() {
                         out.entry(name).or_default().extend(spans);
@@ -332,9 +328,8 @@ fn single_anonymous_voice_span(src: &str) -> Vec<(String, SourceSpan)> {
     if src.is_empty() {
         return Vec::new();
     }
-    let end = match u32::try_from(src.len()) {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
+    let Ok(end) = u32::try_from(src.len()) else {
+        return Vec::new();
     };
     match SourceSpan::new(0, end) {
         Some(span) => vec![("unnamed".to_owned(), span)],
@@ -384,9 +379,8 @@ fn byte_of(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64>
 const TIDAL_PATTERN_SOURCE_FNS: &[&str] = &["s", "n", "note", "sound", "midinote"];
 
 fn tidal_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
-    let bindings = match tidal_bindings(src) {
-        Some(b) => b,
-        None => return Vec::new(),
+    let Some(bindings) = tidal_bindings(src) else {
+        return Vec::new();
     };
     let mut out: Vec<(String, SourceSpan)> = Vec::new();
     for b in &bindings {
@@ -398,9 +392,8 @@ fn tidal_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
 }
 
 fn tidal_voice_event_spans(src: &str) -> VoiceEventSpans {
-    let bindings = match tidal_bindings(src) {
-        Some(b) => b,
-        None => return VoiceEventSpans::new(),
+    let Some(bindings) = tidal_bindings(src) else {
+        return VoiceEventSpans::new();
     };
     let mut out = VoiceEventSpans::new();
     for b in &bindings {
@@ -450,9 +443,8 @@ struct TidalBinding {
 
 fn tidal_bindings(src: &str) -> Option<Vec<TidalBinding>> {
     let reg = Registry::global();
-    let schema = match reg.parse(Language::Tidal, src.as_bytes(), "spans.hs") {
-        Ok(s) => s,
-        Err(_) => return None,
+    let Ok(schema) = reg.parse(Language::Tidal, src.as_bytes(), "spans.hs") else {
+        return None;
     };
     let src_bytes = src.as_bytes();
     let anchors = tidal_binding_anchors(&schema);
@@ -467,8 +459,7 @@ fn tidal_bindings(src: &str) -> Option<Vec<TidalBinding>> {
     for (i, a) in sorted.iter().enumerate() {
         let next_start: i64 = sorted
             .get(i + 1)
-            .map(|n| n.byte)
-            .unwrap_or_else(|| src_bytes.len() as i64);
+            .map_or_else(|| src_bytes.len() as i64, |n| n.byte);
         let range = (a.byte, next_start);
         let name = match &a.kind {
             BindingKind::Dn(s) => s.clone(),
@@ -559,7 +550,7 @@ fn first_string_in_range(
     range: (i64, i64),
 ) -> Option<(i64, i64, String)> {
     let mut best: Option<(i64, i64, String)> = None;
-    for (vid, v) in schema.vertices.iter() {
+    for (vid, v) in &schema.vertices {
         let k: &str = v.kind.as_ref();
         if k != "string" {
             continue;
@@ -659,9 +650,8 @@ fn name_occurrences(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> 
 // ---------------------------------------------------------------
 
 fn lilypond_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
-    let blocks = match lilypond_voice_blocks(src) {
-        Some(b) => b,
-        None => return Vec::new(),
+    let Some(blocks) = lilypond_voice_blocks(src) else {
+        return Vec::new();
     };
     let mut out: Vec<(String, SourceSpan)> = Vec::new();
     for b in blocks {
@@ -673,9 +663,8 @@ fn lilypond_voice_spans(src: &str) -> Vec<(String, SourceSpan)> {
 }
 
 fn lilypond_voice_event_spans(src: &str) -> VoiceEventSpans {
-    let blocks = match lilypond_voice_blocks(src) {
-        Some(b) => b,
-        None => return VoiceEventSpans::new(),
+    let Some(blocks) = lilypond_voice_blocks(src) else {
+        return VoiceEventSpans::new();
     };
     let mut out = VoiceEventSpans::new();
     for b in blocks {
@@ -695,9 +684,8 @@ struct LilypondVoiceBlock {
 
 fn lilypond_voice_blocks(src: &str) -> Option<Vec<LilypondVoiceBlock>> {
     let reg = Registry::global();
-    let schema = match reg.parse(Language::Lilypond, src.as_bytes(), "spans.ly") {
-        Ok(s) => s,
-        Err(_) => return None,
+    let Ok(schema) = reg.parse(Language::Lilypond, src.as_bytes(), "spans.ly") else {
+        return None;
     };
     // Find the lilypond_program root.
     let root_id = schema.vertices.iter().find_map(|(id, v)| {
@@ -811,6 +799,7 @@ fn lilypond_split_label(label: &str) -> (String, String) {
     }
 }
 
+#[allow(clippy::many_single_char_names)]
 fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<SourceSpan> {
     let pid = panproto_gat::Name::from(block_id);
     let mut children: Vec<&panproto_schema::Vertex> = schema
@@ -831,7 +820,7 @@ fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<Sourc
             i += 1;
             continue;
         }
-        let lit = match schema.constraints.get(v.id.as_ref()).and_then(|cs| {
+        let Some(lit) = schema.constraints.get(v.id.as_ref()).and_then(|cs| {
             cs.iter().find_map(|c| {
                 let s: &str = c.sort.as_ref();
                 if s == "literal-value" {
@@ -840,12 +829,9 @@ fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<Sourc
                     None
                 }
             })
-        }) {
-            Some(s) => s,
-            None => {
-                i += 1;
-                continue;
-            }
+        }) else {
+            i += 1;
+            continue;
         };
         // Walk forward consuming this note's octave punctuation and
         // optional duration integer; remember the end byte of the
@@ -982,7 +968,7 @@ mod tests {
         for span in kick {
             let slice = &src[span.byte_start as usize..span.byte_end as usize];
             assert!(
-                slice.starts_with("c"),
+                slice.starts_with('c'),
                 "each per-event span should slice a pitch note; got {slice:?}",
             );
         }

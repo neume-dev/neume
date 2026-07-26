@@ -192,9 +192,8 @@ fn abc_tune_header_info_line_renders_handbuilt() {
         if k != "noCommentText" {
             return false;
         }
-        let cs = match parsed.constraints.get(id) {
-            Some(cs) => cs,
-            None => return false,
+        let Some(cs) = parsed.constraints.get(id) else {
+            return false;
         };
         cs.iter().any(|c| {
             let sort: &str = c.sort.as_ref();

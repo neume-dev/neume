@@ -286,15 +286,15 @@ impl From<DspTarget> for neume_dsp::ChainTarget {
             // its `Adsr` instance. We project them to ReverbRoom as
             // a placeholder; consumers should call
             // `dsp_event_to_chain_target` for proper routing.
-            DspTarget::EnvelopeHold => ChainTarget::ReverbRoom,
-            DspTarget::EnvelopeSustain => ChainTarget::ReverbRoom,
+            DspTarget::EnvelopeHold
+            | DspTarget::EnvelopeSustain
+            | DspTarget::VoiceCutGroup
+            | DspTarget::Orbit => ChainTarget::ReverbRoom,
             // Cut group and orbit aren't chain-level either; they're
             // voice / routing decisions. Map to a chain target that
             // exists so the From impl is total; callers should use
             // `dsp_event_to_chain_target` to filter envelope/voice
             // targets first.
-            DspTarget::VoiceCutGroup => ChainTarget::ReverbRoom,
-            DspTarget::Orbit => ChainTarget::ReverbRoom,
         }
     }
 }
@@ -345,7 +345,7 @@ pub fn dsp_event_to_chain_target(target: &DspTarget) -> Option<neume_dsp::ChainT
 /// # Errors
 ///
 /// Same as [`parse_control_pattern`] for numeric controls and as
-/// [`parse_dsp_control_values`] for the vowel-letter control; plus
+/// `parse_dsp_control_values` for the vowel-letter control; plus
 /// an `Overlap` / `Empty` from the param-lift if the parsed samples
 /// have duplicate ticks (cannot happen for a well-formed
 /// mini-notation) or the pattern emits no events.
@@ -358,7 +358,7 @@ pub fn control_to_param_automation(
 
 /// Like [`control_to_param_automation`] but accepts the control's
 /// name so the parser can dispatch to the right value decoder
-/// (vowel letters via [`eval_vowel`], everything else via
+/// (vowel letters via `eval_vowel`, everything else via
 /// [`parse_control_pattern`]).
 ///
 /// # Errors
@@ -545,10 +545,11 @@ fn eval_numeric(node: &MiniNode, cursor: Ticks, span: Ticks, out: &mut Vec<(Tick
                 eval_numeric(inner, cursor + i * sub, sub, out);
             }
         }
-        MiniNode::Divide(inner, _) => eval_numeric(inner, cursor, span, out),
-        MiniNode::Elongate(inner, _) => eval_numeric(inner, cursor, span, out),
+        MiniNode::Divide(inner, _) | MiniNode::Elongate(inner, _) => {
+            eval_numeric(inner, cursor, span, out);
+        }
         MiniNode::Replicate(inner, n) => {
-            let n = (*n).max(1) as i64;
+            let n = i64::from((*n).max(1));
             let sub = span / n;
             for i in 0..n {
                 eval_numeric(inner, cursor + i * sub, sub, out);
@@ -566,7 +567,7 @@ fn eval_numeric(node: &MiniNode, cursor: Ticks, span: Ticks, out: &mut Vec<(Tick
             steps,
             rotation,
         } => {
-            let n = *steps as i64;
+            let n = i64::from(*steps);
             if n == 0 {
                 return;
             }
@@ -643,6 +644,7 @@ fn eval_numeric_sequence(
 /// Unknown) return the rounded raw value clamped to 0..=127: they
 /// have no canonical scaling.
 #[must_use]
+#[allow(clippy::manual_clamp)] // Preserve the existing NaN-to-bound behavior of `max().min()`.
 pub fn value_to_cc_byte(c: &TidalControl, value: f64) -> u8 {
     match c {
         TidalControl::Gain
@@ -690,14 +692,7 @@ pub fn apply_controls_to_pattern(
     base: &Pattern<AnnotatedMidiEvent>,
     controls: &BTreeMap<String, String>,
     bar_ticks: Ticks,
-) -> Result<
-    (
-        Pattern<AnnotatedMidiEvent>,
-        Vec<TidalControlEvent>,
-        Vec<DspParameterEvent>,
-    ),
-    TidalControlError,
-> {
+) -> Result<AppliedTidalControls, TidalControlError> {
     let mut events: Vec<AnnotatedMidiEvent> = base.events().to_vec();
     let mut cc_events: Vec<TidalControlEvent> = Vec::new();
     let mut dsp_events: Vec<DspParameterEvent> = Vec::new();
@@ -805,6 +800,14 @@ pub fn apply_controls_to_pattern(
     ))
 }
 
+/// Pattern plus the MIDI-CC and native-DSP event streams produced by
+/// [`apply_controls_to_pattern`].
+pub type AppliedTidalControls = (
+    Pattern<AnnotatedMidiEvent>,
+    Vec<TidalControlEvent>,
+    Vec<DspParameterEvent>,
+);
+
 /// Parse a DSP-targeted control's mini-notation values, interpreting
 /// non-numeric tokens (notably the vowel-letter string `"a"`/`"e"`/
 /// `"i"`/`"o"`/`"u"` for `vowel`) per the target's semantics.
@@ -911,7 +914,7 @@ fn eval_vowel(node: &MiniNode, cursor: Ticks, span: Ticks, out: &mut Vec<(Ticks,
         | MiniNode::Elongate(inner, _)
         | MiniNode::Probability(inner, _) => eval_vowel(inner, cursor, span, out),
         MiniNode::Replicate(inner, n) => {
-            let n = (*n).max(1) as i64;
+            let n = i64::from((*n).max(1));
             let sub = span / n;
             for i in 0..n {
                 eval_vowel(inner, cursor + i * sub, sub, out);
@@ -930,7 +933,7 @@ fn eval_vowel(node: &MiniNode, cursor: Ticks, span: Ticks, out: &mut Vec<(Ticks,
                 v.rotate_left(r);
                 v
             };
-            let n = *steps as i64;
+            let n = i64::from(*steps);
             if n == 0 {
                 return;
             }
@@ -966,7 +969,7 @@ fn emit_cc_events(
         return;
     };
     // Find the channel from the first event; default to 0.
-    let channel = events.first().map(|e| e.event.channel()).unwrap_or(0);
+    let channel = events.first().map_or(0, |e| e.event.channel());
     for (tick, value) in values {
         out.push(TidalControlEvent {
             tick: *tick,
@@ -978,6 +981,7 @@ fn emit_cc_events(
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // Exact literal mappings are the contract under test.
 mod tests {
     use super::*;
     use neume_core::ticks::{BAR, QUARTER};
@@ -1557,7 +1561,7 @@ mod tests {
 
         // Step 3: build a Term threading both Effects via bind.
         let term: Term<()> =
-            Term::perform(hpf_eff, |_| ()).bind(move |_| Term::perform(vowel_eff, |_| ()));
+            Term::perform(hpf_eff, |_| ()).bind(move |()| Term::perform(vowel_eff, |_| ()));
 
         // Step 4: run the Term through ParamHandler.
         let mut handler = ParamHandler::new();

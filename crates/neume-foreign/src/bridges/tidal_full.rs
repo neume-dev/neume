@@ -250,7 +250,7 @@ const CONTROL_FNS: &[&str] = &[
 pub fn tidal_to_connections(source: &[u8]) -> Result<Vec<TidalConnection>, TidalFullError> {
     let registry = Registry::global();
     let host = registry.parse(Language::Tidal, source, "tidal.hs")?;
-    extract_connections(&host, source, &registry)
+    extract_connections(&host, source, registry)
 }
 
 /// Identify every channel-binding call site (`d1 $ ...`, `p "name" ...`).
@@ -287,7 +287,7 @@ fn binding_range(schema: &Schema, anchor_byte: i64, source: &[u8]) -> (i64, i64)
     // The end byte is the start of the next channel binding, if any,
     // or EOF.
     let mut next_start: Option<i64> = None;
-    for (_, constraints) in &schema.constraints {
+    for constraints in schema.constraints.values() {
         let Some(lit) = literal_value(constraints) else {
             continue;
         };
@@ -304,7 +304,7 @@ fn binding_range(schema: &Schema, anchor_byte: i64, source: &[u8]) -> (i64, i64)
             });
         }
     }
-    let end = next_start.unwrap_or_else(|| source.len() as i64);
+    let end = next_start.unwrap_or(source.len() as i64);
     (anchor_byte, end)
 }
 
@@ -315,14 +315,10 @@ fn strings_in_range(schema: &Schema, source: &[u8], range: (i64, i64)) -> Vec<(i
     let mut out: Vec<(i64, i64, String)> = Vec::new();
     let mut seen: HashSet<(i64, i64)> = HashSet::new();
     for (vid, constraints) in &schema.constraints {
-        let kind_is_string = schema
-            .vertices
-            .get(vid)
-            .map(|v| {
-                let k: &str = v.kind.as_ref();
-                k == "string"
-            })
-            .unwrap_or(false);
+        let kind_is_string = schema.vertices.get(vid).is_some_and(|v| {
+            let k: &str = v.kind.as_ref();
+            k == "string"
+        });
         if !kind_is_string {
             continue;
         }
@@ -365,7 +361,7 @@ fn strings_in_range(schema: &Schema, source: &[u8], range: (i64, i64)) -> Vec<(i
 /// Returns the start byte of each occurrence.
 fn name_occurrences_in_range(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> {
     let mut out: Vec<i64> = Vec::new();
-    for (_, constraints) in &schema.constraints {
+    for constraints in schema.constraints.values() {
         let Some(lit) = literal_value(constraints) else {
             continue;
         };
@@ -379,7 +375,7 @@ fn name_occurrences_in_range(schema: &Schema, name: &str, range: (i64, i64)) -> 
             out.push(s);
         }
     }
-    out.sort();
+    out.sort_unstable();
     out
 }
 
@@ -388,14 +384,10 @@ fn name_occurrences_in_range(schema: &Schema, name: &str, range: (i64, i64)) -> 
 fn nearest_number_after(schema: &Schema, anchor_byte: i64, range: (i64, i64)) -> Option<f64> {
     let mut best: Option<(i64, String)> = None;
     for (vid, constraints) in &schema.constraints {
-        let kind_is_num = schema
-            .vertices
-            .get(vid)
-            .map(|v| {
-                let k: &str = v.kind.as_ref();
-                matches!(k, "integer" | "float" | "decimal")
-            })
-            .unwrap_or(false);
+        let kind_is_num = schema.vertices.get(vid).is_some_and(|v| {
+            let k: &str = v.kind.as_ref();
+            matches!(k, "integer" | "float" | "decimal")
+        });
         if !kind_is_num {
             continue;
         }
@@ -479,7 +471,7 @@ fn first_transform_after(
     range: (i64, i64),
 ) -> Option<PatternTransform> {
     let mut candidates: Vec<(i64, String)> = Vec::new();
-    for (_, constraints) in &schema.constraints {
+    for constraints in schema.constraints.values() {
         let Some(lit) = literal_value(constraints) else {
             continue;
         };
@@ -573,14 +565,10 @@ fn discover_unknown_segments(schema: &Schema, range: (i64, i64)) -> Vec<(i64, St
     // endpoints as virtual delimiters.
     let mut dollars: Vec<i64> = vec![range.0];
     for (vid, constraints) in &schema.constraints {
-        let kind_is_operator = schema
-            .vertices
-            .get(vid)
-            .map(|v| {
-                let k: &str = v.kind.as_ref();
-                k == "operator"
-            })
-            .unwrap_or(false);
+        let kind_is_operator = schema.vertices.get(vid).is_some_and(|v| {
+            let k: &str = v.kind.as_ref();
+            k == "operator"
+        });
         if !kind_is_operator {
             continue;
         }
@@ -595,7 +583,7 @@ fn discover_unknown_segments(schema: &Schema, range: (i64, i64)) -> Vec<(i64, St
         }
     }
     dollars.push(range.1);
-    dollars.sort();
+    dollars.sort_unstable();
 
     let mut out: Vec<(i64, String)> = Vec::new();
     // For each segment [dollars[i] + 1, dollars[i+1]), find the
@@ -604,14 +592,10 @@ fn discover_unknown_segments(schema: &Schema, range: (i64, i64)) -> Vec<(i64, St
         let seg = (win[0], win[1]);
         let mut leading: Option<(i64, String)> = None;
         for (vid, constraints) in &schema.constraints {
-            let kind_is_var = schema
-                .vertices
-                .get(vid)
-                .map(|v| {
-                    let k: &str = v.kind.as_ref();
-                    k == "variable"
-                })
-                .unwrap_or(false);
+            let kind_is_var = schema.vertices.get(vid).is_some_and(|v| {
+                let k: &str = v.kind.as_ref();
+                k == "variable"
+            });
             if !kind_is_var {
                 continue;
             }
@@ -703,7 +687,7 @@ fn locate_base_pattern(
     source: &[u8],
     range: (i64, i64),
     registry: &Registry,
-) -> Result<Option<(String, String, Pattern<AnnotatedMidiEvent>)>, TidalFullError> {
+) -> Option<(String, String, Pattern<AnnotatedMidiEvent>)> {
     // Find the (source_fn, byte-position, string-body) tuple with the
     // smallest byte-position. We track the fn-name alongside so the
     // reverse bridge can re-emit `s "..."` vs `n "..."` faithfully.
@@ -721,16 +705,14 @@ fn locate_base_pattern(
             }
         }
     }
-    let Some((_, source_fn, body)) = best else {
-        return Ok(None);
-    };
+    let (_, source_fn, body) = best?;
     // The `neume` source-fn is a workspace-local sentinel for voice
     // bodies that aren't mini-notation (e.g. lens-chain expressions).
     // Skip the mini-notation parse for those: the caller only needs
     // `source_fn` and `body` round-tripped verbatim; the parsed
     // pattern field is conventionally empty for non-mini sources.
     if source_fn == "neume" {
-        return Ok(Some((source_fn, body, Pattern::empty("neume"))));
+        return Some((source_fn, body, Pattern::empty("neume")));
     }
     // Other source-fns require a mini-notation parse; if that fails
     // (e.g. the user authored an unparseable mini string), fall back
@@ -738,10 +720,10 @@ fn locate_base_pattern(
     // caller still gets the mini_source back verbatim.
     match registry.parse(Language::TidalMini, body.as_bytes(), "embedded.tidal") {
         Ok(mini_schema) => match tidal_mini_to_annotated_pattern(&mini_schema) {
-            Ok(pattern) => Ok(Some((source_fn, body, pattern))),
-            Err(_) => Ok(Some((source_fn, body, Pattern::empty("unparsed-mini")))),
+            Ok(pattern) => Some((source_fn, body, pattern)),
+            Err(_) => Some((source_fn, body, Pattern::empty("unparsed-mini"))),
         },
-        Err(_) => Ok(Some((source_fn, body, Pattern::empty("unparsed-mini")))),
+        Err(_) => Some((source_fn, body, Pattern::empty("unparsed-mini"))),
     }
 }
 
@@ -767,8 +749,7 @@ pub fn extract_connections(
             let name = strings_in_range(host, source, range)
                 .into_iter()
                 .next()
-                .map(|(_, _, body)| body)
-                .unwrap_or_else(|| "?".to_owned());
+                .map_or_else(|| "?".to_owned(), |(_, _, body)| body);
             let label = {
                 let mut s = String::with_capacity(2 + name.len());
                 s.push_str("p ");
@@ -786,7 +767,7 @@ pub fn extract_connections(
             // de-dup by channel.
         }
         let Some((source_fn, mini_source, pattern)) =
-            locate_base_pattern(host, source, range, registry)?
+            locate_base_pattern(host, source, range, registry)
         else {
             // No pattern source string in this binding; skip.
             continue;
@@ -847,9 +828,9 @@ fn transform_to_source(t: &PatternTransform) -> String {
                     | PatternTransform::Rarely(_)
             );
             if needs_parens {
-                format!("every {} ({inner_src})", period)
+                format!("every {period} ({inner_src})")
             } else {
-                format!("every {} {inner_src}", period)
+                format!("every {period} {inner_src}")
             }
         }
         PatternTransform::Jux(inner) => format!("jux {}", transform_to_source(inner)),
@@ -1071,7 +1052,7 @@ mod tests {
         assert_eq!(conns.len(), 1);
         // The `n` is the nearest source-string after the binding
         // anchor; its body "0 4 7" parses through tidal_mini.
-        assert!(conns[0].pattern.len() >= 1);
+        assert!(!conns[0].pattern.is_empty());
         assert_eq!(conns[0].controls.get("s"), None); // `s` is a source-fn, not a control
     }
 

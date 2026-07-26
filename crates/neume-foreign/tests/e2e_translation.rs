@@ -81,7 +81,7 @@ fn expression_body_voice() -> ProgramView {
         voices: vec![VoiceView {
             name: "lead".into(),
             bus: "synth".into(),
-            body: r#"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))"#.into(),
+            body: r"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))".into(),
         }],
         complement: vec![],
     }
@@ -382,7 +382,7 @@ fn many_voices_in_one_program_all_survive_translation() {
             let pow2_slots = [1, 2, 4, 8];
             let slots = pow2_slots[i % pow2_slots.len()];
             let body_inside = std::iter::once("bd".to_string())
-                .chain(std::iter::repeat("~".to_string()).take(slots - 1))
+                .chain(std::iter::repeat_n("~".to_string(), slots - 1))
                 .collect::<Vec<_>>()
                 .join(" ");
             VoiceView {
