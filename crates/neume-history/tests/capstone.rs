@@ -11,13 +11,13 @@
 //! 5. Merge the alternative back into the main line.
 //! 6. Bisect to recover the introducing revision of a specific
 //!    concept (a "blame" probe via binary search).
-//! 7. Project the final HEAD's schema through the Olog functor.
+//! 7. Project the final HEAD's schema into an Olog presentation graph.
 //! 8. Verify the union-of-all-revisions olog covers every concept
 //!    that any revision ever carried.
 //!
 //! This is the closest end-to-end witness of the workspace plan's
 //! panproto-vcs+olog story available at the library level: every
-//! method on `History` and every functor on `Olog` exercised in a
+//! method on `History` and the principal structural Olog operations exercised in a
 //! single linear scenario, with the invariants of each step asserted
 //! against the others.
 

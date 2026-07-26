@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use neume_history::History;
-use neume_history::derivation::{ArtifactDigest, Derivation, LensApplication, Trace, TraceInput};
+use neume_history::derivation::{
+    ArtifactDigest, Derivation, LensApplication, SchemaColimitRecord, Trace, TraceInput,
+};
+use panproto_gat::Name;
 use panproto_schema::SchemaBuilder;
 use sha2::{Digest, Sha256};
 
@@ -95,4 +98,34 @@ fn trace_versions_include_core_dsl_and_history() {
     for name in ["neume-core", "neume-dsl", "neume-history"] {
         assert!(trace.crate_versions.contains_key(name));
     }
+}
+
+#[test]
+fn schema_colimit_trace_is_materialised_with_accurate_structure_names() {
+    let derivation = Derivation {
+        program: program_schema(),
+        trace: Trace::from_input(
+            120.0,
+            480,
+            TraceInput {
+                schema_colimits: vec![SchemaColimitRecord {
+                    inputs: vec!["ParentA".to_owned(), "ParentB".to_owned()],
+                    policy: None,
+                }],
+                ..TraceInput::default()
+            },
+        ),
+        artifacts: Vec::new(),
+    };
+    let schema = derivation.to_schema().expect("derivation schema");
+    let id = Name::from("derivation.schema_colimit.0");
+    let vertex = schema.vertices.get(&id).expect("schema-colimit vertex");
+
+    assert_eq!(vertex.kind.as_str(), "schema_colimit");
+    assert!(
+        schema
+            .edges
+            .keys()
+            .any(|edge| edge.tgt == id && edge.kind.as_str() == "schema_colimit")
+    );
 }

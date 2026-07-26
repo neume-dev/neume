@@ -32,8 +32,8 @@ pub struct Trace {
     pub ppq: u32,
     /// Applied lenses in evaluation order.
     pub lens_applications: Vec<LensApplication>,
-    /// Genre pushouts in evaluation order.
-    pub genre_pushouts: Vec<PushoutRecord>,
+    /// Module-schema colimits in evaluation order.
+    pub schema_colimits: Vec<SchemaColimitRecord>,
     /// Foreign-language bridge invocations.
     pub bridge_invocations: Vec<BridgeRecord>,
     /// Build-time neume crate versions.
@@ -45,8 +45,8 @@ pub struct Trace {
 pub struct TraceInput {
     /// Applied lenses in voice-then-pipe order.
     pub lens_applications: Vec<LensApplication>,
-    /// Genre compositions performed during scheduling.
-    pub genre_pushouts: Vec<PushoutRecord>,
+    /// Module-schema colimits checked during scheduling.
+    pub schema_colimits: Vec<SchemaColimitRecord>,
     /// Source bridges used before or during scheduling.
     pub bridge_invocations: Vec<BridgeRecord>,
     /// Additional participating crate versions.
@@ -74,7 +74,7 @@ impl Trace {
             bpm,
             ppq,
             lens_applications: input.lens_applications,
-            genre_pushouts: input.genre_pushouts,
+            schema_colimits: input.schema_colimits,
             bridge_invocations: input.bridge_invocations,
             crate_versions,
         }
@@ -94,10 +94,10 @@ pub struct LensApplication {
     pub seed: Option<u64>,
 }
 
-/// One genre pushout.
+/// One checked module-schema colimit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PushoutRecord {
-    /// Genre/schema inputs.
+pub struct SchemaColimitRecord {
+    /// Parent-module schema inputs.
     pub inputs: Vec<String>,
     /// Named conflict policy, if supplied.
     pub policy: Option<String>,
@@ -162,14 +162,14 @@ pub enum DerivationError {
     /// Trace metadata is invalid.
     #[error("invalid derivation: {0}")]
     Invalid(String),
-    /// Panproto rejected the trace schema or coproduct.
+    /// Panproto rejected the trace schema or its combination with the program.
     #[error("derivation schema error: {0}")]
     Schema(#[from] panproto_schema::SchemaError),
 }
 
 impl Derivation {
-    /// Construct the categorical coproduct of the parsed program and the
-    /// versioned trace/artifact schema.
+    /// Combine the parsed program with the versioned trace/artifact
+    /// schema using Panproto's `schema_pushout` over an empty overlap.
     ///
     /// # Errors
     ///
@@ -184,8 +184,8 @@ impl Derivation {
             return Err(DerivationError::Invalid("ppq must be positive".to_owned()));
         }
         let trace = self.trace_schema()?;
-        let (coproduct, _, _) = schema_pushout(&self.program, &trace, &SchemaOverlap::default())?;
-        Ok(coproduct)
+        let (combined, _, _) = schema_pushout(&self.program, &trace, &SchemaOverlap::default())?;
+        Ok(combined)
     }
 
     fn trace_schema(&self) -> Result<Schema, DerivationError> {
@@ -216,14 +216,14 @@ impl Derivation {
                     &lens.seed.map_or_else(String::new, |seed| seed.to_string()),
                 );
         }
-        for (index, pushout) in self.trace.genre_pushouts.iter().enumerate() {
-            let id = format!("derivation.pushout.{index}");
-            builder = builder.vertex(&id, "genre_pushout", None)?;
-            builder = builder.edge("derivation", &id, "genre_pushout", Some("pushout"))?;
+        for (index, colimit) in self.trace.schema_colimits.iter().enumerate() {
+            let id = format!("derivation.schema_colimit.{index}");
+            builder = builder.vertex(&id, "schema_colimit", None)?;
+            builder = builder.edge("derivation", &id, "schema_colimit", Some("colimit"))?;
             builder = builder
                 .constraint(&id, "index", &index.to_string())
-                .constraint(&id, "inputs", &pushout.inputs.join("\u{1f}"))
-                .constraint(&id, "policy", pushout.policy.as_deref().unwrap_or(""));
+                .constraint(&id, "inputs", &colimit.inputs.join("\u{1f}"))
+                .constraint(&id, "policy", colimit.policy.as_deref().unwrap_or(""));
         }
         for (index, bridge) in self.trace.bridge_invocations.iter().enumerate() {
             let id = format!("derivation.bridge.{index}");

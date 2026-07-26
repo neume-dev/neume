@@ -308,7 +308,8 @@ fn commit_provenance(
     directory: &Path,
 ) -> Result<(), CliError> {
     use neume_history::derivation::{
-        ArtifactDigest, BridgeRecord, Derivation, LensApplication, PushoutRecord, Trace, TraceInput,
+        ArtifactDigest, BridgeRecord, Derivation, LensApplication, SchemaColimitRecord, Trace,
+        TraceInput,
     };
 
     let program = neume_foreign::Registry::global()
@@ -338,12 +339,12 @@ fn commit_provenance(
                     seed: application.seed,
                 })
                 .collect(),
-            genre_pushouts: render_trace
-                .genre_pushouts
+            schema_colimits: render_trace
+                .schema_colimits
                 .iter()
-                .map(|pushout| PushoutRecord {
-                    inputs: pushout.inputs.clone(),
-                    policy: pushout.policy.clone(),
+                .map(|colimit| SchemaColimitRecord {
+                    inputs: colimit.inputs.clone(),
+                    policy: colimit.policy.clone(),
                 })
                 .collect(),
             bridge_invocations: vec![BridgeRecord {
@@ -351,7 +352,6 @@ fn commit_provenance(
                 source_path: args.input.clone(),
             }],
             crate_versions: versions,
-            ..TraceInput::default()
         },
     );
     let derivation = Derivation {

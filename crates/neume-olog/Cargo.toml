@@ -7,7 +7,7 @@ license.workspace      = true
 authors.workspace      = true
 repository.workspace   = true
 homepage.workspace     = true
-description = "Spivak ologs as a panproto Schema coproduct over neume's registered concepts."
+description = "Finite olog presentation graphs stored as panproto Schemas."
 publish     = false
 
 [lints]

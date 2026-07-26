@@ -1,27 +1,27 @@
 //! Spivak ologs as panproto Schemas.
 //!
-//! An olog (David Spivak's ontology log) is a finite category presented
-//! as a directed multigraph: vertices are concepts (noun-phrases) and
-//! edges are relations (verb-phrases). Mathematically this is a
-//! `Quiver` carrying a free-category interpretation, which embeds
-//! directly into a `panproto_schema::Schema` since a Schema already
-//! carries finite vertex and edge sets.
+//! An olog (David Spivak's ontology log) can present a finite
+//! category. This crate stores its generating data as a labelled
+//! directed multigraph: vertices are concepts (noun-phrases) and
+//! edges are relations (verb-phrases). The representation does not
+//! materialise identity arrows, composite paths, or path equations,
+//! so [`Olog`] is the finite presentation graph rather than a checked
+//! category implementation.
 //!
 //! This crate exposes an [`Olog`] newtype around a `Schema` and the
 //! two structural operations that make ologs a useful workspace
 //! façade:
 //!
-//! 1. **Union** (the coproduct in the category of ologs): merge two
-//!    ologs by gluing shared concept names. Concepts with the same
-//!    name and same kind unify; concepts with the same name and
-//!    different kinds are a conflict that the caller must resolve.
-//!    Union is associative and commutative (up to vertex-id
-//!    equality) and the empty olog is its identity.
+//! 1. **Structural union**: merge two presentation graphs by gluing
+//!    shared concept names. Concepts with the same name and same kind
+//!    unify; concepts with the same name and different kinds are a
+//!    conflict that the caller must resolve. Tests check the
+//!    idempotent commutative-monoid laws on an explicit bounded,
+//!    closed carrier of compatible concept/relation views.
 //!
-//! 2. **Rooted-at** (the slice over a concept): given a vertex
-//!    `v`, extract the sub-olog of concepts reachable from `v` by
-//!    following directed edges. This is the comma category
-//!    `v / Olog` restricted to its vertex projection.
+//! 2. **Reachability projection**: given a vertex `v`, extract the
+//!    presentation subgraph containing concepts reachable from `v`
+//!    by following directed edges.
 //!
 //! The crate is intentionally small: an olog is just a Schema with
 //! linguistic discipline, and these two operations plus a handful of
@@ -37,8 +37,8 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// Protocol name carried by every Olog Schema. All ologs share a
-/// single protocol so that unions across crate boundaries do not
-/// require a protocol coproduct.
+/// single protocol so structural unions across crate boundaries do
+/// not need protocol reconciliation.
 pub const OLOG_PROTOCOL: &str = "olog";
 
 /// Errors raised when ologs are combined or projected.
@@ -67,8 +67,8 @@ pub enum OlogError {
 /// Result alias used throughout the crate.
 pub type Result<T> = std::result::Result<T, OlogError>;
 
-/// An olog: a finite category of concepts and relations, stored as
-/// a panproto Schema with the `OLOG_PROTOCOL` protocol tag.
+/// The finite presentation graph of an olog, stored as a panproto
+/// Schema with the [`OLOG_PROTOCOL`] protocol tag.
 #[derive(Clone, Debug)]
 pub struct Olog {
     schema: Schema,
@@ -139,11 +139,10 @@ impl Olog {
     /// inputs); their existence is recorded only through whatever
     /// output-sort vertex they pin down.
     ///
-    /// This is the standard "category presented by a GAT" reading:
-    /// sorts become objects, operation inputs become morphisms,
-    /// equations are ignored at the structural level (they would
-    /// become equations in the free category over the resulting
-    /// quiver).
+    /// This is deliberately a lossy structural projection: sorts
+    /// become concept vertices and operation parameters become
+    /// relation edges. Equations, nullary operations, composition,
+    /// and identity structure are not represented.
     pub fn from_theory(theory: &Theory) -> Olog {
         let mut out = Self::empty().schema;
         let sort_kind = Name::from("sort");
@@ -180,7 +179,7 @@ impl Olog {
                     .or_insert_with(|| Name::from(op.name.as_ref()));
             }
         }
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Olog { schema: out }
     }
@@ -247,17 +246,22 @@ impl Olog {
         self.schema.edges.keys().filter(|e| e.tgt == n).count()
     }
 
-    /// Coproduct (union with name gluing). Vertices with the same id
+    /// Structural union with name gluing. Vertices with the same id
     /// and same kind unify; vertices with the same id and a
-    /// different kind raise `OlogError::ConflictingVertex`.
+    /// different kind raise [`OlogError::ConflictingVertex`].
     ///
-    /// Properties witnessed in `tests/laws.rs`:
+    /// `tests/laws.rs` checks the following equations on a declared
+    /// bounded, closed carrier of compatible concept/relation views:
     ///
     /// - left identity: `Olog::empty().union(o) == o`
     /// - right identity: `o.union(Olog::empty()) == o`
     /// - associativity: `(a.union(b)).union(c) == a.union(b.union(c))`
-    /// - commutativity (up to vertex equality):
-    ///   `a.union(b) == b.union(a)` when no kind conflicts arise
+    /// - commutativity: `a.union(b) == b.union(a)`
+    /// - idempotence: `a.union(a) == a`
+    ///
+    /// This is not a global total-monoid claim: kind conflicts return
+    /// an error, and Schema enrichments outside the concept/relation
+    /// view are not part of that law check.
     pub fn union(self, other: Olog) -> Result<Olog> {
         let mut out = self.schema;
         for (id, v) in other.schema.vertices {
@@ -298,7 +302,7 @@ impl Olog {
         for (vid, nsid) in other.schema.nsids {
             out.nsids.entry(vid).or_insert(nsid);
         }
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Ok(Olog { schema: out })
     }
@@ -312,14 +316,11 @@ impl Olog {
     /// distinct ids in the source olog would map to the same id
     /// with different kinds in the renamed olog.
     ///
-    /// Functoriality witnesses live in `tests/laws.rs`:
+    /// Composition-law witnesses live in `tests/laws.rs`:
     ///
     /// - identity: `rename(id) == self` (on the concept set)
     /// - composition: `rename(f).rename(g) == rename(g ∘ f)`
     ///
-    /// (The `Olog` constructor is a functor `Set^N -> Olog` where
-    /// `Set^N` is the category of finite functions between name
-    /// sets.)
     pub fn rename(self, f: &BTreeMap<Name, Name>) -> Result<Olog> {
         let apply = |n: &Name| -> Name { f.get(n).cloned().unwrap_or_else(|| n.clone()) };
         let mut out = Self::empty().schema;
@@ -387,18 +388,18 @@ impl Olog {
             out.nsids.entry(new_vid).or_insert_with(|| nsid.clone());
         }
 
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Ok(Olog { schema: out })
     }
 
-    /// Categorical product: the olog whose concepts are exactly the
-    /// concepts present (with the same kind) in both `self` and
-    /// `other`, and whose relations are the relations present in
-    /// both. Constraints, NSIDs, and required-edge declarations are
+    /// Structural intersection: retain concepts present with the
+    /// same kind in both inputs and relations present in both.
+    /// Constraints, NSIDs, and required-edge declarations are
     /// intersected analogously.
     ///
-    /// Properties witnessed in `tests/laws.rs`:
+    /// Properties witnessed on the projected concept sets in
+    /// `tests/laws.rs`:
     ///
     /// - idempotency: `a.intersect(a) == a` (on the concept set)
     /// - commutativity: `a.intersect(b) == b.intersect(a)`
@@ -472,7 +473,7 @@ impl Olog {
                 out.nsids.insert(vid.clone(), nsid.clone());
             }
         }
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Olog { schema: out }
     }
@@ -536,9 +537,8 @@ impl Olog {
 }
 
 impl Olog {
-    /// The opposite olog: every edge is reversed, every other piece
-    /// of structure is preserved. The construction is the action
-    /// of the contravariant functor `(-)^op : Olog -> Olog`.
+    /// Reverse every edge while preserving every other piece of
+    /// stored structure.
     ///
     /// Properties witnessed in `tests/laws.rs`:
     ///
@@ -572,7 +572,7 @@ impl Olog {
                 .collect();
             out.required.insert(vid.clone(), flipped);
         }
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Olog { schema: out }
     }
@@ -613,7 +613,7 @@ impl Olog {
                 }
             }
         }
-        out.protocol = OLOG_PROTOCOL.to_owned();
+        OLOG_PROTOCOL.clone_into(&mut out.protocol);
         rebuild_indices(&mut out);
         Olog { schema: out }
     }
@@ -647,7 +647,6 @@ impl Olog {
         if src_n == tgt_n {
             return Some(vec![src_n]);
         }
-        use std::collections::VecDeque;
         let mut parent: std::collections::HashMap<Name, Name> = std::collections::HashMap::new();
         parent.insert(src_n.clone(), src_n.clone());
         let mut frontier: VecDeque<Name> = VecDeque::new();

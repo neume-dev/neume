@@ -3,7 +3,7 @@
 use neume_olog::Olog;
 
 #[test]
-fn group_theory_projects_to_one_sort_and_three_morphism_classes() {
+fn group_theory_projects_to_one_sort_and_three_relation_classes() {
     let th = neume_cat::theories::group::theory();
     let olog = Olog::from_theory(&th);
 

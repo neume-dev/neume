@@ -1,5 +1,5 @@
 //! Composition of `History` with `Olog`: the workspace plan's
-//! "olog read of the registry" realised as a functor through the
+//! "olog read of the registry" realised as a structural projection through the
 //! schema_at projection.
 
 use neume_core::{midi_event_schema, pattern_schema, voice_schema};
