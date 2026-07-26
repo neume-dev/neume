@@ -391,6 +391,25 @@ impl ExpandedProgram {
                 expression.canonical()
             ));
         }
+        let mut identities = self.identities.iter().collect::<Vec<_>>();
+        identities.sort_by(|left, right| {
+            (left.source.start, left.source.end, left.core_id.as_str()).cmp(&(
+                right.source.start,
+                right.source.end,
+                right.core_id.as_str(),
+            ))
+        });
+        identities.dedup_by(|left, right| {
+            left.source.start == right.source.start
+                && left.source.end == right.source.end
+                && left.core_id == right.core_id
+        });
+        lines.extend(identities.into_iter().map(|identity| {
+            format!(
+                "source[{}..{}] => {}",
+                identity.source.start, identity.source.end, identity.core_id
+            )
+        }));
         lines.join("\n")
     }
 }
@@ -2713,6 +2732,39 @@ request = realize(one, with=tonal.render(), policy=tonal.pick(), constraints=[to
     }
 
     #[test]
+    fn package_ergonomic_expansions_match_stable_snapshots() {
+        let registry = registry();
+        let cases = [
+            (
+                "constructor",
+                "use org.test.tonal as tonal exposing [chord]\n\
+                 home = chord(root=:c)\n",
+                include_str!("snapshots/package_constructor.expanded"),
+            ),
+            (
+                "transform",
+                "use org.test.tonal as tonal\n\
+                 home = tonal.chord(root=:c)\n\
+                 motion = tonal.invert() >> focus(:voices, tonal.invert(), model='test.model')\n\
+                 moved = home |> motion\n",
+                include_str!("snapshots/package_transform.expanded"),
+            ),
+            (
+                "realization",
+                "use org.test.tonal as tonal\n\
+                 home = tonal.chord(root=:c)\n\
+                 request = realize(home, with=tonal.render(), policy=tonal.pick(), constraints=[tonal.in_register()], seed=7)\n",
+                include_str!("snapshots/package_realization.expanded"),
+            ),
+        ];
+
+        for (name, source, expected) in cases {
+            let actual = expand(source, &registry).unwrap();
+            assert_eq!(actual, expected.trim_end(), "{name} expansion changed");
+        }
+    }
+
+    #[test]
     fn two_same_named_components_coexist_when_qualified() {
         let mut registry = PackageRegistry::new(RegistryId::new("test.dsl.registry").unwrap());
         install(&mut registry, "org.test.alpha", false);
@@ -2812,7 +2864,18 @@ changes= [chord(root=:c),tonal.chord(root=:d)]
         assert_eq!(formatted, formatted_twice);
         let first = compile(source, &registry).unwrap();
         let second = compile(&formatted, &registry).unwrap();
-        assert_eq!(first.canonical(), second.canonical());
+        assert_eq!(
+            first
+                .definitions
+                .iter()
+                .map(|(name, expression)| (name, expression.canonical()))
+                .collect::<Vec<_>>(),
+            second
+                .definitions
+                .iter()
+                .map(|(name, expression)| (name, expression.canonical()))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(
             first
                 .identities

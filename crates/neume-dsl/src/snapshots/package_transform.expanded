@@ -1,0 +1,13 @@
+use org.test.tonal@2.3.4 as tonal
+def home : org.test.tonal@2.3.4::org.test.tonal.chord = org.test.tonal@2.3.4::org.test.tonal.chord(root="c" ![]) theories=[] models=[] ![]
+def motion : Transform[org.test.tonal@2.3.4::org.test.tonal.chord, org.test.tonal@2.3.4::org.test.tonal.chord] = sequential(org.test.tonal@2.3.4::org.test.tonal.invert() theories=[] models=[] ![pure,stochastic], focus(model=test.model,name=voices,transform=org.test.tonal@2.3.4::org.test.tonal.invert() theories=[] models=[] ![pure,stochastic]) ![pure,stochastic]) ![pure,stochastic]
+def moved : org.test.tonal@2.3.4::org.test.tonal.chord = apply(local::home ![], local::motion ![]) ![]
+source[35..55] => core:4121b829b37f2d54
+source[35..55] => core:c06a0a48cf24f6cf
+source[56..133] => core:1e95a161a36a9f89
+source[65..79] => core:9fbbe8cc39a47e60
+source[83..133] => core:12c0a8f58788bf54
+source[98..112] => core:9fbbe8cc39a47e60
+source[142..146] => core:d611a9a948340e9c
+source[142..156] => core:4266eb654edafe0e
+source[150..156] => core:9ffa8ed59e792699
