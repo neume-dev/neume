@@ -5,12 +5,16 @@ use std::path::{Path, PathBuf};
 
 const ROOT_README: &str = include_str!("../../../README.md");
 const BOOK_INDEX: &str = include_str!("../../../book/src/index.md");
+const ARCHITECTURE: &str = include_str!("../../../book/src/explanation/architecture.md");
+const WHY_PANPROTO: &str = include_str!("../../../book/src/explanation/why-panproto.md");
 const STRUCTURAL_REFERENCE: &str = include_str!("../../../book/src/reference/structural-system.md");
 const CRATE_MAP: &str = include_str!("../../../book/src/reference/crate-map.md");
 const INSTALL_GUIDE: &str = include_str!("../../../book/src/how-to/install.md");
 const WORKSPACE_MANIFEST: &str = include_str!("../../../Cargo.toml");
 const PYTHON_METADATA: &str = include_str!("../../neume-py/pyproject.toml");
 const VSCODE_METADATA: &str = include_str!("../../../editors/vscode/package.json");
+const CROSS_THEORY_MATRIX: &str =
+    include_str!("../../neume-cli/tests/fixtures/cross_theory_acceptance.json");
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -61,6 +65,30 @@ fn collect_authored_markdown(root: &Path, path: &Path, files: &mut Vec<PathBuf>)
     }
 }
 
+fn reader_markdown_files() -> Vec<PathBuf> {
+    let root = workspace_root();
+    let mut files = vec![root.join("README.md")];
+    collect_authored_markdown(&root, &root.join("book/src"), &mut files);
+    files.sort();
+    files
+}
+
+fn contains_numeric_claim(source: &str, claim: &str) -> bool {
+    let mut offset = 0;
+    while let Some(relative) = source[offset..].find(claim) {
+        let start = offset + relative;
+        let has_numeric_prefix = source[..start]
+            .chars()
+            .next_back()
+            .is_some_and(|character| character.is_ascii_digit());
+        if !has_numeric_prefix {
+            return true;
+        }
+        offset = start + claim.len();
+    }
+    false
+}
+
 #[test]
 fn authored_markdown_avoids_em_and_en_dashes() {
     let root = workspace_root();
@@ -100,6 +128,75 @@ fn root_readme_lists_every_workspace_crate() {
         ROOT_README.contains(&count_claim),
         "root README workspace count must match its crate inventory"
     );
+}
+
+#[test]
+fn architecture_inventory_matches_the_workspace_and_acceptance_matrix() {
+    let crate_count = workspace_crates().len();
+    assert_eq!(
+        crate_count, 42,
+        "update the documented architecture inventory"
+    );
+    assert!(
+        ARCHITECTURE.contains(&format!("{crate_count}-crate prerelease workspace")),
+        "architecture chapter must state the current workspace crate count"
+    );
+
+    let matrix: serde_json::Value =
+        serde_json::from_str(CROSS_THEORY_MATRIX).expect("cross-theory matrix remains valid JSON");
+    let fixtures = matrix["fixtures"]
+        .as_array()
+        .expect("matrix fixtures remain an array");
+    let mut supported = 0;
+    let mut unsupported = 0;
+    for cell in fixtures.iter().flat_map(|fixture| {
+        fixture["cells"]
+            .as_array()
+            .expect("fixture cells remain an array")
+    }) {
+        match cell["status"].as_str() {
+            Some("supported") => supported += 1,
+            Some("unsupported") => unsupported += 1,
+            status => panic!("unexpected cross-theory status {status:?}"),
+        }
+    }
+    let total = supported + unsupported;
+    let claim = format!(
+        "records {supported} supported cells and {unsupported} unsupported cells out of {total}"
+    );
+    let normalized_architecture = ARCHITECTURE
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        normalized_architecture.contains(&claim),
+        "architecture package coverage must derive from the executable matrix"
+    );
+}
+
+#[test]
+fn reader_docs_reject_stale_workspace_counts() {
+    let crate_count = workspace_crates().len();
+    for path in reader_markdown_files() {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()));
+        for stale_count in 1..100 {
+            if stale_count == crate_count {
+                continue;
+            }
+            for stale_claim in [
+                format!("{stale_count} workspace crates"),
+                format!("{stale_count}-crate workspace"),
+                format!("{stale_count}-crate prerelease workspace"),
+            ] {
+                assert!(
+                    !contains_numeric_claim(&source, &stale_claim),
+                    "{} contains stale architecture count `{stale_claim}`",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -191,6 +288,73 @@ fn root_and_crate_readme_local_links_resolve() {
 }
 
 #[test]
+fn documented_neume_example_paths_exist() {
+    let root = workspace_root();
+    let mut checked = 0;
+    for path in reader_markdown_files() {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()));
+        let mut remainder = source.as_str();
+        while let Some(start) = remainder.find("examples/") {
+            remainder = &remainder[start..];
+            let end = remainder
+                .find(|character: char| {
+                    !character.is_ascii_alphanumeric()
+                        && !matches!(character, '/' | '.' | '_' | '-')
+                })
+                .unwrap_or(remainder.len());
+            let example = &remainder[..end];
+            remainder = &remainder[end..];
+            if !example.ends_with(".neu") || example.starts_with("examples/work/") {
+                continue;
+            }
+            checked += 1;
+            assert!(
+                root.join(example).is_file(),
+                "{} references missing Neume example `{example}`",
+                path.display()
+            );
+        }
+    }
+    assert!(
+        checked >= 100,
+        "example inventory unexpectedly small: checked {checked} references"
+    );
+}
+
+#[test]
+fn documented_cargo_package_commands_name_workspace_crates() {
+    let crates = workspace_crates()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut checked = 0;
+    for path in reader_markdown_files() {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", path.display()));
+        for line in source.lines().filter(|line| line.contains("cargo run")) {
+            let words = line.split_ascii_whitespace().collect::<Vec<_>>();
+            for package in words
+                .windows(2)
+                .filter(|pair| pair[0] == "-p" || pair[0] == "--package")
+                .map(|pair| pair[1].trim_end_matches(['\\', '`']))
+            {
+                checked += 1;
+                assert!(
+                    crates.contains(package),
+                    "{} names unknown workspace package `{package}` in `{line}`",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(
+        checked >= 25,
+        "documented cargo command inventory unexpectedly small"
+    );
+}
+
+#[test]
 fn every_distribution_surface_declares_mit_and_prerelease_status() {
     let root = workspace_root();
     let license = fs::read_to_string(root.join("LICENSE")).expect("LICENSE is readable");
@@ -271,6 +435,37 @@ fn current_docs_state_the_actual_panproto_boundary() {
         CRATE_MAP.contains("Purpose-specific core schemas"),
         "crate map must name the purpose-specific Panproto integrations"
     );
+}
+
+#[test]
+fn current_panproto_pin_is_single_source_and_documented() {
+    let tags = WORKSPACE_MANIFEST
+        .lines()
+        .filter(|line| line.trim_start().starts_with("panproto-"))
+        .map(|line| {
+            let tag = line
+                .split("tag = \"")
+                .nth(1)
+                .and_then(|suffix| suffix.split('"').next())
+                .expect("every Panproto workspace dependency has a Git tag");
+            tag.to_owned()
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        tags.len(),
+        1,
+        "all Panproto crates must share one upstream tag"
+    );
+    let tag = tags.iter().next().expect("Panproto dependency inventory");
+    for (path, source) in [
+        ("book/src/explanation/architecture.md", ARCHITECTURE),
+        ("book/src/explanation/why-panproto.md", WHY_PANPROTO),
+    ] {
+        assert!(
+            source.contains(tag),
+            "{path} must state current Panproto pin {tag}"
+        );
+    }
 }
 
 #[test]

@@ -1,159 +1,270 @@
 # Architecture
 
-This chapter traces the current dataflow from `.neu` source text to audio
-samples through the 34-crate prerelease workspace, then maps the same dataflow
-onto the offline export paths (MIDI, MusicXML, Lilypond, Reaper RPP, WAV).
-Some current stages are being replaced by the theory-indexed compilation
-pipeline described in
-[Theory-indexed musical structure](./generalized-musical-structure.md).
-Because Neume is unreleased, the diagrams distinguish what runs now from the
-clean target rather than presenting temporary crate boundaries as stable APIs.
+Neume is a 42-crate prerelease workspace with two connected systems:
 
-## In plain terms
+1. a control-side compiler that turns `.neu` source into checked structure,
+   realization evidence, immutable materialization plans, and generic event
+   patterns; and
+2. a runtime that consumes those patterns without parsing source, resolving
+   packages, searching candidates, or constructing Panproto graphs in the
+   audio callback.
 
-A neume program is a text file. Reading it and playing it goes through six stages:
+The generalized structural architecture is implemented. Its universal
+carriers, package registry, typed transforms, realization engine,
+materialization plans, and scheduler boundary are real code, not a future
+migration. Package activation is not complete, however. The bundled tonal
+keyboard path and a test-only external package cross the whole application
+pipeline. SATB, serial, spectral, directional modal, and cyclic packages still
+have specific missing language or scheduling adapters.
 
-1. **Parse**: tree-sitter reads the bytes and produces a syntax tree.
-2. **Walk**: a typed walker turns the syntax tree into an in-memory `Program` (Rust structs).
-3. **Schedule**: the `Program` is evaluated into a per-voice `Pattern<MidiEvent>` (a list of MIDI events tagged with start tick, duration, pitch, velocity, channel).
-4. **Materialise**: the patterns become a `LiveRuntime` (tracks × scenes matrix, mixer, plugin host).
-5. **Pump audio**: the audio callback advances the transport, drains the schedule, routes events to the synth or plugins, mixes outputs.
-6. **Render or play**: the final stereo buffer goes to the audio device or to a WAV file.
+Neume is fully prerelease. The current crate boundaries and source forms are
+not compatibility promises.
 
-Each stage is a separate crate or pair of crates. The pipeline is one-way (no stage rebuilds the upstream representation), so an edit to the source text re-runs from stage 1 with sub-millisecond latency on a typical workstation.
-
-The target inserts semantic elaboration, transformation, and realization
-between the AST and materialized patterns. That change keeps concise package
-vocabulary out of the central scheduler:
+## The control-side pipeline
 
 ```mermaid
 flowchart LR
-    A["Typed source AST"] --> B["Resolve package, theory, model, and context"]
-    B --> C["Theory-indexed musical diagram"]
-    C --> D["Typed transformation term"]
-    D --> E["Realization request"]
-    E --> F["Realized diagram and derivation"]
-    F --> G["Materialized pattern and event provenance"]
-    G --> H["Live runtime or file export"]
+    S[".neu source"] --> P["Tree-sitter parse"]
+    P --> A["Typed Program AST"]
+    A --> E["Expansion and package elaboration"]
+    K["Frozen package registry"] --> E
+    E --> T["Typed structural values and transform terms"]
+    T --> B["StructuralRealizationBoundary"]
+    B --> R["RealizationResult"]
+    R --> M["MaterializationPlan of MidiEvent"]
+    M --> Q["Generic scheduler"]
+    Q --> C["Traced schedule"]
+    C --> L["Live session"]
+    C --> O["Offline export"]
+    A --> D["Panproto denotation"]
+    D --> H["History and olog views"]
 ```
 
-The existing direct schedule pass remains described below because it is still
-executable during the migration. It is not the compatibility target.
+This graph contains two related paths. The executable scheduling path runs
+from source through elaboration and optional structural realization into
+generic patterns. The denotation path projects the parsed program into a
+Panproto schema for structural history and olog inspection. Denotation does
+not replace the native runtime carriers.
 
-## The dataflow diagram
+### Parse and walk
+
+`neume-grammar` owns the tree-sitter grammar and generated parser.
+`neume-dsl::walk` converts the concrete syntax tree into the typed `Program`
+AST. Syntax and source spans remain available for diagnostics, formatting,
+and playback highlighting.
+
+The parser can reuse unchanged tree-sitter subtrees after an edit. Later
+semantic passes currently re-evaluate the relevant program rather than
+maintaining a fully incremental typed dependency graph.
+
+### Expand and elaborate
+
+`neume-dsl` expands modules and macros, resolves definitions, and elaborates
+package-qualified values against an immutable
+`neume_package::RegistrySnapshot`. Packages declare their sorts, constructors,
+transforms, analyses, constraints, policies, realizers, materializers,
+diagnostics, and capabilities through `PackageDefinition`.
+
+Registry validation rejects incomplete definitions, conflicting components,
+missing dependencies, stale evidence, and invalid model requirements before
+scheduling. Universal crates do not switch on package names.
+
+Package-owned notation can remain concise and tradition-specific. Elaboration
+must resolve that notation to qualified identities and checked values before
+it reaches the scheduler.
+
+### Transform abstract structure
+
+`neume-structure` supplies theory-indexed diagrams, contexts, regions,
+analyses, correspondences, and stable identities. `neume-transform` supplies
+typed transform terms, handlers, and derivation traces. These carriers do not
+assume that every musical object is a chord, a twelve-tone pitch, a fixed
+voice, or a simultaneous stack.
+
+A package may interpret the same universal relationship differently or
+introduce a package-specific sort. Transform evaluation remains separate from
+realization. An ordered serial inversion, for example, is meaningful without
+choosing an octave, instrument, rhythm, or playback target.
+
+### Realize and materialize
+
+`neume-realize` owns immutable requests, bounded candidate generation, hard
+constraints, exact rational soft costs, global finite-path optimization,
+correspondence evidence, derivations, and materialization plans. Packages
+supply the musical candidates and policies. The engine supplies the generic
+search and evidence discipline.
+
+`StructuralRealizationBoundary` is the application injection point between an
+`ExpandedProgram` and named `MaterializationPlan<MidiEvent>` values. It
+receives the whole elaborated program so a package can make global decisions.
+The central scheduler sees only binding names, offsets, generic MIDI patterns,
+and retained immutable plans.
+
+A materialization plan is more than an event list. Every event has structural
+provenance that points back through concrete and abstract entities,
+correspondences, transformations, derivations, request identity, result
+identity, and materializer decisions. Playback, export, and inspection can
+share that plan instead of reconstructing meaning from MIDI.
+
+### Schedule generic events
+
+`neume-dsl::schedule_with_realization` prepares the injected plans and merges
+their generic patterns with ordinary pattern expressions. The scheduler
+evaluates sequencing, parallel composition, sections, loops, bindings, typed
+pattern transforms, routing metadata, and timing. It does not know tonal,
+serial, spectral, modal, or cyclic vocabulary.
+
+The traced schedule retains structural materializations beside the event
+patterns. This is the intended handoff to playback, export, highlighting, and
+inspection.
+
+## Application composition
+
+`neume-cli` currently owns the bundled application composition root. It
+constructs the package registry, freezes a deterministic snapshot, and
+injects application-selected realization boundaries into `neume-dsl`.
+
+This placement is deliberate. A reusable language crate cannot decide which
+traditions, models, targets, or policies an application wants to install.
+Downstream applications can construct their own registry and boundary without
+editing the scheduler. The cross-theory external-package fixture proves that
+path across all ten acceptance surfaces.
+
+The bundled composition root is not complete. Its concrete playback boundary
+currently realizes tonal keyboard and tonal figuration plans. Other bundled
+packages contain substantial structural and realization code, but their
+missing adapters remain observable in the acceptance matrix.
+
+## Current package coverage
+
+The checked-in cross-theory acceptance matrix executes ten surfaces for seven
+fixtures. It currently records 43 supported cells and 27 unsupported cells
+out of 70.
+
+| Fixture | Supported cells | Missing public seams |
+| --- | ---: | --- |
+| Tonal keyboard | 10 of 10 | none in the tested pipeline |
+| SATB counterpoint | 4 of 10 | notation, elaboration, typed transform registration, scheduling, source round trip |
+| Pitch-class serial | 6 of 10 | target realization, scheduling, rendering, canonical diagram inspection |
+| Ratio spectral | 5 of 10 | notation, elaboration, scheduling, source round trip |
+| Directional modal | 3 of 10 | notation, elaboration, concrete realization, scheduling, rendering |
+| Cyclic interlocking | 5 of 10 | notation, component implementations, scheduling, source round trip |
+| External echo | 10 of 10 | none in the tested pipeline |
+
+An unsupported cell is not an assertion that the package has no useful
+implementation. SATB already has global search and a four-part materializer.
+Spectral realization already preserves exact ratios while selecting an
+explicit approximation target. Cyclic realization already selects
+complementary roles globally. The missing work is to wire those existing
+abstractions through the public package and application boundaries.
+
+The machine-readable source of truth is
+`crates/neume-cli/tests/fixtures/cross_theory_acceptance.json`. Its test runs
+the claimed public path for every supported cell and requires a concrete
+missing-seam explanation for every unsupported cell.
+
+## Panproto and structural persistence
+
+Panproto is an interchange and protocol boundary, not Neume's native semantic
+domain. The workspace pins every Panproto dependency to v0.65.0 from one
+upstream Git tag so cross-crate type identity remains coherent.
+
+`neume-panproto` owns strict generalized codecs for structural identity,
+contexts, diagrams, regions, analyses, typed transforms, realization requests,
+correspondences, derivations, traces, rejections, results, and package
+contracts. Purpose-specific integrations also remain in their owning crates:
+
+- `neume-core` owns core event and composition schemas;
+- `neume-dsl` owns source-program denotation;
+- `neume-history` owns Panproto VCS composition history;
+- `neume-foreign` owns grammar-backed foreign views;
+- `neume-effect` owns effect-theory protocol values; and
+- `neume-olog` owns categorical presentation and query projections.
+
+Two important persistence seams remain. There is no canonical Panproto carrier
+for a complete elaborated program after package resolution, and event-bearing
+materialization plans cannot yet be reloaded without rerunning realization.
+Those gaps prevent complete structural state from serving as the sole shared
+artifact for playback, export, history, and editing.
+
+## Runtime and audio boundary
 
 ```mermaid
 flowchart LR
-    A[.neu source<br/>bytes] -->|neume-grammar<br/>tree-sitter| B[Concrete<br/>syntax tree]
-    B -->|neume-dsl::walk| C[Program AST]
-    C -->|neume-dsl::schedule| D[HashMap voice -> Pattern]
-    C -->|neume-dsl::denote| E[panproto-schema<br/>Schema]
-    E -->|neume-history| H[panproto-vcs<br/>repository]
-    E -->|neume-olog| O[Olog]
-    D -->|neume-live::from_program| F[LiveRuntime]
-    F -->|neume-rt::Engine| G[Audio out]
-    F -->|neume-output| X[MIDI / MusicXML / RPP]
-    F -->|neume-foreign| Y[Lilypond / ABC / SC / Csound / Tidal]
+    Q["Materialized schedule"] --> S["neume-live session"]
+    S --> E["neume-rt engine"]
+    E --> I["Built-in synth or plugin"]
+    I --> X["Per-bus audio"]
+    X --> M["Mixer and sends"]
+    M --> A["Audio device or WAV"]
 ```
 
-## Stage by stage
+`neume-live` maps scheduled voices and sections into tracks, clips, scenes,
+routing, mixer state, and launch state. `neume-rt` owns transport,
+sample-accurate event dispatch, audio and MIDI I/O, plugin hosting, and the
+audio callback. `neume-synth` and `neume-dsp` provide the built-in sound
+generators, effects, and meters.
 
-### Stage 1: parse (`neume-grammar`)
+Parsing, elaboration, Panproto projection, candidate generation, optimization,
+and materialization run on the control side. Sparse schedule edits cross into
+the engine as pre-materialized replacements. The callback advances transport,
+dispatches due events, renders instruments and plugins, and mixes bounded
+audio buffers.
 
-The tree-sitter grammar at [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) reads the source bytes and produces a concrete syntax tree. The parser is compiled C generated from the grammar definition; the workspace's only `unsafe` block is the C FFI shim in `crates/neume-grammar/src/lib.rs`.
+The callback has explicit operational limits. Contention can produce a silent
+block, and arbitrary third-party plugin code cannot be proven real-time safe
+by Neume. Runtime telemetry is also an evolving surface. See
+[Scheduling and real-time safety](./scheduling-and-rt-safety.md) for the
+tested queue, capacity, and ownership contracts.
 
-The parser is incremental: when the source changes by a small edit, tree-sitter reuses subtrees that did not change. Editor integration (the TUI, Helix, Zed) benefits from this on each keystroke.
+## Export, views, and history
 
-### Stage 2: walk (`neume-dsl::walk`)
+Offline MIDI, MPE, MusicXML, Reaper, and audio rendering consume the same
+scheduled material rather than maintaining theory-specific renderers.
+Grammar-backed foreign-language views live in `neume-foreign`. They expose
+declared structural relationships and explicit loss boundaries rather than
+claiming that every source language is a lossless spelling of `.neu`.
 
-The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) consumes the syntax tree and produces a `Program`: a tagged-union AST of every statement and expression. The walker runs the lexical-position-tagging, type-checking, and theory-axis-binding passes; ill-typed programs surface as `WalkError`s here.
+The denoted Panproto schema feeds `neume-history` for structural revisions,
+diffs, merges, and blame, and `neume-olog` for categorical presentation and
+queries. These paths complement the runtime schedule. They do not currently
+persist the complete elaborated program or the event-bearing materialization
+plan.
 
-The `Program` shape lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
-Top-level statements include `Stmt::VoiceDecl`, `Stmt::BusDecl`,
-`Stmt::SectionDecl`, `Stmt::TransformDecl`, and `Stmt::LetDecl`.
+## What is complete and what is not
 
-### Stage 3: schedule (`neume-dsl::schedule`)
+The following architectural claims are implemented and executable:
 
-The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) evaluates each `voice` declaration's RHS into a `Pattern<MidiEvent>`. This is the stage that resolves:
+- theory-neutral structural carriers with stable identity and provenance;
+- certified, immutable package registries with external extension;
+- qualified typed transforms and package-owned component invocation;
+- generic bounded realization with hard and soft separation;
+- global correspondence-aware selection and traced materialization;
+- an injected, package-neutral structural realization boundary;
+- retained materialization plans in traced schedules;
+- a complete external package path without central package-name dispatch; and
+- control-side separation from real-time audio processing.
 
-- Mini-notation strings into per-event MIDI data.
-- `>>` and `||` combinators into shifted / merged event lists.
-- `|>` transform applications by looking up the transform in the typed registry and calling its `apply` method.
-- `repeat(N)`, `rest(N)`, `strip(...)`, `fade_in / fade_out` and other library combinators.
-- `let`-binding references.
+The following seams remain intentionally visible:
 
-The output is a `HashMap<String, Pattern<MidiEvent>>` mapping voice names to materialised patterns. Plus per-voice metadata (which bus they route to), plus the section / scene structure.
+- bundled SATB, serial, spectral, modal, and cyclic package activation is
+  incomplete;
+- complete elaborated programs and event-bearing plans lack canonical
+  persistence;
+- foreign bridges have declared grammar and information-loss gaps;
+- composer tooling lacks a complete language server and uniform package
+  inspection; and
+- release packaging, sustained performance evidence, and platform
+  distribution are not complete.
 
-### Stage 3': denote (`neume-dsl::denote`)
-
-In parallel with the schedule pass, the denote pass at [`crates/neume-dsl/src/denote.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/denote.rs) emits a panproto-schema Schema for the program. This Schema is the input to the panproto-vcs repository ([`crates/neume-history`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history)) and to the olog projection ([`crates/neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog)). The denote pass is what makes neume programs versionable as schemas rather than as text.
-
-### Stage 4: materialise (`neume-live::from_program`)
-
-[`from_program`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/from_program.rs) takes the scheduled program and the program AST and builds a `Session`: tracks (one per voice), scenes (one per section), mixer state, send routes, plugin instances. The `LiveRuntime` ([`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs)) wraps the session with a command channel, transport state, and a launcher.
-
-### Stage 5: pump audio (`neume-rt::Engine`)
-
-The audio callback runs on a dedicated thread at the host audio buffer size (typically 256 or 512 frames). On each callback:
-
-1. The transport's `advance(N_frames)` method moves the playhead.
-2. The scheduler drains events whose start ticks fall within the new buffer.
-3. Each event is dispatched to its bus's host: built-in synth, CLAP / VST3 plugin, external MIDI port, OSC sender, or CV out.
-4. The synth and plugins render audio into per-bus buffers.
-5. The mixer (`mix_block` in [`crates/neume-live/src/mixer.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/mixer.rs)) sums the bus buffers with their respective gains and pans into the master.
-6. The send returns (reverb, delay, compressor) process their inputs into the master.
-7. The master goes to the audio output (cpal) or to the WAV writer.
-
-The audio callback is the only thread that touches audio buffers; all command flow (parameter changes, launch requests, scene transitions) goes through atomic / lock-free channels.
-
-### Stage 6: render or play
-
-`neume play` opens the default audio output via cpal and pumps audio until Ctrl-C. `neume play --output PATH.wav` swaps the audio device for an offline WAV writer running in tight-loop mode (no real-time pacing; the engine pumps audio blocks as fast as the host can handle, writing each into the WAV).
-
-## The export paths
-
-`neume export -i FILE -o PATH -f FORMAT` does not go through the LiveRuntime. Instead, after Stage 3 the schedule's `Pattern<MidiEvent>` per voice is fed to one of the writers in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) (or for Lilypond, the foreign-language bridge in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign)). The result is a file, not a sound.
-
-This is what makes neume composition reproducible: the same `.neu` source produces the same MIDI / MusicXML / Lilypond / Reaper RPP every time, because Stages 1-3 are deterministic and the writers are pure functions of the schedule. The only place randomness enters is in transforms with explicit seed arguments (`humanize(8, 4, 42)`) and in stochastic chooser expressions (`weighted_choice [...]`).
-
-## Cross-cutting concerns
-
-### Real-time safety
-
-The generalized architecture stops at a tested control/audio boundary. DSL
-parsing, package and Panproto work, transform evaluation, realization search,
-and schedule materialization happen off the callback. The callback
-non-blockingly takes an ownership token for its `AudioWorld`; contention
-produces one silent block instead of priority inversion. Sparse schedule edits
-cross as pre-materialized, capacity-bounded clip-slot replacements, and
-retired patterns and sessions move to a teardown worker before they are
-dropped.
-
-This does not turn arbitrary plugin code into hard-real-time code. The precise
-guarantees, known limits, and fixed queue/fixture budgets are recorded in the
-linked explanation rather than summarized as a blanket "lock-free and
-allocation-free" claim.
-
-See [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md) for the full discipline.
-
-### Language views
-
-The TUI's language-view switching does NOT rebuild the LiveRuntime. Switching from Native to Lilypond view re-renders the source pane through the Lilypond bridge in `neume-foreign`, but the underlying schedule and runtime are untouched. Edits in a foreign view parse back through the inverse lens; on save the canonical `.neu` source is updated and the runtime reparses.
-
-### Plugin hosting
-
-CLAP and VST3 plugins live in-process. The engine boots them through `clack-host` (CLAP) and `vst3` (VST3); their audio rendering runs inside the audio callback, their MIDI input flows through the same scheduler as built-in voices, their native GUIs open via `objc2` on macOS (or future per-platform window managers).
-
-### History and olog
-
-The denote pass (Stage 3') produces a Schema. The Schema flows into:
-
-- **`neume-history`**: a panproto-vcs repository. Each `save` commits a revision; `history diff` shows the structural difference between revisions; `history blame` traces attribution; `history merge` is a three-way Schema merge.
-- **`neume-olog`**: a Spivak olog over the program's concepts (voices, buses, sends, groups, transforms, recipes). The olog is a categorical knowledge graph; queries like "which voices route through `room`?" become path queries.
+These are backlog items, not reasons to delete the existing abstractions or
+hide missing behavior behind a fallback scheduler.
 
 ## See also
 
-- [Reference: crate map](../reference/crate-map.md) for what each crate does in isolation.
-- [Explanation: scheduling and real-time safety](./scheduling-and-rt-safety.md).
-- [Explanation: composition history](./composition-history.md).
-- [Explanation: foreign bridges](./foreign-bridges.md).
+- [Theory-indexed musical structure](./generalized-musical-structure.md)
+- [Realization: feasibility, preference, and materialization](./realization-boundary.md)
+- [Why Panproto?](./why-panproto.md)
+- [Scheduling and real-time safety](./scheduling-and-rt-safety.md)
+- [Verification scopes and claim boundaries](./verification-limits.md)
+- [Crate map](../reference/crate-map.md)

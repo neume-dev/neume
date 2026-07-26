@@ -102,7 +102,7 @@ Completion:
 - A test-only package exercises the generic scheduler without a scheduler
   change, and the external package APIs remain unchanged.
 
-### [ ] ACT-002: Expose tonal realization inspection
+### [x] ACT-002: Expose tonal realization inspection
 
 Priority: P0.
 Depends on: ACT-001.
@@ -118,6 +118,19 @@ Acceptance:
 - The tonal matrix row reaches 10/10.
 - A concrete keyboard note can be traced to package version, source sonority,
   transform, candidate, policy, and correspondence.
+
+Completion:
+
+- Every `MaterializationPlan` retains an immutable handle to its selected
+  `RealizationResult`, not only the result identity.
+- `neume inspect source-provenance` elaborates and schedules source through
+  the bundled application root, then inspects the retained result directly.
+- The TUI uses the same package-aware composition root and projects the
+  retained result into its structural inspector without reading MIDI.
+- Tonal request provenance records the source sonority and exact policy keys;
+  selected candidate, transform, and correspondence evidence remain linked
+  through the existing derivation and trace carriers.
+- The tonal cross-theory acceptance row now reports 10 supported surfaces.
 
 ### [ ] ACT-003: Activate SATB counterpoint in the language
 
@@ -638,7 +651,7 @@ Acceptance:
 
 ## Epic DOC: Documentation truth and release guidance
 
-### [ ] DOC-101: Rewrite the architecture chapter to current reality
+### [x] DOC-101: Rewrite the architecture chapter to current reality
 
 Priority: P0.
 
@@ -648,6 +661,16 @@ Work:
 - Describe the actual structural realization boundary and remaining package
   activation work.
 - Remove obsolete migration language when ACT completes.
+
+Evidence:
+
+- The architecture chapter describes the actual 42-crate control and runtime
+  pipelines, frozen package registry, structural realization boundary,
+  generic scheduler handoff, Panproto ownership, and application composition
+  root.
+- Its coverage table is tied to the executable 43-supported and
+  27-unsupported cross-theory matrix rather than a claim of universal package
+  activation.
 
 ### [x] DOC-102: Resolve license and status contradictions
 
@@ -666,7 +689,7 @@ Evidence:
 - The root README, book, crate READMEs, Python classifier, and VS Code preview
   flag agree that Neume is prerelease.
 
-### [ ] DOC-103: Add machine-checked documentation inventories
+### [x] DOC-103: Add machine-checked documentation inventories
 
 Priority: P1.
 
@@ -675,6 +698,15 @@ Work:
 - Check crate counts, package matrix claims, license claims, commands, example
   paths, and current Panproto pin.
 - Reject stale numeric architecture claims.
+
+Evidence:
+
+- `documentation_inventory` derives the crate count from workspace manifests,
+  matrix totals from the checked-in acceptance artifact, and the Panproto pin
+  from workspace dependencies.
+- It verifies the MIT and prerelease contract, reader-facing `.neu` example
+  paths, Cargo package names in documented commands, local README links, and
+  stale numeric architecture claims.
 
 ### [ ] DOC-104: Update tutorials after activation
 

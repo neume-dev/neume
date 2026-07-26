@@ -40,4 +40,5 @@ neume-tonal = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 tempfile = "3"
