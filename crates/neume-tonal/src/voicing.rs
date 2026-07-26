@@ -13,10 +13,10 @@ use neume_realize::{
     CandidateTransition, CardinalityEvent, CardinalityOperation, ConstraintViolation,
     CorrespondenceBranch, CorrespondenceRecord, ExactCost, ExactQuantity, GeneratedCandidate,
     GeneratedLayer, HardConstraint, HardConstraintEvaluator, HardConstraintKind,
-    HardConstraintRegistry, MaterializationDraft, MaterializationError, Materializer,
-    MaterializerName, OutputProvenance, OutputReference, RealizationError, RealizationPolicy,
-    RealizationRequest, RealizationResult, SoftPolicyEvaluator, SoftPolicyKind, SoftPolicyRegistry,
-    SoftPolicyTerm, StructuralOperation, StructuralProvenance,
+    HardConstraintRegistry, MaterializationDraft, MaterializationError, MaterializationRegistry,
+    Materializer, MaterializerName, OutputProvenance, OutputReference, RealizationError,
+    RealizationPolicy, RealizationRequest, RealizationResult, SoftPolicyEvaluator, SoftPolicyKind,
+    SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
     Entity, EntityId, EntityKey, EntityKind, ExtensionField, ExtensionKey, ExtensionPayload,
@@ -263,7 +263,7 @@ pub struct KeyboardVoicingCandidate {
 }
 
 /// Complete high-level progression plan.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyboardVoicingPlan {
     progression: Vec<TonalChord>,
     spec: KeyboardVoicingSpec,
@@ -309,6 +309,12 @@ impl KeyboardVoicingPlan {
     #[must_use]
     pub const fn spec(&self) -> &KeyboardVoicingSpec {
         &self.spec
+    }
+
+    /// Finite number of candidates considered at each progression position.
+    #[must_use]
+    pub const fn maximum_candidates(&self) -> usize {
+        self.maximum_candidates
     }
 
     /// Enumerate, never greedily select, one bounded candidate layer.
@@ -386,6 +392,118 @@ impl KeyboardVoicingPlan {
         register_keyboard_policy_evaluators(hard, soft)?;
         Ok(())
     }
+}
+
+/// Backend fields used when registering the keyboard MIDI materializer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyboardMaterializationSpec {
+    duration_ticks: i64,
+    velocity: u8,
+    channel: u8,
+}
+
+impl KeyboardMaterializationSpec {
+    /// Construct validated MIDI materialization settings.
+    pub fn new(duration_ticks: i64, velocity: u8, channel: u8) -> Result<Self, TonalVoicingError> {
+        if duration_ticks <= 0 || velocity == 0 || velocity > 127 || channel > 15 {
+            return Err(TonalVoicingError::InvalidMaterialization);
+        }
+        Ok(Self {
+            duration_ticks,
+            velocity,
+            channel,
+        })
+    }
+
+    /// Duration of one materialized progression position.
+    #[must_use]
+    pub const fn duration_ticks(self) -> i64 {
+        self.duration_ticks
+    }
+
+    /// MIDI attack velocity.
+    #[must_use]
+    pub const fn velocity(self) -> u8 {
+        self.velocity
+    }
+
+    /// MIDI channel.
+    #[must_use]
+    pub const fn channel(self) -> u8 {
+        self.channel
+    }
+}
+
+/// Stable identities installed by [`register_keyboard_runtime`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyboardRuntimeRegistration {
+    generator: CandidateGeneratorName,
+    materializer: MaterializerName,
+    hard_constraints: Vec<HardConstraintKind>,
+    soft_policies: Vec<SoftPolicyKind>,
+}
+
+impl KeyboardRuntimeRegistration {
+    /// Registered bounded candidate generator.
+    #[must_use]
+    pub const fn generator(&self) -> &CandidateGeneratorName {
+        &self.generator
+    }
+
+    /// Registered MIDI materializer.
+    #[must_use]
+    pub const fn materializer(&self) -> &MaterializerName {
+        &self.materializer
+    }
+
+    /// Registered hard constraint evaluators in canonical order.
+    #[must_use]
+    pub fn hard_constraints(&self) -> &[HardConstraintKind] {
+        &self.hard_constraints
+    }
+
+    /// Registered soft policy evaluators in canonical order.
+    #[must_use]
+    pub fn soft_policies(&self) -> &[SoftPolicyKind] {
+        &self.soft_policies
+    }
+}
+
+/// Install one high-level keyboard plan into the generic realization and
+/// materialization registries.
+///
+/// Candidate generation, hard feasibility, soft global path costs, and MIDI
+/// materialization remain separate registered abstractions. This helper is a
+/// package-owned composition root for callers that want the complete keyboard
+/// stack without spelling each stable registry key.
+pub fn register_keyboard_runtime(
+    plan: &KeyboardVoicingPlan,
+    context: MusicalContext,
+    materialization: KeyboardMaterializationSpec,
+    generators: &mut CandidateGeneratorRegistry,
+    hard: &mut HardConstraintRegistry,
+    soft: &mut SoftPolicyRegistry,
+    materializers: &mut MaterializationRegistry<MidiEvent>,
+) -> Result<KeyboardRuntimeRegistration, TonalVoicingError> {
+    plan.register_with(context, generators, hard, soft)?;
+    materializers.register(KeyboardMaterializer::from_spec(
+        materialization.duration_ticks,
+        materialization.velocity,
+        materialization.channel,
+        plan.spec(),
+    )?)?;
+    Ok(KeyboardRuntimeRegistration {
+        generator: CandidateGeneratorName::new(GENERATOR)?,
+        materializer: MaterializerName::new(MATERIALIZER)?,
+        hard_constraints: [RANGE, TOP_LINE]
+            .into_iter()
+            .map(HardConstraintKind::new)
+            .collect::<Result<_, _>>()?,
+        soft_policies: [VOICE_LEADING, COMMON_TONES, SPACING]
+            .into_iter()
+            .map(SoftPolicyKind::new)
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 /// Candidate generator that adapts a [`KeyboardVoicingPlan`] to global search.
@@ -723,6 +841,9 @@ pub enum TonalVoicingError {
     /// MIDI materializer fields were invalid.
     #[error("invalid keyboard MIDI materialization fields")]
     InvalidMaterialization,
+    /// Generic materialization registry rejected the adapter or output.
+    #[error(transparent)]
+    Materialization(#[from] MaterializationError),
     /// Global realization carrier rejected an adapter.
     #[error(transparent)]
     Realization(#[from] RealizationError),

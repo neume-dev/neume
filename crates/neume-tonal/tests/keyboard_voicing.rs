@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use neume_realize::{
-    CandidateGeneratorRegistry, MaterializationRegistry, MaterializationUse, MaterializerName,
-    RealizationEngine, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
-    SoftPolicyRegistry, StructuralOperation, StructuralProvenance,
+    CandidateGeneratorRegistry, MaterializationRegistry, MaterializationUse, RealizationEngine,
+    RealizationPolicy, RealizationRequest, RealizationRequestSpec, SoftPolicyRegistry,
+    StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
@@ -16,9 +16,9 @@ use neume_structure::{
     SourceReference, TemporalContext, TheoryRef,
 };
 use neume_tonal::{
-    ArpeggioMotion, ChordSymbol, Doubling, KeyboardMaterializer, KeyboardVoicingGenerator,
-    KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion, TonalChord, TopLine,
-    VoicingTexture, register_keyboard_policy_evaluators,
+    ArpeggioMotion, ChordSymbol, Doubling, KeyboardMaterializationSpec, KeyboardVoicingPlan,
+    KeyboardVoicingSpec, MidiRange, PhraseMotion, TonalChord, TopLine, VoicingTexture,
+    register_keyboard_runtime,
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -200,12 +200,25 @@ fn one_high_level_plan_drives_global_search_and_materialization() {
         .collect::<Vec<_>>();
 
     let mut generators = CandidateGeneratorRegistry::new();
-    generators
-        .register(KeyboardVoicingGenerator::new(context, plan.clone()).expect("generator builds"))
-        .expect("generator registers");
     let mut hard = neume_realize::HardConstraintRegistry::new();
     let mut soft = SoftPolicyRegistry::new();
-    register_keyboard_policy_evaluators(&mut hard, &mut soft).expect("policy evaluators register");
+    let mut materializers = MaterializationRegistry::new();
+    let registration = register_keyboard_runtime(
+        &plan,
+        context,
+        KeyboardMaterializationSpec::new(960, 88, 0).expect("materialization fields are valid"),
+        &mut generators,
+        &mut hard,
+        &mut soft,
+        &mut materializers,
+    )
+    .expect("complete keyboard runtime registers");
+    assert_eq!(
+        registration.generator().as_str(),
+        "neume.tonal.keyboard.generator"
+    );
+    assert_eq!(registration.hard_constraints().len(), 2);
+    assert_eq!(registration.soft_policies().len(), 3);
     let search = RealizationEngine::new(generators, hard, soft)
         .realize(&requests)
         .expect("global path search succeeds");
@@ -226,21 +239,12 @@ fn one_high_level_plan_drives_global_search_and_materialization() {
             .any(|cost| { cost.policy().as_str() == "neume.tonal.keyboard.policy.voice_leading" })
     );
 
-    let mut materializers = MaterializationRegistry::new();
-    materializers
-        .register(
-            KeyboardMaterializer::new(960, 88, 0, spec.arpeggio, spec.phrase)
-                .expect("materializer builds"),
-        )
-        .expect("materializer registers");
-    let name = MaterializerName::new("neume.tonal.keyboard.materializer.midi")
-        .expect("materializer name is valid");
     for (position, request) in requests.iter().enumerate() {
         let result = search
             .finalize(position, request)
             .expect("selection finalizes");
         let materialized = materializers
-            .materialize(&name, &result)
+            .materialize(registration.materializer(), &result)
             .expect("selected chord materializes");
         let playback = materialized.for_use(MaterializationUse::Playback);
         assert_eq!(playback.pattern().len(), 4);

@@ -3,14 +3,18 @@
 use std::collections::BTreeMap;
 
 use neume_package::{
-    ComponentRequest, PackageId, PackageRegistry, PackageValue, RegistryId, StableKey,
+    ComponentKind, ComponentRequest, PackageId, PackageRegistry, PackageValue, RegistryId,
+    StableKey,
 };
 use neume_tonal::{
-    AlteredDegree, AnalysisSubject, AnalyzedSonority, ChordExtension, ChordSymbol,
-    ContextualAnalysis, DegreeAlteration, DegreeNumber, ExtensionLevel, HarmonicFunction,
-    SeventhQuality, SpelledPitchClass, Suspension, TonalChord, TonalContext, TonalError, TonalMode,
-    TonalSonority, TriadQuality, decode_sonority_value, encode_sonority_value,
-    tonal_package_definition,
+    AlteredDegree, AnalysisSubject, AnalyzedSonority, ArpeggioMotion, BassMotion, ChordExtension,
+    ChordSymbol, ContextualAnalysis, DegreeAlteration, DegreeNumber, Doubling, ExtensionLevel,
+    HarmonicFunction, KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion,
+    SeventhQuality, SpelledPitchClass, Suspension, TONAL_KEYBOARD_PLAN_COMPONENT,
+    TONAL_KEYBOARD_VOICING_CAPABILITY, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT, TonalChord,
+    TonalContext, TonalError, TonalMode, TonalSonority, TopLine, TriadQuality, VoicingInversion,
+    VoicingTexture, decode_keyboard_voicing_plan, decode_sonority_value,
+    encode_keyboard_voicing_plan, encode_sonority_value, tonal_package_definition,
 };
 
 fn pitch(value: &str) -> SpelledPitchClass {
@@ -27,6 +31,16 @@ fn altered(value: u8, alteration: DegreeAlteration) -> AlteredDegree {
 
 fn key(value: &str) -> StableKey {
     StableKey::new(value).expect("test key is valid")
+}
+
+fn chord(value: &str) -> TonalChord {
+    match ChordSymbol::parse(value)
+        .expect("test chord parses")
+        .into_sonority()
+    {
+        TonalSonority::Chord(chord) => chord,
+        TonalSonority::Polychord(_) => panic!("test helper expects one chord"),
+    }
 }
 
 #[test]
@@ -179,6 +193,55 @@ fn theory_neutral_package_values_round_trip_structural_sonorities() {
 }
 
 #[test]
+fn keyboard_plan_codec_round_trips_every_nondefault_decision_exactly() {
+    let spec = KeyboardVoicingSpec {
+        texture: VoicingTexture::Drop3,
+        range: MidiRange::new(37, 101).expect("range is valid"),
+        voices: 5,
+        inversion: VoicingInversion::Degree(degree(3)),
+        doubling: Doubling::Top,
+        hold_common_tones: false,
+        top_line: Some(TopLine::PitchClass(pitch("F#"))),
+        bass_motion: BassMotion::Fifth,
+        arpeggio: ArpeggioMotion::OutsideIn,
+        phrase: PhraseMotion::Strum { step_ticks: 41 },
+        voice_leading_weight: u64::MAX,
+        common_tone_weight: 17,
+    };
+    let plan = KeyboardVoicingPlan::new(vec![chord("Dm9"), chord("G13"), chord("Cmaj9")], spec)
+        .expect("plan is valid")
+        .with_maximum_candidates(37)
+        .expect("candidate bound is valid");
+
+    let encoded = encode_keyboard_voicing_plan(&plan);
+    let decoded = decode_keyboard_voicing_plan(&encoded).expect("encoded plan decodes");
+
+    assert_eq!(decoded, plan);
+    assert_eq!(encode_keyboard_voicing_plan(&decoded), encoded);
+}
+
+#[test]
+fn keyboard_plan_codec_rejects_missing_fields_and_invalid_payloads() {
+    let plan = KeyboardVoicingPlan::new(
+        vec![chord("C")],
+        KeyboardVoicingSpec::close(MidiRange::new(48, 84).expect("range is valid")),
+    )
+    .expect("plan is valid");
+    let PackageValue::Record(mut missing) = encode_keyboard_voicing_plan(&plan) else {
+        panic!("plan encoding is a record");
+    };
+    missing.remove(&key("phrase"));
+    assert!(decode_keyboard_voicing_plan(&PackageValue::Record(missing)).is_err());
+
+    let PackageValue::Record(mut invalid) = encode_keyboard_voicing_plan(&plan) else {
+        panic!("plan encoding is a record");
+    };
+    invalid.insert(key("voices"), PackageValue::Integer(1));
+    assert!(decode_keyboard_voicing_plan(&PackageValue::Record(invalid)).is_err());
+    assert!(decode_keyboard_voicing_plan(&PackageValue::Unit).is_err());
+}
+
+#[test]
 fn package_registers_and_dispatches_without_a_central_match() {
     let mut registry =
         PackageRegistry::new(RegistryId::new("test.neume.tonal").expect("registry id is valid"));
@@ -192,6 +255,30 @@ fn package_registers_and_dispatches_without_a_central_match() {
         .expect("contract is installed");
     assert_eq!(contract.provenance.sources.len(), 8);
     assert_eq!(contract.modeling_limits.len(), 8);
+    let plr_contract = contract
+        .typed_transforms
+        .iter()
+        .find(|component| component.key.as_str() == TONAL_PLR_COMPONENT)
+        .expect("typed PLR contract is installed");
+    assert_eq!(plr_contract.kind, ComponentKind::TypedTransform);
+    assert!(
+        plr_contract
+            .provides
+            .iter()
+            .any(|capability| capability.as_str() == TONAL_PLR_CAPABILITY)
+    );
+    let keyboard_contract = contract
+        .constructors
+        .iter()
+        .find(|component| component.key.as_str() == TONAL_KEYBOARD_PLAN_COMPONENT)
+        .expect("keyboard plan constructor is installed");
+    assert_eq!(keyboard_contract.kind, ComponentKind::Constructor);
+    assert!(
+        keyboard_contract
+            .provides
+            .iter()
+            .any(|capability| capability.as_str() == TONAL_KEYBOARD_VOICING_CAPABILITY)
+    );
 
     let parsed = snapshot
         .invoke(
@@ -219,6 +306,89 @@ fn package_registers_and_dispatches_without_a_central_match() {
         PackageValue::Record(_)
     ));
 
+    let c_major = snapshot
+        .invoke(
+            &key("neume.tonal.notation.parse"),
+            &ComponentRequest::new(PackageValue::Text("C".to_owned())),
+        )
+        .expect("C major parses");
+    let plr_parameters = BTreeMap::from([
+        (key("generator"), PackageValue::Text("parallel".to_owned())),
+        (key("spelling"), PackageValue::Text("flats".to_owned())),
+    ]);
+    let c_minor = snapshot
+        .invoke(
+            &key(TONAL_PLR_COMPONENT),
+            &ComponentRequest::new(c_major.clone()).with_parameters(plr_parameters.clone()),
+        )
+        .expect("registered PLR transform invokes");
+    assert_eq!(
+        ChordSymbol::new(decode_sonority_value(&c_minor).expect("PLR result decodes")).emit(),
+        "Cm"
+    );
+    let c_major_again = snapshot
+        .invoke(
+            &key(TONAL_PLR_COMPONENT),
+            &ComponentRequest::new(c_minor).with_parameters(plr_parameters),
+        )
+        .expect("P is invokable twice");
+    assert_eq!(
+        c_major_again, c_major,
+        "the package adapter preserves the PLR P involution law"
+    );
+
+    let progression = ["Dm7", "G7", "Cmaj7"]
+        .into_iter()
+        .map(|symbol| {
+            snapshot
+                .invoke(
+                    &key("neume.tonal.notation.parse"),
+                    &ComponentRequest::new(PackageValue::Text(symbol.to_owned())),
+                )
+                .expect("progression symbol parses")
+        })
+        .collect();
+    let keyboard_parameters = BTreeMap::from([
+        (key("low"), PackageValue::Integer(48)),
+        (key("high"), PackageValue::Integer(84)),
+        (key("texture"), PackageValue::Text("drop2".to_owned())),
+        (key("voices"), PackageValue::Integer(4)),
+        (key("hold_common_tones"), PackageValue::Bool(true)),
+        (key("maximum_candidates"), PackageValue::Integer(24)),
+    ]);
+    let encoded_plan = snapshot
+        .invoke(
+            &key(TONAL_KEYBOARD_PLAN_COMPONENT),
+            &ComponentRequest::new(PackageValue::List(progression))
+                .with_parameters(keyboard_parameters),
+        )
+        .expect("keyboard plan constructor invokes");
+    let plan = decode_keyboard_voicing_plan(&encoded_plan).expect("constructed plan decodes");
+    assert_eq!(plan.progression().len(), 3);
+    assert_eq!(plan.spec().texture, VoicingTexture::Drop2);
+    assert_eq!(plan.maximum_candidates(), 24);
+    assert!(
+        snapshot
+            .invoke(
+                &key(TONAL_KEYBOARD_PLAN_COMPONENT),
+                &ComponentRequest::new(PackageValue::List(Vec::new())),
+            )
+            .is_err(),
+        "empty progressions fail at the package invocation boundary"
+    );
+    assert!(
+        snapshot
+            .invoke(
+                &key(TONAL_PLR_COMPONENT),
+                &ComponentRequest::new(c_major).with_parameters(BTreeMap::from([(
+                    key("generator"),
+                    PackageValue::Text("parallel".to_owned()),
+                )])),
+            )
+            .is_err(),
+        "PLR invocation requires an explicit enharmonic policy"
+    );
+
     let parameters = BTreeMap::from([
         (key("tonic"), PackageValue::Text("C#".to_owned())),
         (key("mode"), PackageValue::Text("major".to_owned())),
@@ -238,14 +408,14 @@ fn package_registers_and_dispatches_without_a_central_match() {
     assert_eq!(
         snapshot
             .invoke(
-                &key("neume.tonal.diagnostic.chord_symbol"),
+                &key("neume.tonal.diagnostic.diagnose_chord_symbol"),
                 &ComponentRequest::new(PackageValue::Text("H13".to_owned())),
             )
             .expect("diagnostic component handles malformed notation"),
         {
             let result = snapshot
                 .invoke(
-                    &key("neume.tonal.diagnostic.chord_symbol"),
+                    &key("neume.tonal.diagnostic.diagnose_chord_symbol"),
                     &ComponentRequest::new(PackageValue::Text("H13".to_owned())),
                 )
                 .expect("diagnostic is deterministic");
@@ -257,7 +427,7 @@ fn package_registers_and_dispatches_without_a_central_match() {
     let projection = snapshot.projection();
     assert_eq!(projection.packages.len(), 1);
     assert_eq!(projection.packages[0].id, "org.neume.tonal.western");
-    assert_eq!(projection.packages[0].components.len(), 6);
+    assert_eq!(projection.packages[0].components.len(), 8);
 }
 
 #[test]

@@ -1304,6 +1304,75 @@ impl<'registry> Compiler<'registry> {
         let ty = (**target).clone();
         let mut effects = value.effects.clone();
         effects.extend(transform.effects.clone());
+        // Fully structural deterministic/partial transforms may run at
+        // elaboration so later package constructors can consume their typed
+        // output. Relational, optimizing, stochastic, interactive, and
+        // continuous transforms remain requests for their proper handlers.
+        let structural_value = match (&value.value, &transform.form) {
+            (
+                Some(input),
+                CoreForm::Component {
+                    identity,
+                    arguments,
+                    parameters,
+                },
+            ) if arguments.is_empty()
+                && transform.effects.iter().all(|effect| {
+                    matches!(
+                        effect,
+                        EffectClass::Pure | EffectClass::Partial | EffectClass::Capability(_)
+                    )
+                }) =>
+            {
+                let parameter_values = parameters
+                    .iter()
+                    .map(|(name, expression)| {
+                        let key = StableKey::new(name.clone()).map_err(|error| {
+                            CompileDiagnostic::new(
+                                "dsl.invalid-parameter-name",
+                                expression.span,
+                                format!("`{name}` cannot be a package parameter key: {error}"),
+                            )
+                        })?;
+                        let value = expression.value.clone().ok_or_else(|| {
+                            CompileDiagnostic::new(
+                                "dsl.non-structural-parameter",
+                                expression.span,
+                                format!(
+                                    "parameter `{name}` of `{identity}` is not a compile-time structural value"
+                                ),
+                            )
+                            .with_remediation(
+                                "pass a literal or fully structural package value",
+                            )
+                        })?;
+                        Ok((key, value))
+                    })
+                    .collect::<Result<BTreeMap<_, _>, CompileDiagnostic>>()?;
+                let key = StableKey::new(identity.component.clone()).map_err(|error| {
+                    CompileDiagnostic::new(
+                        "dsl.invalid-component-identity",
+                        transform.span,
+                        format!("package component identity is invalid: {error}"),
+                    )
+                })?;
+                let request =
+                    ComponentRequest::new(input.clone()).with_parameters(parameter_values);
+                Some(self.registry.invoke(&key, &request).map_err(|error| {
+                    CompileDiagnostic::new(
+                        "dsl.package-transform-rejected",
+                        span,
+                        format!("typed transform `{identity}` rejected its input: {error}"),
+                    )
+                    .with_applicability(identity.summary.clone())
+                    .with_expanded_core(transform.canonical())
+                    .with_remediation(
+                        "correct the structural input or select an applicable typed transform",
+                    )
+                })?)
+            }
+            _ => None,
+        };
         Ok(self.node(
             span,
             ty,
@@ -1312,7 +1381,7 @@ impl<'registry> Compiler<'registry> {
                 value: Box::new(value),
                 transform: Box::new(transform),
             },
-            None,
+            structural_value,
         ))
     }
 

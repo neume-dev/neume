@@ -2,12 +2,12 @@
 @seed 23
 @bars 4
 
-use org.neume.tonal.western as tonal exposing [chord_symbol, plr]
+use org.neume.tonal.western as tonal exposing [chord_symbol, plr, keyboard_voicing_plan]
 
 bus synth : synth 'default'
 
-plr_path = [chord_symbol('C'), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats) |> plr(generator=:relative, spelling=:flats)]
+keyboard_plan = keyboard_voicing_plan([chord_symbol('C'), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats) |> plr(generator=:relative, spelling=:flats)], texture=:drop2, low=48, high=84, voices=4, doubling=:root, maximum_candidates=24)
 
 voice bass on synth = walk bass over :twelve_tet from 48 step { -2:1, 0:2, +2:1 } bounds 36..60 reflect every 1/8
-voice pads on synth = plr_path
+voice pads on synth = keyboard_plan
 voice lattice on synth = walk lattice over :ji_5_limit from [0, 0, 0] step { [0, 0, 0]:2, [0, 1, -1]:1, [0, -1, 1]:1 } every 1/4

@@ -46,7 +46,9 @@ pub use chord::{
 };
 pub use notation::{ChordSymbol, NotationError};
 pub use package::{
-    TONAL_PACKAGE_ID, TONAL_PACKAGE_VERSION, TonalPackageError, decode_sonority_value,
+    TONAL_KEYBOARD_PLAN_COMPONENT, TONAL_KEYBOARD_VOICING_CAPABILITY, TONAL_PACKAGE_ID,
+    TONAL_PACKAGE_VERSION, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT, TonalPackageError,
+    decode_keyboard_voicing_plan, decode_sonority_value, encode_keyboard_voicing_plan,
     encode_realization_value, encode_sonority_value, tonal_package_contract,
     tonal_package_definition,
 };
@@ -65,8 +67,9 @@ pub use transform::{
     tonal_transform_descriptors,
 };
 pub use voicing::{
-    ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializer, KeyboardVoicingCandidate,
-    KeyboardVoicingGenerator, KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion,
-    TonalVoicingError, TopLine, VoicingInversion, VoicingTexture, keyboard_candidate_notes,
-    register_keyboard_policy_evaluators,
+    ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializationSpec, KeyboardMaterializer,
+    KeyboardRuntimeRegistration, KeyboardVoicingCandidate, KeyboardVoicingGenerator,
+    KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion, TonalVoicingError, TopLine,
+    VoicingInversion, VoicingTexture, keyboard_candidate_notes,
+    register_keyboard_policy_evaluators, register_keyboard_runtime,
 };

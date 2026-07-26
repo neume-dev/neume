@@ -11,12 +11,21 @@ use neume_package::{
     PackageValue, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
     ready_model_requirement,
 };
+use neume_structure::{ModelContextRequirements, ModelRef, PackageRef, TheoryRef};
+use neume_transform::{
+    TransformDatum, TransformExecutionEnvironment, TransformRegistry, TransformSort,
+    TransformSortName, TransformSortRef, TransformValue,
+};
 
 use crate::{
-    Accidental, AlteredDegree, AnalysisSubject, AnalyzedSonority, ChordExtension, ChordSymbol,
-    ContextualAnalysis, DegreeAlteration, DegreeNumber, DiatonicLetter, ExtensionLevel,
-    HarmonicFunction, PitchClassRealization, Polychord, SeventhQuality, SpelledPitchClass,
-    Suspension, TonalChord, TonalContext, TonalError, TonalMode, TonalSonority, TriadQuality,
+    Accidental, AlteredDegree, AnalysisSubject, AnalyzedSonority, ArpeggioMotion, BassMotion,
+    ChordExtension, ChordSymbol, ContextualAnalysis, DegreeAlteration, DegreeNumber,
+    DiatonicLetter, Doubling, EnharmonicPreference, ExtensionLevel, HarmonicFunction,
+    KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion, PitchClassRealization,
+    PlrGenerator, Polychord, SeventhQuality, SpelledPitchClass, Suspension, TonalChord,
+    TonalContext, TonalError, TonalMode, TonalMorphism, TonalSonority, TonalVoicingError, TopLine,
+    TriadQuality, VoicingInversion, VoicingTexture, register_tonal_transform_primitives,
+    tonal_transform_term,
 };
 
 /// Canonical Western tonal package id.
@@ -32,13 +41,23 @@ const SORT_SONORITY: &str = "neume.tonal.sort.sonority";
 const SORT_ANALYSIS: &str = "neume.tonal.sort.contextual_analysis";
 const SORT_REALIZATION: &str = "neume.tonal.sort.pitch_class_realization";
 const SORT_DIAGNOSTIC: &str = "neume.tonal.sort.diagnostic";
+const SORT_SONORITY_SEQUENCE: &str = "neume.tonal.sort.sonority_sequence";
+const SORT_KEYBOARD_PLAN: &str = "neume.tonal.sort.keyboard_voicing_plan";
 
 const CONSTRUCT: &str = "neume.tonal.constructor.chord_symbol";
+/// Typed PLR transform component exported by the tonal package.
+pub const TONAL_PLR_COMPONENT: &str = "neume.tonal.transform.plr";
+/// High-level keyboard-voicing-plan constructor exported by the tonal package.
+pub const TONAL_KEYBOARD_PLAN_COMPONENT: &str = "neume.tonal.constructor.keyboard_voicing_plan";
+/// Capability supplied by the typed PLR transform component.
+pub const TONAL_PLR_CAPABILITY: &str = "neume.tonal.capability.partial_plr_groupoid";
+/// Capability supplied by the high-level keyboard-plan component.
+pub const TONAL_KEYBOARD_VOICING_CAPABILITY: &str = "neume.tonal.capability.keyboard_voicing";
 const PARSE: &str = "neume.tonal.notation.parse";
 const EMIT: &str = "neume.tonal.notation.emit";
 const ANALYZE: &str = "neume.tonal.analysis.contextual";
 const REALIZE: &str = "neume.tonal.realizer.pitch_classes";
-const DIAGNOSE: &str = "neume.tonal.diagnostic.chord_symbol";
+const DIAGNOSE: &str = "neume.tonal.diagnostic.diagnose_chord_symbol";
 const CAPABILITY: &str = "neume.tonal.capability.twelve_tet";
 
 /// Package construction or theory-neutral adapter failure.
@@ -81,8 +100,10 @@ pub fn tonal_package_definition() -> Result<PackageDefinition, TonalPackageError
         .with_component(ParseComponent {
             key: key(CONSTRUCT)?,
         })
+        .with_component(KeyboardPlanComponent)
         .with_component(ParseComponent { key: key(PARSE)? })
         .with_component(EmitComponent)
+        .with_component(PlrComponent)
         .with_component(AnalysisComponent)
         .with_component(RealizeComponent)
         .with_component(DiagnosticComponent))
@@ -128,6 +149,14 @@ fn contract_for(
                 "Layered duplicate-free 12-TET pitch-class realization.",
             ),
             (SORT_DIAGNOSTIC, "Stable package diagnostic record."),
+            (
+                SORT_SONORITY_SEQUENCE,
+                "An ordered finite progression of spelling-aware tonal sonorities.",
+            ),
+            (
+                SORT_KEYBOARD_PLAN,
+                "A backend-neutral finite keyboard voicing search plan.",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| {
@@ -145,6 +174,16 @@ fn contract_for(
         SORT_SONORITY,
         "Construct typed sonority structure from the package notation boundary.",
     )?);
+    contract.constructors.push(
+        component(
+            TONAL_KEYBOARD_PLAN_COMPONENT,
+            ComponentKind::Constructor,
+            SORT_SONORITY_SEQUENCE,
+            SORT_KEYBOARD_PLAN,
+            "Construct one finite high-level keyboard progression and voicing policy.",
+        )?
+        .providing(vec![key(TONAL_KEYBOARD_VOICING_CAPABILITY)?]),
+    );
     contract.notation.extend([
         component(
             PARSE,
@@ -161,6 +200,16 @@ fn contract_for(
             "Emit the unique canonical chord symbol.",
         )?,
     ]);
+    contract.typed_transforms.push(
+        component(
+            TONAL_PLR_COMPONENT,
+            ComponentKind::TypedTransform,
+            SORT_SONORITY,
+            SORT_SONORITY,
+            "Apply one law-checked neo-Riemannian P, L, or R transformation.",
+        )?
+        .providing(vec![key(TONAL_PLR_CAPABILITY)?]),
+    );
     contract.analyses.push(component(
         ANALYZE,
         ComponentKind::Analysis,
@@ -249,7 +298,7 @@ fn contract_for(
         ],
     };
     contract.documentation = Documentation {
-        overview: "Spelling-aware structural chords are authored first, then explicitly projected into 12-TET.".to_owned(),
+        overview: "Spelling-aware structural chords are authored first, transformed through typed registries, and only then realized under an explicit pitch-class or keyboard plan.".to_owned(),
         tutorials: vec![
             "crates/neume-tonal/tests/tonal_package.rs".to_owned(),
             "crates/neume-tonal/tests/tonal_transform.rs".to_owned(),
@@ -277,9 +326,9 @@ fn contract_for(
                     .to_owned(),
         },
         ModelingLimit {
-            key: key("neume.tonal.limit.no_voicing")?,
+            key: key("neume.tonal.limit.pitch_class_realizer_no_voicing")?,
             description:
-                "Pitch-class realization does not choose register, doubling, instrumentation, or voice leading."
+                "The pitch-class realizer does not choose register, doubling, instrumentation, or voice leading; those decisions belong to the separate keyboard voicing plan and global realization engine."
                     .to_owned(),
         },
         ModelingLimit {
@@ -444,6 +493,101 @@ impl ComponentImplementation for ParseComponent {
     }
 }
 
+struct PlrComponent;
+
+impl ComponentImplementation for PlrComponent {
+    fn key(&self) -> StableKey {
+        StableKey::new(TONAL_PLR_COMPONENT).expect("built-in key is valid")
+    }
+
+    fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
+        let source = match decode_sonority_value(&request.input)
+            .map_err(|error| component_error(error.to_string()))?
+        {
+            TonalSonority::Chord(chord) => chord,
+            TonalSonority::Polychord(_) => {
+                return Err(component_error(
+                    "PLR is defined on one undecorated consonant triad, not a polychord",
+                ));
+            }
+        };
+        let generator = match text_parameter(request, "generator")? {
+            "parallel" => PlrGenerator::Parallel,
+            "leading_tone_exchange" => PlrGenerator::LeadingTone,
+            "relative" => PlrGenerator::Relative,
+            other => return Err(component_error(format!("unknown PLR generator `{other}`"))),
+        };
+        let spelling = match text_parameter(request, "spelling")? {
+            "sharps" => EnharmonicPreference::Sharps,
+            "flats" => EnharmonicPreference::Flats,
+            other => {
+                return Err(component_error(format!(
+                    "unknown enharmonic preference `{other}`"
+                )));
+            }
+        };
+        let morphism = TonalMorphism::Plr {
+            generator,
+            spelling,
+        };
+        let sort = package_chord_sort().map_err(|error| component_error(error.to_string()))?;
+        let mut registry = TransformRegistry::new();
+        register_tonal_transform_primitives(&mut registry, &sort)
+            .map_err(|error| component_error(error.to_string()))?;
+        let term = tonal_transform_term(sort.clone(), &morphism)
+            .map_err(|error| component_error(error.to_string()))?;
+        let evaluation = registry
+            .evaluate(
+                &term,
+                TransformDatum::atom(sort, source),
+                &TransformExecutionEnvironment::offline(32, 64)
+                    .expect("built-in transform budgets are nonzero"),
+            )
+            .map_err(|error| component_error(error.to_string()))?;
+        let output = evaluation
+            .outputs()
+            .first()
+            .ok_or_else(|| component_error("PLR registry returned no result"))?;
+        let TransformValue::Atom(target) = output.datum().value() else {
+            return Err(component_error("PLR registry returned a tensor"));
+        };
+        Ok(encode_sonority_value(&TonalSonority::Chord(target.clone())))
+    }
+}
+
+fn package_chord_sort() -> Result<TransformSort, TonalPackageError> {
+    let theory = TheoryRef::new("neume.tonal.theory", "1")
+        .map_err(|error| TonalPackageError::Identity(error.to_string()))?;
+    let model = ModelRef::new(
+        &theory,
+        "neume.tonal.model.twelve_tet",
+        "1",
+        ModelContextRequirements::new(),
+    )
+    .map_err(|error| TonalPackageError::Identity(error.to_string()))?;
+    Ok(TransformSort::atom(TransformSortRef::new(
+        PackageRef::new(TONAL_PACKAGE_ID, "1.0.0")
+            .map_err(|error| TonalPackageError::Identity(error.to_string()))?,
+        &model,
+        TransformSortName::new("chord")
+            .map_err(|error| TonalPackageError::Identity(error.to_string()))?,
+    )))
+}
+
+struct KeyboardPlanComponent;
+
+impl ComponentImplementation for KeyboardPlanComponent {
+    fn key(&self) -> StableKey {
+        StableKey::new(TONAL_KEYBOARD_PLAN_COMPONENT).expect("built-in key is valid")
+    }
+
+    fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
+        keyboard_plan_from_request(request)
+            .map(|plan| encode_keyboard_voicing_plan(&plan))
+            .map_err(|error| component_error(error.to_string()))
+    }
+}
+
 struct EmitComponent;
 
 impl ComponentImplementation for EmitComponent {
@@ -559,6 +703,299 @@ pub fn decode_sonority_value(value: &PackageValue) -> Result<TonalSonority, Tona
             .into())
         }
         _ => wire_error(format!("unknown sonority variant `{tag}`")),
+    }
+}
+
+/// Encode a high-level keyboard voicing plan without lowering it to MIDI.
+#[must_use]
+pub fn encode_keyboard_voicing_plan(value: &KeyboardVoicingPlan) -> PackageValue {
+    let spec = value.spec();
+    record([
+        (
+            "progression",
+            PackageValue::List(
+                value
+                    .progression()
+                    .iter()
+                    .cloned()
+                    .map(TonalSonority::from)
+                    .map(|sonority| encode_sonority_value(&sonority))
+                    .collect(),
+            ),
+        ),
+        ("texture", encode_texture(spec.texture)),
+        (
+            "range",
+            record([
+                ("low", PackageValue::Integer(i64::from(spec.range.low))),
+                ("high", PackageValue::Integer(i64::from(spec.range.high))),
+            ]),
+        ),
+        ("voices", PackageValue::Integer(i64::from(spec.voices))),
+        ("inversion", encode_inversion(spec.inversion)),
+        ("doubling", encode_doubling(spec.doubling)),
+        (
+            "hold_common_tones",
+            PackageValue::Bool(spec.hold_common_tones),
+        ),
+        (
+            "top_line",
+            spec.top_line.map_or(PackageValue::Unit, encode_top_line),
+        ),
+        ("bass_motion", encode_bass_motion(spec.bass_motion)),
+        ("arpeggio", encode_arpeggio(spec.arpeggio)),
+        ("phrase", encode_phrase(spec.phrase)),
+        (
+            "voice_leading_weight",
+            PackageValue::Text(spec.voice_leading_weight.to_string()),
+        ),
+        (
+            "common_tone_weight",
+            PackageValue::Text(spec.common_tone_weight.to_string()),
+        ),
+        (
+            "maximum_candidates",
+            PackageValue::Text(value.maximum_candidates().to_string()),
+        ),
+    ])
+}
+
+/// Decode and validate a package-owned high-level keyboard voicing plan.
+pub fn decode_keyboard_voicing_plan(
+    value: &PackageValue,
+) -> Result<KeyboardVoicingPlan, TonalPackageError> {
+    require_record(
+        value,
+        &[
+            "progression",
+            "texture",
+            "range",
+            "voices",
+            "inversion",
+            "doubling",
+            "hold_common_tones",
+            "top_line",
+            "bass_motion",
+            "arpeggio",
+            "phrase",
+            "voice_leading_weight",
+            "common_tone_weight",
+            "maximum_candidates",
+        ],
+    )?;
+    let progression = list(field(value, "progression")?)?
+        .iter()
+        .map(decode_sonority_value)
+        .map(|sonority| match sonority? {
+            TonalSonority::Chord(chord) => Ok(chord),
+            TonalSonority::Polychord(_) => {
+                wire_error("keyboard voicing plans currently require individual chords")
+            }
+        })
+        .collect::<Result<Vec<_>, TonalPackageError>>()?;
+    let range = field(value, "range")?;
+    require_record(range, &["low", "high"])?;
+    let spec = KeyboardVoicingSpec {
+        texture: decode_texture(field(value, "texture")?)?,
+        range: voicing(MidiRange::new(
+            decode_u8(field(range, "low")?, "range low")?,
+            decode_u8(field(range, "high")?, "range high")?,
+        ))?,
+        voices: decode_u8(field(value, "voices")?, "voice count")?,
+        inversion: decode_inversion(field(value, "inversion")?)?,
+        doubling: decode_doubling(field(value, "doubling")?)?,
+        hold_common_tones: boolean(field(value, "hold_common_tones")?)?,
+        top_line: if matches!(field(value, "top_line")?, PackageValue::Unit) {
+            None
+        } else {
+            Some(decode_top_line(field(value, "top_line")?)?)
+        },
+        bass_motion: decode_bass_motion(field(value, "bass_motion")?)?,
+        arpeggio: decode_arpeggio(field(value, "arpeggio")?)?,
+        phrase: decode_phrase(field(value, "phrase")?)?,
+        voice_leading_weight: unsigned_text(field(value, "voice_leading_weight")?)?,
+        common_tone_weight: unsigned_text(field(value, "common_tone_weight")?)?,
+    };
+    let plan = voicing(KeyboardVoicingPlan::new(progression, spec))?;
+    voicing(plan.with_maximum_candidates(usize_text(field(value, "maximum_candidates")?)?))
+}
+
+fn encode_texture(value: VoicingTexture) -> PackageValue {
+    variant(
+        match value {
+            VoicingTexture::Close => "neume.tonal.keyboard.texture.close",
+            VoicingTexture::Open => "neume.tonal.keyboard.texture.open",
+            VoicingTexture::Drop2 => "neume.tonal.keyboard.texture.drop2",
+            VoicingTexture::Drop3 => "neume.tonal.keyboard.texture.drop3",
+            VoicingTexture::Shell => "neume.tonal.keyboard.texture.shell",
+            VoicingTexture::Spread => "neume.tonal.keyboard.texture.spread",
+        },
+        PackageValue::Unit,
+    )
+}
+
+fn decode_texture(value: &PackageValue) -> Result<VoicingTexture, TonalPackageError> {
+    let (tag, payload) = tagged_unit(value, "keyboard texture")?;
+    match tag {
+        "neume.tonal.keyboard.texture.close" => Ok(VoicingTexture::Close),
+        "neume.tonal.keyboard.texture.open" => Ok(VoicingTexture::Open),
+        "neume.tonal.keyboard.texture.drop2" => Ok(VoicingTexture::Drop2),
+        "neume.tonal.keyboard.texture.drop3" => Ok(VoicingTexture::Drop3),
+        "neume.tonal.keyboard.texture.shell" => Ok(VoicingTexture::Shell),
+        "neume.tonal.keyboard.texture.spread" => Ok(VoicingTexture::Spread),
+        _ => wire_error(format!("unknown keyboard texture `{tag}` with {payload:?}")),
+    }
+}
+
+fn encode_inversion(value: VoicingInversion) -> PackageValue {
+    match value {
+        VoicingInversion::Root => {
+            variant("neume.tonal.keyboard.inversion.root", PackageValue::Unit)
+        }
+        VoicingInversion::Any => variant("neume.tonal.keyboard.inversion.any", PackageValue::Unit),
+        VoicingInversion::Degree(degree) => variant(
+            "neume.tonal.keyboard.inversion.degree",
+            PackageValue::Integer(i64::from(degree.get())),
+        ),
+    }
+}
+
+fn decode_inversion(value: &PackageValue) -> Result<VoicingInversion, TonalPackageError> {
+    let (tag, payload) = tagged(value)?;
+    match tag {
+        "neume.tonal.keyboard.inversion.root" if matches!(payload, PackageValue::Unit) => {
+            Ok(VoicingInversion::Root)
+        }
+        "neume.tonal.keyboard.inversion.any" if matches!(payload, PackageValue::Unit) => {
+            Ok(VoicingInversion::Any)
+        }
+        "neume.tonal.keyboard.inversion.degree" => Ok(VoicingInversion::Degree(DegreeNumber::new(
+            decode_u8(payload, "inversion degree")?,
+        )?)),
+        _ => wire_error(format!("unknown keyboard inversion `{tag}`")),
+    }
+}
+
+fn encode_doubling(value: Doubling) -> PackageValue {
+    variant(
+        match value {
+            Doubling::None => "neume.tonal.keyboard.doubling.none",
+            Doubling::Root => "neume.tonal.keyboard.doubling.root",
+            Doubling::Fifth => "neume.tonal.keyboard.doubling.fifth",
+            Doubling::Top => "neume.tonal.keyboard.doubling.top",
+        },
+        PackageValue::Unit,
+    )
+}
+
+fn decode_doubling(value: &PackageValue) -> Result<Doubling, TonalPackageError> {
+    let (tag, _) = tagged_unit(value, "keyboard doubling")?;
+    match tag {
+        "neume.tonal.keyboard.doubling.none" => Ok(Doubling::None),
+        "neume.tonal.keyboard.doubling.root" => Ok(Doubling::Root),
+        "neume.tonal.keyboard.doubling.fifth" => Ok(Doubling::Fifth),
+        "neume.tonal.keyboard.doubling.top" => Ok(Doubling::Top),
+        _ => wire_error(format!("unknown keyboard doubling `{tag}`")),
+    }
+}
+
+fn encode_top_line(value: TopLine) -> PackageValue {
+    match value {
+        TopLine::Exact(note) => variant(
+            "neume.tonal.keyboard.top_line.exact",
+            PackageValue::Integer(i64::from(note)),
+        ),
+        TopLine::PitchClass(pitch) => variant(
+            "neume.tonal.keyboard.top_line.pitch_class",
+            encode_pitch(pitch),
+        ),
+    }
+}
+
+fn decode_top_line(value: &PackageValue) -> Result<TopLine, TonalPackageError> {
+    let (tag, payload) = tagged(value)?;
+    match tag {
+        "neume.tonal.keyboard.top_line.exact" => {
+            Ok(TopLine::Exact(decode_u8(payload, "top-line note")?))
+        }
+        "neume.tonal.keyboard.top_line.pitch_class" => {
+            Ok(TopLine::PitchClass(decode_pitch(payload)?))
+        }
+        _ => wire_error(format!("unknown keyboard top-line kind `{tag}`")),
+    }
+}
+
+fn encode_bass_motion(value: BassMotion) -> PackageValue {
+    variant(
+        match value {
+            BassMotion::Inversion => "neume.tonal.keyboard.bass.inversion",
+            BassMotion::Root => "neume.tonal.keyboard.bass.root",
+            BassMotion::Fifth => "neume.tonal.keyboard.bass.fifth",
+        },
+        PackageValue::Unit,
+    )
+}
+
+fn decode_bass_motion(value: &PackageValue) -> Result<BassMotion, TonalPackageError> {
+    let (tag, _) = tagged_unit(value, "keyboard bass motion")?;
+    match tag {
+        "neume.tonal.keyboard.bass.inversion" => Ok(BassMotion::Inversion),
+        "neume.tonal.keyboard.bass.root" => Ok(BassMotion::Root),
+        "neume.tonal.keyboard.bass.fifth" => Ok(BassMotion::Fifth),
+        _ => wire_error(format!("unknown keyboard bass motion `{tag}`")),
+    }
+}
+
+fn encode_arpeggio(value: ArpeggioMotion) -> PackageValue {
+    variant(
+        match value {
+            ArpeggioMotion::Block => "neume.tonal.keyboard.arpeggio.block",
+            ArpeggioMotion::Ascending => "neume.tonal.keyboard.arpeggio.ascending",
+            ArpeggioMotion::Descending => "neume.tonal.keyboard.arpeggio.descending",
+            ArpeggioMotion::OutsideIn => "neume.tonal.keyboard.arpeggio.outside_in",
+        },
+        PackageValue::Unit,
+    )
+}
+
+fn decode_arpeggio(value: &PackageValue) -> Result<ArpeggioMotion, TonalPackageError> {
+    let (tag, _) = tagged_unit(value, "keyboard arpeggio motion")?;
+    match tag {
+        "neume.tonal.keyboard.arpeggio.block" => Ok(ArpeggioMotion::Block),
+        "neume.tonal.keyboard.arpeggio.ascending" => Ok(ArpeggioMotion::Ascending),
+        "neume.tonal.keyboard.arpeggio.descending" => Ok(ArpeggioMotion::Descending),
+        "neume.tonal.keyboard.arpeggio.outside_in" => Ok(ArpeggioMotion::OutsideIn),
+        _ => wire_error(format!("unknown keyboard arpeggio motion `{tag}`")),
+    }
+}
+
+fn encode_phrase(value: PhraseMotion) -> PackageValue {
+    match value {
+        PhraseMotion::Sustain => variant("neume.tonal.keyboard.phrase.sustain", PackageValue::Unit),
+        PhraseMotion::Strum { step_ticks } => variant(
+            "neume.tonal.keyboard.phrase.strum",
+            PackageValue::Integer(step_ticks),
+        ),
+        PhraseMotion::Arpeggiate { step_ticks } => variant(
+            "neume.tonal.keyboard.phrase.arpeggiate",
+            PackageValue::Integer(step_ticks),
+        ),
+    }
+}
+
+fn decode_phrase(value: &PackageValue) -> Result<PhraseMotion, TonalPackageError> {
+    let (tag, payload) = tagged(value)?;
+    match tag {
+        "neume.tonal.keyboard.phrase.sustain" if matches!(payload, PackageValue::Unit) => {
+            Ok(PhraseMotion::Sustain)
+        }
+        "neume.tonal.keyboard.phrase.strum" => Ok(PhraseMotion::Strum {
+            step_ticks: nonnegative_integer(payload, "strum step")?,
+        }),
+        "neume.tonal.keyboard.phrase.arpeggiate" => Ok(PhraseMotion::Arpeggiate {
+            step_ticks: nonnegative_integer(payload, "arpeggio step")?,
+        }),
+        _ => wire_error(format!("unknown keyboard phrase motion `{tag}`")),
     }
 }
 
@@ -864,6 +1301,146 @@ fn encode_analyzed_value(value: &AnalyzedSonority) -> PackageValue {
     ])
 }
 
+fn keyboard_plan_from_request(
+    request: &ComponentRequest,
+) -> Result<KeyboardVoicingPlan, TonalPackageError> {
+    const PARAMETERS: &[&str] = &[
+        "low",
+        "high",
+        "texture",
+        "voices",
+        "inversion",
+        "inversion_degree",
+        "doubling",
+        "hold_common_tones",
+        "top_line_note",
+        "top_line_pitch_class",
+        "bass_motion",
+        "arpeggio",
+        "phrase",
+        "step_ticks",
+        "voice_leading_weight",
+        "common_tone_weight",
+        "maximum_candidates",
+    ];
+    if let Some(unknown) = request
+        .parameters
+        .keys()
+        .find(|parameter| !PARAMETERS.contains(&parameter.as_str()))
+    {
+        return wire_error(format!(
+            "unknown keyboard-plan parameter `{}`",
+            unknown.as_str()
+        ));
+    }
+    let progression = list(&request.input)?
+        .iter()
+        .map(decode_sonority_value)
+        .map(|sonority| match sonority? {
+            TonalSonority::Chord(chord) => Ok(chord),
+            TonalSonority::Polychord(_) => {
+                wire_error("keyboard voicing plans currently require individual chords")
+            }
+        })
+        .collect::<Result<Vec<_>, TonalPackageError>>()?;
+    let range = voicing(MidiRange::new(
+        optional_u8_parameter(request, "low", 48)?,
+        optional_u8_parameter(request, "high", 84)?,
+    ))?;
+    let inversion = match optional_text_parameter(request, "inversion", "any")? {
+        "root" => VoicingInversion::Root,
+        "any" => VoicingInversion::Any,
+        "degree" => VoicingInversion::Degree(DegreeNumber::new(optional_u8_parameter(
+            request,
+            "inversion_degree",
+            1,
+        )?)?),
+        other => return wire_error(format!("unknown keyboard inversion `{other}`")),
+    };
+    let doubling = match optional_text_parameter(request, "doubling", "root")? {
+        "none" => Doubling::None,
+        "root" => Doubling::Root,
+        "fifth" => Doubling::Fifth,
+        "top" => Doubling::Top,
+        other => return wire_error(format!("unknown keyboard doubling `{other}`")),
+    };
+    let top_line_note = optional_integer_parameter(request, "top_line_note")?;
+    let top_line_pitch = optional_parameter(request, "top_line_pitch_class");
+    let top_line = match (top_line_note, top_line_pitch) {
+        (Some(_), Some(_)) => {
+            return wire_error(
+                "keyboard plan accepts either top_line_note or top_line_pitch_class, not both",
+            );
+        }
+        (Some(note), None) => {
+            let note = u8::try_from(note)
+                .ok()
+                .filter(|note| *note <= 127)
+                .ok_or_else(|| {
+                    TonalPackageError::Wire("top-line MIDI note must be in 0..=127".to_owned())
+                })?;
+            Some(TopLine::Exact(note))
+        }
+        (None, Some(PackageValue::Text(pitch))) => {
+            Some(TopLine::PitchClass(pitch.parse::<SpelledPitchClass>()?))
+        }
+        (None, Some(_)) => return wire_error("top_line_pitch_class must be text"),
+        (None, None) => None,
+    };
+    let bass_motion = match optional_text_parameter(request, "bass_motion", "inversion")? {
+        "inversion" => BassMotion::Inversion,
+        "root" => BassMotion::Root,
+        "fifth" => BassMotion::Fifth,
+        other => return wire_error(format!("unknown keyboard bass motion `{other}`")),
+    };
+    let arpeggio = match optional_text_parameter(request, "arpeggio", "block")? {
+        "block" => ArpeggioMotion::Block,
+        "ascending" => ArpeggioMotion::Ascending,
+        "descending" => ArpeggioMotion::Descending,
+        "outside_in" => ArpeggioMotion::OutsideIn,
+        other => return wire_error(format!("unknown keyboard arpeggio motion `{other}`")),
+    };
+    let phrase = match optional_text_parameter(request, "phrase", "sustain")? {
+        "sustain" => PhraseMotion::Sustain,
+        "strum" => PhraseMotion::Strum {
+            step_ticks: optional_nonnegative_parameter(request, "step_ticks", 30)?,
+        },
+        "arpeggiate" => PhraseMotion::Arpeggiate {
+            step_ticks: optional_nonnegative_parameter(request, "step_ticks", 60)?,
+        },
+        other => return wire_error(format!("unknown keyboard phrase motion `{other}`")),
+    };
+    let texture = match optional_text_parameter(request, "texture", "close")? {
+        "close" => VoicingTexture::Close,
+        "open" => VoicingTexture::Open,
+        "drop2" => VoicingTexture::Drop2,
+        "drop3" => VoicingTexture::Drop3,
+        "shell" => VoicingTexture::Shell,
+        "spread" => VoicingTexture::Spread,
+        other => return wire_error(format!("unknown keyboard texture `{other}`")),
+    };
+    let spec = KeyboardVoicingSpec {
+        texture,
+        range,
+        voices: optional_u8_parameter(request, "voices", 4)?,
+        inversion,
+        doubling,
+        hold_common_tones: optional_bool_parameter(request, "hold_common_tones", true)?,
+        top_line,
+        bass_motion,
+        arpeggio,
+        phrase,
+        voice_leading_weight: optional_u64_parameter(request, "voice_leading_weight", 4)?,
+        common_tone_weight: optional_u64_parameter(request, "common_tone_weight", 3)?,
+    };
+    let plan = voicing(KeyboardVoicingPlan::new(progression, spec))?;
+    voicing(plan.with_maximum_candidates(optional_usize_parameter(
+        request,
+        "maximum_candidates",
+        64,
+    )?))
+}
+
 fn parse_mode(value: &str) -> Result<TonalMode, ComponentError> {
     match value {
         "major" => Ok(TonalMode::Major),
@@ -899,9 +1476,7 @@ fn text_parameter<'a>(
         .get(&StableKey::new(name).expect("analysis parameter key is valid"))
     {
         Some(PackageValue::Text(value)) => Ok(value),
-        _ => Err(component_error(format!(
-            "missing text analysis parameter `{name}`"
-        ))),
+        _ => Err(component_error(format!("missing text parameter `{name}`"))),
     }
 }
 
@@ -912,8 +1487,100 @@ fn integer_parameter(request: &ComponentRequest, name: &str) -> Result<i64, Comp
     {
         Some(PackageValue::Integer(value)) => Ok(*value),
         _ => Err(component_error(format!(
-            "missing integer analysis parameter `{name}`"
+            "missing integer parameter `{name}`"
         ))),
+    }
+}
+
+fn optional_parameter<'a>(request: &'a ComponentRequest, name: &str) -> Option<&'a PackageValue> {
+    request
+        .parameters
+        .get(&StableKey::new(name).expect("built-in parameter key is valid"))
+}
+
+fn optional_text_parameter<'a>(
+    request: &'a ComponentRequest,
+    name: &str,
+    default: &'a str,
+) -> Result<&'a str, TonalPackageError> {
+    match optional_parameter(request, name) {
+        Some(PackageValue::Text(value)) => Ok(value),
+        Some(_) => wire_error(format!("keyboard-plan parameter `{name}` must be text")),
+        None => Ok(default),
+    }
+}
+
+fn optional_integer_parameter(
+    request: &ComponentRequest,
+    name: &str,
+) -> Result<Option<i64>, TonalPackageError> {
+    match optional_parameter(request, name) {
+        Some(PackageValue::Integer(value)) => Ok(Some(*value)),
+        Some(_) => wire_error(format!(
+            "keyboard-plan parameter `{name}` must be an integer"
+        )),
+        None => Ok(None),
+    }
+}
+
+fn optional_nonnegative_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: i64,
+) -> Result<i64, TonalPackageError> {
+    let value = optional_integer_parameter(request, name)?.unwrap_or(default);
+    if value < 0 {
+        wire_error(format!(
+            "keyboard-plan parameter `{name}` must be nonnegative"
+        ))
+    } else {
+        Ok(value)
+    }
+}
+
+fn optional_u8_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: u8,
+) -> Result<u8, TonalPackageError> {
+    let value = optional_integer_parameter(request, name)?.unwrap_or(i64::from(default));
+    u8::try_from(value).map_err(|_| TonalPackageError::Wire(format!("`{name}` must be in 0..=255")))
+}
+
+fn optional_u64_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: u64,
+) -> Result<u64, TonalPackageError> {
+    let value = optional_integer_parameter(request, name)?
+        .unwrap_or(i64::try_from(default).expect("built-in default fits i64"));
+    u64::try_from(value)
+        .map_err(|_| TonalPackageError::Wire(format!("`{name}` must be nonnegative")))
+}
+
+fn optional_usize_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: usize,
+) -> Result<usize, TonalPackageError> {
+    let value = optional_u64_parameter(
+        request,
+        name,
+        u64::try_from(default).expect("built-in default fits u64"),
+    )?;
+    usize::try_from(value)
+        .map_err(|_| TonalPackageError::Wire(format!("`{name}` does not fit this platform")))
+}
+
+fn optional_bool_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: bool,
+) -> Result<bool, TonalPackageError> {
+    match optional_parameter(request, name) {
+        Some(PackageValue::Bool(value)) => Ok(*value),
+        Some(_) => wire_error(format!("keyboard-plan parameter `{name}` must be boolean")),
+        None => Ok(default),
     }
 }
 
@@ -943,6 +1610,19 @@ fn tagged(value: &PackageValue) -> Result<(&str, &PackageValue), TonalPackageErr
         PackageValue::Variant { tag, value } => Ok((tag.as_str(), value)),
         _ => wire_error("expected tagged package value".to_owned()),
     }
+}
+
+fn tagged_unit<'a>(
+    value: &'a PackageValue,
+    description: &str,
+) -> Result<(&'a str, &'a PackageValue), TonalPackageError> {
+    let (tag, payload) = tagged(value)?;
+    if !matches!(payload, PackageValue::Unit) {
+        return wire_error(format!(
+            "{description} variant `{tag}` must have unit payload"
+        ));
+    }
+    Ok((tag, payload))
 }
 
 fn require_record(value: &PackageValue, expected: &[&str]) -> Result<(), TonalPackageError> {
@@ -983,6 +1663,46 @@ fn integer(value: &PackageValue) -> Result<i64, TonalPackageError> {
         PackageValue::Integer(value) => Ok(*value),
         _ => wire_error("expected package integer".to_owned()),
     }
+}
+
+fn boolean(value: &PackageValue) -> Result<bool, TonalPackageError> {
+    match value {
+        PackageValue::Bool(value) => Ok(*value),
+        _ => wire_error("expected package boolean".to_owned()),
+    }
+}
+
+fn decode_u8(value: &PackageValue, description: &str) -> Result<u8, TonalPackageError> {
+    u8::try_from(integer(value)?)
+        .map_err(|_| TonalPackageError::Wire(format!("{description} must fit u8")))
+}
+
+fn nonnegative_integer(value: &PackageValue, description: &str) -> Result<i64, TonalPackageError> {
+    let value = integer(value)?;
+    if value < 0 {
+        wire_error(format!("{description} must be nonnegative"))
+    } else {
+        Ok(value)
+    }
+}
+
+fn unsigned_text(value: &PackageValue) -> Result<u64, TonalPackageError> {
+    match value {
+        PackageValue::Text(value) => value
+            .parse()
+            .map_err(|_| TonalPackageError::Wire("expected canonical u64 text".to_owned())),
+        _ => wire_error("expected canonical u64 text".to_owned()),
+    }
+}
+
+fn usize_text(value: &PackageValue) -> Result<usize, TonalPackageError> {
+    let value = unsigned_text(value)?;
+    usize::try_from(value)
+        .map_err(|_| TonalPackageError::Wire("candidate bound does not fit usize".to_owned()))
+}
+
+fn voicing<T>(result: Result<T, TonalVoicingError>) -> Result<T, TonalPackageError> {
+    result.map_err(|error| TonalPackageError::Wire(error.to_string()))
 }
 
 fn component_error(detail: impl Into<String>) -> ComponentError {
