@@ -1,8 +1,11 @@
 //! Panproto ownership boundary for Neume's generalized structural values.
 //!
-//! This crate owns Panproto schemas and wire adapters. Structural and runtime
-//! crates remain Panproto-independent and expose only their native Rust
-//! carriers.
+//! This crate owns schemas and wire adapters for the generalized identity,
+//! context, diagram, region, analysis, transform, realization, and package
+//! families. Other crates retain purpose-specific Panproto integrations for
+//! core event schemas, denotation, history, foreign languages, effects, and
+//! ologs. Runtime semantic carriers remain native Rust values, and no Panproto
+//! work runs in the audio callback.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

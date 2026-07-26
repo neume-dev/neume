@@ -16,26 +16,33 @@ fn workspace_root() -> PathBuf {
         .to_owned()
 }
 
-#[test]
-fn root_readme_lists_every_workspace_crate() {
+fn workspace_crates() -> Vec<(String, PathBuf)> {
     let mut crates = fs::read_dir(workspace_root().join("crates"))
         .expect("crate directory is readable")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| path.join("Cargo.toml").is_file())
         .filter_map(|path| {
-            path.file_name()
+            let name = path
+                .file_name()
                 .and_then(|name| name.to_str())
-                .map(str::to_owned)
+                .map(str::to_owned)?;
+            Some((name, path))
         })
         .collect::<Vec<_>>();
-    crates.sort();
+    crates.sort_by(|left, right| left.0.cmp(&right.0));
+    crates
+}
 
+#[test]
+fn root_readme_lists_every_workspace_crate() {
+    let crates = workspace_crates();
     for crate_name in &crates {
-        let marker = format!("`crates/{crate_name}`");
+        let marker = format!("`crates/{}`", crate_name.0);
         assert!(
             ROOT_README.contains(&marker),
-            "root README omits workspace crate `{crate_name}`"
+            "root README omits workspace crate `{}`",
+            crate_name.0
         );
     }
 
@@ -44,6 +51,94 @@ fn root_readme_lists_every_workspace_crate() {
         ROOT_README.contains(&count_claim),
         "root README workspace count must match its crate inventory"
     );
+}
+
+#[test]
+fn crate_readmes_share_the_user_facing_structure() {
+    let required_sections = [
+        "## Purpose",
+        "## Highlights",
+        "## Use",
+        "## Boundaries",
+        "## Documentation",
+    ];
+
+    for (crate_name, crate_path) in workspace_crates() {
+        let readme_path = crate_path.join("README.md");
+        let readme = fs::read_to_string(&readme_path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", readme_path.display()));
+        assert!(
+            readme.starts_with(&format!("# {crate_name}\n")),
+            "{} must begin with its package name",
+            readme_path.display()
+        );
+        assert!(
+            readme.contains("> **Status:** Neume is prerelease."),
+            "{} must state the shared prerelease contract",
+            readme_path.display()
+        );
+
+        let mut cursor = 0;
+        for section in required_sections {
+            let relative = readme[cursor..].find(section).unwrap_or_else(|| {
+                panic!(
+                    "{} omits required section `{section}`",
+                    readme_path.display()
+                )
+            });
+            cursor += relative + section.len();
+        }
+    }
+}
+
+#[test]
+fn root_and_crate_readme_local_links_resolve() {
+    let root = workspace_root();
+    let mut readmes = vec![root.join("README.md")];
+    readmes.extend(
+        workspace_crates()
+            .into_iter()
+            .map(|(_, crate_path)| crate_path.join("README.md")),
+    );
+
+    for readme_path in readmes {
+        let readme = fs::read_to_string(&readme_path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", readme_path.display()));
+        let mut remainder = readme.as_str();
+        while let Some(link_start) = remainder.find("](") {
+            remainder = &remainder[link_start + 2..];
+            let Some(link_end) = remainder.find(')') else {
+                panic!("{} contains an unterminated link", readme_path.display());
+            };
+            let destination = &remainder[..link_end];
+            remainder = &remainder[link_end + 1..];
+            if destination.starts_with("http://")
+                || destination.starts_with("https://")
+                || destination.starts_with("mailto:")
+            {
+                continue;
+            }
+            let destination = destination
+                .strip_prefix('<')
+                .and_then(|value| value.strip_suffix('>'))
+                .unwrap_or(destination);
+            let path = destination
+                .split_once('#')
+                .map_or(destination, |(path, _)| path);
+            if path.is_empty() {
+                continue;
+            }
+            let resolved = readme_path
+                .parent()
+                .expect("README has a parent directory")
+                .join(path);
+            assert!(
+                resolved.exists(),
+                "{} links to missing local path `{destination}`",
+                readme_path.display()
+            );
+        }
+    }
 }
 
 #[test]
