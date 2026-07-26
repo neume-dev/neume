@@ -1,6 +1,6 @@
 # RFC: Generalized musical structure and tradition ergonomics
 
-Status: accepted implementation plan.
+Status: implemented; retained as the architectural decision record.
 Audience: maintainers and contributors.
 Last revised: 2026-07-25.
 Companion backlog:
@@ -10,7 +10,7 @@ Normative terminology:
 
 ## Executive decision
 
-Neume will replace its chord-centered harmonic layer with a generalized,
+Neume replaced its chord-centered harmonic layer with a generalized,
 theory-indexed architecture for musical structure, analysis, transformation,
 realization, and representation.
 
@@ -67,17 +67,19 @@ The workspace already contains serious mathematical and generative machinery:
 - pattern composition, hierarchical forms, stochastic operations, and
   real-time realization.
 
-The user-facing harmonic surface does not yet expose that strength. An
-explicit harmony is stored as a list of chord-symbol strings. A chord is
-ultimately a twelve-tone root plus a closed quality enum. Concrete compositions
-still construct important sonorities by stacking MIDI numbers. The `chord`
-transform quantizes existing events to the nearest active chord tone but does not
-construct chords, preserve voice identities, or optimize a progression's
-voicings. PLR walks materialize fixed root-position triads rather than passing
-through a general realization layer.
+At the start of this work, the user-facing harmonic surface did not expose
+that strength. Explicit harmony was stored as chord-symbol strings behind a
+twelve-tone root and closed quality enum. Important compositions constructed
+sonorities by stacking MIDI numbers. The `chord` transform quantized existing
+events to nearby chord tones without constructing structural sonorities,
+preserving voice identity, or globally optimizing a progression. PLR walks
+materialized fixed root-position triads instead of passing through a general
+realization layer.
 
-These are not isolated missing helpers. They show that abstract musical
-structure, concrete realization, and surface ergonomics are not yet connected.
+Those historical implementation facts motivated the clean replacement. The
+current package, transform, realization, and materialization pipeline is
+documented in the book; this section remains the problem record that led to
+the decision.
 
 ## Goals
 

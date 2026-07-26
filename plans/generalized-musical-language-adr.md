@@ -20,13 +20,11 @@ target language grammar and elaboration contract.
 Neume is prerelease. This ADR defines a clean replacement, not a migration or
 compatibility layer.
 
-> **Implementation status.** Every `neume` block in this ADR is
-> **illustrative target syntax**, not a claim about code that the current
-> parser executes. The repository still contains the legacy closed
-> `Program`/`Stmt`/`Expr` AST and its many musical declaration variants.
-> DSL-002 through DSL-010 will replace that implementation. Examples that
-> exercise the current implementation belong in executable tests and the
-> user-facing book, not in this normative target-syntax ADR.
+> **Implementation status.** DSL-002 through DSL-010 are implemented. The
+> removed harmony declaration and dedicated PLR expression have no parser,
+> AST, scheduler, or modernization path. The blocks below remain normative
+> language-design examples; executable examples and their tests live in the
+> user-facing book.
 
 ## Decision
 

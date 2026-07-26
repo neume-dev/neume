@@ -1,5 +1,12 @@
 # Changelog
 
+> This is a historical implementation log. Its slice-local “pending” lists
+> record what was planned at that point; they are not the current roadmap.
+> The current architecture deliberately keeps `neume-output` as the concrete,
+> already-materialized export boundary and uses `neume-foreign` for
+> Panproto-backed structural views. See the book’s foreign-bridge explanation
+> and the generalized architecture backlog for the current contract.
+
 ## Unreleased — Phase 7a slice 4
 
 ### Added

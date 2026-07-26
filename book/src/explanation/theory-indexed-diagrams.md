@@ -5,8 +5,9 @@ that all packages agree on one set of musical objects. It means they agree on
 how to identify typed entities and relations, how to say which interpretation
 is active, and how to reject accidental mixing.
 
-This chapter explains the implemented `neume-structure` carrier. It does not
-describe the still-pending generalized `.neu` syntax.
+This chapter explains the implemented `neume-structure` carrier. The
+generalized `.neu` surface elaborates package-qualified values into these
+carriers; syntax details live in the language and package reference.
 
 ## In plain terms
 
@@ -162,7 +163,7 @@ did it come from?” They are related but different:
 The realization layer extends this principle with transform-step,
 correspondence, realization, and derivation identities.
 
-## What is implemented and what is pending
+## What is implemented
 
 Implemented now:
 

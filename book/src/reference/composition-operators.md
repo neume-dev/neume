@@ -81,7 +81,10 @@ The patterns do not have to be the same length:
 
 is a one-bar pattern of four kicks together with eight hats; the kicks and hats both span the bar.
 
-A stacked pattern of unequal-length pieces is also valid; the longer piece sets the span and the shorter pieces repeat to fill (or, depending on the schedule pass version, leave silence). Read [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs) for the exact semantics.
+A stacked pattern of unequal-length pieces is also valid. The longer input
+sets the stack's span; the shorter input plays once from tick zero and then
+leaves silence. Repetition is always explicit through `repeat(N)`, `cycle`, or
+`loop`.
 
 ## Sequencing and stacking together
 

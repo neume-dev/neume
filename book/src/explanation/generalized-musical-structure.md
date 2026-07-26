@@ -5,16 +5,15 @@ that every piece is made from twelve-tone chords, fixed voices, or a sequence
 of simultaneous note stacks. Those are useful models, but they are models—not
 the definition of music.
 
-This chapter explains the prerelease architecture that replaces the old
-chord-centred path. It is an explanation of the design and its boundaries, not
-a catalogue of source-language syntax. The language and package reference will
-document the final spelling after the implementation is complete.
+This chapter explains the implemented prerelease architecture that replaced
+the chord-centred path. It is an explanation of the design and its boundaries,
+not a catalogue of source-language syntax; the language and package reference
+define the current spelling.
 
-The structural, transform-declaration, realization-evidence, and bounded-law
-substrates described here now exist. Generalized DSL elaboration, transform
-evaluation, candidate generation, global selection, and materialization remain
-pending. The pipeline below mixes implemented carriers with pending
-integration, so the detailed chapters identify the boundary explicitly.
+The structural, typed-transform, package, realization, correspondence,
+materialization, schema, and inspection layers described here are connected
+end to end. The detailed chapters identify what each registered package
+supports and what remains outside its model.
 
 ## In plain terms
 
@@ -57,12 +56,12 @@ interlocking parts—without teaching the scheduler any of those traditions.
 flowchart LR
     S["Source values"] --> E["Elaboration"]
     P["Selected packages"] --> E
-    E -. "pending generalized DSL" .-> D["Theory-indexed diagram"]
+    E --> D["Theory-indexed diagram"]
     D --> T["Typed transform term"]
     T --> R["Realization request"]
     C["Context, constraints, policy"] --> R
-    R -. "search pending" .-> X["Realized diagram and correspondence"]
-    X -. "generalized path pending" .-> M["Materialization"]
+    R --> X["Realized diagram and correspondence"]
+    X --> M["Materialization plan"]
     M --> Q["Pattern and scheduled events"]
     D -.-> A["Analyses"]
     A -.-> R
@@ -90,15 +89,15 @@ This overview separates into six focused explanations:
   covers implemented scopes, entities, relations, regions, and identity.
 - [Analysis is not material](./analysis-and-material.md) explains overlays,
   status, provenance, and the explicit transition from prescription to a
-  pending realization.
+  realization request.
 - [Transform classes and free typed terms](./typed-transform-terms.md) explains
-  qualified sorts, conservative profiles, generic term syntax, and the missing
-  evaluator.
+  qualified sorts, conservative profiles, generic term syntax, and registered
+  evaluation.
 - [Correspondence and changing cardinality](./correspondences-and-cardinality.md)
   explains relations, entries, exits, splits, merges, and composition.
 - [Realization: feasibility, preference, and materialization](./realization-boundary.md)
-  separates implemented request/evidence carriers from pending search and
-  runtime compilation.
+  separates requests, candidate search, chosen evidence, and runtime
+  compilation.
 - [Verification scopes and claim boundaries](./verification-limits.md)
   distinguishes structural, behavioral, mathematical, integration, and
   cultural claims.
@@ -340,7 +339,8 @@ semantic bridges into the Panproto stack. `neume-structure`,
 `neume-transform`, and `neume-realize` expose ordinary Rust declarations and
 values. The current generalized harness covers identities, contexts, diagrams,
 regions, analyses, typed transforms, and realization policies and evidence.
-Consolidation of older direct Panproto dependencies remains pending.
+Workspace dependencies route those structural projections through
+`neume-panproto`; package and runtime crates consume native semantic values.
 
 The two sides serve different jobs:
 
@@ -359,16 +359,14 @@ silently dropped.
 
 The kernel stays small so packages can be expressive.
 
-The target packages are intended to expose contrasting domain vocabularies. A
-tonal package can offer spelling-aware sonorities, substitutions, PLR paths,
-and keyboard voicing policies. A serial package can distinguish ordered series
-from unordered sets. A ratio package can retain exact exponents and report
-approximation error. A modal package can model poles, direction, register, and
-cadence without lowering a tradition to a scale walk. A cyclic/interlocking
-package can model punctuation roles, density levels, and complementary parts
-without introducing chords. These final generalized packages are pending;
-existing tradition registries are reusable inputs rather than proof that the
-package layer is complete.
+The bundled packages expose contrasting domain vocabularies. The tonal package
+offers spelling-aware sonorities, substitutions, PLR paths, and keyboard
+voicing policies. The serial package distinguishes ordered series from
+unordered sets. The spectral package retains exact ratio exponents and reports
+approximation error. Modal packages model poles, direction, register, and
+cadence without lowering a tradition to a scale walk. The cyclic package
+models punctuation roles, density levels, and complementary parts without
+introducing chords.
 
 Those packages share identity, diagrams, regions, typed transforms,
 correspondence, realization, provenance, and inspection. They do not share a

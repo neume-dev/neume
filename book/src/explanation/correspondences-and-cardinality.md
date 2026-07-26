@@ -193,17 +193,19 @@ cardinality change with entries/merges/exits, deterministic ordering,
 associative decoration/cost composition, and deliberate negative law
 witnesses.
 
-## Pending integration
+## Integration boundary
 
-The current realization crate stores and validates correspondence evidence but
-does not enumerate correspondences for arbitrary packages. Candidate generation
-and global choice remain pending.
+`neume-realize` now performs bounded candidate generation and deterministic
+global path selection for registered packages. Each chosen
+`RealizationResult` carries its validated correspondence, and the structural
+inspector exposes that evidence without reconstructing it from MIDI.
+Panproto schemas round-trip the realization and correspondence records, while
+the DSL keeps source-to-core and materialization provenance.
 
-The generalized DSL, Panproto schemas for realization correspondence records,
-and user-facing correspondence inspection are also pending. Current
-mathematical tests establish behavior of the finite carrier and supplied test
-models; they do not prove that a future package enumerates all musically
-relevant possibilities.
+These integrations do not claim completeness. A package enumerates only the
+candidates and branches declared by its registered provider; passing the
+finite carrier laws does not prove that every musically relevant
+correspondence for a tradition was considered.
 
 ## See also
 
