@@ -1,57 +1,133 @@
 #![allow(missing_docs)]
 
+use neume_core::Pattern;
+use neume_dsl::{denote::denote, elaborate, parse, unparse};
+use neume_output::write_midi;
+
 use crate::{FixtureRow, Surface, row, supported, unsupported};
 
 pub(crate) fn satb_counterpoint() -> FixtureRow {
-    // The full realization probe is kept here rather than claiming support
-    // from the existence of package types alone.
-    let evidence = satb_spectral_runtime::run_satb();
-    assert!(evidence.rendered_events >= 4);
-    assert!(evidence.inspection.contains("candidate"));
+    const SOURCE: &str = "\
+@bars 2
+use org.neume.traditions.counterpoint exposing [frame, ranges, anchor, satb_plan, transpose, satb]
+bus choir : synth 'default'
+domains = ranges(bass=[48, 48], tenor=[55, 55], alto=[60, 62], soprano=[64, 67])
+plan = satb_plan([frame([0, 4, 7]), frame([0, 7, 11])], ranges=domains, anchors=[anchor(:bass, 0, 48), anchor(:tenor, 0, 55), anchor(:soprano, 0, 64), anchor(:bass, 1, 48), anchor(:tenor, 1, 55), anchor(:soprano, 1, 67)], rules=:chorale, motion_weight=2, maximum_candidates=32) |> transpose(semitones=0)
+realized = realize(plan, with=satb(), seed=17)
+voice ensemble on choir = realized
+";
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let program = parse(SOURCE).expect("counterpoint source parses");
+    let expanded = elaborate(&program, root.packages()).expect("counterpoint source elaborates");
+    assert!(
+        expanded
+            .canonical()
+            .contains("neume.counterpoint.transform.transpose")
+    );
+    assert!(
+        !denote(&program)
+            .expect("counterpoint AST denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    let reparsed = parse(&formatted).expect("canonical counterpoint source reparses");
+    assert_eq!(formatted, unparse(&reparsed));
+
+    let schedule = root
+        .schedule(&program)
+        .expect("counterpoint plan realizes and schedules");
+    let pattern = Pattern::from_events(
+        schedule
+            .voices
+            .values()
+            .flat_map(|voice| voice.events().iter().copied()),
+        "cross-theory-satb",
+    );
+    assert_eq!(pattern.len(), 8);
+    let selected = schedule.materializations["realized"].segments()[0]
+        .plan()
+        .realization();
+    let concrete_voice = selected
+        .traces()
+        .first()
+        .expect("SATB result traces a concrete voice")
+        .concrete_entity_id();
+    let inspection = neume_cli::inspect::render_provenance(
+        selected,
+        Some(concrete_voice),
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("retained SATB realization inspects");
+    for evidence in [
+        "package=org.neume.traditions.counterpoint@1.0.0",
+        "notes",
+        "tradition",
+        "correspondence=",
+    ] {
+        assert!(
+            inspection.contains(evidence),
+            "SATB inspection omitted `{evidence}`:\n{inspection}"
+        );
+    }
+    let directory = tempfile::tempdir().expect("temporary render directory");
+    write_midi(
+        &pattern,
+        &directory.path().join("satb.mid"),
+        120.0,
+        480,
+        "cross-theory-satb",
+        &[],
+        None,
+    )
+    .expect("scheduled SATB MIDI serializes");
+    let direct_runtime = satb_spectral_runtime::run_satb();
+    assert_eq!(direct_runtime.rendered_events, 4);
+    assert!(direct_runtime.inspection.contains("candidate"));
 
     row(
         "satb_counterpoint",
         "Four-part contrapuntal realization with global voice-leading",
         [
-            unsupported(
+            supported(
                 Surface::Parse,
-                "neume-genres CounterpointPlan has no PackageDefinition notation or DSL adapter",
+                "neume_dsl::parse accepts concise frames, ranges, anchors, plans, transforms, and realization",
             ),
-            unsupported(
+            supported(
                 Surface::Elaborate,
-                "CounterpointPlan is a Rust API and has no generic package component contract",
+                "the public counterpoint PackageDefinition resolves every package-owned component",
             ),
             supported(
                 Surface::Denote,
-                "the realization request carries prescribed harmony in a canonical abstract diagram",
+                "the parsed counterpoint program denotes to a non-empty panproto schema",
             ),
-            unsupported(
+            supported(
                 Surface::Transform,
-                "counterpoint search is registered realization behavior, not a typed TransformRegistry primitive",
+                "the registered typed transposition evaluates during package elaboration",
             ),
             supported(
                 Surface::Realize,
-                "CounterpointPlan registers candidates, hard constraints, and policies for global search",
+                "CounterpointPlan reuses registered candidates, hard constraints, anchors, and exact path policy",
             ),
-            unsupported(
+            supported(
                 Surface::Schedule,
-                "no CounterpointPlan StructuralRealizationBoundary is installed in the DSL scheduler",
+                "the generic scheduler consumes two retained four-voice materialization plans",
             ),
-            unsupported(
+            supported(
                 Surface::Unparse,
-                "without counterpoint DSL notation there is no package source form to unparse",
+                "the counterpoint AST unparses to canonical Neume source",
             ),
-            unsupported(
+            supported(
                 Surface::Reparse,
-                "without counterpoint DSL notation there is no canonical source form to reparse",
+                "canonical counterpoint source reparses and formats idempotently",
             ),
             supported(
                 Surface::Render,
-                "CounterpointMaterializer emits four-channel MIDI serialized through neume-output",
+                "scheduled four-channel SATB events serialize through neume-output",
             ),
             supported(
                 Surface::Inspect,
-                "the generic candidate and provenance inspectors consume selected SATB artifacts",
+                "retained SATB results expose package, selected notes, tradition, transform, trace, and correspondence evidence",
             ),
         ],
     )

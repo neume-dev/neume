@@ -75,53 +75,53 @@
       "cells": [
         {
           "surface": "parse",
-          "status": "unsupported",
-          "evidence": "neume-genres CounterpointPlan has no PackageDefinition notation or DSL adapter"
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts concise frames, ranges, anchors, plans, transforms, and realization"
         },
         {
           "surface": "elaborate",
-          "status": "unsupported",
-          "evidence": "CounterpointPlan is a Rust API and has no generic package component contract"
+          "status": "supported",
+          "evidence": "the public counterpoint PackageDefinition resolves every package-owned component"
         },
         {
           "surface": "denote",
           "status": "supported",
-          "evidence": "the realization request carries prescribed harmony in a canonical abstract diagram"
+          "evidence": "the parsed counterpoint program denotes to a non-empty panproto schema"
         },
         {
           "surface": "transform",
-          "status": "unsupported",
-          "evidence": "counterpoint search is registered realization behavior, not a typed TransformRegistry primitive"
+          "status": "supported",
+          "evidence": "the registered typed transposition evaluates during package elaboration"
         },
         {
           "surface": "realize",
           "status": "supported",
-          "evidence": "CounterpointPlan registers candidates, hard constraints, and policies for global search"
+          "evidence": "CounterpointPlan reuses registered candidates, hard constraints, anchors, and exact path policy"
         },
         {
           "surface": "schedule",
-          "status": "unsupported",
-          "evidence": "no CounterpointPlan StructuralRealizationBoundary is installed in the DSL scheduler"
+          "status": "supported",
+          "evidence": "the generic scheduler consumes two retained four-voice materialization plans"
         },
         {
           "surface": "unparse",
-          "status": "unsupported",
-          "evidence": "without counterpoint DSL notation there is no package source form to unparse"
+          "status": "supported",
+          "evidence": "the counterpoint AST unparses to canonical Neume source"
         },
         {
           "surface": "reparse",
-          "status": "unsupported",
-          "evidence": "without counterpoint DSL notation there is no canonical source form to reparse"
+          "status": "supported",
+          "evidence": "canonical counterpoint source reparses and formats idempotently"
         },
         {
           "surface": "render",
           "status": "supported",
-          "evidence": "CounterpointMaterializer emits four-channel MIDI serialized through neume-output"
+          "evidence": "scheduled four-channel SATB events serialize through neume-output"
         },
         {
           "surface": "inspect",
           "status": "supported",
-          "evidence": "the generic candidate and provenance inspectors consume selected SATB artifacts"
+          "evidence": "retained SATB results expose package, selected notes, tradition, transform, trace, and correspondence evidence"
         }
       ]
     },
