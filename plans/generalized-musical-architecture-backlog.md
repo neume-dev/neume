@@ -599,7 +599,7 @@ Acceptance:
 - Interactive terms cannot enter offline-pure paths without an explicit
   handler.
 
-### [-] TRN-004 — Implement lawful structural focus
+### [x] TRN-004 — Implement lawful structural focus
 
 Priority: P1.
 Depends on: TRN-002, STR-003.
@@ -614,6 +614,14 @@ Acceptance:
 
 - Focused edits preserve unrelated structure and stable identities.
 - Get/put-style laws are tested where the optic is bidirectional.
+
+Completion:
+
+- `FocusRegistry` certifies bounded GetPut, PutGet, and PutPut evidence before
+  publishing an executable `StructuralOptic`.
+- Generic graph, tonal notation/function/Tonnetz, serial set/series, spectral
+  ratio/lattice, and structural MusicXML focuses retain exact complements and
+  stable source identities. Lossy summaries are explicitly read-only.
 
 ### [x] TRN-005 — Implement transform derivation and explanation
 
@@ -630,7 +638,7 @@ Acceptance:
 - `inspect` can explain an output entity back to source and transform steps.
 - Equivalent renderings with different derivations remain distinguishable.
 
-### [-] TRN-006 — Register generic transformation families
+### [x] TRN-006 — Register generic transformation families
 
 Priority: P1.
 Depends on: TRN-003, TRN-004.
@@ -647,6 +655,15 @@ Acceptance:
 - Existing abstractions are wired rather than copied.
 - The scheduler no longer maintains a parallel textual dispatch for migrated
   transforms.
+
+Completion:
+
+- Eight tradition-neutral family keys cover transpose, invert, restrict,
+  repeat, map, overlay, temporal shift, and hierarchical substitution without
+  assigning a universal effect class.
+- Package/carrier evaluators opt into the typed registry with exact sorts,
+  effects, contexts, and output bounds; materialized pattern transforms adapt
+  through that registry rather than a scheduler-owned name switch.
 
 ## Epic RZN — Correspondence, realization, and optimization
 
@@ -1028,7 +1045,7 @@ Acceptance:
 - Package registration performs law and capability validation off the audio
   thread.
 
-### [-] PKG-002 — Prove external extensibility
+### [x] PKG-002 — Prove external extensibility
 
 Priority: P1.
 Depends on: PKG-001.
@@ -1042,6 +1059,16 @@ Acceptance:
 
 - It parses, expands, realizes, schedules, and denotes without modifying the
   scheduler or core match statements.
+
+Completion:
+
+- The standalone `org.example.echo` fixture declares a novel call/response
+  sort plus constructor, notation, typed transform, realizer, and diagnostic
+  using public package APIs only.
+- Cross-theory acceptance parses, elaborates, denotes, transforms, realizes,
+  schedules, renders, and inspects the package through an application-owned
+  structural realization boundary; source audits reject fixture-specific core
+  dispatch.
 
 ### [x] PKG-003 — Build the Western tonal sonority model
 
@@ -1225,7 +1252,7 @@ Completion:
 
 ## Epic VIEW — Panproto views, history, and inspection
 
-### [ ] VIEW-001 — Write and execute the one-time schema rewrite
+### [x] VIEW-001 — Write and execute the one-time schema rewrite
 
 Priority: P1.
 Depends on: STR-007, DSL-002.
@@ -1241,6 +1268,14 @@ Acceptance:
 
 - Current sources and fixtures use only the new schema.
 - There is no runtime compatibility branch for old schema data.
+
+Completion:
+
+- Repository sources and stored test schemas were rewritten directly to
+  package-qualified structural constructors, typed transform terms, and
+  realization plans.
+- Ambiguous `harmony` declarations and the PLR island now fail intentionally;
+  the transient rewrite path is absent from normal parsing and loading.
 
 ### [x] VIEW-002 — Add chord-symbol and functional-analysis lenses
 
@@ -1270,7 +1305,7 @@ Completion:
   projection; compact lossy summaries are typed read-only and reject
   write-back explicitly.
 
-### [ ] VIEW-003 — Add set, ratio, and graph views
+### [x] VIEW-003 — Add set, ratio, and graph views
 
 Priority: P3.
 Depends on: PKG-007, PKG-008.
@@ -1285,7 +1320,16 @@ Acceptance:
 - Views operate on schemas, not re-parsed display strings.
 - Equivalent representations preserve stable source identities.
 
-### [ ] VIEW-004 — Extend MusicXML and notation bridges
+Completion:
+
+- Serial set-class/series, spectral exact-ratio/lattice, spelling-lifted
+  PLR/Tonnetz, and generic structural graph projections use typed carriers and
+  retain stable schema identities.
+- Complete views are certified editable optics; cents, pitch-class, aggregate,
+  interval-vector, and undirected-adjacency summaries reject write-back rather
+  than guessing discarded structure.
+
+### [x] VIEW-004 — Extend MusicXML and notation bridges
 
 Priority: P2.
 Depends on: STR-007, PKG-003, RZN-008.
@@ -1301,6 +1345,16 @@ Acceptance:
 - Round-trip tests distinguish notation limits from implementation loss.
 - MusicXML chord groups no longer have to be reconstructed solely from
   coincident MIDI events.
+
+Completion:
+
+- A lawful structural MusicXML optic retains non-notation context,
+  realization policy, and derivation in an explicit complement.
+- The concrete codec round-trips spelling-aware roots, typed chord kinds,
+  slash basses, alterations, omissions, additions, suspensions, offsets, and
+  stable voice/harmony identities through `<harmony>` structure without
+  inspecting notes. Missing extension identities are audited as notation
+  limits, separately from an empty implementation-loss record.
 
 ### [x] VIEW-005 — Add structural history semantics
 
@@ -1650,7 +1704,7 @@ Completion:
   external package snippet is compiled and invoked by `neume-book-tests`; the
   standalone downstream workspace and CLI commands have dedicated gates.
 
-### [ ] DOC-003 — Add complete reference pages
+### [x] DOC-003 — Add complete reference pages
 
 Priority: P1.
 Depends on: DSL-007, PKG-001.
@@ -1663,6 +1717,15 @@ Work:
 Acceptance:
 
 - Reference is generated or checked against registries where practical.
+
+Completion:
+
+- Reference pages inventory structural sorts and carriers, package contracts
+  and typed parameters, transform classes, realization policies, Panproto
+  schemas, CLI commands, and phase-specific diagnostics.
+- Executable book tests compare every public component kind, every registered
+  pattern transform, and every Panproto structural schema family with the
+  corresponding reference tables.
 
 ### [ ] DOC-004 — Write contrasting in-depth tutorials
 
