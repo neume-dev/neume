@@ -123,6 +123,8 @@ inspection.
 `neume-cli` currently owns the bundled application composition root. It
 constructs the package registry, freezes a deterministic snapshot, and
 injects application-selected realization boundaries into `neume-dsl`.
+`neume-lsp` consumes that same frozen snapshot for package-aware completion
+and help. It does not maintain an editor-only package catalog.
 
 This placement is deliberate. A reusable language crate cannot decide which
 traditions, models, targets, or policies an application wants to install.
@@ -252,8 +254,8 @@ The following seams remain intentionally visible:
 - complete elaborated programs and event-bearing plans lack canonical
   persistence;
 - foreign bridges have declared grammar and information-loss gaps;
-- composer tooling lacks a complete language server and uniform package
-  inspection; and
+- composer tooling still lacks project-wide indexing for unopened imports and
+  uniform package inspection across every application surface; and
 - release packaging, sustained performance evidence, and platform
   distribution are not complete.
 

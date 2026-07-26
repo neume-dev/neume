@@ -117,6 +117,7 @@
 - [Overview](reference/index.md)
 - [CLI](reference/cli.md)
 - [TUI](reference/tui.md)
+- [Language server](reference/language-server.md)
 - [Grammar](reference/grammar.md)
 - [Directives](reference/directives.md)
 - [Declarations](reference/declarations.md)

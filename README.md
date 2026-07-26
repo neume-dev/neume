@@ -90,7 +90,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 42 workspace crates:
+Development is organized across 43 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -155,6 +155,8 @@ Development is organized across 42 workspace crates:
 - `crates/neume-devices`: external-device profiles and capability projection.
 - `crates/neume-cli`: command-line authoring, inspection, playback, and
   export.
+- `crates/neume-lsp`: compiler-backed diagnostics, navigation, completion,
+  formatting, semantic tokens, and package help for editors.
 - `crates/neume-tui`: interactive composition and performance interface.
 - `crates/neume-py`: Python bindings.
 - `crates/neume-book-tests`: executable documentation contracts.

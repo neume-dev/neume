@@ -92,11 +92,12 @@ Cross-language bridges and file-format writers.
 
 ## Command surface
 
-The two binaries.
+The application and editor-facing binaries.
 
 | Crate | One-line role |
 | --- | --- |
 | [`neume-cli`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cli) | The `neume` command-line binary: source checking and formatting, expansion and linting, playback and export, package discovery, structural inspection, grouped project/plugin/history operations, olog queries, MIDI helpers, completion scripts, and manual generation. |
+| [`neume-lsp`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-lsp) | The `neume-lsp` editor service: compiler diagnostics, stable-identity hover, package and local completion, navigation, rename, canonical formatting, semantic tokens, and package contract help over standard Language Server Protocol framing. |
 | [`neume-tui`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui) | The `neume-tui` terminal user interface binary: composition mode + improv mode, source pane with playback highlighting, ex-style command registry, language-view picker, instrument / effect / preset pickers, scope / spectrum / LUFS / MIDI-monitor inspectors. |
 | [`neume-py`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-py) | Python bindings for composition, parsing, and analysis workflows. |
 
@@ -132,5 +133,6 @@ display strings as structure.
 ## See also
 
 - [Reference: CLI](./cli.md) for the CLI's full surface.
+- [Reference: language server](./language-server.md) for editor protocol features.
 - [Reference: TUI](./tui.md) for the TUI's full surface.
 - [Explanation: architecture](../explanation/architecture.md) for the dataflow across crates.
