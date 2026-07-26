@@ -43,7 +43,7 @@ pub enum Severity {
 pub struct Diagnostic {
     /// `error` / `warning`.
     pub severity: Severity,
-    /// Short stable code (e.g. `E_PARSE`, `E_UNKNOWN_LENS`).
+    /// Short stable code (e.g. `E_PARSE`, `E_UNKNOWN_TRANSFORM`).
     pub code: DiagnosticCode,
     /// Human-readable headline.
     pub message: String,
@@ -147,18 +147,18 @@ impl Diagnostic {
                 match *form {
                     "compose" => d.hints.push(
                         "a `>>` sequence appeared on the right-hand side of `|>`. \
-                         `|>` binds loosely, so `a |> lens >> b` parses as \
-                         `a |> (lens >> b)` and the lens slot receives a pattern \
-                         compose instead of a lens. Add explicit parentheses: \
-                         write `(a |> lens) >> b`, and/or wrap the full `>>` \
-                         sequence before piping it through subsequent lenses, e.g. \
-                         `((a >> b >> c) |> lens1 |> lens2)`."
+                         `|>` binds loosely, so `a |> transform >> b` parses as \
+                         `a |> (transform >> b)` and the transform slot receives a pattern \
+                         compose instead of a transform. Add explicit parentheses: \
+                         write `(a |> transform) >> b`, and/or wrap the full `>>` \
+                         sequence before piping it through subsequent transforms, e.g. \
+                         `((a >> b >> c) |> transform1 |> transform2)`."
                             .to_string(),
                     ),
                     "stack" => d.hints.push(
                         "a `||` stack appeared on the right-hand side of `|>`. \
-                         Add parentheses: `(a |> lens) || b`, or wrap the full \
-                         stack before piping: `((a || b) |> lens)`."
+                         Add parentheses: `(a |> transform) || b`, or wrap the full \
+                         stack before piping: `((a || b) |> transform)`."
                             .to_string(),
                     ),
                     _ => d.hints.push(format!(
@@ -253,57 +253,63 @@ impl Diagnostic {
                 }
                 d
             }
-            ScheduleError::LensError { lens, detail, span } => {
+            ScheduleError::PatternTransformError {
+                transform,
+                detail,
+                span,
+            } => {
                 let mut d = Self::scaffold(
-                    DiagnosticCode("E_LENS_APPLY"),
-                    format!("lens `{lens}` failed: {detail}"),
+                    DiagnosticCode("E_TRANSFORM_APPLY"),
+                    format!("transform `{transform}` failed: {detail}"),
                     path,
                 );
-                d.set_byte(diagnostic_byte(*span, lens, source), source);
+                d.set_byte(diagnostic_byte(*span, transform, source), source);
                 d.hints.push(format!(
-                    "check the argument types and arity expected by `{lens}` \
-                     (run `neume lenses show {lens}` to see its signature)",
+                    "check the argument types and arity expected by `{transform}` \
+                     (run `neume transforms show {transform}` to see its signature)",
                 ));
                 d
             }
-            ScheduleError::UnknownLens { name, span } => {
+            ScheduleError::UnknownTransform { name, span } => {
                 let mut d = Self::scaffold(
-                    DiagnosticCode("E_UNKNOWN_LENS"),
-                    format!("unknown lens `{name}`"),
+                    DiagnosticCode("E_UNKNOWN_TRANSFORM"),
+                    format!("unknown transform `{name}`"),
                     path,
                 );
                 d.set_byte(diagnostic_byte(*span, name, source), source);
-                let mut candidates: Vec<String> = KNOWN_LENSES
+                let mut candidates: Vec<String> = KNOWN_TRANSFORMS
                     .iter()
                     .map(std::string::ToString::to_string)
                     .collect();
                 if let Some(prog) = program {
-                    candidates.extend(lens_names(prog));
+                    candidates.extend(transform_names(prog));
                 }
                 if let Some(close) = closest(name, &candidates) {
                     d.hints.push(format!("did you mean `{close}`?"));
                 } else {
                     d.hints
-                        .push(format!("known lenses: {}", KNOWN_LENSES.join(", ")));
+                        .push(format!("known transforms: {}", KNOWN_TRANSFORMS.join(", ")));
                 }
                 d
             }
             ScheduleError::UnknownFunction { name, span } => {
-                let is_lens = KNOWN_LENSES.iter().any(|l| *l == name)
-                    || neume_lens::default_registry().get(name).is_some();
-                let title = if is_lens {
-                    format!("`{name}` is a lens, not a pattern function")
+                let is_transform = KNOWN_TRANSFORMS.iter().any(|candidate| *candidate == name)
+                    || neume_pattern_transform::default_registry()
+                        .get(name)
+                        .is_some();
+                let title = if is_transform {
+                    format!("`{name}` is a transform, not a pattern function")
                 } else {
                     format!("unknown pattern function `{name}`")
                 };
                 let mut d = Self::scaffold(DiagnosticCode("E_UNKNOWN_FUNCTION"), title, path);
                 d.set_byte(diagnostic_byte(*span, name, source), source);
-                if is_lens {
-                    // Issue 10: tell the user *how* to use a lens
+                if is_transform {
+                    // Issue 10: tell the user *how* to use a transform
                     // rather than dumping the pattern-function list.
                     d.hints.push(format!(
                         "apply it to a pattern with the pipe operator: `pat |> {name}(...)`, \
-                         or wrap in a lens body: `lens my_lens = __in__ |> {name}(...)`",
+                         or wrap in a transform body: `transform my_transform = __in__ |> {name}(...)`",
                     ));
                 } else {
                     let candidates: Vec<String> = KNOWN_FUNCTIONS
@@ -458,12 +464,16 @@ impl Diagnostic {
                  module parameters; remove the parameter list, or supply the values inline as \
                  top-level `let` bindings",
             ),
-            ScheduleError::LensLawViolation { name, law, message } => Self::scaffold_with_hint(
-                DiagnosticCode("E_LENS_LAW"),
-                format!("lens `{name}` violates the {law} law: {message}"),
+            ScheduleError::InvalidTransformDeclaration {
+                name,
+                check,
+                message,
+            } => Self::scaffold_with_hint(
+                DiagnosticCode("E_TRANSFORM_DECL"),
+                format!("transform `{name}` fails `{check}`: {message}"),
                 path,
-                "long-form lens rules must keep every lhs variable recoverable \
-                     (via the rhs or the `complement` list); see `explanation/semantics/07-lenses.md`",
+                "long-form transform rules must keep every lhs variable recoverable \
+                 via the rhs or the explicit `complement` list",
             ),
             ScheduleError::Internal { detail } => Self::scaffold(
                 DiagnosticCode("E_INTERNAL"),
@@ -543,7 +553,7 @@ impl Diagnostic {
     }
 }
 
-const KNOWN_LENSES: &[&str] = &[
+const KNOWN_TRANSFORMS: &[&str] = &[
     "transpose",
     "octave",
     "delay",
@@ -577,11 +587,11 @@ fn binding_names(prog: &crate::ast::Program) -> Vec<String> {
         .collect()
 }
 
-fn lens_names(prog: &crate::ast::Program) -> Vec<String> {
+fn transform_names(prog: &crate::ast::Program) -> Vec<String> {
     prog.statements
         .iter()
         .filter_map(|s| match s {
-            crate::ast::Stmt::LensDecl { name, .. } => Some(name.clone()),
+            crate::ast::Stmt::TransformDecl { name, .. } => Some(name.clone()),
             _ => None,
         })
         .collect()
@@ -681,7 +691,7 @@ fn trim_snippet(s: &str) -> String {
 /// text doesn't shadow the real declaration (Issue 8 in the DSL
 /// handoff: an `UnknownFunction("swing")` diagnostic landed on a
 /// comment line containing the word "swing" instead of the
-/// `lens shuffle = swing(...)` declaration).
+/// `transform shuffle = swing(...)` declaration).
 fn diagnostic_byte(span: Option<Span>, name: &str, source: &str) -> Option<usize> {
     span.filter(|span| !span.is_empty())
         .map(|span| span.start as usize)
@@ -808,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_lens_offers_did_you_mean() {
+    fn unknown_transform_offers_did_you_mean() {
         let source = "voice v on drums = \"60 62\" |> humaize(5)\n";
         let prog = crate::walk::parse(source).expect("parse");
         let err = crate::schedule::schedule(&prog).expect_err("should fail");

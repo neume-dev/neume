@@ -23,7 +23,7 @@ directive | click_decl | count_in_decl | theory_decl | bus_decl | instrument_dec
 | send_decl | send_route | group_decl | param_mapping_decl | scene_decl
 | device_decl | cue_decl | on_cue_decl | constraint_decl | album_decl
 | tempo_event | input_decl | route_decl | midi_clock_decl
-| improv_decl | lens_decl | role_voices_decl | module_decl | macro_decl | mapping_decl
+| improv_decl | transform_decl | role_voices_decl | module_decl | macro_decl | mapping_decl
 | surface_decl | zoom_block | hook_decl | record_decl
 ```
 
@@ -58,7 +58,7 @@ vst3   'PATH' [plugin 'CLS'] [preset 'NAME']
 clap   'PATH' [plugin 'CLS'] [preset 'NAME']
 ```
 
-The second form (`bus NAME = EXPR`) is a *projection*: the bus IS the output of an expression, typically a lens chain over another bus.
+The second form (`bus NAME = EXPR`) is a *projection*: the bus IS the output of an expression, typically a transform chain over another bus.
 
 Built-in instruments have a shorter, typed spelling. Registry names use
 symbols, so preset names are easy to distinguish from filesystem paths and
@@ -118,7 +118,7 @@ In order of decreasing precedence:
 | 8 | `&&` |
 | 7 | `\|\|` (pattern stack) / boolean OR (other contexts) |
 | 6 | `>>` (sequential composition) |
-| 5 | `\|>` (pipe / lens application) |
+| 5 | `\|>` (pipe / transform application) |
 | 14 | `bind` (the `let`/`do` binding, `at` selector) |
 
 Atoms:
@@ -148,7 +148,7 @@ do
   let IDENT = EXPR
   yield EXPR
   ...
-quote QID into LENS
+quote QID into TRANSFORM
 EXPR at <zoom-selector>
 perform op(args)
 branch :tag EXPR
@@ -181,7 +181,7 @@ Keyword tokens that the lexer reserves (cannot be used as ordinary identifiers):
 ```text
 bus instrument percussion kit voice voices from using roles as section loop let import export module record where
 extends exports theory device send group submix scene constraint
-album improv kernel lens cue on cycle forever weighted_choice
+album improv kernel transform cue on cycle forever weighted_choice
 quote into at perform branch commit arc curve automate from to over
 free cycles gongans bars voices all click strategy intensity
 synth vst3 clap midi osc cv device plugin preset path channel

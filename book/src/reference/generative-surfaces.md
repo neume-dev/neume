@@ -40,7 +40,7 @@ voices from SOURCE using roles :SCHEME
 ```
 
 The scheduler resolves `SCHEME` in the role-scheme registry and compiles each
-selected role into the existing interlock lens. The source is evaluated once.
+selected role into the existing interlock transform. The source is evaluated once.
 Schemes used by the book:
 
 | Scheme | Roles |
@@ -58,7 +58,7 @@ reconstructs the scheme's occupied phase set when the scheme is complete.
 | laya | `laya(numerator=N, denominator=D)` | exact rational density action |
 | irama | `irama(level)` | registry-backed density level |
 
-Both operate through the existing timing and pattern-lens machinery. The
+Both operate through the existing timing and pattern-transform machinery. The
 cycle anchor remains fixed while event density changes.
 
 ## Modal frames
@@ -163,7 +163,7 @@ program.
 | --- | --- |
 | algebra and laws | `neume-cat::instances`, `neume-cat::theories` |
 | tradition data | `neume-genres` |
-| generic transformations | `neume-lens` |
+| generic transformations | `neume-transform` |
 | recipe bridges | `neume-recipe` |
 | syntax and scheduling | `neume-dsl` |
 | streaming and live control | `neume-rt`, `neume-live`, `neume-tui` |

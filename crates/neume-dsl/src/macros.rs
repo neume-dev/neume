@@ -16,7 +16,7 @@
 //! rather than diverging.
 //!
 //! [`expand_macros`] is the entry point: it is intended to run *before*
-//! [`crate::schedule`]. After expansion every macro call has been
+//! [`crate::schedule()`]. After expansion every macro call has been
 //! replaced; the schedule layer never has to know macros exist.
 
 use std::collections::BTreeMap;

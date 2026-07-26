@@ -26,8 +26,8 @@ let humanize_loose = humanize(timing=6, velocity=4, seed=42)
 voice kick on drums = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd" |> humanize_loose
 
-lens deep_tech = compose(humanize_loose, humanize_loose)
-lens carnatic_to_western : raga -> diatonic where
+transform deep_tech = compose(humanize_loose, humanize_loose)
+transform carnatic_to_western : raga -> diatonic where
     ra1 ↦ C
     ra2 ↦ D
     complement ra1, ra2, gamaka

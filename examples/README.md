@@ -66,11 +66,11 @@ round-trip.
 - `section_and_loops.neu` - mixing arrangement sections with session loops
 - `loops_session.neu` - session-view `loop 'X' voices ...`
 
-### `small/lenses/` - groove lenses and cross-tradition bridges
+### `small/transforms/` - groove transforms and cross-tradition bridges
 
-- `lens_short_in.neu` - short-form `lens NAME = __in__ |> ...`
-- `lens_long_bridge.neu` - long-form `lens NAME : src -> tgt where ... complement ...`
-- `lens_pipeline.neu` - layered lens pipeline over a tradition import
+- `transform_short_in.neu` - short-form `transform NAME = __in__ |> ...`
+- `transform_long_bridge.neu` - long-form `transform NAME : src -> tgt where ... complement ...`
+- `transform_pipeline.neu` - layered transform pipeline over a tradition import
 
 ### `small/routing/` - groups, sends, surfaces, MIDI input
 
@@ -102,7 +102,7 @@ round-trip.
 - `stack_parallel.neu` - `||` parallel stacking of expressions
 - `weighted_choice.neu` - `weighted_choice [...]` stochastic pick
 - `loop_cycle_exprs.neu` - `loop forever <e>` and `cycle <e>`
-- `quote_into.neu` - `quote name.ref into <lens>`
+- `quote_into.neu` - `quote name.ref into <transform>`
 - `at_selector.neu` - `<expr> at <zoom-selector>` region constraint
 
 ### `small/effects/` - algebraic effects and improv kernels

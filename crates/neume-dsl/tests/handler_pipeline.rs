@@ -1,4 +1,4 @@
-//! Witness that the public `schedule`, `denote`, `Bridge::from_lens`,
+//! Witness that the public `schedule`, `denote`, `Bridge::from_transform`,
 //! and `interpret_kernel` entry points produce identical results to
 //! driving their corresponding DSL handlers explicitly through
 //! `neume_effect::run`.
@@ -73,21 +73,21 @@ fn denote_via_handler_matches_public_api() {
     assert_eq!(canonical_vertices, handler_vertices);
 }
 
-const LENS_NEU: &str = "lens raga_to_western : raga -> diatonic where\n    ra1 ↦ c\n    ra2 ↦ d\n    complement gamaka\n";
+const TRANSFORM_NEU: &str = "transform raga_to_western : raga -> diatonic where\n    ra1 ↦ c\n    ra2 ↦ d\n    complement gamaka\n";
 
 #[test]
-fn bridge_from_lens_via_handler_matches_public_api() {
-    let prog = parse(LENS_NEU).expect("parse lens");
-    let lens_stmt = prog
+fn bridge_from_transform_via_handler_matches_public_api() {
+    let prog = parse(TRANSFORM_NEU).expect("parse transform");
+    let transform_stmt = prog
         .statements
         .iter()
-        .find(|s| matches!(s, neume_dsl::Stmt::LensDecl { .. }))
-        .expect("lens decl present")
+        .find(|s| matches!(s, neume_dsl::Stmt::TransformDecl { .. }))
+        .expect("transform decl present")
         .clone();
 
-    let canonical = Bridge::from_lens(&lens_stmt).expect("canonical from_lens");
+    let canonical = Bridge::from_transform(&transform_stmt).expect("canonical from_transform");
 
-    let mut handler = DslBridgeDirectHandler::new(lens_stmt);
+    let mut handler = DslBridgeDirectHandler::new(transform_stmt);
     let term: Term<()> = Term::perform(
         Effect::new(EffectFamily::Bridge, "compile_stmt", ModelValue::Null),
         |_| (),

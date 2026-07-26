@@ -59,7 +59,7 @@ figure. The resulting `polos_*` and `sangsih_*` fragments are then joined with
 
 The ergonomic `voices from ... using roles` form remains ideal for exposing
 several roles from one figure. Here the composition needs four different
-figures before concatenation, so named `role(:scheme, :role)` lenses make
+figures before concatenation, so named `role(:scheme, :role)` transforms make
 each local derivation explicit and keep the same registry abstraction.
 
 ## What the role scheme guarantees

@@ -15,7 +15,7 @@ instrument answer_guide = synth :hollow_flute
 percussion usul = kit :default
 percussion darb_detail = kit :default
 
-lens long_phrase = __in__ |> humanize(2, 3) |> phrase(:breathe, 8, 0.20)
+transform long_phrase = __in__ |> humanize(2, 3) |> phrase(:breathe, 8, 0.20)
 
 voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.66) |> repeat(8)
 voice low_darb on darb_detail = hits([1, 5], pitch=36, velocity=82, steps=9) |> repeat(8)

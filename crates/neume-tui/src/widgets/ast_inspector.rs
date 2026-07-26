@@ -97,7 +97,7 @@ fn program_to_lines(prog: &Program, theme: &crate::theme::Theme) -> Vec<Line<'st
         }
     }
 
-    // Pass 3: sends + devices + sections + scenes + cues + lenses +
+    // Pass 3: sends + devices + sections + scenes + cues + transforms +
     // modulations + macros + improv + hooks + lets + everything that
     // isn't a directive or already accounted for under a bus.
     for stmt in &prog.statements {
@@ -154,8 +154,8 @@ fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
         }
         Stmt::SectionDecl { .. } => ("▦", Role::Section),
         Stmt::LoopDecl { .. } => ("⟳", Role::Section),
-        Stmt::HarmonyDecl { .. } => ("♭", Role::Lens),
-        Stmt::LensDecl { .. } => ("~", Role::Lens),
+        Stmt::HarmonyDecl { .. } => ("♭", Role::Transform),
+        Stmt::TransformDecl { .. } => ("~", Role::Transform),
         Stmt::ImprovDecl { .. } => ("λ", Role::Kernel),
         Stmt::BusDecl { .. }
         | Stmt::InstrumentDecl { .. }
@@ -198,7 +198,7 @@ fn stmt_label(stmt: &Stmt) -> String {
         Stmt::ImprovDecl { kind, voices, .. } => {
             format!("improv {kind} on {}", voices.join(", "))
         }
-        Stmt::LensDecl { name, .. } => format!("lens {name}"),
+        Stmt::TransformDecl { name, .. } => format!("transform {name}"),
         Stmt::LetDecl { name, .. } => format!("let {name}"),
         Stmt::ImportDecl { source, .. } => format!("import {source}"),
         Stmt::ExportDecl { names, .. } => format!("export {}", names.join(", ")),

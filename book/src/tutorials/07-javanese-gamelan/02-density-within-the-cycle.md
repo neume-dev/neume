@@ -16,7 +16,7 @@ and that melodic implications are more essential than the mechanical ratio
 alone. More expansive irama can change elaboration, instrumental technique,
 duration, mood, and the interaction of the entire ensemble.
 
-Neume's `laya` lens is intentionally narrower. It contracts events within
+Neume's `laya` transform is intentionally narrower. It contracts events within
 each active cycle by a rational factor and tiles the result to keep that
 cycle's duration fixed. It does not choose an idiomatic instrumental
 technique or respond to kendhang.
@@ -61,7 +61,7 @@ Because the active cycle is one 4/4 bar, the density operation acts locally
 in every bar. The eight-bar form does not collapse into two rapid statements
 of the whole phrase.
 
-The `transpose` lens works in MIDI-key coordinates. Under `@tuning :slendro`,
+The `transpose` transform works in MIDI-key coordinates. Under `@tuning :slendro`,
 five keys traverse the built-in table's five degrees. This is convenient for
 the electronic register separation, but should not be mistaken for a
 universal Javanese interval measurement.

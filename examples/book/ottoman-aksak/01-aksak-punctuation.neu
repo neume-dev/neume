@@ -11,7 +11,7 @@ instrument drone = synth :ambient_drone
 instrument plucked_guide = synth :micro_pluck
 percussion usul = kit :default
 
-lens phrase_arch = __in__ |> phrase(:breathe, 4, 0.18)
+transform phrase_arch = __in__ |> phrase(:breathe, 4, 0.18)
 
 voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72) |> repeat(4)
 voice tonic_field on drone = pattern [

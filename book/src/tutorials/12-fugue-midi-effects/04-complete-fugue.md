@@ -28,7 +28,7 @@ its answer and low-register entry follow automatically.
 
 The complete version does not apply every effect equally:
 
-- pitch lenses derive structurally exact entries;
+- pitch transforms derive structurally exact entries;
 - `phrase`, `accent`, and `velocity_arc` shape voice independence without
   adding notes;
 - very small `push_pull` and seeded `humanize` values soften simultaneous
@@ -36,7 +36,7 @@ The complete version does not apply every effect equally:
 - `grace` is confined to the episode and `approach` to the soprano cadence,
   where a new note is less likely to compromise an exposed entry.
 
-`upper_touch` and `inner_touch` are named composite lenses. Naming a chain
+`upper_touch` and `inner_touch` are named composite transforms. Naming a chain
 once makes its musical role reviewable and prevents slightly different copies
 from accumulating across voices.
 
@@ -45,7 +45,7 @@ from accumulating across voices.
 The final `chamber` send is a built-in reverb. The signal order is:
 
 ```text
-source pattern -> MIDI lenses -> built-in synth -> chamber reverb -> output
+source pattern -> MIDI transforms -> built-in synth -> chamber reverb -> output
 ```
 
 MIDI export stops before the synth. An audio render includes every stage:
@@ -77,5 +77,5 @@ Make one change at a time:
   chromatic pickups weaken the subject's identity.
 
 For exact signatures, continue with the
-[lens catalogue](../../reference/lenses.md). For applying a lens to your own
-voice, see [Apply lenses to a voice](../../how-to/apply-lenses.md).
+[transform catalogue](../../reference/transforms.md). For applying a transform to your own
+voice, see [Apply transforms to a voice](../../how-to/apply-transforms.md).

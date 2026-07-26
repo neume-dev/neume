@@ -113,7 +113,7 @@ Each track has a row of cells; each scene is a column. The launcher fires every 
 
 **F9 plugin pane**: when CLAP or VST3 plugins are loaded, this pane shows their parameters and lets you edit them with arrow keys. Save plugin states as project snapshots with `:save-project`.
 
-**F3 diagnostics**: the parse / schedule error pane. If your file has a syntax error, the offending byte range is highlighted in the source pane and the diagnostic shows the parse error here. If the schedule pass fails (a voice references a missing lens, a section is impossible), that diagnostic shows here too.
+**F3 diagnostics**: the parse / schedule error pane. If your file has a syntax error, the offending byte range is highlighted in the source pane and the diagnostic shows the parse error here. If the schedule pass fails (a voice references a missing transform, a section is impossible), that diagnostic shows here too.
 
 ## A typical session
 

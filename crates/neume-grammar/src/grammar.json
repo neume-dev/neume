@@ -447,7 +447,7 @@
         },
         {
           "type": "SYMBOL",
-          "name": "lens_decl"
+          "name": "transform_decl"
         },
         {
           "type": "SYMBOL",
@@ -2717,25 +2717,25 @@
         }
       ]
     },
-    "lens_decl": {
+    "transform_decl": {
       "type": "CHOICE",
       "members": [
         {
           "type": "SYMBOL",
-          "name": "_lens_decl_short"
+          "name": "_transform_decl_short"
         },
         {
           "type": "SYMBOL",
-          "name": "_lens_decl_long"
+          "name": "_transform_decl_long"
         }
       ]
     },
-    "_lens_decl_short": {
+    "_transform_decl_short": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "lens"
+          "value": "transform"
         },
         {
           "type": "FIELD",
@@ -2763,12 +2763,12 @@
         }
       ]
     },
-    "_lens_decl_long": {
+    "_transform_decl_long": {
       "type": "SEQ",
       "members": [
         {
           "type": "STRING",
-          "value": "lens"
+          "value": "transform"
         },
         {
           "type": "FIELD",
@@ -2787,7 +2787,7 @@
           "name": "signature",
           "content": {
             "type": "SYMBOL",
-            "name": "_lens_signature"
+            "name": "_transform_signature"
           }
         },
         {
@@ -2808,7 +2808,7 @@
                 "name": "rules",
                 "content": {
                   "type": "SYMBOL",
-                  "name": "lens_rule"
+                  "name": "transform_rule"
                 }
               },
               {
@@ -2874,7 +2874,7 @@
         }
       ]
     },
-    "_lens_signature": {
+    "_transform_signature": {
       "type": "SEQ",
       "members": [
         {
@@ -2899,7 +2899,7 @@
         }
       ]
     },
-    "lens_rule": {
+    "transform_rule": {
       "type": "SEQ",
       "members": [
         {
@@ -9298,7 +9298,7 @@
           },
           {
             "type": "FIELD",
-            "name": "lens",
+            "name": "transform",
             "content": {
               "type": "SYMBOL",
               "name": "_expr"

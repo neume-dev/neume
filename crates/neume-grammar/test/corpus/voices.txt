@@ -13,7 +13,7 @@ voice kick on drums = "bd ~ bd bd"
     body: (mini_string)))
 
 ==================
-voice with lens chain
+voice with transform chain
 ==================
 
 voice kick on drums = "bd ~ bd ~" |> humanize |> ghost
@@ -31,7 +31,7 @@ voice kick on drums = "bd ~ bd ~" |> humanize |> ghost
       right: (identifier))))
 
 ==================
-voice with multi-line lens chain
+voice with multi-line transform chain
 ==================
 
 voice kick on drums = "bd ~ bd ~"
@@ -51,7 +51,7 @@ voice kick on drums = "bd ~ bd ~"
       right: (identifier))))
 
 ==================
-voice with mixed multi-line lens chain
+voice with mixed multi-line transform chain
 ==================
 
 voice bass on synth = "c2 e2 g2"

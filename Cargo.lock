@@ -1713,6 +1713,7 @@ dependencies = [
  "neume-genres",
  "neume-hierarchy",
  "neume-solve",
+ "neume-structure",
  "proptest",
  "serde",
  "serde_json",
@@ -1775,10 +1776,10 @@ dependencies = [
  "neume-foreign",
  "neume-genres",
  "neume-history",
- "neume-lens",
  "neume-live",
  "neume-olog",
  "neume-output",
+ "neume-pattern-transform",
  "neume-recipe",
  "neume-rt",
  "neume-synth",
@@ -1862,7 +1863,7 @@ dependencies = [
  "neume-grammar",
  "neume-harmony",
  "neume-hierarchy",
- "neume-lens",
+ "neume-pattern-transform",
  "neume-recipe",
  "neume-solve",
  "neume-stoch",
@@ -1911,7 +1912,7 @@ name = "neume-ext"
 version = "0.1.0"
 dependencies = [
  "neume-core",
- "neume-lens",
+ "neume-pattern-transform",
  "neume-stoch",
  "proptest",
  "serde",
@@ -1962,7 +1963,7 @@ dependencies = [
  "neume-core",
  "neume-features",
  "neume-harmony",
- "neume-lens",
+ "neume-pattern-transform",
  "neume-solve",
  "neume-stoch",
  "serde",
@@ -2020,24 +2021,6 @@ dependencies = [
  "serde",
  "sha2",
  "tempfile",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "neume-lens"
-version = "0.1.0"
-dependencies = [
- "neume-cat",
- "neume-core",
- "neume-harmony",
- "neume-ornament",
- "neume-solve",
- "neume-stoch",
- "neume-synth",
- "proptest",
- "rand 0.10.1",
- "rand_chacha 0.10.0",
- "serde",
  "thiserror 2.0.18",
 ]
 
@@ -2103,11 +2086,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-package"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+]
+
+[[package]]
 name = "neume-panproto"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
  "neume-core",
+ "neume-olog",
+ "neume-package",
  "neume-realize",
  "neume-stoch",
  "neume-structure",
@@ -2119,13 +2111,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-pattern-transform"
+version = "0.1.0"
+dependencies = [
+ "neume-cat",
+ "neume-core",
+ "neume-harmony",
+ "neume-ornament",
+ "neume-solve",
+ "neume-stoch",
+ "neume-synth",
+ "neume-transform",
+ "proptest",
+ "rand 0.10.1",
+ "rand_chacha 0.10.0",
+ "serde",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-py"
 version = "0.1.0"
 dependencies = [
  "neume-core",
  "neume-dsl",
- "neume-lens",
  "neume-output",
+ "neume-pattern-transform",
  "neume-stoch",
  "numpy",
  "pyo3",
@@ -2135,7 +2146,10 @@ dependencies = [
 name = "neume-realize"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
+ "crossbeam-channel",
  "neume-cat",
+ "neume-constraint",
  "neume-core",
  "neume-structure",
  "neume-transform",
@@ -2216,7 +2230,7 @@ version = "0.1.0"
 dependencies = [
  "neume-analysis",
  "neume-dsl",
- "neume-lens",
+ "neume-pattern-transform",
  "neume-stoch",
  "serde",
  "serde_json",

@@ -6,7 +6,7 @@
 //! `ast_inspector` convention of using `Paragraph` + `Block` rather
 //! than `tui-tree-widget` so it shares one style universe with the
 //! surrounding TUI; tree-shape ASCII is provided by the command-side
-//! formatter (see [`crate::commands::genres::render_tree`]).
+//! formatter in `crate::commands::genres`.
 //!
 //! The popup is dismissed by pressing `Esc` (handled in [`crate::app`]).
 

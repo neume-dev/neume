@@ -85,7 +85,7 @@ Its four cycles do more than ascend and descend:
 - cycle 4 answers downward and settles.
 
 `phrase_arch` applies a four-cycle velocity breath. The pitch content remains
-visible in the pattern while dynamics remain an explicit reusable lens.
+visible in the pattern while dynamics remain an explicit reusable transform.
 
 The example makes only a bounded claim: it schedules degrees from Neume's Rast
 frame against Aksak. It does not claim a complete historical seyir or a named

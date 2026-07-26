@@ -25,7 +25,7 @@ VSCode reloads with the extension active.
 
 ## Verify
 
-Open any `.neu` file. The status bar in VSCode should report "Neume" as the file's language. Comments, keywords, mini-notation strings, and lens names should be coloured. Select the "neume Dark" theme from the theme picker to match the colouring the extension ships.
+Open any `.neu` file. The status bar in VSCode should report "Neume" as the file's language. Comments, keywords, mini-notation strings, and transform names should be coloured. Select the "neume Dark" theme from the theme picker to match the colouring the extension ships.
 
 ## Editors other than VSCode
 

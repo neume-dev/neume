@@ -15,7 +15,7 @@ const ALL_ROLES: &[Role] = &[
     Role::Voice,
     Role::Section,
     Role::Motif,
-    Role::Lens,
+    Role::Transform,
     Role::Kernel,
     Role::Device,
     Role::Clock,

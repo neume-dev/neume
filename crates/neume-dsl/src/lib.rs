@@ -21,7 +21,6 @@ pub mod eval;
 pub mod eval_session;
 pub mod handlers;
 pub mod kernel;
-pub mod lens_laws;
 pub mod macros;
 pub mod mini;
 pub mod module_merge;
@@ -31,16 +30,17 @@ pub mod schedule;
 pub mod theory;
 pub mod theory_check;
 pub mod to_panproto;
+pub mod transform_checks;
 pub mod unparse;
 pub mod voice_spans;
 pub mod walk;
 
 pub use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, LensBody, LensRule, MacroBody,
-    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
+    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, MacroBody, MacroControl,
+    MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, ModSource, Program,
     RoleVoiceBinding, SceneAction, SectionTheoryOverride, SectionUnit, SensorIndex, SensorPat,
-    Span, Stmt, SurfaceClause, ZoomSelector,
+    Span, Stmt, SurfaceClause, TransformBody, TransformRule, ZoomSelector,
 };
 pub use crate::desugar::desugar_program;
 pub use crate::eval_session::{EvalMusic, EvalOutcome, EvalSession, SessionError, render_value};
@@ -49,10 +49,10 @@ pub use crate::mini::{
     parse_mini, parse_mini_ast, resolve_token,
 };
 pub use crate::schedule::{
-    AutomationPlan, CueBody, DEFAULT_BPM, DEFAULT_PPQ, LensApplicationTrace, LiveSolverBuildError,
-    LiveSolverDescriptor, ModulationPlan, RenderTrace, Schedule, ScheduleError, SchemaColimitTrace,
-    SectionPlan, SolverCueCommand, TempoPoint, TempoRamp, TracedSchedule, meter_bar_ticks,
-    schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
+    AutomationPlan, CueBody, DEFAULT_BPM, DEFAULT_PPQ, LiveSolverBuildError, LiveSolverDescriptor,
+    ModulationPlan, RenderTrace, Schedule, ScheduleError, SchemaColimitTrace, SectionPlan,
+    SolverCueCommand, TempoPoint, TempoRamp, TracedSchedule, TransformApplicationTrace,
+    meter_bar_ticks, schedule, schedule_meter, schedule_traced, schedule_traced_with_registry,
     schedule_with_registry,
 };
 pub use crate::unparse::unparse;

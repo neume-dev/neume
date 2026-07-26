@@ -3,7 +3,7 @@
 //! Command surfaces use explicit punctuation and role-scheme namespaces, so a
 //! name shared with a genre or a feature recipe remains unambiguous.
 
-use neume_lens::RoleRule;
+use neume_pattern_transform::RoleRule;
 use serde_json::{Value, json};
 
 use crate::{PUNCTUATIONS, ROLE_SCHEMES, role_scheme_operation};

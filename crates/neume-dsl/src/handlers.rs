@@ -1,5 +1,5 @@
 //! DSL-level Handler implementations bridging the historical four
-//! interpreters (schedule, lens, bridge, kernel) and the
+//! interpreters (schedule, transform, bridge, kernel) and the
 //! denote-to-Schema layer to the unified Term/Handler discipline of
 //! `neume-effect`.
 //!
@@ -13,7 +13,7 @@
 //!
 //! # Mathematical content
 //!
-//! The five handlers (Sched, Lens, Bridge, Kernel, Schema) compose
+//! The five handlers (Sched, PatternTransform, Bridge, Kernel, Schema) compose
 //! into a single dispatch stack via `neume_effect::Chain`. Because
 //! `Chain` is a monoid under fall-through with `NeverHandler` as
 //! identity (witnessed in `neume-effect/tests/end_to_end.rs`), the
@@ -28,13 +28,15 @@
 //! - **Observational equivalence with direct calls**: driving a
 //!   Term through the chain produces the same Schedule, Schema,
 //!   Bridge, and kernel state that a direct call to `schedule`,
-//!   `denote`, `Bridge::from_lens`, or `interpret_kernel` would.
+//!   `denote`, `Bridge::from_transform`, or `interpret_kernel` would.
 
 use std::collections::BTreeMap;
 
 use neume_core::{MidiEvent, Pattern, ticks::Ticks};
 use neume_effect::{Effect, EffectFamily, Handler, HandlerError};
-use neume_lens::registry::{LensArg, LensCtx, LensRegistry};
+use neume_pattern_transform::registry::{
+    PatternTransformArg, PatternTransformContext, PatternTransformRegistry,
+};
 use panproto_gat::ModelValue;
 use panproto_schema::Schema;
 
@@ -61,7 +63,7 @@ pub struct DslSchedHandler<'a> {
     /// Reference to the program being scheduled.
     pub program: &'a Program,
     /// Optional caller-supplied registry used for extension-aware scheduling.
-    pub registry: Option<&'a LensRegistry>,
+    pub registry: Option<&'a PatternTransformRegistry>,
     /// Latest Schedule produced by a `schedule_program` dispatch.
     pub last_schedule: Option<Schedule>,
     /// Latest ScheduleError captured when an internal dispatch
@@ -82,9 +84,9 @@ impl<'a> DslSchedHandler<'a> {
         }
     }
 
-    /// Construct a handler using an explicit lens registry.
+    /// Construct a handler using an explicit transform registry.
     #[must_use]
-    pub fn with_registry(program: &'a Program, registry: &'a LensRegistry) -> Self {
+    pub fn with_registry(program: &'a Program, registry: &'a PatternTransformRegistry) -> Self {
         Self {
             program,
             registry: Some(registry),
@@ -120,53 +122,53 @@ impl<'a> Handler for DslSchedHandler<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// DslLensHandler: dispatches to the panproto-lens registry.
+// DslTransformHandler: dispatches to the pattern-transform registry.
 // ---------------------------------------------------------------------------
 
-/// Handler interpreting `EffectFamily::Lens` effects through the
-/// `neume_lens::default_registry()` lens registry.
+/// Handler interpreting `EffectFamily::Transform` effects through the
+/// `neume_pattern_transform::default_registry()` transform registry.
 ///
 /// Accepts one kind:
 ///
 /// - `apply`: with `args` as `ModelValue::Str(name)`, applies the
-///   named lens to the handler's current pattern. Lens arguments
+///   named transform to the handler's current pattern. PatternTransform arguments
 ///   beyond the name must be configured by setting `args_for` before
-///   the dispatch (a `BTreeMap<String, Vec<LensArg>>`).
+///   the dispatch (a `BTreeMap<String, Vec<PatternTransformArg>>`).
 ///
 /// The current pattern is held in `self.pattern` and mutated in
 /// place on each dispatch. The returned `ModelValue::Int` is the
 /// new pattern span in ticks.
-pub struct DslLensHandler {
+pub struct DslTransformHandler {
     /// The pattern being transformed.
     pub pattern: Pattern<MidiEvent>,
     /// Current pattern span (ticks).
     pub span: Ticks,
-    /// Lens-application context.
-    pub ctx: LensCtx,
-    /// Per-lens-name argument vectors. Lookup by lens name; absent
+    /// PatternTransform-application context.
+    pub ctx: PatternTransformContext,
+    /// Per-transform-name argument vectors. Lookup by transform name; absent
     /// names dispatch with an empty argument slice.
-    pub args_for: BTreeMap<String, Vec<LensArg>>,
+    pub args_for: BTreeMap<String, Vec<PatternTransformArg>>,
     /// Backing registry (defaults to the workspace registry).
-    pub registry: LensRegistry,
+    pub registry: PatternTransformRegistry,
 }
 
-impl DslLensHandler {
+impl DslTransformHandler {
     /// Construct from a starting pattern and span.
     #[must_use]
-    pub fn new(pattern: Pattern<MidiEvent>, span: Ticks, ctx: LensCtx) -> Self {
+    pub fn new(pattern: Pattern<MidiEvent>, span: Ticks, ctx: PatternTransformContext) -> Self {
         Self {
             pattern,
             span,
             ctx,
             args_for: BTreeMap::new(),
-            registry: neume_lens::default_registry(),
+            registry: neume_pattern_transform::default_registry(),
         }
     }
 }
 
-impl Handler for DslLensHandler {
+impl Handler for DslTransformHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
-        if effect.family != EffectFamily::Lens {
+        if effect.family != EffectFamily::Transform {
             return Err(HandlerError::unhandled(effect));
         }
         if effect.kind != "apply" {
@@ -177,19 +179,19 @@ impl Handler for DslLensHandler {
             _ => {
                 return Err(HandlerError::failed(
                     effect,
-                    "expected Str args containing a lens name",
+                    "expected Str args containing a transform name",
                 ));
             }
         };
-        let empty: Vec<LensArg> = Vec::new();
-        let args: &[LensArg] = self
+        let empty: Vec<PatternTransformArg> = Vec::new();
+        let args: &[PatternTransformArg] = self
             .args_for
             .get(&name)
             .map_or(empty.as_slice(), Vec::as_slice);
         let (new_pattern, new_span) = self
             .registry
             .apply(&name, &self.pattern, args, &self.ctx)
-            .map_err(|e| HandlerError::failed(effect, format!("lens `{name}`: {e}")))?;
+            .map_err(|e| HandlerError::failed(effect, format!("transform `{name}`: {e}")))?;
         self.pattern = new_pattern;
         self.span = new_span;
         Ok(ModelValue::Int(new_span))
@@ -197,21 +199,21 @@ impl Handler for DslLensHandler {
 }
 
 // ---------------------------------------------------------------------------
-// DslBridgeHandler: wraps `Bridge::from_lens`.
+// DslBridgeHandler: wraps `Bridge::from_transform`.
 // ---------------------------------------------------------------------------
 
 /// Handler interpreting `EffectFamily::Bridge` effects against
-/// `Bridge::from_lens`.
+/// `Bridge::from_transform`.
 ///
 /// Accepts one kind:
 ///
-/// - `compile`: with `args` as `ModelValue::Str(lens_name)`,
-///   locates a `Stmt::LensDecl` with that name in the bound
-///   program and runs `Bridge::from_lens`. The resulting `Bridge`
+/// - `compile`: with `args` as `ModelValue::Str(transform_name)`,
+///   locates a `Stmt::TransformDecl` with that name in the bound
+///   program and runs `Bridge::from_transform`. The resulting `Bridge`
 ///   is pushed onto `self.compiled`; the effect returns
 ///   `ModelValue::Str("compiled:<name>")`.
 pub struct DslBridgeHandler<'a> {
-    /// The program containing the lens declarations.
+    /// The program containing the transform declarations.
     pub program: &'a Program,
     /// Successfully compiled bridges, in dispatch order.
     pub compiled: Vec<Bridge>,
@@ -241,7 +243,7 @@ impl<'a> Handler for DslBridgeHandler<'a> {
             _ => {
                 return Err(HandlerError::failed(
                     effect,
-                    "expected Str args containing a lens name",
+                    "expected Str args containing a transform name",
                 ));
             }
         };
@@ -249,12 +251,15 @@ impl<'a> Handler for DslBridgeHandler<'a> {
             .program
             .statements
             .iter()
-            .find(|s| matches!(s, Stmt::LensDecl { name: n, .. } if n == &name))
+            .find(|s| matches!(s, Stmt::TransformDecl { name: n, .. } if n == &name))
             .ok_or_else(|| {
-                HandlerError::failed(effect, format!("lens decl `{name}` not found in program"))
+                HandlerError::failed(
+                    effect,
+                    format!("transform decl `{name}` not found in program"),
+                )
             })?;
-        let bridge = Bridge::from_lens_impl(stmt)
-            .map_err(|e| HandlerError::failed(effect, format!("Bridge::from_lens: {e}")))?;
+        let bridge = Bridge::from_transform_impl(stmt)
+            .map_err(|e| HandlerError::failed(effect, format!("Bridge::from_transform: {e}")))?;
         self.compiled.push(bridge);
         Ok(ModelValue::Str(format!("compiled:{name}")))
     }
@@ -262,10 +267,10 @@ impl<'a> Handler for DslBridgeHandler<'a> {
 
 /// Direct-stmt variant of [`DslBridgeHandler`]: holds an owned
 /// statement rather than searching a program for a name, so the
-/// public [`crate::bridge::Bridge::from_lens`] entry point can
+/// public [`crate::bridge::Bridge::from_transform`] entry point can
 /// drive it without needing a Program wrapper.
 pub struct DslBridgeDirectHandler {
-    /// The lens-declaration statement to compile.
+    /// The transform-declaration statement to compile.
     pub stmt: Stmt,
     /// Latest compiled bridge.
     pub last_bridge: Option<Bridge>,
@@ -293,7 +298,7 @@ impl Handler for DslBridgeDirectHandler {
         if effect.kind != "compile_stmt" {
             return Err(HandlerError::unhandled(effect));
         }
-        match Bridge::from_lens_impl(&self.stmt) {
+        match Bridge::from_transform_impl(&self.stmt) {
             Ok(bridge) => {
                 self.last_bridge = Some(bridge);
                 Ok(ModelValue::Str("compiled".into()))

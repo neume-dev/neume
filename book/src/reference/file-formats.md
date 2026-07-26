@@ -90,7 +90,7 @@ Module: [`crates/neume-output/src/control.rs`](https://github.com/aaronstevenwhi
 | Tempo automation | not emitted (single tempo meta) | not emitted | not emitted | not emitted |
 | Articulations | not emitted | not emitted | as `\staccato` etc. | not emitted |
 | Bus / channel | MIDI channel | part assignment | voice label suffix | track |
-| Lens chains | lost | lost | as `\neumeExpression` sentinel | lost |
+| Transform chains | lost | lost | as `\neumeExpression` sentinel | lost |
 | Sections | not emitted | not emitted | named `\score { }` blocks | not emitted |
 | Sends / FX | not emitted | not emitted | not emitted | not emitted |
 

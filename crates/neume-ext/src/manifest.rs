@@ -9,11 +9,11 @@ use crate::ExtError;
 /// Current extension-manifest schema.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
 
-/// One lens name exported by a component's `apply` function.
+/// One transform name exported by a component's `apply` function.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LensManifest {
-    /// Registry key used for this lens.
+pub struct TransformManifest {
+    /// Registry key used for this transform.
     pub name: String,
 }
 
@@ -31,9 +31,9 @@ pub struct GeneratorManifest {
 pub struct Manifest {
     /// Manifest format version. Must equal [`MANIFEST_SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Names presented as ordinary entries in a `LensRegistry`.
+    /// Names presented as ordinary entries in a `PatternTransformRegistry`.
     #[serde(default)]
-    pub lenses: Vec<LensManifest>,
+    pub transforms: Vec<TransformManifest>,
     /// Optional stateful stream generator.
     #[serde(default)]
     pub generator: Option<GeneratorManifest>,
@@ -65,24 +65,24 @@ impl Manifest {
                 self.schema_version
             )));
         }
-        if self.lenses.is_empty() && self.generator.is_none() {
+        if self.transforms.is_empty() && self.generator.is_none() {
             return Err(ExtError::InvalidManifest(
-                "at least one lens or generator must be declared".to_owned(),
+                "at least one transform or generator must be declared".to_owned(),
             ));
         }
-        if self.lenses.len() > 64 {
+        if self.transforms.len() > 64 {
             return Err(ExtError::InvalidManifest(
-                "a component may declare at most 64 lenses".to_owned(),
+                "a component may declare at most 64 transforms".to_owned(),
             ));
         }
 
         let mut names = HashSet::new();
-        for lens in &self.lenses {
-            validate_name(&lens.name)?;
-            if !names.insert(lens.name.as_str()) {
+        for transform in &self.transforms {
+            validate_name(&transform.name)?;
+            if !names.insert(transform.name.as_str()) {
                 return Err(ExtError::InvalidManifest(format!(
-                    "duplicate lens name `{}`",
-                    lens.name
+                    "duplicate transform name `{}`",
+                    transform.name
                 )));
             }
         }
@@ -90,7 +90,7 @@ impl Manifest {
             validate_name(&generator.name)?;
             if !names.insert(generator.name.as_str()) {
                 return Err(ExtError::InvalidManifest(format!(
-                    "generator name `{}` duplicates a lens name",
+                    "generator name `{}` duplicates a transform name",
                     generator.name
                 )));
             }

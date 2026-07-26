@@ -3,7 +3,10 @@
 use std::sync::{Arc, Mutex};
 
 use neume_core::{MidiEvent, Pattern, StreamStep, TimePattern};
-use neume_lens::{Lens, LensArg, LensCtx, LensError, LensRegistry};
+use neume_pattern_transform::{
+    PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
+    PatternTransformRegistry,
+};
 use thiserror::Error;
 use wasmtime::component::{Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
@@ -60,7 +63,7 @@ pub struct HostLimits {
     pub max_events: usize,
     /// Maximum arguments at any list/tuple level.
     pub max_args: usize,
-    /// Maximum recursive `LensArg` depth.
+    /// Maximum recursive `PatternTransformArg` depth.
     pub max_arg_depth: usize,
     /// Maximum generator-state bytes.
     pub max_state_bytes: usize,
@@ -177,12 +180,12 @@ impl ExtensionHost {
         });
 
         validate_exports(&prepared, manifest.generator.is_some())?;
-        let lenses = manifest
-            .lenses
+        let transforms = manifest
+            .transforms
             .iter()
-            .map(|lens| {
-                Arc::new(WasmLens {
-                    name: lens.name.clone(),
+            .map(|transform| {
+                Arc::new(WasmTransform {
+                    name: transform.name.clone(),
                     component: Arc::clone(&prepared),
                 })
             })
@@ -191,21 +194,24 @@ impl ExtensionHost {
             name: generator.name.clone(),
             component: prepared,
         });
-        Ok(LoadedExtension { lenses, generator })
+        Ok(LoadedExtension {
+            transforms,
+            generator,
+        })
     }
 }
 
-/// A validated component and the lens/generator handles it declares.
+/// A validated component and the transform/generator handles it declares.
 pub struct LoadedExtension {
-    lenses: Vec<Arc<WasmLens>>,
+    transforms: Vec<Arc<WasmTransform>>,
     generator: Option<WasmGenerator>,
 }
 
 impl LoadedExtension {
-    /// Loaded lens handles in deterministic manifest order.
+    /// Loaded transform handles in deterministic manifest order.
     #[must_use]
-    pub fn lenses(&self) -> &[Arc<WasmLens>] {
-        &self.lenses
+    pub fn transforms(&self) -> &[Arc<WasmTransform>] {
+        &self.transforms
     }
 
     /// Optional stateful generator handle.
@@ -214,33 +220,42 @@ impl LoadedExtension {
         self.generator.as_ref()
     }
 
-    /// Insert every loaded lens through the existing object-safe registry.
-    pub fn register_into(&self, registry: &mut LensRegistry) {
-        for lens in &self.lenses {
-            let lens: Arc<dyn Lens> = lens.clone();
-            registry.insert(lens);
+    /// Insert every loaded transform through the existing object-safe registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PatternTransformError`] if a transform exposes an invalid
+    /// stable registry name.
+    pub fn register_into(
+        &self,
+        registry: &mut PatternTransformRegistry,
+    ) -> Result<(), PatternTransformError> {
+        for transform in &self.transforms {
+            let transform: Arc<dyn PatternTransform> = transform.clone();
+            registry.insert(transform)?;
         }
+        Ok(())
     }
 }
 
-/// A component export wired directly to neume's existing [`Lens`] trait.
+/// A component export wired directly to neume's existing [`PatternTransform`] trait.
 #[derive(Clone)]
-pub struct WasmLens {
+pub struct WasmTransform {
     name: String,
     component: Arc<PreparedComponent>,
 }
 
-impl std::fmt::Debug for WasmLens {
+impl std::fmt::Debug for WasmTransform {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("WasmLens")
+            .debug_struct("WasmTransform")
             .field("name", &self.name)
             .field("fuel", &self.component.fuel)
             .finish_non_exhaustive()
     }
 }
 
-impl Lens for WasmLens {
+impl PatternTransform for WasmTransform {
     fn name(&self) -> &str {
         &self.name
     }
@@ -248,21 +263,21 @@ impl Lens for WasmLens {
     fn apply(
         &self,
         pattern: &Pattern<MidiEvent>,
-        args: &[LensArg],
-        context: &LensCtx,
-    ) -> Result<(Pattern<MidiEvent>, i64), LensError> {
+        args: &[PatternTransformArg],
+        context: &PatternTransformContext,
+    ) -> Result<(Pattern<MidiEvent>, i64), PatternTransformError> {
         let request = encode_apply(&self.name, pattern, args, context, &self.component.limits)
-            .map_err(|error| lens_failure(&self.name, error.to_string()))?;
+            .map_err(|error| transform_failure(&self.name, error.to_string()))?;
         let response = invoke(&self.component, "apply", request)
-            .map_err(|error| lens_failure(&self.name, error))?;
+            .map_err(|error| transform_failure(&self.name, error))?;
         decode_apply(&response, &self.name, &self.component.limits)
-            .map_err(|error| lens_failure(&self.name, error.to_string()))
+            .map_err(|error| transform_failure(&self.name, error.to_string()))
     }
 }
 
-fn lens_failure(name: &str, message: String) -> LensError {
-    LensError::Inapplicable {
-        lens: name.to_owned(),
+fn transform_failure(name: &str, message: String) -> PatternTransformError {
+    PatternTransformError::Inapplicable {
+        transform: name.to_owned(),
         message,
     }
 }

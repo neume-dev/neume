@@ -53,11 +53,11 @@ send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-lens breathe    = __in__ |> phrase(:breathe, 64, 0.08)
-lens swell      = __in__ |> phrase(:swell, 128, 0.06)
-lens drift      = __in__ |> vinyl_drift(2, 31)
-lens humanize_l = __in__ |> humanize(8, 5, 17)
-lens bell_arc   = __in__ |> velocity_arc(0, 68, 24, 0.85) |> humanize_l
+transform breathe    = __in__ |> phrase(:breathe, 64, 0.08)
+transform swell      = __in__ |> phrase(:swell, 128, 0.06)
+transform drift      = __in__ |> vinyl_drift(2, 31)
+transform humanize_l = __in__ |> humanize(8, 5, 17)
+transform bell_arc   = __in__ |> velocity_arc(0, 68, 24, 0.85) |> humanize_l
 
 # --- Inverted pitch material ---------------------------------
 # Z(5) = {F, F#, B, C} voiced around the axis. MIDI 65 (F4),

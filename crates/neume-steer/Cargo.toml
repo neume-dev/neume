@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Deterministic objective-guided search over neume lens-chain genomes."
+description = "Deterministic objective-guided search over neume transform-chain genomes."
 publish = false
 
 [lints]
@@ -16,7 +16,7 @@ workspace = true
 [dependencies]
 neume-analysis = { path = "../neume-analysis" }
 neume-dsl = { path = "../neume-dsl" }
-neume-lens = { path = "../neume-lens" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
 neume-stoch = { path = "../neume-stoch" }
 serde = { workspace = true }
 thiserror = { workspace = true }

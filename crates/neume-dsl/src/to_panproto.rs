@@ -14,7 +14,7 @@
 //! `pipe(left)(right)`, `compose(a)(b)`, `stack(a)(b)`,
 //! `weighted_choice(items)`, `cycle(body)`, `loop_forever(body)`,
 //! `arc(items, curve)`, `automate(curve, from, to, span, unit)`,
-//! `mini(source)`, `quote(path, lens)`, `at(inner, range)`,
+//! `mini(source)`, `quote(path, transform)`, `at(inner, range)`,
 //! `perform(op, args)`, `branch(tag, body)`, `commit(tag)`. The
 //! consumer evaluator binds these primitive names to their own
 //! semantics (or surfaces them as effect operations).
@@ -184,9 +184,9 @@ pub fn lower(expr: &Expr) -> PExpr {
                 PExpr::Lit(Literal::Str(unit.clone())),
             ],
         ),
-        Expr::Quote { path, lens } => prim_call_app(
+        Expr::Quote { path, transform } => prim_call_app(
             "quote",
-            vec![PExpr::Lit(Literal::Str(path.join("."))), lower(lens)],
+            vec![PExpr::Lit(Literal::Str(path.join("."))), lower(transform)],
         ),
         Expr::At { inner, range } => prim_call_app(
             "at",

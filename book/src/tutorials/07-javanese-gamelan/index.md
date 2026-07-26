@@ -16,7 +16,7 @@ formal relationships inspectable:
 1. [`At the Gongan Boundary`](./01-point-the-cycle.md) places three melodic
    densities inside the registered 32-pulse punctuation.
 2. [`Lanterns Across a Fixed Cycle`](./02-density-within-the-cycle.md) derives
-   a brighter part with the existing `laya` lens while the gongan stays fixed.
+   a brighter part with the existing `laya` transform while the gongan stays fixed.
 3. [`Returning Light`](./03-tempo-density-and-irama.md) combines punctuation,
    density, melodic direction, and Neume's deliberately limited `irama`
    directive.

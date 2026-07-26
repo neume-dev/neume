@@ -321,17 +321,17 @@ impl<E: Event> QueryPattern<E> {
         })
     }
 
-    /// Materialise each queried span, apply a finite-pattern lens, and
+    /// Materialise each queried span, apply a finite-pattern transform, and
     /// re-embed its events in the query calculus.
     #[must_use]
-    pub fn map_span<L>(self, lens: L) -> Self
+    pub fn map_span<T>(self, transform: T) -> Self
     where
-        L: Fn(Pattern<E>) -> Pattern<E> + Send + Sync + 'static,
+        T: Fn(Pattern<E>) -> Pattern<E> + Send + Sync + 'static,
     {
         let period = self.period;
         Self::from_query(
             move |span| {
-                lens(Pattern::from_events(self.query(span), "query-span"))
+                transform(Pattern::from_events(self.query(span), "query-span"))
                     .events()
                     .to_vec()
             },

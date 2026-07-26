@@ -51,7 +51,7 @@ voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
 The directive establishes the active sixteen-phase rhythmic recipe. Its phases
 are sixteenth-note pulses, so the complete cycle occupies one 4/4 bar. The
 constructor realizes the named stroke assignments through Neume's punctuation
-registry and generic lens path. `repeat(4)` makes the registry cycle span the
+registry and generic transform path. `repeat(4)` makes the registry cycle span the
 four-bar phrase rather than sounding once and disappearing.
 
 The maraca guide begins with eight events and uses:
@@ -62,7 +62,7 @@ laya(numerator=2, denominator=1)
 
 to produce two traversals at twice the event density inside the same cycle.
 This demonstrates Neume's fixed-cycle density abstraction. It is not a Cuban
-name for maraca technique. The `four_bar_breath` lens then gives the four-bar
+name for maraca technique. The `four_bar_breath` transform then gives the four-bar
 layer a small velocity contour instead of a mechanical flat line.
 
 ## Hear the electronic roles

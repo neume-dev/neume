@@ -6,7 +6,7 @@
 //! voice declarations whose body is a mini-notation literal, and
 //! the section bindings that arrange voices over bar ranges.
 //!
-//! Voice bodies that need an evaluator (lens application via `|>`,
+//! Voice bodies that need an evaluator (transform application via `|>`,
 //! identifier dereferences, calls, branches, ...) are surfaced via
 //! [`ScheduleError::UnschedulableVoiceBody`] so callers can either
 //! drive the pre-evaluated subset from here or signal back to the
@@ -23,8 +23,8 @@ use neume_core::{
     StrokeClass, TickRange,
 };
 use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
-use neume_lens::StrokeBinding;
-use neume_lens::registry::{PatternTransformArg, PatternTransformContext};
+use neume_pattern_transform::StrokeBinding;
+use neume_pattern_transform::registry::{PatternTransformArg, PatternTransformContext};
 use neume_solve::{
     AnytimeError, AnytimeHandle, AnytimeSolver, ConstraintId, ConstraintInstance, Dom, Edit,
     ElaborationRule, ElaborationRuleId, ElaborationRuleRegistry, FieldKind, InterfaceBindingId,
@@ -41,11 +41,11 @@ use crate::ast::{
 };
 use crate::mini::{MiniDegrees, MiniError, MiniOptions, parse_mini, parse_mini_with_degrees};
 
-/// Translate a DSL [`Expr`] argument to a [`neume_lens::PatternTransformArg`] for the
+/// Translate a DSL [`Expr`] argument to a [`neume_pattern_transform::PatternTransformArg`] for the
 /// registry dispatcher. Returns `PatternTransformArg::Expr` (encoding the expression's
 /// form tag) for shapes that don't fit the typed variants; the receiving
-/// lens may inspect this and either accept or error.
-fn expr_to_lens_arg(e: &Expr) -> PatternTransformArg {
+/// transform may inspect this and either accept or error.
+fn expr_to_transform_arg(e: &Expr) -> PatternTransformArg {
     match e {
         Expr::Number {
             value, is_float, ..
@@ -59,8 +59,12 @@ fn expr_to_lens_arg(e: &Expr) -> PatternTransformArg {
         Expr::StringLit { value } => PatternTransformArg::Str(value.clone()),
         Expr::Symbol { name } => PatternTransformArg::Symbol(name.clone()),
         Expr::Identifier { name, .. } => PatternTransformArg::Symbol(name.clone()),
-        Expr::ListExpr { items } => PatternTransformArg::List(items.iter().map(expr_to_lens_arg).collect()),
-        Expr::TupleExpr { items } => PatternTransformArg::Tuple(items.iter().map(expr_to_lens_arg).collect()),
+        Expr::ListExpr { items } => {
+            PatternTransformArg::List(items.iter().map(expr_to_transform_arg).collect())
+        }
+        Expr::TupleExpr { items } => {
+            PatternTransformArg::Tuple(items.iter().map(expr_to_transform_arg).collect())
+        }
         _ => {
             // Constant-fold arithmetic and unary-minus expressions where
             // possible (the historical `eval_numeric_const` behaviour).
@@ -77,7 +81,7 @@ fn expr_to_lens_arg(e: &Expr) -> PatternTransformArg {
     }
 }
 
-fn lens_args_field(args: &[Expr]) -> Option<&str> {
+fn transform_args_field(args: &[Expr]) -> Option<&str> {
     match args.first() {
         Some(Expr::Symbol { name } | Expr::Identifier { name, .. }) => Some(name),
         _ => None,
@@ -1157,7 +1161,7 @@ pub struct Schedule {
     pub bpm: f64,
     /// Pulses per quarter, from `@ppq` or [`DEFAULT_PPQ`].
     pub ppq: u32,
-    /// Voice name -> rendered Pattern<MidiEvent>.
+    /// Voice name -> rendered `Pattern<MidiEvent>`.
     pub voices: BTreeMap<String, Pattern<MidiEvent>>,
     /// Voice name -> tuning-aware ornament pitch-bend stream.
     ///
@@ -1165,7 +1169,7 @@ pub struct Schedule {
     /// patterns lets MIDI and live backends interleave both streams without
     /// inventing an ornament-specific runtime event.
     pub pitch_bends: BTreeMap<String, Pattern<PitchBendEvent>>,
-    /// Named harmonic fields available to context-taking lenses.
+    /// Named harmonic fields available to context-taking transforms.
     pub harmonies: BTreeMap<String, HarmonicTimeline>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
@@ -1211,7 +1215,7 @@ pub struct Schedule {
     /// and converts to `SchedEvent::Cc` events on the configured
     /// channel/CC.
     pub modulations: BTreeMap<String, ModulationPlan>,
-    /// Per-voice tempo changes paired with fixed-elaboration density lenses.
+    /// Per-voice tempo changes paired with fixed-elaboration density transforms.
     pub tempo_directives: BTreeMap<String, Vec<neume_core::TempoDirective>>,
     /// `@title 'Quartet in C'`. Empty when absent. File metadata only;
     /// downstream renderers expose this as the rendered work's title.
@@ -1222,13 +1226,13 @@ pub struct Schedule {
     pub album: String,
 }
 
-/// One lens invocation observed while materialising a schedule.
+/// One transform invocation observed while materialising a schedule.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LensApplicationTrace {
+pub struct TransformApplicationTrace {
     /// Voice whose pattern was transformed.
     pub voice: String,
-    /// Registry or source-defined lens name.
-    pub lens: String,
+    /// Registry or source-defined transform name.
+    pub transform: String,
     /// Canonical source forms of the supplied arguments.
     pub args: Vec<String>,
     /// Explicit effective seed, when the invocation supplies one.
@@ -1248,7 +1252,7 @@ pub struct SchemaColimitTrace {
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RenderTrace {
     /// PatternTransform applications in voice and pipe evaluation order.
-    pub lens_applications: Vec<LensApplicationTrace>,
+    pub transform_applications: Vec<TransformApplicationTrace>,
     /// Module-schema colimits in source order.
     pub schema_colimits: Vec<SchemaColimitTrace>,
 }
@@ -1345,23 +1349,22 @@ pub enum ScheduleError {
         /// Exact source range of the reference, when it came from parsed input.
         span: Option<Span>,
     },
-    /// A pipe operator's right-hand side was not a known lens function.
-    #[error("unknown lens `{name}`")]
-    UnknownLens {
-        /// The lens function name.
+    /// A pipe operator's right-hand side was not a known transform function.
+    #[error("unknown transform `{name}`")]
+    UnknownTransform {
+        /// The transform function name.
         name: String,
-        /// Exact source range of the lens expression, when available.
+        /// Exact source range of the transform expression, when available.
         span: Option<Span>,
     },
-    /// A lens registered in the panproto-vcs lens registry raised an error
-    /// during application.
-    #[error("lens `{lens}`: {detail}")]
+    /// A registered one-way pattern transform raised an error during application.
+    #[error("transform `{transform}`: {detail}")]
     PatternTransformError {
-        /// The lens name.
-        lens: String,
-        /// Renderable detail string from [`neume_lens::PatternTransformError`].
+        /// The transform name.
+        transform: String,
+        /// Renderable detail string from [`neume_pattern_transform::PatternTransformError`].
         detail: String,
-        /// Exact source range of the lens expression, when available.
+        /// Exact source range of the transform expression, when available.
         span: Option<Span>,
     },
     /// A call expression referenced an unknown pattern function.
@@ -1480,14 +1483,13 @@ pub enum ScheduleError {
         /// The parametric module's name.
         module: String,
     },
-    /// A long-form lens's declared round-trip law failed an
-    /// example evaluation.
-    #[error("lens `{name}` law `{law}` failed: {message}")]
-    LensLawViolation {
-        /// PatternTransform name.
+    /// A long-form one-way rewrite failed a structural declaration check.
+    #[error("transform `{name}` failed `{check}`: {message}")]
+    InvalidTransformDeclaration {
+        /// Pattern transform name.
         name: String,
-        /// `"GetPut"`, `"PutGet"`, or `"PutPut"`.
-        law: &'static str,
+        /// Stable structural check name.
+        check: &'static str,
         /// Human-readable description of the failure.
         message: String,
     },
@@ -1498,11 +1500,11 @@ pub enum ScheduleError {
 /// the current bar / ppq / channel context.
 struct PatternEnv<'a> {
     bindings: &'a BTreeMap<String, (Pattern<MidiEvent>, Ticks)>,
-    /// Registry used for built-in and extension-provided lens dispatch.
-    registry: &'a neume_lens::registry::PatternTransformRegistry,
+    /// Registry used for built-in and extension-provided transform dispatch.
+    registry: &'a neume_pattern_transform::registry::PatternTransformRegistry,
     /// Ordered semantic trace shared by nested evaluators.
-    lens_trace: &'a RefCell<Vec<LensApplicationTrace>>,
-    /// Pitch bends emitted by tuning-aware ornament lenses.
+    transform_trace: &'a RefCell<Vec<TransformApplicationTrace>>,
+    /// Pitch bends emitted by tuning-aware ornament transforms.
     pitch_bends: &'a RefCell<BTreeMap<String, Pattern<PitchBendEvent>>>,
     /// Exact finite distributions introduced by earlier `let` declarations.
     distributions: &'a BTreeMap<String, Mass<i64>>,
@@ -1510,16 +1512,16 @@ struct PatternEnv<'a> {
     markov_chains: &'a BTreeMap<String, MarkovChain<u8>>,
     /// Named residue-class Boolean expressions.
     sieves: &'a BTreeMap<String, Sieve>,
-    /// User-defined lenses registered by `lens name = expr`. The
+    /// User-defined transforms registered by `transform name = expr`. The
     /// expression's body is evaluated when the user pipes a pattern
-    /// through the lens: `pat |> mylens` rebinds the pattern to a
+    /// through the transform: `pat |> my_transform` rebinds the pattern to a
     /// reserved identifier `__in__` and evaluates the body.
-    lens_env: &'a BTreeMap<String, Expr>,
-    /// Long-form lens rule tables. Each entry maps a lens name to
-    /// its `(lhs, rhs)` rewrite rules. `apply_lens` rewrites pitch
+    transform_env: &'a BTreeMap<String, Expr>,
+    /// Long-form transform rule tables. Each entry maps a transform name to
+    /// its `(lhs, rhs)` rewrite rules. `apply_transform` rewrites pitch
     /// atoms by source equivalence when a piped pattern matches one
     /// of the rules.
-    long_lenses: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
+    long_transforms: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
     /// Named harmonic fields declared earlier in the program.
     harmonic_fields: &'a BTreeMap<String, HarmonicTimeline>,
     /// Search plans declared earlier in the program.
@@ -2158,7 +2160,7 @@ fn eval_pattern_expr(
         }
         Expr::Pipe { left, right, .. } => {
             let (p, span) = eval_pattern_expr(left, env)?;
-            apply_lens(&p, span, right, env)
+            apply_transform(&p, span, right, env)
         }
         Expr::WeightedChoice {
             span, label, items, ..
@@ -2193,13 +2195,13 @@ fn eval_pattern_expr(
             let inner = PatternEnv {
                 bindings: env.bindings,
                 registry: env.registry,
-                lens_trace: env.lens_trace,
+                transform_trace: env.transform_trace,
                 pitch_bends: env.pitch_bends,
                 distributions: env.distributions,
                 markov_chains: env.markov_chains,
                 sieves: env.sieves,
-                lens_env: env.lens_env,
-                long_lenses: env.long_lenses,
+                transform_env: env.transform_env,
+                long_transforms: env.long_transforms,
                 harmonic_fields: env.harmonic_fields,
                 solver_plans: env.solver_plans,
                 key: env.key,
@@ -2232,13 +2234,13 @@ fn eval_pattern_expr(
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
                             registry: env.registry,
-                            lens_trace: env.lens_trace,
+                            transform_trace: env.transform_trace,
                             pitch_bends: env.pitch_bends,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
-                            lens_env: env.lens_env,
-                            long_lenses: env.long_lenses,
+                            transform_env: env.transform_env,
+                            long_transforms: env.long_transforms,
                             harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
@@ -2262,13 +2264,13 @@ fn eval_pattern_expr(
                         let inner_env = PatternEnv {
                             bindings: &local_bindings,
                             registry: env.registry,
-                            lens_trace: env.lens_trace,
+                            transform_trace: env.transform_trace,
                             pitch_bends: env.pitch_bends,
                             distributions: env.distributions,
                             markov_chains: env.markov_chains,
                             sieves: env.sieves,
-                            lens_env: env.lens_env,
-                            long_lenses: env.long_lenses,
+                            transform_env: env.transform_env,
+                            long_transforms: env.long_transforms,
                             harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
@@ -2355,7 +2357,7 @@ fn parse_mini_in_env(
     )
 }
 
-fn apply_lens(
+fn apply_transform(
     p: &Pattern<MidiEvent>,
     span: Ticks,
     rhs: &Expr,
@@ -2395,10 +2397,10 @@ fn apply_lens(
         .filter(|value| value.is_finite() && *value >= 0.0 && value.fract() == 0.0)
         .map(|value| value as u64);
 
-    // `compose(l1, l2, ..., lN)` is the lens-of-lenses combinator
+    // `compose(l1, l2, ..., lN)` is the transform-of-transforms combinator
     // documented in the categorical-content header of the example
-    // programs. Apply each lens in left-to-right order, threading the
-    // pattern through. Empty `compose()` is the identity lens.
+    // programs. Apply each transform in left-to-right order, threading the
+    // pattern through. Empty `compose()` is the identity transform.
     if func == "compose" {
         let mut out = p.clone();
         let mut cur_span = span;
@@ -2413,13 +2415,13 @@ fn apply_lens(
         let compose_env = PatternEnv {
             bindings: env.bindings,
             registry: env.registry,
-            lens_trace: env.lens_trace,
+            transform_trace: env.transform_trace,
             pitch_bends: env.pitch_bends,
             distributions: env.distributions,
             markov_chains: env.markov_chains,
             sieves: env.sieves,
-            lens_env: env.lens_env,
-            long_lenses: env.long_lenses,
+            transform_env: env.transform_env,
+            long_transforms: env.long_transforms,
             harmonic_fields: env.harmonic_fields,
             solver_plans: env.solver_plans,
             key: env.key,
@@ -2437,35 +2439,38 @@ fn apply_lens(
             seed_occurrence: env.seed_occurrence,
         };
         for arg in args {
-            let (next, next_span) = apply_lens(&out, cur_span, arg, &compose_env)?;
+            let (next, next_span) = apply_transform(&out, cur_span, arg, &compose_env)?;
             out = next;
             cur_span = next_span;
         }
         return Ok((out, cur_span));
     }
 
-    // Dispatch through the panproto-vcs-friendly lens registry.
-    // Built-in lens names live in `neume_lens::default_registry()`; the
-    // user-defined `lens_env` / `long_lenses` paths remain as fallback for
-    // short-form `let f = humanize(...)` lenses (which expand to expression
-    // bodies that re-enter the evaluator) and long-form `lens NAME : src -> tgt`
+    // Dispatch through the panproto-vcs-friendly transform registry.
+    // Built-in transform names live in `neume_pattern_transform::default_registry()`; the
+    // user-defined `transform_env` / `long_transforms` paths remain as fallback for
+    // short-form `let f = humanize(...)` transforms (which expand to expression
+    // bodies that re-enter the evaluator) and long-form `transform NAME : src -> tgt`
     // rule tables (which apply pitch rewrites against a recipe domain).
     let registry = env.registry;
-    let mut lens_args: Vec<PatternTransformArg> = args.iter().map(expr_to_lens_arg).collect();
-    let mut lens_cycle = env.cycle.clone();
+    let mut transform_args: Vec<PatternTransformArg> =
+        args.iter().map(expr_to_transform_arg).collect();
+    let mut transform_cycle = env.cycle.clone();
     let mut selected_figure_harmony = None;
     if func == "punctuate" {
-        let name = lens_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: "expected a punctuation name symbol".to_owned(),
-            span: error_span,
-        })?;
-        let punctuation =
-            neume_genres::punctuation(name).ok_or_else(|| ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
-                detail: format!("unknown punctuation `{name}`"),
+        let name =
+            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: "expected a punctuation name symbol".to_owned(),
                 span: error_span,
             })?;
+        let punctuation = neume_genres::punctuation(name).ok_or_else(|| {
+            ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: format!("unknown punctuation `{name}`"),
+                span: error_span,
+            }
+        })?;
         let strength = named_argument(kwargs, "strength")
             .or_else(|| args.get(1))
             .and_then(eval_numeric_const)
@@ -2477,35 +2482,36 @@ fn apply_lens(
             .collect::<std::collections::BTreeSet<_>>();
         let mut bindings = Vec::with_capacity(stroke_names.len());
         for stroke in stroke_names {
-            let pitch =
-                punctuation_stroke_pitch(stroke).ok_or_else(|| ScheduleError::PatternTransformError {
-                    lens: func.to_owned(),
+            let pitch = punctuation_stroke_pitch(stroke).ok_or_else(|| {
+                ScheduleError::PatternTransformError {
+                    transform: func.to_owned(),
                     detail: format!("punctuation stroke `{stroke}` has no MIDI binding"),
                     span: error_span,
-                })?;
+                }
+            })?;
             bindings.push(StrokeBinding {
                 stroke: stroke.to_owned(),
                 pitch,
                 channel: env.channel,
             });
         }
-        lens_args = neume_genres::punctuation_lens_args(punctuation, &bindings, strength);
-        lens_cycle = neume_genres::punctuation_cycle(punctuation, 1).ok_or_else(|| {
+        transform_args = neume_genres::punctuation_transform_args(punctuation, &bindings, strength);
+        transform_cycle = neume_genres::punctuation_cycle(punctuation, 1).ok_or_else(|| {
             ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: format!("punctuation `{name}` has no valid cycle"),
                 span: error_span,
             }
         })?;
-        let fitted_pulse = (span / Ticks::from(lens_cycle.pulse_count())).max(1);
-        lens_cycle = CycleForm::new(
+        let fitted_pulse = (span / Ticks::from(transform_cycle.pulse_count())).max(1);
+        transform_cycle = CycleForm::new(
             fitted_pulse,
-            lens_cycle.groups().to_vec(),
-            lens_cycle.anchor(),
-            lens_cycle.group_labels().to_vec(),
+            transform_cycle.groups().to_vec(),
+            transform_cycle.anchor(),
+            transform_cycle.group_labels().to_vec(),
         )
         .map_err(|error| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
+            transform: func.to_owned(),
             detail: error.to_string(),
             span: error_span,
         })?;
@@ -2527,7 +2533,7 @@ fn apply_lens(
                 matches.sort_unstable();
                 if matches.len() != 1 {
                     return Err(ScheduleError::PatternTransformError {
-                        lens: func.to_owned(),
+                        transform: func.to_owned(),
                         detail: format!(
                             "role `{role_name}` resolves to {} schemes; use role(:scheme, :role)",
                             matches.len()
@@ -2540,69 +2546,72 @@ fn apply_lens(
             [scheme_name, role_name] => (*scheme_name, *role_name),
             _ => {
                 return Err(ScheduleError::PatternTransformError {
-                    lens: func.to_owned(),
+                    transform: func.to_owned(),
                     detail: "expected role(:role) or role(:scheme, :role)".to_owned(),
                     span: error_span,
                 });
             }
         };
-        let scheme =
-            neume_genres::role_scheme(scheme_name).ok_or_else(|| ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+        let scheme = neume_genres::role_scheme(scheme_name).ok_or_else(|| {
+            ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
                 detail: format!("unknown role scheme `{scheme_name}`"),
                 span: error_span,
-            })?;
-        lens_args = neume_genres::role_lens_args(scheme, role_name).ok_or_else(|| {
+            }
+        })?;
+        transform_args = neume_genres::role_transform_args(scheme, role_name).ok_or_else(|| {
             ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: format!("scheme `{scheme_name}` has no role `{role_name}`"),
                 span: error_span,
             }
         })?;
-        lens_cycle = CycleForm::new(
+        transform_cycle = CycleForm::new(
             (span / Ticks::from(scheme.cycle.pulse_count())).max(1),
             scheme.cycle.groups().to_vec(),
             scheme.cycle.anchor(),
             scheme.cycle.group_labels().to_vec(),
         )
         .map_err(|error| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
+            transform: func.to_owned(),
             detail: error.to_string(),
             span: error_span,
         })?;
     } else if matches!(func, "quantize" | "mode_walk") {
-        let name = lens_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: "expected a modal-frame name symbol".to_owned(),
-            span: error_span,
-        })?;
+        let name =
+            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: "expected a modal-frame name symbol".to_owned(),
+                span: error_span,
+            })?;
         let frame = neume_genres::modal_frame(name)
             .or_else(|| neume_genres::modal_frame_for_recipe(name))
             .ok_or_else(|| ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: format!("unknown modal frame or recipe `{name}`"),
                 span: error_span,
             })?;
-        lens_args = vec![PatternTransformArg::Symbol(frame.name.to_owned())];
-        lens_args.extend(frame.lens_arguments());
+        transform_args = vec![PatternTransformArg::Symbol(frame.name.to_owned())];
+        transform_args.extend(frame.transform_arguments());
         if func == "mode_walk" {
-            lens_args.extend(args.iter().skip(1).map(expr_to_lens_arg));
+            transform_args.extend(args.iter().skip(1).map(expr_to_transform_arg));
             if args.len() < 2 {
                 if let Some(step) = named_argument(kwargs, "step") {
-                    lens_args.push(expr_to_lens_arg(step));
+                    transform_args.push(expr_to_transform_arg(step));
                 }
             }
         }
     } else if func == "figure" {
-        let name = lens_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: "expected a figuration-cell name symbol".to_owned(),
-            span: error_span,
-        })?;
+        let name =
+            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: "expected a figuration-cell name symbol".to_owned(),
+                span: error_span,
+            })?;
         let mut cell = neume_genres::figuration_cell(name)
             .cloned()
             .ok_or_else(|| ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: format!("unknown figuration cell `{name}`"),
                 span: error_span,
             })?;
@@ -2620,34 +2629,37 @@ fn apply_lens(
             selected_figure_harmony.is_some() || env.harmonic_fields.len() == 1;
         if !has_declared_harmony {
             for step in &mut cell.steps {
-                if let neume_lens::figuration::Selector::Approach(offset) = step.selector {
-                    step.selector = neume_lens::figuration::Selector::ScaleStep(offset);
+                if let neume_pattern_transform::figuration::Selector::Approach(offset) =
+                    step.selector
+                {
+                    step.selector =
+                        neume_pattern_transform::figuration::Selector::ScaleStep(offset);
                 }
             }
         }
-        lens_args = vec![PatternTransformArg::Symbol(name.to_owned())];
-        lens_args.extend(cell.lens_arguments());
-        lens_args.extend(args.iter().skip(extra_start).map(expr_to_lens_arg));
+        transform_args = vec![PatternTransformArg::Symbol(name.to_owned())];
+        transform_args.extend(cell.transform_arguments());
+        transform_args.extend(args.iter().skip(extra_start).map(expr_to_transform_arg));
     } else if func == "laya" {
         let numerator = args.first().or_else(|| named_argument(kwargs, "numerator"));
         let denominator = args
             .get(1)
             .or_else(|| named_argument(kwargs, "denominator"));
-        lens_args = [numerator, denominator]
+        transform_args = [numerator, denominator]
             .into_iter()
             .flatten()
-            .map(expr_to_lens_arg)
+            .map(expr_to_transform_arg)
             .collect();
-    } else if func == "series" && lens_args.len() < 3 {
-        if lens_args.len() == 1 {
-            lens_args.push(PatternTransformArg::Int(0));
+    } else if func == "series" && transform_args.len() < 3 {
+        if transform_args.len() == 1 {
+            transform_args.push(PatternTransformArg::Int(0));
         }
-        lens_args.push(PatternTransformArg::UInt(tuning_edo(env.tuning)));
+        transform_args.push(PatternTransformArg::UInt(tuning_edo(env.tuning)));
     }
     let harmonic_context = if matches!(func, "chord" | "solve" | "figure") {
         let declared = selected_figure_harmony
             .and_then(|name| env.harmonic_fields.get(name))
-            .or_else(|| lens_args_field(args).and_then(|name| env.harmonic_fields.get(name)))
+            .or_else(|| transform_args_field(args).and_then(|name| env.harmonic_fields.get(name)))
             .or_else(|| {
                 (env.harmonic_fields.len() == 1)
                     .then(|| env.harmonic_fields.values().next())
@@ -2668,7 +2680,7 @@ fn apply_lens(
     };
     let ctx = PatternTransformContext {
         span,
-        cycle: lens_cycle,
+        cycle: transform_cycle,
         ppq: env.ppq,
         channel: env.channel,
         voice_name: env.voice_name.clone(),
@@ -2679,45 +2691,48 @@ fn apply_lens(
     };
     if func == "process" {
         let process = build_process(args, error_span, &ctx)?;
-        record_lens_application(env, func, args, kwargs, seed_override);
-        return neume_lens::unfold(p, &process, registry, &ctx).map_err(|error| {
+        record_transform_application(env, func, args, kwargs, seed_override);
+        return neume_pattern_transform::unfold(p, &process, registry, &ctx).map_err(|error| {
             ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: error.to_string(),
                 span: error_span,
             }
         });
     }
     if func == "groove" {
-        let name = lens_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: "expected a groove recipe name symbol".to_owned(),
-            span: error_span,
-        })?;
-        let recipe = neume_genres::groove_recipe(name).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: format!("unknown groove recipe `{name}`"),
-            span: error_span,
+        let name =
+            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: "expected a groove recipe name symbol".to_owned(),
+                span: error_span,
+            })?;
+        let recipe = neume_genres::groove_recipe(name).ok_or_else(|| {
+            ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: format!("unknown groove recipe `{name}`"),
+                span: error_span,
+            }
         })?;
         let strength = args.get(1).and_then(eval_numeric_const).unwrap_or(1.0);
         if !strength.is_finite() || strength < 0.0 {
             return Err(ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+                transform: func.to_owned(),
                 detail: "strength must be finite and non-negative".to_owned(),
                 span: error_span,
             });
         }
-        record_lens_application(env, func, args, kwargs, seed_override);
+        record_transform_application(env, func, args, kwargs, seed_override);
         let mut output = p.clone();
         let mut output_span = span;
-        for (lens_name, mut compiled_args) in
-            neume_genres::groove_lens_chain(recipe, env.bpm, env.ppq, Ticks::from(env.ppq) / 4)
+        for (transform_name, mut compiled_args) in
+            neume_genres::groove_transform_chain(recipe, env.bpm, env.ppq, Ticks::from(env.ppq) / 4)
         {
-            scale_groove_args(&lens_name, &mut compiled_args, strength);
+            scale_groove_args(&transform_name, &mut compiled_args, strength);
             let (next, next_span) = registry
-                .apply(&lens_name, &output, &compiled_args, &ctx)
+                .apply(&transform_name, &output, &compiled_args, &ctx)
                 .map_err(|error| ScheduleError::PatternTransformError {
-                    lens: lens_name.clone(),
+                    transform: transform_name.clone(),
                     detail: error.to_string(),
                     span: error_span,
                 })?;
@@ -2727,11 +2742,12 @@ fn apply_lens(
         return Ok((output, output_span));
     }
     if func == "ornament" {
-        let family = lens_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
-            detail: "expected an ornament family symbol".to_owned(),
-            span: error_span,
-        })?;
+        let family =
+            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
+                detail: "expected an ornament family symbol".to_owned(),
+                span: error_span,
+            })?;
         let mut positional = args.iter().skip(1);
         let explicit_tuning = positional
             .clone()
@@ -2755,20 +2771,20 @@ fn apply_lens(
                 let value = eval_numeric_const(argument)
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| ScheduleError::PatternTransformError {
-                        lens: func.to_owned(),
+                        transform: func.to_owned(),
                         detail: format!(
                             "ornament positional parameter {} must be finite and numeric",
                             index + 1
                         ),
                         span: error_span,
                     })?;
-                let name = POSITIONAL_NAMES
-                    .get(index)
-                    .ok_or_else(|| ScheduleError::PatternTransformError {
-                        lens: func.to_owned(),
+                let name = POSITIONAL_NAMES.get(index).ok_or_else(|| {
+                    ScheduleError::PatternTransformError {
+                        transform: func.to_owned(),
                         detail: "too many positional ornament parameters".to_owned(),
                         span: error_span,
-                    })?;
+                    }
+                })?;
                 Ok(((*name).to_owned(), value))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -2780,7 +2796,7 @@ fn apply_lens(
                         .filter(|value| value.is_finite())
                         .map(|value| (kwarg.key.clone(), value))
                         .ok_or_else(|| ScheduleError::PatternTransformError {
-                            lens: func.to_owned(),
+                            transform: func.to_owned(),
                             detail: format!(
                                 "ornament parameter `{}` must be finite and numeric",
                                 kwarg.key
@@ -2790,20 +2806,20 @@ fn apply_lens(
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         );
-        let realized = neume_lens::realize_ornament_pattern(
+        let realized = neume_pattern_transform::realize_ornament_pattern(
             p,
             family,
             &params,
             &tuning,
             env.ppq,
-            &neume_lens::OrnamentRegistry::with_builtins(),
+            &neume_pattern_transform::OrnamentRegistry::with_builtins(),
         )
         .map_err(|error| ScheduleError::PatternTransformError {
-            lens: func.to_owned(),
+            transform: func.to_owned(),
             detail: error.to_string(),
             span: error_span,
         })?;
-        record_lens_application(env, func, args, kwargs, seed_override);
+        record_transform_application(env, func, args, kwargs, seed_override);
         env.pitch_bends
             .borrow_mut()
             .entry(env.voice_name.clone())
@@ -2811,19 +2827,19 @@ fn apply_lens(
             .or_insert(realized.bends);
         return Ok((realized.notes, span));
     }
-    if let Some(_lens) = registry.get(func) {
-        record_lens_application(env, func, args, kwargs, seed_override);
-        return registry
-            .apply(func, p, &lens_args, &ctx)
-            .map_err(|e| ScheduleError::PatternTransformError {
-                lens: func.to_owned(),
+    if let Some(_transform) = registry.get(func) {
+        record_transform_application(env, func, args, kwargs, seed_override);
+        return registry.apply(func, p, &transform_args, &ctx).map_err(|e| {
+            ScheduleError::PatternTransformError {
+                transform: func.to_owned(),
                 detail: e.to_string(),
                 span: error_span,
-            });
+            }
+        });
     }
-    // Fallback: user-defined lenses (short form or long form).
-    if let Some(body) = env.lens_env.get(func).cloned() {
-        record_lens_application(env, func, args, kwargs, seed_override);
+    // Fallback: user-defined transforms (short form or long form).
+    if let Some(body) = env.transform_env.get(func).cloned() {
+        record_transform_application(env, func, args, kwargs, seed_override);
         let invocation_path = seed_override.map_or_else(
             || {
                 env.seed_path
@@ -2841,12 +2857,12 @@ fn apply_lens(
             invocation_path,
         );
     }
-    if let Some(rules) = env.long_lenses.get(func) {
-        record_lens_application(env, func, args, kwargs, seed_override);
-        return Ok((apply_long_lens_rules(p, rules), span));
+    if let Some(rules) = env.long_transforms.get(func) {
+        record_transform_application(env, func, args, kwargs, seed_override);
+        return Ok((apply_long_transform_rules(p, rules), span));
     }
-    // No built-in registry hit and no user-defined fallback: unknown lens.
-    Err(ScheduleError::UnknownLens {
+    // No built-in registry hit and no user-defined fallback: unknown transform.
+    Err(ScheduleError::UnknownTransform {
         name: func.to_owned(),
         span: error_span,
     })
@@ -2903,9 +2919,9 @@ fn build_process(
     args: &[Expr],
     span: Option<Span>,
     ctx: &PatternTransformContext,
-) -> Result<neume_lens::Process, ScheduleError> {
+) -> Result<neume_pattern_transform::Process, ScheduleError> {
     let bad = |detail: String| ScheduleError::PatternTransformError {
-        lens: "process".to_owned(),
+        transform: "process".to_owned(),
         detail,
         span,
     };
@@ -2930,12 +2946,12 @@ fn build_process(
         "automaton" => 4,
         "rewrite" => 4,
         "phase" => 1,
-        "lens" => 2,
+        "transform" => 2,
         other => return Err(bad(format!("unknown process kind `:{other}`"))),
     };
     let cycles = positive(cycles_index, "process cycle count")?;
     let step = match kind {
-        "additive" => neume_lens::StepFn::Additive {
+        "additive" => neume_pattern_transform::StepFn::Additive {
             grow: positive(1, "additive growth")?,
         },
         "automaton" => {
@@ -2943,7 +2959,7 @@ fn build_process(
                 .try_into()
                 .map_err(|_| bad("automaton rule must be in 0..=255".to_owned()))?;
             let width = positive(2, "automaton width")?.min(u32::from(u8::MAX)) as u8;
-            let note_map = match args.get(3).map(expr_to_lens_arg) {
+            let note_map = match args.get(3).map(expr_to_transform_arg) {
                 Some(PatternTransformArg::List(notes)) => notes
                     .iter()
                     .filter_map(|note| match note {
@@ -2954,7 +2970,7 @@ fn build_process(
                     .collect::<Vec<_>>(),
                 _ => return Err(bad("automaton note map must be an integer list".to_owned())),
             };
-            neume_lens::StepFn::Automaton {
+            neume_pattern_transform::StepFn::Automaton {
                 rule,
                 width,
                 note_map,
@@ -2985,9 +3001,9 @@ fn build_process(
                 ctx.channel,
             )
             .map_err(&bad)?;
-            neume_lens::StepFn::Rewrite {
+            neume_pattern_transform::StepFn::Rewrite {
                 rules,
-                realize: neume_lens::SymbolMap { axiom, patterns },
+                realize: neume_pattern_transform::SymbolMap { axiom, patterns },
             }
         }
         "phase" => {
@@ -2997,14 +3013,17 @@ fn build_process(
                 .filter(|value| value.fract() == 0.0)
                 .and_then(|value| i32::try_from(value as i64).ok())
                 .ok_or_else(|| bad("phase process needs an integer tick increment".to_owned()))?;
-            neume_lens::StepFn::PatternTransform {
+            neume_pattern_transform::StepFn::PatternTransform {
                 name: "delay".to_owned(),
-                args: neume_lens::CycleArgs::Explicit(
+                args: neume_pattern_transform::CycleArgs::Explicit(
                     (0..cycles)
                         .map(|cycle| {
                             i32::try_from(i64::from(cycle) * i64::from(increment))
                                 .map(|offset| {
-                                    vec![PatternTransformArg::Int(offset), PatternTransformArg::Symbol("ticks".to_owned())]
+                                    vec![
+                                        PatternTransformArg::Int(offset),
+                                        PatternTransformArg::Symbol("ticks".to_owned()),
+                                    ]
                                 })
                                 .map_err(|_| {
                                     bad("phase tick offset exceeds the supported range".to_owned())
@@ -3014,33 +3033,35 @@ fn build_process(
                 ),
             }
         }
-        "lens" => {
-            let name = symbol_argument(args, 1)
-                .ok_or_else(|| bad("lens process needs a registry lens name".to_owned()))?;
+        "transform" => {
+            let name = symbol_argument(args, 1).ok_or_else(|| {
+                bad("transform process needs a registry transform name".to_owned())
+            })?;
             let mode = symbol_argument(args, 3).unwrap_or("constant");
             let cycle_args = match mode {
-                "constant" => neume_lens::CycleArgs::Constant(
-                    args.iter().skip(4).map(expr_to_lens_arg).collect(),
+                "constant" => neume_pattern_transform::CycleArgs::Constant(
+                    args.iter().skip(4).map(expr_to_transform_arg).collect(),
                 ),
                 "ramp" => {
                     let start = args
                         .get(4)
-                        .map(expr_to_lens_arg)
+                        .map(expr_to_transform_arg)
                         .ok_or_else(|| bad("ramp process needs a starting argument".to_owned()))?;
-                    let increment = args.get(5).map(expr_to_lens_arg).ok_or_else(|| {
+                    let increment = args.get(5).map(expr_to_transform_arg).ok_or_else(|| {
                         bad("ramp process needs an increment argument".to_owned())
                     })?;
-                    neume_lens::CycleArgs::ArithmeticRamp {
+                    neume_pattern_transform::CycleArgs::ArithmeticRamp {
                         start: vec![start],
                         step: vec![increment],
                     }
                 }
                 "explicit" => {
-                    let cycles = match args.get(4).map(expr_to_lens_arg) {
+                    let cycles = match args.get(4).map(expr_to_transform_arg) {
                         Some(PatternTransformArg::List(cycles)) => cycles
                             .into_iter()
                             .map(|cycle| match cycle {
-                                PatternTransformArg::List(values) | PatternTransformArg::Tuple(values) => values,
+                                PatternTransformArg::List(values)
+                                | PatternTransformArg::Tuple(values) => values,
                                 scalar => vec![scalar],
                             })
                             .collect(),
@@ -3050,18 +3071,18 @@ fn build_process(
                             ));
                         }
                     };
-                    neume_lens::CycleArgs::Explicit(cycles)
+                    neume_pattern_transform::CycleArgs::Explicit(cycles)
                 }
                 other => return Err(bad(format!("unknown process argument mode `:{other}`"))),
             };
-            neume_lens::StepFn::PatternTransform {
+            neume_pattern_transform::StepFn::PatternTransform {
                 name: name.to_owned(),
                 args: cycle_args,
             }
         }
         _ => unreachable!("process kind was validated above"),
     };
-    Ok(neume_lens::Process { step, cycles })
+    Ok(neume_pattern_transform::Process { step, cycles })
 }
 
 fn process_symbol(expression: &Expr) -> Option<&str> {
@@ -3201,7 +3222,7 @@ fn rewrite_max_word_len(
 /// Preserve the cycle boundaries of a process observation as a hierarchy.
 #[must_use]
 pub fn process_trace_hierarchy(
-    trace: &neume_lens::ProcessTrace,
+    trace: &neume_pattern_transform::ProcessTrace,
 ) -> neume_hierarchy::FreeHierarchy<MidiEvent> {
     neume_hierarchy::FreeHierarchy::node(
         "process",
@@ -3227,10 +3248,10 @@ pub fn process_trace_hierarchy(
     )
 }
 
-fn scale_groove_args(lens: &str, args: &mut [PatternTransformArg], strength: f64) {
+fn scale_groove_args(transform: &str, args: &mut [PatternTransformArg], strength: f64) {
     let scale_i32 = |value: i32| (f64::from(value) * strength).round() as i32;
     let scale_u32 = |value: u32| (f64::from(value) * strength).round().max(0.0) as u32;
-    match (lens, args) {
+    match (transform, args) {
         ("swing", [PatternTransformArg::Int(offset), ..]) => *offset = scale_i32(*offset),
         ("push_pull", [PatternTransformArg::List(offsets), ..]) => {
             for offset in offsets {
@@ -3248,9 +3269,9 @@ fn scale_groove_args(lens: &str, args: &mut [PatternTransformArg], strength: f64
     }
 }
 
-fn record_lens_application(
+fn record_transform_application(
     env: &PatternEnv<'_>,
-    lens: &str,
+    transform: &str,
     args: &[Expr],
     kwargs: &[crate::ast::KwArg],
     seed: Option<u64>,
@@ -3261,12 +3282,14 @@ fn record_lens_application(
             .iter()
             .map(|kwarg| format!("{}={}", kwarg.key, render_expr(&kwarg.value))),
     );
-    env.lens_trace.borrow_mut().push(LensApplicationTrace {
-        voice: env.voice_name.clone(),
-        lens: lens.to_owned(),
-        args: canonical_args,
-        seed,
-    });
+    env.transform_trace
+        .borrow_mut()
+        .push(TransformApplicationTrace {
+            voice: env.voice_name.clone(),
+            transform: transform.to_owned(),
+            args: canonical_args,
+            seed,
+        });
 }
 
 /// Evaluate a `weighted_choice [(p1, x1), (p2, x2), ...]` expression.
@@ -3360,13 +3383,13 @@ fn eval_pattern_expr_with_extra_bindings(
     let env = PatternEnv {
         bindings: &bindings,
         registry: base.registry,
-        lens_trace: base.lens_trace,
+        transform_trace: base.transform_trace,
         pitch_bends: base.pitch_bends,
         distributions: base.distributions,
         markov_chains: base.markov_chains,
         sieves: base.sieves,
-        lens_env: base.lens_env,
-        long_lenses: base.long_lenses,
+        transform_env: base.transform_env,
+        long_transforms: base.long_transforms,
         harmonic_fields: base.harmonic_fields,
         solver_plans: base.solver_plans,
         key: base.key,
@@ -3763,7 +3786,7 @@ fn apply_function(
                 args: args.to_vec(),
                 kwargs: kwargs.to_vec(),
             };
-            apply_lens(
+            apply_transform(
                 &Pattern::empty(env.voice_name.clone()),
                 total_span,
                 &call,
@@ -3864,7 +3887,7 @@ fn apply_function(
                 }),
                 env.voice_name.clone(),
             );
-            let lens_kwargs = kwargs
+            let transform_kwargs = kwargs
                 .iter()
                 .filter(|argument| argument.key != "steps" && argument.key != "start")
                 .cloned()
@@ -3873,9 +3896,9 @@ fn apply_function(
                 span: span.unwrap_or_default(),
                 func: "mode_walk".to_owned(),
                 args: args.to_vec(),
-                kwargs: lens_kwargs,
+                kwargs: transform_kwargs,
             };
-            apply_lens(&skeleton, total_span, &call, env)
+            apply_transform(&skeleton, total_span, &call, env)
         }
         "sieve_rhythm" => {
             let [sieve_expression, unit_expression] = args else {
@@ -4318,10 +4341,10 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 }
 
 /// Walk a parsed Program and materialise every mini-string voice
-/// into a Pattern<MidiEvent> keyed by voice name; collect every section binding
+/// into a `Pattern<MidiEvent>` keyed by voice name; collect every section binding
 /// into a `SectionPlan`; pick up `@bpm` / `@ppq` directives along the
 /// way. Other top-level statements (theory, bus, device, surface,
-/// mapping, lens, let, import, export, module, cue, on_cue,
+/// mapping, transform, let, import, export, module, cue, on_cue,
 /// constraint, zoom, hook, album, macro, mod, send, scene, improv)
 /// are recorded only insofar as they affect downstream voice/section
 /// rendering, so they are visible but skipped.
@@ -4334,17 +4357,17 @@ fn render_expr_opt(arg: Option<&Expr>) -> String {
 /// canonical execution path; this function is its only entry point
 /// from outside `neume-dsl`.
 pub fn schedule(prog: &Program) -> Result<Schedule, ScheduleError> {
-    let registry = neume_lens::default_registry();
+    let registry = neume_pattern_transform::default_registry();
     schedule_with_registry(prog, &registry)
 }
 
-/// Materialise a program using a caller-supplied lens registry.
+/// Materialise a program using a caller-supplied transform registry.
 ///
-/// This is the extension-aware scheduling entry point. Registry lenses are
-/// dispatched before source-defined short and long lens fallbacks.
+/// This is the extension-aware scheduling entry point. Registry transforms are
+/// dispatched before source-defined short and long transform fallbacks.
 pub fn schedule_with_registry(
     prog: &Program,
-    registry: &neume_lens::registry::PatternTransformRegistry,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<Schedule, ScheduleError> {
     use neume_effect::{Effect, EffectFamily, Term, run};
     use panproto_gat::ModelValue;
@@ -4374,14 +4397,14 @@ pub fn schedule_with_registry(
 
 /// Materialise a program and retain the ordered semantic render trace.
 pub fn schedule_traced(prog: &Program) -> Result<TracedSchedule, ScheduleError> {
-    let registry = neume_lens::default_registry();
+    let registry = neume_pattern_transform::default_registry();
     schedule_traced_with_registry(prog, &registry)
 }
 
-/// Materialise and trace a program using a caller-supplied lens registry.
+/// Materialise and trace a program using a caller-supplied transform registry.
 pub fn schedule_traced_with_registry(
     prog: &Program,
-    registry: &neume_lens::registry::PatternTransformRegistry,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<TracedSchedule, ScheduleError> {
     schedule_impl_traced_with_registry(prog, registry)
 }
@@ -4390,21 +4413,21 @@ pub fn schedule_traced_with_registry(
 /// [`crate::handlers::DslSchedHandler`]; never invoked directly
 /// from outside `neume-dsl` (use [`schedule`] instead).
 pub(crate) fn schedule_impl(prog: &Program) -> Result<Schedule, ScheduleError> {
-    let registry = neume_lens::default_registry();
+    let registry = neume_pattern_transform::default_registry();
     schedule_impl_with_registry(prog, &registry)
 }
 
-/// Direct scheduler interpreter with an explicit lens registry.
+/// Direct scheduler interpreter with an explicit transform registry.
 pub(crate) fn schedule_impl_with_registry(
     prog: &Program,
-    registry: &neume_lens::registry::PatternTransformRegistry,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<Schedule, ScheduleError> {
     schedule_impl_traced_with_registry(prog, registry).map(|traced| traced.schedule)
 }
 
 fn schedule_impl_traced_with_registry(
     prog: &Program,
-    registry: &neume_lens::registry::PatternTransformRegistry,
+    registry: &neume_pattern_transform::registry::PatternTransformRegistry,
 ) -> Result<TracedSchedule, ScheduleError> {
     let desugared = crate::desugar::desugar_program(prog);
     let prog = &desugared;
@@ -4422,7 +4445,7 @@ fn schedule_impl_traced_with_registry(
     crate::theory_check::check_theory_decls(prog)?;
     crate::theory_check::check_module_pushouts(prog)?;
     crate::theory_check::check_program_theory(prog, "schedule")?;
-    crate::lens_laws::check_lens_laws(prog)?;
+    crate::transform_checks::check_transform_declarations(prog)?;
     crate::kernel::check_kernels(prog)?;
     crate::constraint_check::check_constraints(prog)?;
     crate::module_merge::check_parametric_modules(prog)?;
@@ -4472,16 +4495,16 @@ fn schedule_impl_traced_with_registry(
     // Residue-class expressions remain value-level until a rhythm, field, or
     // distribution condition interprets them.
     let mut sieves: BTreeMap<String, Sieve> = BTreeMap::new();
-    // User-defined lens bindings: every `lens name = body` registers
-    // its body here. When `apply_lens` sees an unknown lens name, it
+    // User-defined transform bindings: every `transform name = body` registers
+    // its body here. When `apply_transform` sees an unknown transform name, it
     // falls back to evaluating the stored body with `__in__` bound
     // to the input pattern.
-    let mut lens_env: BTreeMap<String, Expr> = BTreeMap::new();
-    // Long-form lens rules: each entry is the list of `(lhs, rhs)`
-    // pairs declared in a `lens name : src -> tgt where ...` block.
-    // `apply_lens` rewrites pitch atoms by source-equivalence when a
-    // piped pattern resolves to a long-form lens.
-    let mut long_lenses: BTreeMap<String, Vec<(Expr, Expr)>> = BTreeMap::new();
+    let mut transform_env: BTreeMap<String, Expr> = BTreeMap::new();
+    // Long-form transform rules: each entry is the list of `(lhs, rhs)`
+    // pairs declared in a `transform name : src -> tgt where ...` block.
+    // `apply_transform` rewrites pitch atoms by source-equivalence when a
+    // piped pattern resolves to a long-form transform.
+    let mut long_transforms: BTreeMap<String, Vec<(Expr, Expr)>> = BTreeMap::new();
     // `on cue 'name': body` handlers. Stored as merged patterns
     // keyed by cue name; firing a cue at runtime schedules the
     // pattern at the current transport tick.
@@ -4493,7 +4516,7 @@ fn schedule_impl_traced_with_registry(
     let mut cue_triggers: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut automations: BTreeMap<String, AutomationPlan> = BTreeMap::new();
     let mut modulations: BTreeMap<String, ModulationPlan> = BTreeMap::new();
-    let lens_trace = RefCell::new(Vec::new());
+    let transform_trace = RefCell::new(Vec::new());
     let pitch_bends = RefCell::new(BTreeMap::<String, Pattern<PitchBendEvent>>::new());
     // `bus name @ ch=N : ...` declarations set the zero-based MIDI
     // channel voices on that bus play on. Building this map up front
@@ -4700,13 +4723,13 @@ fn schedule_impl_traced_with_registry(
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
-                    lens_trace: &lens_trace,
+                    transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
-                    lens_env: &lens_env,
-                    long_lenses: &long_lenses,
+                    transform_env: &transform_env,
+                    long_transforms: &long_transforms,
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
@@ -4726,19 +4749,19 @@ fn schedule_impl_traced_with_registry(
                 let (pattern, span) = eval_pattern_expr(value, &env)?;
                 bindings.insert(name.clone(), (pattern, span));
             }
-            Stmt::LensDecl {
+            Stmt::TransformDecl {
                 name,
-                body: crate::ast::LensBody::Short { expr },
+                body: crate::ast::TransformBody::Short { expr },
                 ..
             } => {
-                lens_env.insert(name.clone(), expr.clone());
+                transform_env.insert(name.clone(), expr.clone());
             }
-            Stmt::LensDecl {
+            Stmt::TransformDecl {
                 name,
-                body: crate::ast::LensBody::Long { rules, .. },
+                body: crate::ast::TransformBody::Long { rules, .. },
                 ..
             } => {
-                long_lenses.insert(
+                long_transforms.insert(
                     name.clone(),
                     rules
                         .iter()
@@ -4753,13 +4776,13 @@ fn schedule_impl_traced_with_registry(
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
-                    lens_trace: &lens_trace,
+                    transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
-                    lens_env: &lens_env,
-                    long_lenses: &long_lenses,
+                    transform_env: &transform_env,
+                    long_transforms: &long_transforms,
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
@@ -4796,13 +4819,13 @@ fn schedule_impl_traced_with_registry(
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
-                    lens_trace: &lens_trace,
+                    transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
-                    lens_env: &lens_env,
-                    long_lenses: &long_lenses,
+                    transform_env: &transform_env,
+                    long_transforms: &long_transforms,
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
@@ -4864,13 +4887,13 @@ fn schedule_impl_traced_with_registry(
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
-                    lens_trace: &lens_trace,
+                    transform_trace: &transform_trace,
                     pitch_bends: &pitch_bends,
                     distributions: &distributions,
                     markov_chains: &markov_chains,
                     sieves: &sieves,
-                    lens_env: &lens_env,
-                    long_lenses: &long_lenses,
+                    transform_env: &transform_env,
+                    long_transforms: &long_transforms,
                     harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
@@ -4992,12 +5015,12 @@ fn schedule_impl_traced_with_registry(
             .expect("scale names are validated while scanning directives");
         for voice in &pitched_voices {
             if let Some(pattern) = voices.get_mut(voice) {
-                *pattern = neume_lens::quantize::quantize(pattern, frame);
+                *pattern = neume_pattern_transform::quantize::quantize(pattern, frame);
             }
         }
     }
 
-    // `@swing r` applies as an implicit groove lens uniformly to every
+    // `@swing r` applies as an implicit groove transform uniformly to every
     // voice: odd sixteenth-grid positions shift later by
     // `round(r * ppq/4)` ticks, where `r` is the fraction of a
     // sixteenth by which those positions move. The meter-derived bar
@@ -5008,22 +5031,22 @@ fn schedule_impl_traced_with_registry(
         let swing_ticks = (ratio * grid as f64).round() as Ticks;
         let bar_ticks = cycle.cycle_ticks();
         for pattern in voices.values_mut() {
-            *pattern = neume_lens::swing::swing(pattern, swing_ticks, grid, bar_ticks);
+            *pattern = neume_pattern_transform::swing::swing(pattern, swing_ticks, grid, bar_ticks);
         }
     }
 
     let mut tempo = materialize_tempo(prog, bpm, cycle.cycle_ticks());
 
-    let lens_applications = lens_trace.into_inner();
+    let transform_applications = transform_trace.into_inner();
     let pitch_bends = pitch_bends.into_inner();
     let mut tempo_directives = BTreeMap::<String, Vec<neume_core::TempoDirective>>::new();
-    for application in &lens_applications {
-        if application.lens == "irama"
+    for application in &transform_applications {
+        if application.transform == "irama"
             && let Some(level) = application
                 .args
                 .first()
                 .and_then(|argument| argument.trim_matches(['\'', '"']).parse::<u32>().ok())
-            && let Some(directive) = neume_lens::irama_directive(level)
+            && let Some(directive) = neume_pattern_transform::irama_directive(level)
         {
             tempo_directives
                 .entry(application.voice.clone())
@@ -5096,7 +5119,7 @@ fn schedule_impl_traced_with_registry(
     Ok(TracedSchedule {
         schedule,
         trace: RenderTrace {
-            lens_applications,
+            transform_applications,
             schema_colimits,
         },
     })
@@ -5177,15 +5200,15 @@ fn push_or_replace_tempo(
     });
 }
 
-/// Rewrite a pattern's pitches using a long-form lens's rules.
+/// Rewrite a pattern's pitches using a long-form transform's rules.
 ///
 /// A rule with both sides as integer pitches (e.g. `60 |-> 67`) maps
 /// every event whose pitch matches the lhs to a new event with the
 /// rhs pitch. Rules whose lhs is an identifier (a "scale degree"
 /// name) without a runtime mapping table are no-ops at the value
 /// level - they were already validated structurally by the
-/// `lens_laws` checker.
-fn apply_long_lens_rules(
+/// `transform_checks` checker.
+fn apply_long_transform_rules(
     pattern: &Pattern<MidiEvent>,
     rules: &[(Expr, Expr)],
 ) -> Pattern<MidiEvent> {
@@ -5412,7 +5435,7 @@ fn stochastic_site_spans(expr: &Expr) -> Vec<u32> {
             }
             _ => {}
         }
-        for child in crate::lens_laws::expr_children(expr) {
+        for child in crate::transform_checks::expr_children(expr) {
             visit(child, spans);
         }
     }
@@ -5611,7 +5634,10 @@ mod tests {
     use super::*;
     use crate::parse;
     use neume_core::HarmonicContext;
-    use neume_lens::registry::{PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError, PatternTransformRegistry};
+    use neume_pattern_transform::registry::{
+        PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
+        PatternTransformRegistry,
+    };
     use std::sync::Arc;
 
     struct ExtensionIdentity;
@@ -5642,26 +5668,31 @@ mod tests {
     }
 
     #[test]
-    fn caller_registry_lenses_flow_through_the_scheduler() {
+    fn caller_registry_transforms_flow_through_the_scheduler() {
         let prog = parse("voice lead on synth = \"60 62\" |> extension_identity\n").expect("parse");
         assert!(matches!(
             schedule(&prog),
-            Err(ScheduleError::UnknownLens { .. })
+            Err(ScheduleError::UnknownTransform { .. })
         ));
 
-        let mut registry = neume_lens::default_registry();
-        registry.insert(Arc::new(ExtensionIdentity));
-        let sched = schedule_with_registry(&prog, &registry).expect("extension lens schedules");
+        let mut registry = neume_pattern_transform::default_registry();
+        registry
+            .insert(Arc::new(ExtensionIdentity))
+            .expect("extension_identity is a valid transform name");
+        let sched =
+            schedule_with_registry(&prog, &registry).expect("extension transform schedules");
         assert_eq!(sched.voices["lead"].events().len(), 2);
 
         let mut empty = PatternTransformRegistry::new();
-        empty.insert(Arc::new(ExtensionIdentity));
+        empty
+            .insert(Arc::new(ExtensionIdentity))
+            .expect("extension_identity is a valid transform name");
         let sched = schedule_with_registry(&prog, &empty).expect("custom-only registry schedules");
         assert_eq!(sched.voices["lead"].events().len(), 2);
     }
 
     #[test]
-    fn traced_schedule_records_canonical_lens_order_and_seed() {
+    fn traced_schedule_records_canonical_transform_order_and_seed() {
         let prog = parse(concat!(
             "voice lead on synth = \"60 62\"",
             " |> transpose(12)",
@@ -5672,18 +5703,18 @@ mod tests {
         assert_eq!(
             traced
                 .trace
-                .lens_applications
+                .transform_applications
                 .iter()
-                .map(|application| application.lens.as_str())
+                .map(|application| application.transform.as_str())
                 .collect::<Vec<_>>(),
             ["transpose", "humanize"]
         );
-        assert_eq!(traced.trace.lens_applications[0].args, ["12"]);
+        assert_eq!(traced.trace.transform_applications[0].args, ["12"]);
         assert_eq!(
-            traced.trace.lens_applications[1].args,
+            traced.trace.transform_applications[1].args,
             ["10", "5", "seed=7"]
         );
-        assert_eq!(traced.trace.lens_applications[1].seed, Some(7));
+        assert_eq!(traced.trace.transform_applications[1].seed, Some(7));
     }
 
     #[test]
@@ -5912,7 +5943,7 @@ mod tests {
     }
 
     #[test]
-    fn strip_lens_uses_grouped_cycle_length() {
+    fn strip_transform_uses_grouped_cycle_length() {
         use neume_core::ticks::EIGHTH;
 
         let prog = parse(concat!(
@@ -5950,12 +5981,14 @@ mod tests {
     }
 
     #[test]
-    fn pipe_voice_body_with_unknown_lens_reports_unknown_lens() {
-        let prog = parse("voice k on drums = \"bd\" |> nonexistent_lens\n").unwrap();
+    fn pipe_voice_body_with_unknown_transform_reports_unknown_transform() {
+        let prog = parse("voice k on drums = \"bd\" |> nonexistent_transform\n").unwrap();
         let err = schedule(&prog).unwrap_err();
         match err {
-            ScheduleError::UnknownLens { name, .. } => assert_eq!(name, "nonexistent_lens"),
-            other => panic!("expected UnknownLens, got {other:?}"),
+            ScheduleError::UnknownTransform { name, .. } => {
+                assert_eq!(name, "nonexistent_transform");
+            }
+            other => panic!("expected UnknownTransform, got {other:?}"),
         }
     }
 
@@ -6233,7 +6266,7 @@ mod tests {
     }
 
     #[test]
-    fn at_swing_applies_swing_lens() {
+    fn at_swing_applies_swing_transform() {
         // Sixteen sixteenth-notes across one bar. `@swing 0.12` shifts
         // the odd sixteenth-grid positions later by
         // `round(0.12 * ppq/4)` ticks and leaves the even positions in
@@ -6276,7 +6309,7 @@ mod tests {
     }
 
     #[test]
-    fn arithmetic_in_lens_args_constant_folds() {
+    fn arithmetic_in_transform_args_constant_folds() {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> transpose(5 + 2)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
@@ -6499,7 +6532,7 @@ mod tests {
     }
 
     #[test]
-    fn named_punctuation_expands_through_the_generic_lens_contract() {
+    fn named_punctuation_expands_through_the_generic_transform_contract() {
         let rendered =
             schedule(&parse("voice tabla on drums = \"\" |> punctuate(:theka_teental)\n").unwrap())
                 .unwrap();
@@ -6547,7 +6580,7 @@ mod tests {
     }
 
     #[test]
-    fn named_groove_compiles_into_existing_lenses() {
+    fn named_groove_compiles_into_existing_transforms() {
         let source = "voice pocket on drums = \"60 62 64 65 67 69 71 72 71 69 67 65 64 62 60 59\" |> groove(:dilla_swing)\n";
         let rendered = schedule(&parse(source).unwrap()).unwrap();
         let starts = rendered.voices["pocket"]
@@ -6656,7 +6689,7 @@ mod tests {
         );
 
         let observations = (0..2)
-            .map(|cycle| neume_lens::CycleObservation {
+            .map(|cycle| neume_pattern_transform::CycleObservation {
                 cycle,
                 offset: i64::from(cycle) * 120,
                 pattern: Pattern::from_events(
@@ -6666,7 +6699,7 @@ mod tests {
                 span: 120,
             })
             .collect::<Vec<_>>();
-        let trace = neume_lens::ProcessTrace {
+        let trace = neume_pattern_transform::ProcessTrace {
             observations,
             total_span: 240,
         };
@@ -6805,7 +6838,7 @@ mod tests {
     }
 
     #[test]
-    fn grace_lens_runs_through_neume_lens() {
+    fn grace_transform_runs_through_neume_pattern_transform() {
         let prog =
             parse("voice v on drums = \"60 62 64 65\" |> grace(1.0, 1, 30, 20, :above, 42)\n")
                 .unwrap();
@@ -6816,7 +6849,7 @@ mod tests {
     }
 
     #[test]
-    fn phrase_lens_runs_through_neume_lens() {
+    fn phrase_transform_runs_through_neume_pattern_transform() {
         let prog =
             parse("voice v on drums = \"60 62 64 65\" |> phrase(:breathe, 1, 0.5)\n").unwrap();
         let s = schedule(&prog).unwrap();
@@ -6825,7 +6858,7 @@ mod tests {
     }
 
     #[test]
-    fn noise_lens_runs_through_neume_lens() {
+    fn noise_transform_runs_through_neume_pattern_transform() {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> noise(:velocity, 8, 7)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
@@ -6833,7 +6866,7 @@ mod tests {
     }
 
     #[test]
-    fn push_pull_lens_runs_through_neume_lens() {
+    fn push_pull_transform_runs_through_neume_pattern_transform() {
         let prog =
             parse("voice v on drums = \"60 62 64 65\" |> push_pull([(0, 10), (2, -5)])\n").unwrap();
         let s = schedule(&prog).unwrap();
@@ -6842,7 +6875,7 @@ mod tests {
     }
 
     #[test]
-    fn velocity_arc_lens_runs_through_neume_lens() {
+    fn velocity_arc_transform_runs_through_neume_pattern_transform() {
         let prog =
             parse("voice v on drums = \"60 62 64 65\" |> velocity_arc(0, 1, 0, 0.3)\n").unwrap();
         let s = schedule(&prog).unwrap();
@@ -6851,9 +6884,9 @@ mod tests {
     }
 
     #[test]
-    fn long_form_lens_rewrites_pitches_by_numeric_rule() {
+    fn long_form_transform_rewrites_pitches_by_numeric_rule() {
         let src = concat!(
-            "lens drop_oct : raga -> diatonic where\n",
+            "transform drop_oct : raga -> diatonic where\n",
             "    72 \u{21A6} 60\n",
             "voice v on drums = \"72 72 72 72\" |> drop_oct\n",
         );
@@ -6865,7 +6898,7 @@ mod tests {
     }
 
     #[test]
-    fn humanize_lens_runs_through_neume_lens() {
+    fn humanize_transform_runs_through_neume_pattern_transform() {
         let prog = parse("voice v on drums = \"60 62 64 65\" |> humanize(10, 5)\n").unwrap();
         let s = schedule(&prog).unwrap();
         let pat = s.voices.get("v").unwrap();
@@ -6873,10 +6906,10 @@ mod tests {
     }
 
     #[test]
-    fn repeated_user_lens_calls_get_distinct_stochastic_paths() {
+    fn repeated_user_transform_calls_get_distinct_stochastic_paths() {
         fn starts(pipe: &str) -> Vec<Ticks> {
             let source = format!(
-                "@seed 17\nlens wobble = __in__ |> humanize(20, 0)\nvoice v on drums = \"60 61 62 63\"{pipe}\n"
+                "@seed 17\ntransform wobble = __in__ |> humanize(20, 0)\nvoice v on drums = \"60 61 62 63\"{pipe}\n"
             );
             schedule(&parse(&source).unwrap())
                 .unwrap()
@@ -6900,15 +6933,15 @@ mod tests {
                 .zip(&twice)
                 .skip(1)
                 .any(|((base, one), two)| two - base != 2 * (one - base)),
-            "the second user-lens invocation reused the first invocation's random stream"
+            "the second user-transform invocation reused the first invocation's random stream"
         );
     }
 
     #[test]
-    fn explicit_seed_rebases_user_lens_and_compose_subtrees() {
+    fn explicit_seed_rebases_user_transform_and_compose_subtrees() {
         fn render(root: u64, pipe: &str) -> Vec<(Ticks, u8)> {
             let source = format!(
-                "@seed {root}\nlens wobble = __in__ |> humanize(20, 8)\nvoice v on synth = \"60 61 62 63\"{pipe}\n"
+                "@seed {root}\ntransform wobble = __in__ |> humanize(20, 8)\nvoice v on synth = \"60 61 62 63\"{pipe}\n"
             );
             schedule(&parse(&source).unwrap())
                 .unwrap()
@@ -7011,7 +7044,7 @@ mod tests {
     }
 
     #[test]
-    fn lens_seed_kwarg_preserves_positional_seed_stream() {
+    fn transform_seed_kwarg_preserves_positional_seed_stream() {
         let positional =
             parse("voice v on synth = \"60 62 64 65\" |> humanize(10, 5, 7)\n").unwrap();
         let keyword =
@@ -7025,7 +7058,7 @@ mod tests {
     }
 
     #[test]
-    fn unseeded_stochastic_lens_is_path_deterministic() {
+    fn unseeded_stochastic_transform_is_path_deterministic() {
         let source = "@seed 11\nvoice v on synth = \"60 62 64 65\" |> noise(:velocity, 8)\n";
         let first = schedule(&parse(source).unwrap()).unwrap();
         let second = schedule(&parse(source).unwrap()).unwrap();
@@ -7033,7 +7066,7 @@ mod tests {
     }
 
     #[test]
-    fn color_lens_substitutes_pitches_through_dsl() {
+    fn color_transform_substitutes_pitches_through_dsl() {
         // `color([64, 67, 71], 1.0, 7)` replaces every pitch with one
         // of [64, 67, 71]. The seed argument fixes determinism.
         let prog =
@@ -7051,7 +7084,7 @@ mod tests {
     }
 
     #[test]
-    fn density_lens_emits_pattern_through_dsl() {
+    fn density_transform_emits_pattern_through_dsl() {
         // `density([60], 8, 1.0, 100, 0)` emits 8 quarter-bar kicks.
         // The input pattern is ignored (density is a generator).
         let prog = parse("voice v on drums = \"~\" |> density([60], 8, 1.0, 100, 0)\n").unwrap();
@@ -7074,9 +7107,9 @@ mod tests {
     }
 
     #[test]
-    fn user_defined_lens_short_form_aliases_a_chain() {
+    fn user_defined_transform_short_form_aliases_a_chain() {
         let prog = parse(concat!(
-            "lens up_a_fifth = __in__ |> transpose(7)\n",
+            "transform up_a_fifth = __in__ |> transpose(7)\n",
             "voice v on drums = \"60 62 64 65\" |> up_a_fifth\n",
         ))
         .unwrap();

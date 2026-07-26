@@ -11,10 +11,10 @@
 //! quotient), while ordered or metrized carriers opt into reflect or clamp by
 //! supplying their own projection. No ordering is imposed on every GIS.
 //!
-//! The continuous `random_walk` lens remains a separate continuous-limit
+//! The continuous `random_walk` transform remains a separate continuous-limit
 //! process. Its `f64` increments are not representable by a finitely supported
 //! mass. Integer `note_walk` is the regular action of the additive integers,
-//! but remains independently registered in `neume-lens`.
+//! but remains independently registered in `neume-pattern-transform`.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};

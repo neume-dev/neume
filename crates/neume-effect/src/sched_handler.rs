@@ -198,7 +198,7 @@ mod tests {
         let mut h = SchedHandler::new();
         let err = h
             .handle(&Effect::new(
-                EffectFamily::Lens,
+                EffectFamily::Transform,
                 "transpose",
                 ModelValue::Null,
             ))

@@ -64,7 +64,7 @@ fn pattern_blocks_degrees_and_typed_percussion_schedule() {
 }
 
 #[test]
-fn role_expansion_lowers_to_existing_bus_binding_and_role_lenses() {
+fn role_expansion_lowers_to_existing_bus_binding_and_role_transforms() {
     let source = concat!(
         "instrument pair = synth :pluck\n",
         "voices from \"60 62 64 65 67 69 71 72\" using roles :hocket\n",

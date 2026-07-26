@@ -21,7 +21,7 @@
 //! - `automate.lfo(...)` / `automate.ramp(...)` qualified aliases for
 //!   the above; these mirror the DSL surface used by `param ... =`.
 //!
-//! All other expression shapes (mini-notation, lens chains, perform
+//! All other expression shapes (mini-notation, transform chains, perform
 //! statements, ...) raise a [`ParamRuntimeError`] at compile time so
 //! the caller can surface a diagnostic rather than ship a half-working
 //! mapping.
@@ -255,7 +255,7 @@ impl Evaluator {
     ///
     /// Returns a human-readable error string when the expression form
     /// is not supported by the param runtime (e.g. mini-notation,
-    /// lens chains, `perform` blocks).
+    /// transform chains, `perform` blocks).
     pub fn from_expr(expr: &Expr, range: (f32, f32)) -> Result<Self, String> {
         compile_expr(expr, range)
     }

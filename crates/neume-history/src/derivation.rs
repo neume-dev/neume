@@ -30,8 +30,8 @@ pub struct Trace {
     pub bpm: f64,
     /// Effective pulses per quarter.
     pub ppq: u32,
-    /// Applied lenses in evaluation order.
-    pub lens_applications: Vec<LensApplication>,
+    /// Applied transforms in evaluation order.
+    pub transform_applications: Vec<TransformApplication>,
     /// Module-schema colimits in evaluation order.
     pub schema_colimits: Vec<SchemaColimitRecord>,
     /// Foreign-language bridge invocations.
@@ -43,8 +43,8 @@ pub struct Trace {
 /// Narrow input supplied by the scheduler's render-trace adapter.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceInput {
-    /// Applied lenses in voice-then-pipe order.
-    pub lens_applications: Vec<LensApplication>,
+    /// Applied transforms in voice-then-pipe order.
+    pub transform_applications: Vec<TransformApplication>,
     /// Module-schema colimits checked during scheduling.
     pub schema_colimits: Vec<SchemaColimitRecord>,
     /// Source bridges used before or during scheduling.
@@ -73,7 +73,7 @@ impl Trace {
         Self {
             bpm,
             ppq,
-            lens_applications: input.lens_applications,
+            transform_applications: input.transform_applications,
             schema_colimits: input.schema_colimits,
             bridge_invocations: input.bridge_invocations,
             crate_versions,
@@ -81,13 +81,13 @@ impl Trace {
     }
 }
 
-/// One lens invocation recorded by the scheduler.
+/// One transform invocation recorded by the scheduler.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LensApplication {
+pub struct TransformApplication {
     /// Voice being transformed.
     pub voice: String,
-    /// Registry or user lens name.
-    pub lens: String,
+    /// Registry or user transform name.
+    pub transform: String,
     /// Canonical argument strings.
     pub args: Vec<String>,
     /// Effective explicit seed when one exists.
@@ -201,19 +201,26 @@ impl Derivation {
             .constraint("derivation", "bpm", &self.trace.bpm.to_string())
             .constraint("derivation", "ppq", &self.trace.ppq.to_string());
 
-        for (index, lens) in self.trace.lens_applications.iter().enumerate() {
-            let id = format!("derivation.lens.{index}");
-            builder = builder.vertex(&id, "lens_application", None)?;
-            builder = builder.edge("derivation", &id, "lens_application", Some("lens"))?;
+        for (index, transform) in self.trace.transform_applications.iter().enumerate() {
+            let id = format!("derivation.transform.{index}");
+            builder = builder.vertex(&id, "transform_application", None)?;
+            builder = builder.edge(
+                "derivation",
+                &id,
+                "transform_application",
+                Some("transform"),
+            )?;
             builder = builder
                 .constraint(&id, "index", &index.to_string())
-                .constraint(&id, "voice", &lens.voice)
-                .constraint(&id, "lens", &lens.lens)
-                .constraint(&id, "args", &lens.args.join("\u{1f}"))
+                .constraint(&id, "voice", &transform.voice)
+                .constraint(&id, "transform", &transform.transform)
+                .constraint(&id, "args", &transform.args.join("\u{1f}"))
                 .constraint(
                     &id,
                     "seed",
-                    &lens.seed.map_or_else(String::new, |seed| seed.to_string()),
+                    &transform
+                        .seed
+                        .map_or_else(String::new, |seed| seed.to_string()),
                 );
         }
         for (index, colimit) in self.trace.schema_colimits.iter().enumerate() {

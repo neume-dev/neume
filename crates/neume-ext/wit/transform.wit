@@ -21,14 +21,14 @@ interface types {
         tuple-value,
     }
 
-    /// `payload` uses the deterministic recursive LensArg encoding documented
+    /// `payload` uses the deterministic recursive transform-argument encoding documented
     /// by neume-ext. WIT does not admit directly recursive value types.
     record arg {
         kind: arg-kind,
         payload: list<u8>,
     }
 
-    record lens-ctx {
+    record transform-ctx {
         span: s64,
         bar-ticks: s64,
         ppq: u32,
@@ -50,7 +50,7 @@ interface types {
 }
 
 /// Pure component boundary. Payloads are used so the optional `unfold`
-/// operation and recursively nested LensArgs retain one stable ABI.
+/// operation and recursively nested transform arguments retain one stable ABI.
 world transform {
     export apply: func(request: list<u8>) -> result<list<u8>, string>;
     export unfold: func(request: list<u8>) -> result<list<u8>, string>;

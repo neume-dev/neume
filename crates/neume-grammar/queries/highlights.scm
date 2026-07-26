@@ -21,7 +21,7 @@
   "curve" "cv" "cycle" "cycles" "device" "do" "else" "env" "export"
   "exports" "extends" "follow" "forever" "free" "from" "gongans"
   "group" "handler" "hold" "if" "import" "improv" "in" "input"
-  "intensity" "into" "kernel" "launch" "layout" "lens" "let" "lfo"
+  "intensity" "into" "kernel" "launch" "layout" "transform" "let" "lfo"
   "loop" "macro" "mapping" "master" "match" "midi" "mod" "module"
   "ms" "mute" "note" "off" "on" "osc" "over" "pan" "param"
   "perform" "phrase" "plugin" "preset" "press" "probability" "quote"
@@ -64,7 +64,7 @@
 (voice_decl   name: (identifier) @function)
 (section_decl name: (string)     @function)
 (loop_decl    name: (string)     @function)
-(lens_decl    name: (identifier) @function)
+(transform_decl    name: (identifier) @function)
 (theory_decl  axis: (identifier) @type.builtin)
 (let_decl     name: (identifier) @function)
 (macro_decl   name: (identifier) @function)

@@ -14,7 +14,7 @@ Output: a one-screen summary of declarations, theory annotations, and metadata. 
 cargo run --release -p neume-tui -- FILE.neu
 ```
 
-Open the TUI; press `:` and type `schedule` to dump the resolved `Pattern<MidiEvent>` per voice. Useful for confirming that lens chains and combinators produced what you expect.
+Open the TUI; press `:` and type `schedule` to dump the resolved `Pattern<MidiEvent>` per voice. Useful for confirming that transform chains and combinators produced what you expect.
 
 ## Inspect the denoted schema
 

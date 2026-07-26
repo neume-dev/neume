@@ -80,7 +80,7 @@ languages:
    package/module imports.
 2. The current grammar has dozens of top-level declaration productions and
    many musical expression variants: directives, harmony strings, instruments,
-   voices, sections, lenses, solvers, walks, scenes, sends, cues, hooks, and
+   voices, sections, transforms, solvers, walks, scenes, sends, cues, hooks, and
    more.
 3. The generalized architecture requires theory-indexed structure,
    semantically distinct transformations, package-provided notation and
@@ -199,7 +199,7 @@ x |> f(a = b)
 ```
 
 elaborates to the package-declared application of `f` to `x` and its named
-arguments. It does not mean “apply a pattern lens” universally. Type checking
+arguments. It does not mean “apply a pattern transform” universally. Type checking
 may resolve it to a pure transform, lawful optic, realization, analysis, or
 another declared callable operation.
 
@@ -479,7 +479,7 @@ not introduce a tradition keyword.
 ### Tonal material
 
 The host language has no universal `Chord`, chord-symbol token, `HarmonyBody`,
-or `chord` lens. Chordal harmony is one package:
+or `chord` transform. Chordal harmony is one package:
 
 ```neume
 use tradition.jazz_piano as jazz
@@ -828,7 +828,7 @@ explicit effect operations. Musical values enter as fully qualified primitive
 constants or structural references with declared types.
 
 Current complex syntax such as solves, PLR walks, stochastic choices,
-automation, arcs, roles, and long-form lenses lowers to ordinary registered
+automation, arcs, roles, and long-form transforms lowers to ordinary registered
 constructors and distinct typed transform terms. It is not preserved as a
 closed Rust `Expr` variant.
 
@@ -1001,7 +1001,7 @@ The following are not compatibility surfaces:
 - `HarmonyDecl`, `HarmonyBody`, the universal `chord_symbol` lexer, chord
   string storage, and scheduler chord-name dispatch;
 - top-level `theory`, `bus`, `instrument`, `percussion`, `voice`, role-voice,
-  `section`, `loop`, `lens`, `solver`, `constraint`, `mod`, `send`, `fx`,
+  `section`, `loop`, `transform`, `solver`, `constraint`, `mod`, `send`, `fx`,
   `group`, `scene`, `device`, `surface`, `mapping`, `cue`, `hook`, `album`,
   `input`, `route`, and clock declaration productions;
 - `InstrumentDecl`, `InlineVoiceDecl`, `RoleVoicesDecl`, and
@@ -1010,7 +1010,7 @@ The following are not compatibility surfaces:
 - musical `Expr` variants for solve chains, GIS/PLR walks, arcs, automation,
   cycles, stochastic operations, branching, and similar closed forms once
   their typed constructors exist;
-- short and long `LensDecl` syntax where it conflates patterns, structural
+- short and long `TransformDecl` syntax where it conflates patterns, structural
   optics, migrations, and ordinary transforms;
 - inline module declarations and the current import/export AST;
 - string-keyed central scheduler dispatch for package operations;
@@ -1040,7 +1040,7 @@ voice lead on synth = "c4 e4 g4"
 section 'chorus' bars 8..16
 solve { slots 8 of '?d'; where [all_different] }
 walk changes over :plr from 'C' step { P:1, L:2, R:2 }
-lens brighten = ...
+transform brighten = ...
 ```
 
 They are not an old dialect and receive no compatibility parser, feature

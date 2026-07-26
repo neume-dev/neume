@@ -17,9 +17,9 @@ let subject = pattern [
 # Five consecutive hearings make each event transformation audible.
 #
 # Naming the three multi-step chains keeps their musical jobs visible.
-lens dynamic_touch = __in__ |> phrase(:breathe, 4, 0.16) |> accent([8, -3, 2, -2], 480, 0.65) |> velocity_arc(0, 4, 2, 0.76)
-lens timing_touch = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 2)], 480) |> humanize(2, 2, 41)
-lens ornament_touch = __in__ |> grace(0.14, 2, 30, 24, :above, 43) |> approach(0, 30, 56, 30, 1, -1)
+transform dynamic_touch = __in__ |> phrase(:breathe, 4, 0.16) |> accent([8, -3, 2, -2], 480, 0.65) |> velocity_arc(0, 4, 2, 0.76)
+transform timing_touch = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 2)], 480) |> humanize(2, 2, 41)
+transform ornament_touch = __in__ |> grace(0.14, 2, 30, 24, :above, 43) |> approach(0, 30, 56, 30, 1, -1)
 
 let dry = subject
 let pitch_and_register = subject |> transpose(7) |> octave(-1)

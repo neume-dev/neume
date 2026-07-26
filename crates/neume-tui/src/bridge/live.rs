@@ -276,7 +276,7 @@ pub fn channel() -> (CommandTx, CommandRx) {
 }
 
 /// Build a [`Session`] from a parsed `Program`. Mirrors
-/// [`neume_live::from_program`] but returns `anyhow::Error` for
+/// [`neume_live::from_program()`] but returns `anyhow::Error` for
 /// uniform command-bar reporting.
 ///
 /// This entry point is used by snapshot / view consumers that do not

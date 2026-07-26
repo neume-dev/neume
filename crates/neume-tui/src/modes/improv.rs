@@ -1,4 +1,4 @@
-//! Improv mode: Ableton-style clip grid + meters + handler / lens.
+//! Improv mode: Ableton-style clip grid + meters + handler / transform.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout};
@@ -132,7 +132,7 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
             Constraint::Length(1), // transport bar
             Constraint::Min(8),    // grid + mixer
             Constraint::Length(5), // handler pane
-            Constraint::Length(3), // lens chain
+            Constraint::Length(3), // transform chain
             Constraint::Length(3), // command bar
             Constraint::Length(1), // status
         ])
@@ -148,7 +148,7 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
     widgets::meter_strip::draw(frame, middle[1], app);
 
     widgets::handler_pane::draw(frame, chunks[2], app);
-    widgets::lens_chain::draw(frame, chunks[3], app);
+    widgets::transform_chain::draw(frame, chunks[3], app);
     widgets::command_bar::draw(frame, chunks[4], app);
     widgets::status_bar::draw(frame, chunks[5], app);
 

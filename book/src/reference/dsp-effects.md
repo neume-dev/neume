@@ -143,7 +143,7 @@ The DSL's projection bus form lets you chain effects:
 bus master = drums |> eq8 |> saturator |> limiter
 ```
 
-Each step is an effect or a lens. Effects-on-a-bus go through the `EffectChain` struct (see [`chain.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/chain.rs)); under the hood every effect implements an `Automatable` trait so chain elements can be re-parametrised at runtime.
+Each step is an effect or a transform. Effects-on-a-bus go through the `EffectChain` struct (see [`chain.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/chain.rs)); under the hood every effect implements an `Automatable` trait so chain elements can be re-parametrised at runtime.
 
 ## See also
 

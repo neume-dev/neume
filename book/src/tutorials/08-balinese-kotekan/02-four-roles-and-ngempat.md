@@ -44,7 +44,7 @@ attacks per bar. On the third, follow `core_path` and the final long bell.
 ## Trace one bar through the scheme
 
 Every `flower_*` binding is constructed as one explicit bar. Four `role`
-lenses derive four sparse views:
+transforms derive four sparse views:
 
 | Role | Registered phases | Stereo area |
 | --- | --- | --- |

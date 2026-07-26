@@ -8,12 +8,12 @@ use neume_solve::{AnchorRef, Explore, SearchPlan, ValOrder, VarOrder};
 
 use crate::ast::{
     AttrEntry, AttrValue, BarRange, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain,
-    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, LensBody, LensRule, MacroBody,
-    MacroControl, MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody,
-    MidiClockRole, ModSource, ModuleParam, Program, RecordField, RoleVoiceBinding, RouteFilter,
-    RouteTarget, SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode,
-    SensorIndex, SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt,
-    SurfaceClause, TempoCurve, TempoKind, ZoomSelector,
+    EventKind, Expr, HandlerClause, HarmonyBody, ImprovState, KwArg, MacroBody, MacroControl,
+    MacroParam, MacroRange, MappingRule, MatchCase, MatchPattern, MidiClockBody, MidiClockRole,
+    ModSource, ModuleParam, Program, RecordField, RoleVoiceBinding, RouteFilter, RouteTarget,
+    SceneAction, SectionTheoryOverride, SectionUnit, SectionVoices, SendRouteMode, SensorIndex,
+    SensorPat, SolveChainLevel, SolveChainTemplate, SolveHole, SortExpr, Span, Stmt, SurfaceClause,
+    TempoCurve, TempoKind, TransformBody, TransformRule, ZoomSelector,
 };
 use crate::objective_solve::{
     ObjectiveSolveSpec, ParsedObjective, ParsedObjectiveTerm, ParsedOptimizer,
@@ -788,7 +788,7 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
             let path = qualified_path(ref_node, source)?;
             Ok(Expr::Quote {
                 path,
-                lens: Box::new(walk_expr(child_field(node, "lens")?, source)?),
+                transform: Box::new(walk_expr(child_field(node, "transform")?, source)?),
             })
         }
         "at_expr" => {
@@ -1938,10 +1938,10 @@ fn walk_handler_clause(node: Node<'_>, source: &[u8]) -> Result<HandlerClause, W
     Ok(HandlerClause { op, params, body })
 }
 
-fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
+fn walk_transform(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
     let name = text(child_field(node, "name")?, source)?.to_owned();
     let body = if let Some(body_node) = child_field_optional(node, "body") {
-        LensBody::Short {
+        TransformBody::Short {
             expr: walk_expr(body_node, source)?,
         }
     } else {
@@ -1949,9 +1949,9 @@ fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         let target_name = text(child_field(node, "target")?, source)?.to_owned();
         let rules = children_field(node, "rules")
             .into_iter()
-            .filter(|c| c.kind() == "lens_rule")
+            .filter(|c| c.kind() == "transform_rule")
             .map(|c| {
-                Ok(LensRule {
+                Ok(TransformRule {
                     lhs: walk_expr(child_field(c, "lhs")?, source)?,
                     rhs: walk_expr(child_field(c, "rhs")?, source)?,
                 })
@@ -1962,14 +1962,14 @@ fn walk_lens(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
             .filter(|c| c.kind() == "identifier")
             .map(|c| text(c, source).map(str::to_owned))
             .collect::<Result<Vec<_>, _>>()?;
-        LensBody::Long {
+        TransformBody::Long {
             source: source_name,
             target: target_name,
             rules,
             complement,
         }
     };
-    Ok(Stmt::LensDecl {
+    Ok(Stmt::TransformDecl {
         span: source_span(node),
         name,
         body,
@@ -2826,7 +2826,7 @@ fn walk_stmt(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "section_decl" => walk_section(node, source),
         "loop_decl" => walk_loop(node, source),
         "improv_decl" => walk_improv(node, source),
-        "lens_decl" => walk_lens(node, source),
+        "transform_decl" => walk_transform(node, source),
         "let_decl" => walk_let(node, source),
         "import_decl" => walk_import(node, source),
         "export_decl" => walk_export(node, source),
@@ -3408,8 +3408,8 @@ pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
 mod tests {
     use super::*;
     use crate::ast::{
-        BusBody, DoStmt, Expr, LensBody, MacroBody, MatchPattern, ModSource, SectionUnit,
-        SectionVoices, Stmt, ZoomSelector,
+        BusBody, DoStmt, Expr, MacroBody, MatchPattern, ModSource, SectionUnit, SectionVoices,
+        Stmt, TransformBody, ZoomSelector,
     };
     use neume_bus::PortKind;
 
@@ -3911,25 +3911,34 @@ mod tests {
         ));
     }
 
-    // ===== Stmt::LensDecl =====
+    // ===== Stmt::TransformDecl =====
 
     #[test]
-    fn lens_decl_short() {
-        let s = first_stmt("lens l = expr\n");
-        let Stmt::LensDecl { body, .. } = s else {
-            panic!("expected LensDecl");
+    fn transform_decl_short() {
+        let s = first_stmt("transform l = expr\n");
+        let Stmt::TransformDecl { body, .. } = s else {
+            panic!("expected TransformDecl");
         };
-        assert!(matches!(body, LensBody::Short { .. }));
+        assert!(matches!(body, TransformBody::Short { .. }));
     }
 
     #[test]
-    fn lens_decl_long() {
-        let src = "lens l : raga -> diatonic where\n    ra1 \u{21A6} C\n";
+    fn transform_decl_long() {
+        let src = "transform l : raga -> diatonic where\n    ra1 \u{21A6} C\n";
         let s = first_stmt(src);
-        let Stmt::LensDecl { body, .. } = s else {
-            panic!("expected LensDecl");
+        let Stmt::TransformDecl { body, .. } = s else {
+            panic!("expected TransformDecl");
         };
-        assert!(matches!(body, LensBody::Long { .. }));
+        assert!(matches!(body, TransformBody::Long { .. }));
+    }
+
+    #[test]
+    fn old_lens_keyword_is_rejected_without_a_compatibility_alias() {
+        let error = parse("lens old_name = expr\n").unwrap_err();
+        assert!(
+            error.to_string().contains("parse"),
+            "unexpected diagnostic: {error}"
+        );
     }
 
     // ===== Stmt::ConstraintDecl =====
@@ -4758,7 +4767,7 @@ mod tests {
         // Qualified ident shows up in contexts where the grammar specifically
         // expects `qualified_ident` (here: quote's `ref` field). Bare
         // `a.b.c` in an expression position parses as `field_expr`.
-        let v = first_let_value("let x = quote a.b.c into lens\n");
+        let v = first_let_value("let x = quote a.b.c into transform\n");
         let Expr::Quote { path, .. } = v else {
             panic!("expected Quote, got {v:?}");
         };

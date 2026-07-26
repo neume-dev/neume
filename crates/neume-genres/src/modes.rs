@@ -12,9 +12,11 @@ use std::sync::LazyLock;
 
 use neume_cat::instances::modal_frame::DirectedSubGis;
 use neume_core::{HarmonicContext, MidiEvent, Pattern, Ticks};
-use neume_lens::LensArg;
-use neume_lens::interlock::ModalNeighborResolver;
-use neume_lens::quantize::{ModalDirection, ModalFrameView, mode_walk, quantize, traverse_pitch};
+use neume_pattern_transform::PatternTransformArg;
+use neume_pattern_transform::interlock::ModalNeighborResolver;
+use neume_pattern_transform::quantize::{
+    ModalDirection, ModalFrameView, mode_walk, quantize, traverse_pitch,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::pitch_recipes::pitch_recipe;
@@ -244,7 +246,7 @@ impl ModalFrame {
         traverse_pitch(pitch, degree_steps.unsigned_abs(), direction, self)
     }
 
-    /// Quantize a pattern through the shared modal lens mechanism.
+    /// Quantize a pattern through the shared modal transform mechanism.
     #[must_use]
     pub fn quantize_pattern(&self, pattern: &Pattern<MidiEvent>) -> Pattern<MidiEvent> {
         quantize(pattern, self)
@@ -264,11 +266,23 @@ impl ModalFrame {
     /// Encode the frame data appended by the scheduler to `quantize` and
     /// `mode_walk` calls after their frame symbol.
     #[must_use]
-    pub fn lens_arguments(&self) -> Vec<LensArg> {
+    pub fn transform_arguments(&self) -> Vec<PatternTransformArg> {
         vec![
-            LensArg::UInt(self.degree_count()),
-            LensArg::List(self.ascent.iter().copied().map(LensArg::UInt).collect()),
-            LensArg::List(self.descent.iter().copied().map(LensArg::UInt).collect()),
+            PatternTransformArg::UInt(self.degree_count()),
+            PatternTransformArg::List(
+                self.ascent
+                    .iter()
+                    .copied()
+                    .map(PatternTransformArg::UInt)
+                    .collect(),
+            ),
+            PatternTransformArg::List(
+                self.descent
+                    .iter()
+                    .copied()
+                    .map(PatternTransformArg::UInt)
+                    .collect(),
+            ),
         ]
     }
 

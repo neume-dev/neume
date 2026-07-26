@@ -50,13 +50,13 @@ send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-# --- Groove / articulation lenses ----------------------------
-lens breathe    = __in__ |> phrase(:breathe, 64, 0.08)
-lens swell      = __in__ |> phrase(:swell, 128, 0.06)
-lens drift      = __in__ |> vinyl_drift(2, 31)
-lens humanize_l = __in__ |> humanize(8, 5, 17)
-lens humanize_m = __in__ |> humanize(4, 3, 23)
-lens bell_arc   = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize_l
+# --- Groove / articulation transforms ----------------------------
+transform breathe    = __in__ |> phrase(:breathe, 64, 0.08)
+transform swell      = __in__ |> phrase(:swell, 128, 0.06)
+transform drift      = __in__ |> vinyl_drift(2, 31)
+transform humanize_l = __in__ |> humanize(8, 5, 17)
+transform humanize_m = __in__ |> humanize(4, 3, 23)
+transform bell_arc   = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize_l
 
 # --- Pitch material ------------------------------------------
 # Z(0) = {C, Db, F#, G} stacked in octave 4 (MIDI 60, 61, 66, 67).
@@ -95,7 +95,7 @@ let bell_phrase_d = (bell_m2_hi >> bell_y_trill >> bell_m2_lo >> bell_repeated >
 # --- Voices (each sums to 150 bars) --------------------------
 #
 # pad_z: Z(0) cluster sustained for the whole movement, fading
-# in over 21 bars (i.a) and held to the end. Breathe lens gives
+# in over 21 bars (i.a) and held to the end. Breathe transform gives
 # the slow Prekop swell motion.
 voice pad_z on pad_a = (z0_chord |> repeat(150) |> breathe |> fade_in(0, 21, 0))
 

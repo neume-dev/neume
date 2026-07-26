@@ -25,7 +25,7 @@ voice bass on pedal = rest(8) >> (subject |> octave(-1))
 `>>` concatenates patterns. It is structural composition, not an effect:
 each right-hand pattern begins after the left-hand pattern's span.
 
-`octave(-1)`, by contrast, is a pitch lens. It subtracts twelve semitones from
+`octave(-1)`, by contrast, is a pitch transform. It subtracts twelve semitones from
 the bass subject without changing its rhythm. `octave` and `transpose` are
 useful in imitative writing because they preserve the source material's
 timing exactly.

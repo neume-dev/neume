@@ -566,7 +566,7 @@ pub struct MiniOptions<'a> {
     pub velocity: u8,
     /// MIDI channel (default 9 for General-MIDI percussion).
     pub channel: u8,
-    /// Pattern<MidiEvent> name.
+    /// `Pattern<MidiEvent>` name.
     pub name: &'a str,
 }
 

@@ -63,8 +63,8 @@ pub enum Focus {
     Grid,
     /// Handler pane (improv).
     Handler,
-    /// Lens chain pane (improv).
-    LensChain,
+    /// Transform chain pane (improv).
+    TransformChain,
     /// Mixer / meters pane (improv).
     Mixer,
     /// Ex-style command bar.
@@ -2320,7 +2320,7 @@ impl App {
     fn handle_improv_key(&mut self, key: KeyEvent) {
         if self.focus != Focus::Grid
             && self.focus != Focus::Handler
-            && self.focus != Focus::LensChain
+            && self.focus != Focus::TransformChain
             && self.focus != Focus::Mixer
         {
             return;
@@ -2462,8 +2462,8 @@ impl App {
             (Mode::Composition, Focus::Ast) => Focus::Timeline,
             (Mode::Composition, Focus::Timeline) => Focus::Source,
             (Mode::Improv, Focus::Grid) => Focus::Handler,
-            (Mode::Improv, Focus::Handler) => Focus::LensChain,
-            (Mode::Improv, Focus::LensChain) => Focus::Mixer,
+            (Mode::Improv, Focus::Handler) => Focus::TransformChain,
+            (Mode::Improv, Focus::TransformChain) => Focus::Mixer,
             (Mode::Improv, Focus::Mixer) => Focus::Grid,
             (mode, _) => default_focus(mode),
         };
@@ -2476,8 +2476,8 @@ impl App {
             (Mode::Composition, Focus::Timeline) => Focus::Ast,
             (Mode::Improv, Focus::Grid) => Focus::Mixer,
             (Mode::Improv, Focus::Handler) => Focus::Grid,
-            (Mode::Improv, Focus::LensChain) => Focus::Handler,
-            (Mode::Improv, Focus::Mixer) => Focus::LensChain,
+            (Mode::Improv, Focus::TransformChain) => Focus::Handler,
+            (Mode::Improv, Focus::Mixer) => Focus::TransformChain,
             (mode, _) => default_focus(mode),
         };
     }
@@ -2492,7 +2492,7 @@ impl App {
             Focus::Timeline => "timeline",
             Focus::Grid => "grid",
             Focus::Handler => "handler",
-            Focus::LensChain => "lens",
+            Focus::TransformChain => "transform",
             Focus::Mixer => "mixer",
             Focus::CommandBar => "command",
         }
@@ -3048,7 +3048,7 @@ impl App {
         }
     }
 
-    /// Drive the run-loop until [`should_quit`] is set.
+    /// Drive the run-loop until `should_quit` is set.
     pub fn run<B: Backend>(
         &mut self,
         terminal: &mut Terminal<B>,

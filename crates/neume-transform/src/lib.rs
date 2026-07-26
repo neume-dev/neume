@@ -7,8 +7,14 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod optic;
+
+pub use optic::{
+    FocusDeclaration, FocusLawViolation, FocusRegistry, FocusRegistryError, StructuralOptic,
+};
+
 use neume_cat::registration::{RegistryReadyModel, StableKey};
-use neume_core::CanonicalBytes;
+use neume_core::{CanonicalBytes, IdentityDomain, SemanticId};
 use neume_stoch::{SeedLabel, SeedPath};
 use neume_structure::{
     EntityId, ExtensionPayload, FieldRequirement, ModelContextRequirements, ModelId, ModelRef,
@@ -256,10 +262,12 @@ impl TransformSort {
         )
     }
 
-    fn focused(focus: &FocusRegistration, inner: Self) -> Self {
+    /// Construct the whole sort governed by a certified focus registration.
+    #[must_use]
+    pub fn focused(focus: &FocusRegistration) -> Self {
         Self::Focused {
             focus: focus.name.clone(),
-            inner: Box::new(inner),
+            inner: Box::new(focus.focus_sort.clone()),
             complement: Box::new(focus.complement.clone()),
         }
     }
@@ -268,9 +276,9 @@ impl TransformSort {
 /// Laws claimed by every registered focus witness.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FocusLaw {
-    /// Reading after writing returns the written value.
+    /// Writing back the value just read preserves the whole.
     GetPut,
-    /// Writing back a read value preserves the whole.
+    /// Reading immediately after writing returns the written value.
     PutGet,
     /// Consecutive writes retain the later value.
     PutPut,
@@ -278,40 +286,114 @@ pub enum FocusLaw {
     ComplementPreservation,
 }
 
-/// Registry-referenced lawful focus/optic declaration.
+/// Bounded evidence attached to a registered structural optic.
+///
+/// Counts describe the exact finite carrier checked by [`FocusRegistry`].
+/// They are evidence scope, not a claim of a global proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FocusLawCertificate {
+    subjects: u64,
+    replacements: u64,
+    assertions: u64,
+}
+
+impl FocusLawCertificate {
+    /// Reconstruct a non-empty bounded evidence scope.
+    pub fn from_counts(
+        checked_subjects: u64,
+        checked_replacements: u64,
+        checked_assertions: u64,
+    ) -> Result<Self, TransformError> {
+        let certificate = Self {
+            subjects: checked_subjects,
+            replacements: checked_replacements,
+            assertions: checked_assertions,
+        };
+        if !certificate.is_non_empty() {
+            return Err(TransformError::EmptyFocusCertificate);
+        }
+        Ok(certificate)
+    }
+
+    /// Number of whole-value samples.
+    #[must_use]
+    pub const fn checked_subjects(self) -> u64 {
+        self.subjects
+    }
+
+    /// Number of replacement-focus samples.
+    #[must_use]
+    pub const fn checked_replacements(self) -> u64 {
+        self.replacements
+    }
+
+    /// Number of bounded equality assertions.
+    #[must_use]
+    pub const fn checked_assertions(self) -> u64 {
+        self.assertions
+    }
+
+    const fn is_non_empty(self) -> bool {
+        self.subjects > 0 && self.replacements > 0 && self.assertions > 0
+    }
+}
+
+/// Registry reference to a runtime-certified structural optic.
+///
+/// The value is not executable metadata by itself. [`FocusRegistry::resolve`]
+/// requires an exact match against the registered witness before evaluation.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FocusRegistration {
     name: FocusName,
     certified_model: StableKey,
+    focus_sort: TransformSort,
     complement: TransformSort,
+    certificate: FocusLawCertificate,
 }
 
 #[derive(Serialize, Deserialize)]
 struct FocusRegistrationWire {
     name: FocusName,
     certified_model: String,
+    focus_sort: TransformSort,
     complement: TransformSort,
+    certificate: FocusLawCertificate,
 }
 
 impl FocusRegistration {
-    /// Construct a focus registration that claims all four optic laws.
-    #[must_use]
-    pub const fn new(
+    /// Reconstruct a certified registry reference from structural fields.
+    ///
+    /// Runtime evaluation still requires exact resolution through
+    /// [`FocusRegistry`].
+    pub fn from_certified_parts(
         name: FocusName,
         certified_model: StableKey,
+        focus_sort: TransformSort,
         complement: TransformSort,
-    ) -> Self {
-        Self {
+        certificate: FocusLawCertificate,
+    ) -> Result<Self, TransformError> {
+        if !certificate.is_non_empty() {
+            return Err(TransformError::EmptyFocusCertificate);
+        }
+        Ok(Self {
             name,
             certified_model,
+            focus_sort,
             complement,
-        }
+            certificate,
+        })
     }
 
     /// Return the registered focus name.
     #[must_use]
     pub const fn name(&self) -> &FocusName {
         &self.name
+    }
+
+    /// Return the focused value sort.
+    #[must_use]
+    pub const fn focus_sort(&self) -> &TransformSort {
+        &self.focus_sort
     }
 
     /// Return the preserved complement sort.
@@ -326,7 +408,34 @@ impl FocusRegistration {
         &self.certified_model
     }
 
-    /// Return the complete law contract.
+    /// Return the bounded law evidence scope.
+    #[must_use]
+    pub const fn certificate(&self) -> FocusLawCertificate {
+        self.certificate
+    }
+
+    /// Return a stable identity derived from every structural registration field.
+    #[must_use]
+    pub fn identity(&self) -> SemanticId {
+        let mut canonical = CanonicalBytes::new();
+        canonical.push_str("model", self.certified_model.as_str());
+        canonical.push_str("name", self.name.as_str());
+        let mut focus_sort = CanonicalBytes::new();
+        push_sort(&mut focus_sort, "focus", &self.focus_sort);
+        canonical.push_bytes("focus_sort", &focus_sort.into_vec());
+        let mut complement = CanonicalBytes::new();
+        push_sort(&mut complement, "complement", &self.complement);
+        canonical.push_bytes("complement_sort", &complement.into_vec());
+        canonical.push_u64("checked_subjects", self.certificate.subjects);
+        canonical.push_u64("checked_replacements", self.certificate.replacements);
+        canonical.push_u64("checked_assertions", self.certificate.assertions);
+        SemanticId::from_canonical_slice(
+            IdentityDomain::new("neume.transform.focus-registration.v1"),
+            &canonical.into_vec(),
+        )
+    }
+
+    /// Return the complete law contract checked by the certificate.
     #[must_use]
     pub const fn laws(&self) -> [FocusLaw; 4] {
         [
@@ -346,7 +455,9 @@ impl Serialize for FocusRegistration {
         FocusRegistrationWire {
             name: self.name.clone(),
             certified_model: self.certified_model.as_str().to_owned(),
+            focus_sort: self.focus_sort.clone(),
             complement: self.complement.clone(),
+            certificate: self.certificate,
         }
         .serialize(serializer)
     }
@@ -360,7 +471,14 @@ impl<'de> Deserialize<'de> for FocusRegistration {
         let wire = FocusRegistrationWire::deserialize(deserializer)?;
         let certified_model =
             StableKey::new(wire.certified_model).map_err(serde::de::Error::custom)?;
-        Ok(Self::new(wire.name, certified_model, wire.complement))
+        Self::from_certified_parts(
+            wire.name,
+            certified_model,
+            wire.focus_sort,
+            wire.complement,
+            wire.certificate,
+        )
+        .map_err(serde::de::Error::custom)
     }
 }
 
@@ -691,7 +809,7 @@ pub enum TransformExpression {
     /// Lawful focus/optic around a subterm.
     Focus {
         /// Registered optic or focus.
-        focus: FocusRegistration,
+        focus: Box<FocusRegistration>,
         /// Focused transform.
         term: Box<TransformTerm>,
     },
@@ -830,7 +948,7 @@ impl TransformTerm {
         Ok(Self {
             signature,
             expression: TransformExpression::Focus {
-                focus,
+                focus: Box::new(focus),
                 term: Box::new(term),
             },
         })
@@ -962,7 +1080,7 @@ impl TryFrom<TransformTermWire> for TransformTerm {
             TransformExpression::Sequential(terms) => Self::sequential(value.signature, terms),
             TransformExpression::Parallel(terms) => Self::parallel(value.signature, terms),
             TransformExpression::Focus { focus, term } => {
-                Self::focus(value.signature, focus, *term)
+                Self::focus(value.signature, *focus, *term)
             }
             TransformExpression::Substitution {
                 target,
@@ -1175,6 +1293,9 @@ pub enum TransformError {
     /// Focus endpoints or requirements did not lift the inner signature.
     #[error("focus outer signature is incompatible with the focused inner signature")]
     FocusSignatureMismatch,
+    /// Focus syntax carried no bounded certification evidence.
+    #[error("focus registration requires non-empty bounded law evidence")]
+    EmptyFocusCertificate,
     /// Substitution was not a sort-preserving endomorphism.
     #[error("structural substitution requires matching source and target sorts")]
     SubstitutionRequiresEndomorphism,
@@ -1335,8 +1456,10 @@ fn validate_focus(
     focus: &FocusRegistration,
     term: &TransformTerm,
 ) -> Result<(), TransformError> {
-    if signature.source != TransformSort::focused(focus, term.signature.source.clone())
-        || signature.target != TransformSort::focused(focus, term.signature.target.clone())
+    if term.signature.source != term.signature.target
+        || term.signature.source != focus.focus_sort
+        || signature.source != TransformSort::focused(focus)
+        || signature.target != TransformSort::focused(focus)
         || signature.profile != term.signature.profile
         || signature.context_requirements != term.signature.context_requirements
         || signature.category_arrow != term.signature.category_arrow
@@ -1508,11 +1631,7 @@ fn serde_json_free_canonical(term: &TransformTerm) -> Vec<u8> {
         }
         TransformExpression::Focus { focus, term } => {
             canonical.push_str("kind", "focus");
-            canonical.push_str("focus", focus.name.as_str());
-            canonical.push_str("focus_model", focus.certified_model.as_str());
-            let mut complement = CanonicalBytes::new();
-            push_sort(&mut complement, "complement", &focus.complement);
-            canonical.push_bytes("focus_complement", &complement.into_vec());
+            canonical.push_id("focus_registration", focus.identity());
             canonical.push_bytes("term", &canonical_term(term));
         }
         TransformExpression::Substitution {
@@ -1703,17 +1822,26 @@ mod tests {
             vec![sequential.clone(), sequential.clone()],
         )
         .unwrap();
-        let focus = FocusRegistration::new(
+        assert!(matches!(
+            parallel.expression(),
+            TransformExpression::Parallel(_)
+        ));
+        let focus = FocusRegistration::from_certified_parts(
             FocusName::new("voice.soprano").unwrap(),
             StableKey::new("test.focus").unwrap(),
+            sort("a"),
             sort("voice-complement"),
-        );
+            FocusLawCertificate::from_counts(2, 2, 14).unwrap(),
+        )
+        .unwrap();
         let focused_signature = TransformSignature::new(
-            TransformSort::focused(&focus, parallel.signature.source.clone()),
-            TransformSort::focused(&focus, parallel.signature.target.clone()),
+            TransformSort::focused(&focus),
+            TransformSort::focused(&focus),
             TransformClass::TotalDeterministicPure,
         );
-        let focused = TransformTerm::focus(focused_signature, focus, parallel).unwrap();
+        let focused =
+            TransformTerm::focus(focused_signature, focus, TransformTerm::identity(sort("a")))
+                .unwrap();
         let choice = TransformTerm::choice(
             focused.signature.clone(),
             vec![focused.clone(), focused.clone()],

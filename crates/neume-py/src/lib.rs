@@ -1,14 +1,14 @@
 //! Stable-ABI Python bindings for neume.
 //!
 //! This crate contains boundary marshalling only. Musical operations are
-//! delegated to the public APIs of `neume-core`, `neume-dsl`, `neume-lens`,
+//! delegated to the public APIs of `neume-core`, `neume-dsl`, `neume-transform`,
 //! and `neume-output`.
 
 mod io;
-mod lens;
 mod pattern;
 #[path = "schedule.rs"]
 mod schedule_bindings;
+mod transform;
 
 // Keep the Rust NumPy ABI dependency explicit; structured arrays are
 // constructed through NumPy's Python callable because their dtype is dynamic.
@@ -17,9 +17,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::io::{export_pattern, render};
-use crate::lens::apply_lens;
 use crate::pattern::PyPattern;
 use crate::schedule_bindings::{PyAutomationPlan, PyProgram, PySchedule};
+use crate::transform::apply_transform;
 
 /// Parse neume source through `neume_dsl::parse`.
 #[pyfunction]
@@ -53,7 +53,7 @@ fn neume(py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyAutomationPlan>()?;
     module.add_function(wrap_pyfunction!(parse, module)?)?;
     module.add_function(wrap_pyfunction!(schedule, module)?)?;
-    module.add_function(wrap_pyfunction!(apply_lens, module)?)?;
+    module.add_function(wrap_pyfunction!(apply_transform, module)?)?;
     module.add_function(wrap_pyfunction!(export_pattern, module)?)?;
     module.add_function(wrap_pyfunction!(render, module)?)?;
     Ok(())

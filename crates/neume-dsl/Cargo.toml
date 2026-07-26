@@ -23,7 +23,7 @@ neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }
 neume-harmony   = { path = "../neume-harmony" }
 neume-hierarchy = { path = "../neume-hierarchy" }
-neume-lens      = { path = "../neume-lens" }
+neume-pattern-transform      = { path = "../neume-pattern-transform" }
 neume-recipe    = { path = "../neume-recipe" }
 neume-solve     = { path = "../neume-solve" }
 neume-synth     = { path = "../neume-synth" }

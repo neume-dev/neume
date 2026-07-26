@@ -1,7 +1,7 @@
 //! Syntax highlighting for every foreign DSL exposed through the
 //! language-view picker.
 //!
-//! Each authoring DSL is described by a [`LanguageSpec`] that lists
+//! Each authoring DSL is described by a `LanguageSpec` that lists
 //! its comment syntax, string delimiters, number pattern, and keyword
 //! sets. Imported interchange formats without an editor grammar use
 //! explicit plain-text rendering. A small regex-driven tokeniser walks

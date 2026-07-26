@@ -5,7 +5,7 @@
 ### Added
 
 - New crate `neume-effect`.
-- `EffectFamily` enum: `Sched`, `Lens`, `Bridge`, `Schema`, `Kernel`, `Recipe`, `Bus`, `Param`, `Rand`.
+- `EffectFamily` enum: `Sched`, `PatternTransform`, `Bridge`, `Schema`, `Kernel`, `Recipe`, `Bus`, `Param`, `Rand`.
 - `Effect { family, kind, args: ModelValue }` typed effect surface.
 - `effect_theory()` returning a `panproto_gat::Theory` with one `Result` sort plus nine family sorts and one `perform_<family>` operation per family.
 - `Term<R>` sequential free-term data type with `pure_value`, `request`, `perform`, and `bind`.
@@ -33,4 +33,4 @@
 
 ### Current interpreter integration
 
-The DSL schedule, lens, bridge, schema, and kernel handlers wrap their existing direct interpreters. The effect layer provides typed composition and error routing; it does not decompose those interpreters into per-event effects.
+The DSL schedule, transform, bridge, schema, and kernel handlers wrap their existing direct interpreters. The effect layer provides typed composition and error routing; it does not decompose those interpreters into per-event effects.

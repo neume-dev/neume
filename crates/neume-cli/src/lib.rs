@@ -15,7 +15,6 @@ pub mod export;
 pub mod genres;
 pub mod gui;
 pub mod history;
-pub mod lenses;
 pub mod load_project;
 pub mod man;
 pub mod meta;
@@ -31,6 +30,7 @@ pub mod recipes;
 pub mod replay;
 pub mod save_project;
 pub mod source;
+pub mod transforms;
 pub mod tunings;
 
 use clap::{Parser, Subcommand};
@@ -163,9 +163,9 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume history log\n  neume history diff --from REV1 --to REV2"
     )]
     History(history::HistoryArgs),
-    /// Enumerate the panproto-lens-backed lens registry.
-    #[command(after_help = "EXAMPLES:\n  neume lenses list")]
-    Lenses(lenses::LensesArgs),
+    /// Enumerate the typed pattern-transform registry.
+    #[command(after_help = "EXAMPLES:\n  neume transforms list")]
+    Transforms(transforms::TransformsArgs),
     /// Replay a recorded performance and write a deterministic MIDI rendering.
     #[command(
         after_help = "EXAMPLES:\n  neume replay set.neume-perf --source song.neu -o replay.mid"
@@ -307,7 +307,7 @@ pub fn run(cli: &Cli) -> Result<(), CliError> {
         Command::Gui(args) => gui::run(args),
         Command::Olog(args) => olog::run(args),
         Command::History(args) => history::run(args),
-        Command::Lenses(args) => lenses::run(args),
+        Command::Transforms(args) => transforms::run(args),
         Command::Replay(args) => replay::run(args),
         Command::Completions(args) => completions::run(args),
         Command::Man(args) => man::run(args),

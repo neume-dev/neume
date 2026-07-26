@@ -1,4 +1,4 @@
 schema_version = 1
 
-[[lenses]]
+[[transforms]]
 name = "wasm-transpose"

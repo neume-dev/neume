@@ -88,7 +88,7 @@ bus drums : midi 'Drum Bus'\n\
 voice kick on drums = \"bd ~ bd ~\"\n\
 section 'A' bars 0..16 voices [kick]\n\
 loop 'L' bars 16..32 voices [kick]\n\
-lens shaped = humanize(6, 4, 42)\n\
+transform shaped = humanize(6, 4, 42)\n\
 improv kernel walk on kick seed 7 where\n\
     state phase = 0\n\
     handler\n\
@@ -110,8 +110,26 @@ record Pad { name: string }\n";
         .map(|s| s.content.as_ref())
         .collect();
     for kw in [
-        "@bpm", "@key", "@scale", "@meter", "import", "bus", "voice", "section", "loop", "lens",
-        "improv", "module", "on", "cue", "theory", "record", "where", "state", "handler", "do",
+        "@bpm",
+        "@key",
+        "@scale",
+        "@meter",
+        "import",
+        "bus",
+        "voice",
+        "section",
+        "loop",
+        "transform",
+        "improv",
+        "module",
+        "on",
+        "cue",
+        "theory",
+        "record",
+        "where",
+        "state",
+        "handler",
+        "do",
         "end",
     ] {
         assert!(

@@ -49,7 +49,7 @@ improv kernel motivic on kick
     voices: (identifier)))
 
 ==================
-program with a multi-line lens chain
+program with a multi-line transform chain
 ==================
 
 @bpm 128

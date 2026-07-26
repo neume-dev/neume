@@ -93,8 +93,8 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neu
     let mut voices = 0;
     let mut sections = 0;
     let mut loops = 0;
-    let mut lenses_short = 0;
-    let mut lenses_long = 0;
+    let mut transforms_short = 0;
+    let mut transforms_long = 0;
     let mut cue_decls = 0;
     let mut on_cue_decls = 0;
     let mut mod_decls = 0;
@@ -116,14 +116,14 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neu
             Stmt::RoleVoicesDecl { bindings, .. } => voices += bindings.len(),
             Stmt::SectionDecl { .. } => sections += 1,
             Stmt::LoopDecl { .. } => loops += 1,
-            Stmt::LensDecl {
-                body: neume_dsl::ast::LensBody::Short { .. },
+            Stmt::TransformDecl {
+                body: neume_dsl::ast::TransformBody::Short { .. },
                 ..
-            } => lenses_short += 1,
-            Stmt::LensDecl {
-                body: neume_dsl::ast::LensBody::Long { .. },
+            } => transforms_short += 1,
+            Stmt::TransformDecl {
+                body: neume_dsl::ast::TransformBody::Long { .. },
                 ..
-            } => lenses_long += 1,
+            } => transforms_long += 1,
             Stmt::CueDecl { .. } => cue_decls += 1,
             Stmt::OnCueDecl { .. } => on_cue_decls += 1,
             Stmt::ModDecl { .. } => mod_decls += 1,
@@ -135,7 +135,7 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neu
     wln!("    buses             {buses}");
     wln!("    voices            {voices}");
     wln!("    sections          {sections}  loops {loops}");
-    wln!("    lenses            {lenses_short} short  {lenses_long} long");
+    wln!("    transforms            {transforms_short} short  {transforms_long} long");
     wln!("    cues              {cue_decls} triggers, {on_cue_decls} handlers");
     wln!("    modulations       {mod_decls}");
     wln!("    constraints       {constraints}");
@@ -330,15 +330,15 @@ mod tests {
     }
 
     #[test]
-    fn unknown_lens_renders_diagnostic_with_did_you_mean() {
-        // `humaize` (typo for `humanize`) triggers E_UNKNOWN_LENS
+    fn unknown_transform_renders_diagnostic_with_did_you_mean() {
+        // `humaize` (typo for `humanize`) triggers E_UNKNOWN_TRANSFORM
         // during schedule. The schedule failure is a distinct error
         // that `parse::run` surfaces to stderr, and its diagnostic
         // carries the "did you mean" hint. The pure summary string,
         // built without a schedule, never contains the error text.
         let source = "voice v on drums = \"60 62\" |> humaize(5)\n";
         let prog = neume_dsl::parse(source).expect("parse");
-        let err = neume_dsl::schedule(&prog).expect_err("schedule rejects unknown lens");
+        let err = neume_dsl::schedule(&prog).expect_err("schedule rejects unknown transform");
         let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
             &err,
             Some(&prog),
@@ -346,10 +346,10 @@ mod tests {
             "scratch",
         );
         let rendered = diag.render();
-        assert!(rendered.contains("E_UNKNOWN_LENS"), "{rendered}");
+        assert!(rendered.contains("E_UNKNOWN_TRANSFORM"), "{rendered}");
         assert!(rendered.contains("did you mean `humanize`"), "{rendered}");
         // The structural summary must not leak the schedule diagnostic.
         let s = summary_to_string(&prog, None);
-        assert!(!s.contains("E_UNKNOWN_LENS"), "{s}");
+        assert!(!s.contains("E_UNKNOWN_TRANSFORM"), "{s}");
     }
 }

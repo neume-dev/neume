@@ -10,7 +10,7 @@ percussion clave = kit :default
 percussion bongo_guide = kit :default
 percussion side_guide = kit :default
 
-lens pocket = __in__ |> humanize(3, 4) |> phrase(:breathe, 4, 0.10)
+transform pocket = __in__ |> humanize(3, 4) |> phrase(:breathe, 4, 0.10)
 
 voice son_clave on clave = punctuation(:son_clave_3_2, strength=0.86) |> repeat(4)
 voice side_landmarks on side_guide = hits([1, 9], pitch=:bd, velocity=48, steps=16) |> repeat(4)

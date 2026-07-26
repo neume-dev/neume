@@ -47,8 +47,8 @@
 //!    child list has length 1: `Node(l, [Node(m, cs)]) → Node(l ++ "/" ++ m, cs)`.
 //!    Idempotent and event-preserving.
 //!
-//! Each of these reductions is a `panproto_lens::Lens`-style
-//! `FreeHierarchy<E> → R` transformation that satisfies a clearly
+//! Each reduction is a one-way `FreeHierarchy<E> → R` transformation
+//! that satisfies a clearly
 //! stated law (proved by the tests).
 //!
 //! ## Foreign-DSL mapping

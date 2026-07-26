@@ -9,10 +9,10 @@ use neume_bus::PortKind;
 
 use crate::ast::{
     AttrEntry, AttrValue, BindingModifier, BusBody, BusTarget, DoStmt, EffectChain, EventKind,
-    Expr, KwArg, LensBody, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern,
-    MidiClockBody, MidiClockRole, ModSource, Program, RoleVoiceBinding, RouteFilter, RouteTarget,
-    SceneAction, SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
-    SurfaceClause, TempoKind, ZoomSelector,
+    Expr, KwArg, MacroBody, MacroControl, MacroParam, MappingRule, MatchPattern, MidiClockBody,
+    MidiClockRole, ModSource, Program, RoleVoiceBinding, RouteFilter, RouteTarget, SceneAction,
+    SectionUnit, SectionVoices, SendRouteMode, SensorIndex, SensorPat, SortExpr, Stmt,
+    SurfaceClause, TempoKind, TransformBody, ZoomSelector,
 };
 
 const PITCH_NAMES: [&str; 12] = [
@@ -589,8 +589,8 @@ pub fn unparse_expr(e: &Expr) -> String {
             out.push_str(&indent_block(lines));
             out
         }
-        Expr::Quote { path, lens } => {
-            format!("quote {} into {}", path.join("."), unparse_expr(lens))
+        Expr::Quote { path, transform } => {
+            format!("quote {} into {}", path.join("."), unparse_expr(transform))
         }
         Expr::At { inner, range } => {
             format!(
@@ -1140,15 +1140,15 @@ pub fn unparse_stmt(s: &Stmt) -> String {
             head.push_str(&indent_block(body));
             head
         }
-        Stmt::LensDecl { name, body, .. } => match body {
-            LensBody::Short { expr } => format!("lens {name} = {}", unparse_expr(expr)),
-            LensBody::Long {
+        Stmt::TransformDecl { name, body, .. } => match body {
+            TransformBody::Short { expr } => format!("transform {name} = {}", unparse_expr(expr)),
+            TransformBody::Long {
                 source,
                 target,
                 rules,
                 complement,
             } => {
-                let mut out = format!("lens {name} : {source} -> {target} where");
+                let mut out = format!("transform {name} : {source} -> {target} where");
                 let mut body: Vec<String> = rules
                     .iter()
                     .map(|r| format!("{} \u{21A6} {}", unparse_expr(&r.lhs), unparse_expr(&r.rhs)))
@@ -2105,14 +2105,14 @@ mod tests {
     }
 
     #[test]
-    fn long_form_lens_unparses() {
-        let s = Stmt::LensDecl {
+    fn long_form_transform_unparses() {
+        let s = Stmt::TransformDecl {
             span: Span::default(),
             name: "l".into(),
-            body: LensBody::Long {
+            body: TransformBody::Long {
                 source: "S".into(),
                 target: "T".into(),
-                rules: vec![crate::ast::LensRule {
+                rules: vec![crate::ast::TransformRule {
                     lhs: Expr::Identifier {
                         span: Span::default(),
                         name: "a".into(),
@@ -2126,7 +2126,7 @@ mod tests {
             },
         };
         let out = unparse_stmt(&s);
-        assert!(out.starts_with("lens l : S -> T where"));
+        assert!(out.starts_with("transform l : S -> T where"));
         assert!(out.contains("    a \u{21A6} b"));
         assert!(out.contains("    complement c"));
     }

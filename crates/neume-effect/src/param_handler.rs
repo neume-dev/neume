@@ -18,7 +18,7 @@
 //!   then automation, or vice versa), the second `Param` Effect
 //!   replaces the first's entry entirely.
 //!
-//! ## Lens / monoid structure
+//! ## Transform / monoid structure
 //!
 //! The parameter registry is a finite map `String → ParamValue` with
 //! the last-write-wins semigroup (Haskell's `Last`-monoid). Combining
@@ -205,7 +205,7 @@ mod tests {
     fn handle_leaves_non_param_family_effects_unhandled() {
         let mut h = ParamHandler::new();
         let e = Effect::new(
-            EffectFamily::Lens,
+            EffectFamily::Transform,
             "humanize",
             panproto_gat::ModelValue::Str("0.5".into()),
         );
@@ -300,16 +300,16 @@ mod tests {
         chain.handle(&Effect::param_constant("gain", 0.5)).unwrap();
         chain
             .handle(&Effect::new(
-                EffectFamily::Lens,
+                EffectFamily::Transform,
                 "humanize",
                 panproto_gat::ModelValue::Null,
             ))
             .unwrap();
         // Param-handler captured the gain.
         assert_eq!(chain.first.value_at("gain", 0), Some(0.5));
-        // TracingHandler captured the lens effect.
+        // TracingHandler captured the transform effect.
         assert_eq!(chain.second.trace.len(), 1);
-        assert_eq!(chain.second.trace[0].family, EffectFamily::Lens);
+        assert_eq!(chain.second.trace[0].family, EffectFamily::Transform);
     }
 
     #[test]

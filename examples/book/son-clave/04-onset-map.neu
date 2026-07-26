@@ -24,7 +24,7 @@ let vocal_exchange = pattern [
     "g4 c5 e5 d5 c5 ~ ~ ~"
 ]
 
-lens ensemble_pocket = __in__ |> humanize(3, 3) |> phrase(:breathe, 8, 0.14)
+transform ensemble_pocket = __in__ |> humanize(3, 3) |> phrase(:breathe, 8, 0.14)
 
 voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(8)
 voice maraca_flow on maracas = "sh sh sh sh sh sh sh sh" |> laya(numerator=2, denominator=1) |> repeat(8) |> velocity_arc(0, 8, 6, 0.68)

@@ -4,10 +4,10 @@ use neume_cat::registration::StableKey;
 use neume_stoch::{SeedLabel, SeedPath};
 use neume_structure::{EntityId, ModelId, ModelRef, TheoryId};
 use neume_transform::{
-    CategoryArrowDeclaration, FocusName, FocusRegistration, IterationDeclaration, IterationLawName,
-    StochasticBinding, TransformClass, TransformExpression, TransformName, TransformProfile,
-    TransformSignature, TransformSort, TransformSortName, TransformSortRef, TransformTerm,
-    TransformTraceStep,
+    CategoryArrowDeclaration, FocusLawCertificate, FocusName, FocusRegistration,
+    IterationDeclaration, IterationLawName, StochasticBinding, TransformClass, TransformExpression,
+    TransformName, TransformProfile, TransformSignature, TransformSort, TransformSortName,
+    TransformSortRef, TransformTerm, TransformTraceStep,
 };
 use panproto_gat::ModelValue;
 use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
@@ -76,7 +76,12 @@ const VERTICES: &[(&str, &str)] = &[
     ("expression.focus.registration", "record"),
     ("focus_registration.name", "string"),
     ("focus_registration.registry_model", "string"),
+    ("focus_registration.focus_sort", "sum"),
     ("focus_registration.complement", "sum"),
+    ("focus_registration.certificate", "record"),
+    ("focus_registration.certificate.subjects", "u64"),
+    ("focus_registration.certificate.replacements", "u64"),
+    ("focus_registration.certificate.assertions", "u64"),
     ("expression.focus.term", "record"),
     ("expression.substitution", "record"),
     ("expression.substitution.target", "identity"),
@@ -298,6 +303,18 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "expression.focus.registration",
+        "focus_registration.focus_sort",
+        "prop",
+        "focus_sort",
+    ),
+    (
+        "focus_registration.focus_sort",
+        "transform_sort",
+        "type",
+        "sort",
+    ),
+    (
+        "expression.focus.registration",
         "focus_registration.complement",
         "prop",
         "complement",
@@ -307,6 +324,30 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "transform_sort",
         "type",
         "sort",
+    ),
+    (
+        "expression.focus.registration",
+        "focus_registration.certificate",
+        "prop",
+        "certificate",
+    ),
+    (
+        "focus_registration.certificate",
+        "focus_registration.certificate.subjects",
+        "prop",
+        "subjects",
+    ),
+    (
+        "focus_registration.certificate",
+        "focus_registration.certificate.replacements",
+        "prop",
+        "replacements",
+    ),
+    (
+        "focus_registration.certificate",
+        "focus_registration.certificate.assertions",
+        "prop",
+        "assertions",
     ),
     ("expression.focus", "expression.focus.term", "prop", "term"),
     ("expression.focus.term", "transform_term", "type", "term"),
@@ -796,8 +837,29 @@ fn encode_focus_registration(registration: &FocusRegistration) -> ModelValue {
             ModelValue::Str(registration.registry_model_key().as_str().to_owned()),
         ),
         (
+            "focus_sort",
+            encode_transform_sort(registration.focus_sort()),
+        ),
+        (
             "complement",
             encode_transform_sort(registration.complement()),
+        ),
+        (
+            "certificate",
+            record([
+                (
+                    "subjects",
+                    encode_u64(registration.certificate().checked_subjects()),
+                ),
+                (
+                    "replacements",
+                    encode_u64(registration.certificate().checked_replacements()),
+                ),
+                (
+                    "assertions",
+                    encode_u64(registration.certificate().checked_assertions()),
+                ),
+            ]),
         ),
     ])
 }
@@ -1034,17 +1096,49 @@ fn focus_registration_value(
 ) -> Result<FocusRegistration, TransformBridgeError> {
     require_record(
         value,
-        &["name", "registry_model", "complement"],
+        &[
+            "name",
+            "registry_model",
+            "focus_sort",
+            "complement",
+            "certificate",
+        ],
         "focus registration",
     )?;
-    Ok(FocusRegistration::new(
-        carrier(
-            "focus name",
-            FocusName::new(string(field(value, "name")?, "focus name")?),
-        )?,
-        stable_key(field(value, "registry_model")?, "focus registry model")?,
-        sort_value(field(value, "complement")?, models)?,
-    ))
+    require_record(
+        field(value, "certificate")?,
+        &["subjects", "replacements", "assertions"],
+        "focus law certificate",
+    )?;
+    carrier(
+        "focus registration",
+        FocusRegistration::from_certified_parts(
+            carrier(
+                "focus name",
+                FocusName::new(string(field(value, "name")?, "focus name")?),
+            )?,
+            stable_key(field(value, "registry_model")?, "focus registry model")?,
+            sort_value(field(value, "focus_sort")?, models)?,
+            sort_value(field(value, "complement")?, models)?,
+            carrier(
+                "focus law certificate",
+                FocusLawCertificate::from_counts(
+                    u64_value(
+                        field(field(value, "certificate")?, "subjects")?,
+                        "focus certificate subjects",
+                    )?,
+                    u64_value(
+                        field(field(value, "certificate")?, "replacements")?,
+                        "focus certificate replacements",
+                    )?,
+                    u64_value(
+                        field(field(value, "certificate")?, "assertions")?,
+                        "focus certificate assertions",
+                    )?,
+                ),
+            )?,
+        ),
+    )
 }
 
 fn iteration_declaration_value(
@@ -1501,23 +1595,18 @@ mod tests {
         let codec = TransformCodec::new(&schema, &models).unwrap();
         let registry = StableKey::new("bridge.registry").unwrap();
 
-        let base = primitive(&model);
-        let focus = FocusRegistration::new(
+        let focus = FocusRegistration::from_certified_parts(
             FocusName::new("voice").unwrap(),
             registry.clone(),
+            sort(&model, "abstract"),
             sort(&model, "complement"),
-        );
+            FocusLawCertificate::from_counts(2, 2, 14).unwrap(),
+        )
+        .unwrap();
+        let base = TransformTerm::identity(focus.focus_sort().clone());
         let focused_signature = TransformSignature::new(
-            TransformSort::Focused {
-                focus: FocusName::new("voice").unwrap(),
-                inner: Box::new(base.signature().source().clone()),
-                complement: Box::new(sort(&model, "complement")),
-            },
-            TransformSort::Focused {
-                focus: FocusName::new("voice").unwrap(),
-                inner: Box::new(base.signature().target().clone()),
-                complement: Box::new(sort(&model, "complement")),
-            },
+            TransformSort::focused(&focus),
+            TransformSort::focused(&focus),
             TransformClass::TotalDeterministicPure,
         );
         let focused = TransformTerm::focus(focused_signature, focus, base).unwrap();

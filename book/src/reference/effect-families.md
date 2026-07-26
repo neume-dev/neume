@@ -17,7 +17,7 @@ the production handlers that dispatch effects.
 | Family | Tag | Role |
 | --- | --- | --- |
 | `Sched` | `sched` | Schedule operations (advance tick, emit event, materialise a program's schedule) |
-| `Lens` | `lens` | Lens application via the registry |
+| `Transform` | `transform` | Transform application via the registry |
 | `Bridge` | `bridge` | Recipe-bridge / foreign-DSL compilation via the registry |
 | `Schema` | `schema` | Denote-to-schema emission (panproto Schema construction) |
 | `Kernel` | `kernel` | Improv kernel evaluation (free-monad bookkeeping) |
@@ -35,7 +35,7 @@ Each family is a sort in the `Effect` theory. `effect_theory()` builds a
 ```text
 sort Result
 sort Sched   op perform_sched  : Sched  -> Result
-sort Lens    op perform_lens   : Lens   -> Result
+sort Transform op perform_transform : Transform -> Result
 sort Bridge  op perform_bridge : Bridge -> Result
 sort Schema  op perform_schema : Schema -> Result
 sort Kernel  op perform_kernel : Kernel -> Result
@@ -137,12 +137,17 @@ Two more building blocks live alongside `Chain`:
 
 ## Production handlers and their kinds
 
-The library handlers in `crates/neume-effect/` (`SchedHandler`, `LensHandler`, `BridgeHandler`, `KernelHandler`, `ParamHandler`) are reference interpreters. The handlers the DSL actually runs a program through live in [`crates/neume-dsl/src/handlers.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/handlers.rs). Because `kind` is a free-form string, the authoritative list of operation names is the set each production handler matches:
+The library handlers in `crates/neume-effect/` (`SchedHandler`,
+`TransformHandler`, `BridgeHandler`, `KernelHandler`, `ParamHandler`) are
+reference interpreters. The handlers the DSL actually runs a program through
+live in [`crates/neume-dsl/src/handlers.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/handlers.rs).
+Because `kind` is a free-form string, the authoritative list of operation
+names is the set each production handler matches:
 
 | Handler | Family | `kind` accepted |
 | --- | --- | --- |
 | `DslSchedHandler` | `Sched` | `schedule_program` |
-| `DslLensHandler` | `Lens` | `apply` |
+| `DslTransformHandler` | `Transform` | `apply` |
 | `DslBridgeHandler` | `Bridge` | `compile` |
 | `DslBridgeDirectHandler` | `Bridge` | `compile_stmt` |
 | `DslKernelHandler` | `Kernel` | `interpret` |
@@ -151,7 +156,7 @@ The library handlers in `crates/neume-effect/` (`SchedHandler`, `LensHandler`, `
 
 Each of these reports `HandlerError::Unhandled` when its family or kind does
 not match and `HandlerError::Failed` for recognized but malformed requests.
-The reference `SchedHandler` recognizes `advance` and `emit`; `LensHandler`
+The reference `SchedHandler` recognizes `advance` and `emit`; `TransformHandler`
 and `BridgeHandler` recognize `apply`; `KernelHandler` recognizes `seed` and
 `next`.
 

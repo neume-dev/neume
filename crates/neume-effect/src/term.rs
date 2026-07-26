@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn impure_carries_effect_through() {
-        let eff = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
+        let eff = Effect::new(EffectFamily::Transform, "transpose", ModelValue::Int(5));
         let term: Term<i32> = Term::perform(eff.clone(), |v| match v {
             ModelValue::Int(n) => n as i32,
             _ => 0,

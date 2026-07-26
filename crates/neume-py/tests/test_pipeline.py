@@ -27,9 +27,9 @@ def test_parse_schedule_and_checked_in_rust_golden():
     assert actual == json.loads(GOLDEN.read_text())
 
 
-def test_lens_dispatch_uses_default_registry():
+def test_transform_dispatch_uses_default_registry():
     lead = scheduled().voices["lead"]
-    raised = neume.apply_lens(lead, "transpose", [12])
+    raised = neume.apply_transform(lead, "transpose", [12])
     assert [event.pitch for event in raised] == [72, 74]
 
 

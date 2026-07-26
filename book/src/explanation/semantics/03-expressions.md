@@ -50,7 +50,7 @@ where $\mathsf{op}^{\sharp}$ is the value-level operator. Specifically:
 | `&&`, `\|\|` | Short-circuit boolean. |
 | `>>` | Pattern sequential composition (see [Patterns and events](./05-patterns.md)). |
 | `\|\|` (on patterns) | Pattern parallel stack. |
-| `\|>` | Lens application: $\llbracket p\,\|>\,\ell \rrbracket\,\rho = \mathsf{apply}(\llbracket \ell \rrbracket\,\rho, \llbracket p \rrbracket\,\rho)$. |
+| `\|>` | Transform application: $\llbracket p\,\|>\,\ell \rrbracket\,\rho = \mathsf{apply}(\llbracket \ell \rrbracket\,\rho, \llbracket p \rrbracket\,\rho)$. |
 
 The grammar's `||` operator is overloaded: between two boolean expressions it is boolean OR; between two patterns it is parallel stack. The type-directed dispatch happens in the walker; we treat them as separate operators at this level.
 
@@ -82,7 +82,7 @@ $$
 \end{cases}
 $$
 
-where $v_i = \llbracket e_i \rrbracket\,\rho$. Built-in names cover the lens registry (`humanize`, `swing`, ...), the modulator constructors (`lfo`, `env`, `cc`), and helpers like `repeat`, `rest`.
+where $v_i = \llbracket e_i \rrbracket\,\rho$. Built-in names cover the transform registry (`humanize`, `swing`, ...), the modulator constructors (`lfo`, `env`, `cc`), and helpers like `repeat`, `rest`.
 
 ### Field and index
 
@@ -162,7 +162,7 @@ $$
 $$
 
 $$
-\dfrac{\Gamma \vdash p : \mathsf{Pattern} \quad \Gamma \vdash \ell : \mathsf{Lens}}{\Gamma \vdash p\,\|>\,\ell : \mathsf{Pattern}} \quad (\text{pipe})
+\dfrac{\Gamma \vdash p : \mathsf{Pattern} \quad \Gamma \vdash \ell : \mathsf{Transform}}{\Gamma \vdash p\,\|>\,\ell : \mathsf{Pattern}} \quad (\text{pipe})
 $$
 
 $$

@@ -21,7 +21,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .borders(Borders::ALL)
         .border_style(border_style)
         .title(" command ")
-        .title_style(theme.style(Role::Lens));
+        .title_style(theme.style(Role::Transform));
 
     let prompt = if focused { ":" } else { "" };
     let cursor = app.command_cursor.min(app.command_text.chars().count());
@@ -32,7 +32,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .map_or(app.command_text.len(), |(byte, _)| byte);
     let (before_cursor, after_cursor) = app.command_text.split_at(cursor_byte);
     let line = Line::from(vec![
-        Span::styled(prompt.to_owned(), theme.style(Role::Lens)),
+        Span::styled(prompt.to_owned(), theme.style(Role::Transform)),
         Span::styled(before_cursor.to_owned(), theme.style(Role::Foreground)),
         Span::styled(
             if focused { "_" } else { "" }.to_owned(),

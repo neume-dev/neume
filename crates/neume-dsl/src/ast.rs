@@ -335,10 +335,10 @@ pub enum Expr {
         /// Identifier text.
         name: String,
     },
-    /// `left |> right` lens application.
+    /// `left |> right` transform application.
     #[serde(rename = "pipe")]
     Pipe {
-        /// Source range of the lens application.
+        /// Source range of the transform application.
         #[serde(skip)]
         span: Span,
         /// Left operand.
@@ -467,13 +467,13 @@ pub enum Expr {
         /// Body statements in source order.
         body: Vec<DoStmt>,
     },
-    /// `quote ref into lens`.
+    /// `quote ref into transform`.
     #[serde(rename = "quote")]
     Quote {
         /// Qualified-ident path being quoted.
         path: Vec<String>,
-        /// Lens applied to the quote.
-        lens: Box<Expr>,
+        /// PatternTransform applied to the quote.
+        transform: Box<Expr>,
     },
     /// `expr at <selector>`.
     #[serde(rename = "at")]
@@ -685,17 +685,17 @@ pub struct MatchCase {
     pub body: Expr,
 }
 
-/// Short or long form of a `lens` declaration body.
+/// Short or long form of a `transform` declaration body.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "form")]
-pub enum LensBody {
-    /// `lens name = expr`.
+pub enum TransformBody {
+    /// `transform name = expr`.
     #[serde(rename = "short")]
     Short {
         /// Body expression.
         expr: Expr,
     },
-    /// `lens name : source -> target [where rules ...] [complement
+    /// `transform name : source -> target [where rules ...] [complement
     /// names...] end`.
     #[serde(rename = "long")]
     Long {
@@ -705,16 +705,16 @@ pub enum LensBody {
         target: String,
         /// `lhs |-> rhs` rewrite rules, in source order.
         #[serde(default)]
-        rules: Vec<LensRule>,
+        rules: Vec<TransformRule>,
         /// Complement field identifiers, in source order.
         #[serde(default)]
         complement: Vec<String>,
     },
 }
 
-/// One rewrite rule inside a long-form lens body: `lhs |-> rhs`.
+/// One rewrite rule inside a long-form transform body: `lhs |-> rhs`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct LensRule {
+pub struct TransformRule {
     /// Pattern matched on the source side.
     pub lhs: Expr,
     /// Image expressed on the target side.
@@ -1047,16 +1047,16 @@ pub enum Stmt {
         #[serde(default)]
         handler: Vec<HandlerClause>,
     },
-    /// `lens name = expr`.
-    #[serde(rename = "lens")]
-    LensDecl {
+    /// `transform name = expr`.
+    #[serde(rename = "transform")]
+    TransformDecl {
         /// Source range of this statement.
         #[serde(skip)]
         span: Span,
-        /// Lens name.
+        /// PatternTransform name.
         name: String,
         /// Short or long form.
-        body: LensBody,
+        body: TransformBody,
     },
     /// `let name = expr`.
     #[serde(rename = "let")]
@@ -1433,7 +1433,7 @@ pub enum Stmt {
     /// `pll-bandwidth <n>`, `offset-ms <n>`). Setting forms attach to
     /// the most-recently declared role in source order; the live
     /// runtime collapses every `MidiClockDecl` into a single
-    /// [`MidiClockConfig`].
+    /// `MidiClockConfig`.
     #[serde(rename = "midi_clock")]
     MidiClockDecl {
         /// Source range of this statement.
@@ -1462,7 +1462,7 @@ impl Stmt {
             | Self::LoopDecl { span, .. }
             | Self::SectionDecl { span, .. }
             | Self::ImprovDecl { span, .. }
-            | Self::LensDecl { span, .. }
+            | Self::TransformDecl { span, .. }
             | Self::LetDecl { span, .. }
             | Self::ImportDecl { span, .. }
             | Self::ExportDecl { span, .. }
@@ -2257,7 +2257,7 @@ mod tests {
     fn expr_quote_round_trips() {
         round_trip(&Expr::Quote {
             path: vec!["a".into(), "b".into()],
-            lens: Box::new(ident("l")),
+            transform: Box::new(ident("l")),
         });
     }
 
@@ -2352,19 +2352,19 @@ mod tests {
         });
     }
 
-    // ===== LensBody =====
+    // ===== TransformBody =====
 
     #[test]
-    fn lens_body_short_round_trips() {
-        round_trip(&LensBody::Short { expr: ident("e") });
+    fn transform_body_short_round_trips() {
+        round_trip(&TransformBody::Short { expr: ident("e") });
     }
 
     #[test]
-    fn lens_body_long_round_trips() {
-        round_trip(&LensBody::Long {
+    fn transform_body_long_round_trips() {
+        round_trip(&TransformBody::Long {
             source: "S".into(),
             target: "T".into(),
-            rules: vec![LensRule {
+            rules: vec![TransformRule {
                 lhs: ident("a"),
                 rhs: ident("b"),
             }],

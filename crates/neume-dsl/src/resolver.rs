@@ -168,7 +168,7 @@ fn collect_exports(prog: &Program) -> std::collections::BTreeSet<String> {
 fn stmt_is_exported(stmt: &Stmt, exports: &std::collections::BTreeSet<String>) -> bool {
     match stmt {
         Stmt::LetDecl { name, .. }
-        | Stmt::LensDecl { name, .. }
+        | Stmt::TransformDecl { name, .. }
         | Stmt::ConstraintDecl { name, .. }
         | Stmt::MacroDecl { name, .. }
         | Stmt::ModuleDecl { name, .. }

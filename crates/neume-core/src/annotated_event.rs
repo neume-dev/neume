@@ -10,18 +10,18 @@
 //! event type that round-trips through bridges with non-empty
 //! decoration.
 //!
-//! ## Conversion lens
+//! ## Conversions
 //!
 //! Two pure conversions sit between `MidiEvent` and `AnnotatedMidiEvent`:
 //!
 //! * [`AnnotatedMidiEvent::from_midi`]: embed a plain event with
 //!   empty decoration and no sample reference. This is the source
-//!   side of the lens get-direction.
+//!   side of the embedding.
 //! * [`AnnotatedMidiEvent::render_to_midi`]: apply the decoration's
 //!   playback layers (velocity bump + duration factor) to the inner
 //!   event, drop the decoration, and resolve the sample reference's
-//!   pitch through a [`Resolve`]r when present. This is the put-side:
-//!   the value that an audio/MIDI renderer should receive.
+//!   pitch through a [`Resolve`]r when present. This is a lossy rendering
+//!   transform: the value that an audio/MIDI renderer should receive.
 //!
 //! Section law (witnessed by the test `render_strips_decoration_and_keeps_carrier`):
 //!

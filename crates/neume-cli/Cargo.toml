@@ -26,7 +26,7 @@ neume-foreign = { path = "../neume-foreign" }
 neume-dsp     = { path = "../neume-dsp" }
 neume-genres  = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
-neume-lens    = { path = "../neume-lens" }
+neume-pattern-transform    = { path = "../neume-pattern-transform" }
 neume-live    = { path = "../neume-live" }
 neume-olog    = { path = "../neume-olog" }
 neume-recipe  = { path = "../neume-recipe" }

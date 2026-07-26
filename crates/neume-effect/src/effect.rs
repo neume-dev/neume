@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 pub enum EffectFamily {
     /// Schedule operations (advance tick, emit event).
     Sched,
-    /// Lens application via the registry.
-    Lens,
+    /// One-way pattern transformation via the registry.
+    Transform,
     /// Recipe-bridge application via the registry.
     Bridge,
     /// Denote-to-schema emission (panproto Schema construction).
@@ -40,7 +40,7 @@ impl EffectFamily {
     pub fn tag(self) -> &'static str {
         match self {
             Self::Sched => "sched",
-            Self::Lens => "lens",
+            Self::Transform => "transform",
             Self::Bridge => "bridge",
             Self::Schema => "schema",
             Self::Kernel => "kernel",
@@ -56,7 +56,7 @@ impl EffectFamily {
     pub fn all() -> [Self; 9] {
         [
             Self::Sched,
-            Self::Lens,
+            Self::Transform,
             Self::Bridge,
             Self::Schema,
             Self::Kernel,
@@ -82,7 +82,7 @@ pub type EffectKind = String;
 pub struct Effect {
     /// Which family this effect belongs to.
     pub family: EffectFamily,
-    /// The specific operation name (`"emit"`, `"apply_lens"`, etc.).
+    /// The specific operation name (`"emit"`, `"apply_transform"`, etc.).
     pub kind: EffectKind,
     /// Untyped argument payload. Handlers downcast to their expected shape.
     pub args: panproto_gat::ModelValue,
@@ -208,7 +208,7 @@ pub fn effect_theory() -> Theory {
     let family_sort = |f: EffectFamily| {
         let name = match f {
             EffectFamily::Sched => "Sched",
-            EffectFamily::Lens => "Lens",
+            EffectFamily::Transform => "Transform",
             EffectFamily::Bridge => "Bridge",
             EffectFamily::Schema => "Schema",
             EffectFamily::Kernel => "Kernel",
@@ -233,7 +233,7 @@ pub fn effect_theory() -> Theory {
         .map(|f| {
             let sort_name = match f {
                 EffectFamily::Sched => "Sched",
-                EffectFamily::Lens => "Lens",
+                EffectFamily::Transform => "Transform",
                 EffectFamily::Bridge => "Bridge",
                 EffectFamily::Schema => "Schema",
                 EffectFamily::Kernel => "Kernel",
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn effect_family_tags_are_canonical() {
         assert_eq!(EffectFamily::Sched.tag(), "sched");
-        assert_eq!(EffectFamily::Lens.tag(), "lens");
+        assert_eq!(EffectFamily::Transform.tag(), "transform");
         assert_eq!(EffectFamily::Bridge.tag(), "bridge");
         assert_eq!(EffectFamily::Schema.tag(), "schema");
         assert_eq!(EffectFamily::Kernel.tag(), "kernel");
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn effect_constructor_round_trips_through_serde() {
         let e = Effect::new(
-            EffectFamily::Lens,
+            EffectFamily::Transform,
             "apply",
             panproto_gat::ModelValue::Str("transpose".into()),
         );
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn non_param_family_accessors_return_none() {
         let e = Effect::new(
-            EffectFamily::Lens,
+            EffectFamily::Transform,
             "humanize",
             panproto_gat::ModelValue::Str("0.5".into()),
         );

@@ -10,7 +10,7 @@ Symbols, judgement forms, and categorical conventions used across every chapter 
 | $\mathsf{Stmt}$ | The statement non-terminal. |
 | $\mathsf{Program}$ | The top-level program (a sequence of statements). |
 | $\mathsf{Pattern}$ | Pattern expressions (mini-strings, sequences, stacks, pipes). |
-| $\mathsf{Lens}$ | Lens expressions. |
+| $\mathsf{Transform}$ | One-way musical transform expressions. |
 | $\mathsf{Mini}$ | Mini-notation strings. |
 | $\mathsf{Sort}$ | Sort expressions (the RHS of `:` in `record` declarations). |
 | $\mathsf{Value}$ | Runtime values. |
@@ -40,7 +40,7 @@ We always write syntactic categories with `\mathsf` and categorical objects (the
 | $\Gamma \vdash e : \tau$ | "Under typing context $\Gamma$, expression $e$ has type $\tau$." |
 | $\Theta \vdash s\,\mathsf{stmt}$ | "Under theory context $\Theta$, statement $s$ is well-formed." |
 | $\Theta \vdash S\,\mathsf{sort}$ | "Under $\Theta$, sort expression $S$ denotes a valid sort." |
-| $\Gamma \vdash \mathsf{lens}\,L : A \to B$ | "Lens $L$ has source sort $A$ and target sort $B$." |
+| $\Gamma \vdash \mathsf{transform}\,T : A \to B$ | "Transform $T$ has source sort $A$ and target sort $B$." |
 | $\Gamma \vdash e \equiv e' : \tau$ | "Expressions $e$ and $e'$ are observationally equivalent at type $\tau$." |
 
 Inference rules are written as
@@ -65,7 +65,7 @@ The denotation function is written $\llbracket \cdot \rrbracket$ and is type-ind
 | $\llbracket s \rrbracket : \mathsf{Env} \to \mathsf{Env}$ | The statement-level interpretation. |
 | $\llbracket P \rrbracket$ | The top-level program interpretation. |
 | $\llbracket M \rrbracket$ | The mini-notation interpretation (a `Pattern<MidiEvent>`). |
-| $\llbracket L \rrbracket$ | The lens interpretation (a function pair). |
+| $\llbracket T \rrbracket$ | The transform interpretation (a one-way function or typed transform term). |
 
 When the function's index is clear from context, the bracketed expression's syntactic class disambiguates.
 

@@ -13,7 +13,7 @@ voice theka on tabla = punctuation(:theka_teental)
 ```
 
 The scheduler ultimately needs explicit routing declarations, event patterns,
-and lens applications. Neume therefore keeps a small ergonomic surface and
+and transform applications. Neume therefore keeps a small ergonomic surface and
 lowers it to an explicit core. `neume expand` shows that core.
 
 The surface is not a second language and it is not a macro bag. Each concise
@@ -38,7 +38,7 @@ Good syntax removes incidental work:
 
 None of these replaces the underlying abstraction. In particular,
 `punctuation(:theka_teental)` still resolves the registered punctuation and
-`voices from ... using roles` still compiles the registered role lenses.
+`voices from ... using roles` still compiles the registered role transforms.
 Shortening code by copying their current event output would be a semantic
 loss, even if one render sounded identical.
 

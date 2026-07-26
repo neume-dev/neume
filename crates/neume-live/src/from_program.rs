@@ -830,7 +830,7 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                 BusBody::Projection(expr) => {
                     // Projections walk to the first declared bus name
                     // mentioned in the expression and inherit its
-                    // route. Anything richer (lens chains over the
+                    // route. Anything richer (transform chains over the
                     // projection's events) is left to a runtime pass.
                     if let Some(target_name) = first_identifier(expr) {
                         if let Some(existing) = map.get(&target_name) {

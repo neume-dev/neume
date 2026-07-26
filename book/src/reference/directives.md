@@ -14,7 +14,7 @@ The value of a directive is an expression (the grammar uses `_expr`). In practic
 | `@scale` | Symbol or string | Active modal frame. Resolves `^degree` atoms and supplies implicit pitch-frame handling for pitched instruments. |
 | `@tuning` | Symbol or string | Built-in synth tuning table. Frame coordinates realize through this table; absent means ordinary MIDI 12-EDO. |
 | `@root` | String (`'C'`, `'D'`) | The tonic pitch class for tonal analysis. |
-| `@swing` | Float (0.50..0.75) | Global swing ratio for downstream lens defaults. |
+| `@swing` | Float (0.50..0.75) | Global swing ratio for downstream transform defaults. |
 | `@title` | String | The track title (carried into MIDI / MusicXML / Reaper exports). |
 | `@composer` | String | The composer name (carried into exports). |
 | `@album` | String | The album name (carried into exports). |

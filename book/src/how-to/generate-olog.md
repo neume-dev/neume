@@ -1,6 +1,6 @@
 # Generate an olog of a registry
 
-An olog is a categorical knowledge graph: concepts (vertices) and labelled relations (edges). Two ologs live in the workspace: the *workspace olog* (concepts derived from the registered theories, lenses, recipes, genres) and the *program olog* (concepts derived from a specific `.neu` file's schema).
+An olog is a categorical knowledge graph: concepts (vertices) and labelled relations (edges). Two ologs live in the workspace: the *workspace olog* (concepts derived from the registered theories, transforms, recipes, genres) and the *program olog* (concepts derived from a specific `.neu` file's schema).
 
 ## Workspace olog
 
@@ -15,7 +15,7 @@ The DOT output renders to SVG / PNG / PDF through Graphviz.
 neume olog concepts          # list every concept name (lexically sorted)
 neume olog slice voice_kick  # the olog rooted at "voice kick"
 neume olog path voice_kick send_room  # shortest path between two concepts
-neume olog lenses list       # list every lens in the registry
+neume transforms list        # list every registered pattern transform
 ```
 
 ## Program olog (via history)

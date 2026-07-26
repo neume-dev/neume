@@ -71,7 +71,7 @@ The user-facing harmonic surface does not yet expose that strength. An
 explicit harmony is stored as a list of chord-symbol strings. A chord is
 ultimately a twelve-tone root plus a closed quality enum. Concrete compositions
 still construct important sonorities by stacking MIDI numbers. The `chord`
-lens quantizes existing events to the nearest active chord tone but does not
+transform quantizes existing events to the nearest active chord tone but does not
 construct chords, preserve voice identities, or optimize a progression's
 voicings. PLR walks materialize fixed root-position triads rather than passing
 through a general realization layer.
@@ -533,7 +533,7 @@ The accepted
 | `neume-view` | Alternate notation and language views as Panproto lenses |
 | `neume-live` / `neume-rt` | Materialized session and real-time playback only |
 
-The old `neume-harmony`, `neume-genres`, `neume-recipe`, `neume-lens`,
+The old `neume-harmony`, `neume-genres`, `neume-recipe`, `neume-pattern-transform`,
 `neume-effect`, `neume-constraint`, `neume-solve`, and `neume-foreign`
 boundaries are deleted after their reusable implementations move. No facade
 crates or deprecated re-exports remain.

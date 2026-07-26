@@ -13,7 +13,7 @@
 //! # Mathematical content
 //!
 //! The dispatch log is a *free monoid* word on bridge names, formed
-//! by the sequence of `apply` calls observed. Like `LensHandler`,
+//! by the sequence of `apply` calls observed. Like `TransformHandler`,
 //! the log preserves chronological order without interleaving across
 //! `Chain` boundaries; each handler in a chain sees only the effects
 //! that reach it via fall-through, and within a single handler the

@@ -2,7 +2,7 @@
 
 Time budget: about twenty minutes.
 
-You will build a four-voice 16-bar loop: kick, snare, closed hat, and a one-bar bass line. By the end you will have a piece that sounds like a track rather than a test tone, you will have used the three main pattern combinators (`>>` sequence, `||` stack, `|>` lens), and you will have applied your first lens.
+You will build a four-voice 16-bar loop: kick, snare, closed hat, and a one-bar bass line. By the end you will have a piece that sounds like a track rather than a test tone, you will have used the three main pattern combinators (`>>` sequence, `||` stack, `|>` transform), and you will have applied your first transform.
 
 ## Start the file
 
@@ -87,22 +87,22 @@ section 'main' bars 0..16 voices [kick, hat, snare, bass]
 
 Play it. You should hear a four-voice loop with bass holding down a riff under the drums. The bass repeats every bar; the drums repeat every bar; the whole thing loops every bar (and the section repeats it 16 times).
 
-## Add a lens for groove
+## Add a transform for groove
 
-The pattern is solid but mechanical. Add a *humanize* lens to the bass to introduce some timing wobble:
+The pattern is solid but mechanical. Add a *humanize* transform to the bass to introduce some timing wobble:
 
 ```neume
 voice bass on bass = "a2 ~ a2 ~ c3 ~ a2 ~ e3 ~ a2 ~ g2 ~ a2 ~" |> humanize(8, 4)
 ```
 
-The `|>` operator pipes the pattern through the lens. `humanize(8, 4)` shifts
+The `|>` operator pipes the pattern through the transform. `humanize(8, 4)` shifts
 every event's onset by up to 8 ticks (about 4 milliseconds at this tempo, well
 below the conscious threshold) and every event's velocity by up to 4 units.
 It derives a stable local stream from root `@seed 42` and its composition
 path. Add a call-level `seed=` only when you intentionally want an independent
 stream.
 
-You can chain lenses with another `|>`:
+You can chain transforms with another `|>`:
 
 ```neume
 voice hat on drums = "hh*8" |> humanize(4, 3) |> swing(7, 16)
@@ -114,10 +114,10 @@ Play it now. The track feels alive: the bass has tiny timing variations, the hat
 
 ## Listen for the difference
 
-Render the original (no lenses) version to a WAV and the humanised version to another WAV; play them back to back. The difference is small but the second version sounds like a record and the first sounds like a sequencer. That is what lenses are for.
+Render the original (no transforms) version to a WAV and the humanised version to another WAV; play them back to back. The difference is small but the second version sounds like a record and the first sounds like a sequencer. That is what transforms are for.
 
 ```text
-cargo run --release -p neume-cli -- play first_track.neu --output /tmp/with_lenses.wav --seconds 32
+cargo run --release -p neume-cli -- play first_track.neu --output /tmp/with_transforms.wav --seconds 32
 ```
 
 ## The full program
@@ -148,9 +148,9 @@ Eleven lines of actual code. The piece is a complete loop. From here you can:
 ## What to read next
 
 - [Tutorial: building Microhouse in D Dorian](./03-microhouse/index.md) takes this skeleton up to a full 128-bar arrangement with mix and automation.
-- [Reference: lenses](../reference/lenses.md) lists every built-in lens with signatures and behaviour.
+- [Reference: transforms](../reference/transforms.md) lists every built-in transform with signatures and behaviour.
 - [Reference: built-in synth presets](../reference/synth-presets.md) lists every shipped preset.
-- [How-to: apply lenses](../how-to/apply-lenses.md) covers the chain syntax in more depth.
+- [How-to: apply transforms](../how-to/apply-transforms.md) covers the chain syntax in more depth.
 
 ## See also
 

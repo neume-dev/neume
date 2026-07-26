@@ -70,10 +70,10 @@ This tutorial deliberately composes through existing Neume objects:
 | Explicit analytical positions | `hits([...], steps=16)` |
 | Fixed-cycle subdivision | `laya(numerator=2, denominator=1)` |
 | Call and response routing | `voices from ... using roles :call_response` |
-| Phrase contour and bounded timing variation | `phrase`, `velocity_arc`, and `humanize` lenses |
+| Phrase contour and bounded timing variation | `phrase`, `velocity_arc`, and `humanize` transforms |
 | Electronic role separation | typed instruments, percussion buses, presets, and `param` mappings |
 
-`laya` here is the name of Neume's general density lens. It is not offered as
+`laya` here is the name of Neume's general density transform. It is not offered as
 Cuban terminology. Likewise, the `call_response` registry entry is a generic
 software partition, not a model of a sonero and coro's social or linguistic
 practice.

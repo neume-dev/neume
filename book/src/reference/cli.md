@@ -21,9 +21,9 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `genres` | List or print named genres from the registry. |
 | `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
 | `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
-| `lenses` | Enumerate the panproto-lens-backed lens registry. |
+| `transforms` | Enumerate the typed one-way pattern-transform registry. |
 | `history` | Inspect and edit a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `blame-bar`, `branch`, `merge`, `bisect`, `merge-base`, `is-ancestor`, `olog`. |
-| `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / lenses): emit DOT or list concept names. |
+| `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / transforms): emit DOT or list concept names. |
 | `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
 | `plugin` | Inspect plugin bundles: `list`, `params`. |
 | `project` | Manage `.neume-project` snapshots: `save`, `load`, `diff`. |
@@ -172,7 +172,7 @@ Per-instance olog of the workspace registry (not the history):
 | `concepts [--theories]` | List concept names, lexicographically sorted. `--theories` adds theory projections. |
 | `path [--theories] --from FROM --to TO` | Shortest directed path between two concepts, one concept id per line (empty output if no path). `--theories` adds theory projections. |
 
-The lens registry is a separate top-level command, `neume lenses list`, not an `olog` sub-action.
+The transform registry is a separate top-level command, `neume transforms list`, not an `olog` sub-action.
 
 ### `neume project save FILE --output PROJECT.json`
 
@@ -211,7 +211,7 @@ their meanings and future compatible revisions may add fields, but do not
 remove or rename them.
 
 `neume genres list --json`, `neume recipes -a AXIS list --json`, and
-`neume lenses list --json` emit sorted arrays of strings:
+`neume transforms list --json` emit sorted arrays of strings:
 
 ```json
 ["ambient", "spectral", "western_12tet"]

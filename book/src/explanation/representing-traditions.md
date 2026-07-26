@@ -37,9 +37,9 @@ The workspace uses shared abstractions where their laws are genuinely shared:
 - `CycleForm` represents an ordered, grouped cycle;
 - `Punctuation` labels phases without owning a scheduler;
 - `OnsetSet<N>` supplies rotation and Boolean operations on cyclic positions;
-- the `role` lens partitions one source into complementary named parts;
+- the `role` transform partitions one source into complementary named parts;
 - `ModalFrame` presents directed degrees to the general `quantize` and
-  `mode_walk` lenses;
+  `mode_walk` transforms;
 - `Signal`, `StreamSource`, and `SearchPlan` describe behavior independent of
   a genre registry.
 
@@ -63,7 +63,7 @@ regions.
 
 That is why `ModalFrame` has separate ascent and descent carriers and named
 roles. It is also why a successful `quantize(:rast)` or `quantize(:yaman)`
-call proves very little about idiomatic music. The lens guarantees membership
+call proves very little about idiomatic music. The transform guarantees membership
 in the registered carrier. It does not certify a maqam's sayr or a raga's
 pakad.
 
@@ -85,7 +85,7 @@ tradition uses equal divisions in performance. Intonation can depend on
 region, lineage, instrument, melodic direction, and local phrase context.
 
 A future tuning implementation can improve the realization without changing
-the modal-lens contract. This separation is another reason to wire existing
+the modal-transform contract. This separation is another reason to wire existing
 abstractions instead of baking tuning assumptions into each genre adapter.
 
 ## Determinism is an engineering property

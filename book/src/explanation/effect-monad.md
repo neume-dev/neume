@@ -18,7 +18,7 @@ laws for arbitrary observable terms.
 | Family | Responsibility |
 | --- | --- |
 | `sched` | Scheduling operations |
-| `lens` | Legacy transform-registry dispatch |
+| `transform` | Legacy transform-registry dispatch |
 | `bridge` | Recipe translation |
 | `schema` | Schema production |
 | `kernel` | Improv-kernel state and control |

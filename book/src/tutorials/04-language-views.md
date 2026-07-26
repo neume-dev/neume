@@ -184,7 +184,7 @@ The schedule rebuilds; if playback was running, it resumes with the new lead lin
 
 The composition is the schema, not any particular notation. A musician who reads classical scores can edit the piece in Lilypond view; a live coder who knows Tidal can edit in Tidal view; a SuperCollider user can stay in SC syntax. All of them are editing the same underlying object, and round-trips between them preserve information.
 
-The lens laws are stated in [Reference: lenses](../reference/lenses.md) and proved in [Explanation: semantics: lenses](../explanation/semantics/06-lenses.md). The bridge implementations live in [`crates/neume-foreign/src/views/`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views).
+The distinction between one-way transforms and lawful lenses is explained in [Transforms, lenses, and round-trip evidence](../explanation/semantics/06-transforms-and-optics.md). The bridge implementations live in [`crates/neume-foreign/src/views/`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views).
 
 ## See also
 

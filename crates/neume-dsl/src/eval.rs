@@ -21,7 +21,7 @@
 //! - `perform op(args)` (effect operation; deferred to handler stack)
 //! - `branch :tag body` / `commit :tag` (delimited control)
 //! - `call` and `pipe` (function application)
-//! - `at` and `quote` (zoom and lens application; held as opaque
+//! - `at` and `quote` (zoom and transform application; held as opaque
 //!   values, interpreted by downstream consumers)
 //!
 //! Expression forms whose semantics require runtime context (handler
@@ -83,7 +83,7 @@ pub enum Value {
     /// `lfo / env / cc / follow / lambda` modulation source.
     ModSource(Arc<Expr>),
     /// A coinductive stream: `cycle e` or `loop forever e`. The body
-    /// expression is the seed; consumers (schedulers / lenses) drive
+    /// expression is the seed; consumers (schedulers / transforms) drive
     /// the stream by re-evaluating the body.
     Stream {
         /// `true` for `loop forever`, `false` for `cycle`.
@@ -574,8 +574,8 @@ fn eval_full(
             eval_distribution_call(env, func, args, rng, handlers)
         }
         // The forms below carry runtime meaning beyond pure
-        // evaluation (lens application, zoom focus, function calls
-        // into the lens / output / device crates). They keep the
+        // evaluation (transform application, zoom focus, function calls
+        // into the transform / output / device crates). They keep the
         // unparsed source so a downstream pass can pick them up.
         Expr::Pipe { .. }
         | Expr::Compose { .. }

@@ -2,7 +2,7 @@
 
 Use this guide while authoring or refactoring a composition. It shows the
 canonical forms for avoiding repetitive routing, hard-to-count multi-bar
-strings, duplicated stochastic seeds, and explicit lens plumbing.
+strings, duplicated stochastic seeds, and explicit transform plumbing.
 
 These are the intended source forms. For the meaning of each form, use
 [Reference: declarations](../reference/declarations.md) and
@@ -72,7 +72,7 @@ each string bar semantics; it is not general string continuation.
 
 ## Name musical generators directly
 
-Replace an empty source piped into a pattern-generating lens:
+Replace an empty source piped into a pattern-generating transform:
 
 ```neume
 voice clave on drums = punctuation(:son_clave_3_2)
@@ -176,7 +176,7 @@ neume parse piece.neu
 neume expand piece.neu
 ```
 
-`expand` should contain ordinary buses, voices, and role lenses corresponding
+`expand` should contain ordinary buses, voices, and role transforms corresponding
 to the concise source. It is a diagnostic view; do not copy the expansion
 back over the authored file.
 

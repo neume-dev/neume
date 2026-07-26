@@ -56,7 +56,7 @@ manual attributes). The optional `@ KEY=VAL,...` attribute block sets channel
 for ordinary built-in synths and kits. Targets: see
 [Reference: bus targets](./bus-targets.md).
 
-The second form is the *projection*: the bus is the output of an expression (typically a lens chain over another bus, e.g. `bus master = drums |> humanize(4, 3)`).
+The second form is the *projection*: the bus is the output of an expression (typically a transform chain over another bus, e.g. `bus master = drums |> humanize(4, 3)`).
 
 ```neume
 bus hardware : midi 'IAC Driver Bus 1'
@@ -105,7 +105,7 @@ voices from figure using roles :kotekan_polos_sangsih
 ```
 
 `as` is useful when the voice name should differ from the registered role.
-The declaration desugars to ordinary role lenses without copying or
+The declaration desugars to ordinary role transforms without copying or
 discarding the role-scheme abstraction.
 
 ## section
@@ -147,33 +147,33 @@ loop 'B' voices all
 let NAME = EXPR
 ```
 
-Binds a name to a value at file scope. Used to factor out reusable patterns, lens chains, or chord voicings.
+Binds a name to a value at file scope. Used to factor out reusable patterns, transform chains, or chord voicings.
 
 ```neume
 let kick_pat = "bd ~ bd ~"
 let dm7 = ("57" || "60" || "65" || "69")
 ```
 
-## lens
+## transform
 
 Two forms.
 
 **Short form**:
 
 ```text
-lens NAME = EXPR
+transform NAME = EXPR
 ```
 
-The expression is a lens-valued expression; typically `__in__ |> ...` to compose existing lenses into a new one.
+The expression is a transform-valued expression; typically `__in__ |> ...` to compose existing transforms into a new one.
 
 ```neume
-lens micropocket = __in__ |> swing(7, 16) |> humanize(4, 3) |> velocity_arc(0, 16, 10, 0.82)
+transform micropocket = __in__ |> swing(7, 16) |> humanize(4, 3) |> velocity_arc(0, 16, 10, 0.82)
 ```
 
 **Long form**:
 
 ```text
-lens NAME : SOURCE_SORT -> TARGET_SORT where
+transform NAME : SOURCE_SORT -> TARGET_SORT where
   PATTERN_LHS -> PATTERN_RHS
   ...
   complement
@@ -181,7 +181,12 @@ lens NAME : SOURCE_SORT -> TARGET_SORT where
     ...
 ```
 
-The long form defines a bridge lens between two sorts (typically two tradition-specific schemas), with rewrite rules between patterns and a `complement` clause listing information the lens carries through as a side-channel. The semantic-check pass validates the GetPut / PutGet / PutPut laws against the rule set.
+The long form defines a typed one-way bridge transform between two sorts
+(typically two tradition-specific schemas), with rewrite rules between
+patterns and a `complement` clause naming source information not emitted by
+the rewrite. The semantic-check pass validates recoverability, complement
+disjointness, and single-use rebinding. It does not claim the bidirectional
+GetPut / PutGet / PutPut laws.
 
 ## import / export / module
 
@@ -378,7 +383,7 @@ zoom <selector> where
   BODY
 ```
 
-Restricts a block of statements to a subset of the program (a specific voice, a section's bar range, a specific lens chain), used for parameter automation and analysis at a sub-program level.
+Restricts a block of statements to a subset of the program (a specific voice, a section's bar range, a specific transform chain), used for parameter automation and analysis at a sub-program level.
 
 ## macro
 

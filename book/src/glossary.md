@@ -8,7 +8,7 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Audition mode.** A `.neu` program with neither `section` nor `loop`: the runtime synthesises a default scene holding every voice and loops it.
 
-**Asymmetric lens.** A pair `(get, put)` satisfying GetPut / PutGet / PutPut, in the formulation of @foster2007combinators. See [Lenses and round-trip laws](./explanation/semantics/06-lenses.md).
+**Asymmetric lens.** A pair `(get, put)` satisfying GetPut / PutGet / PutPut, in the formulation of @foster2007combinators. See [Lenses and round-trip laws](./explanation/semantics/06-transforms-and-optics.md).
 
 ## B
 
@@ -40,15 +40,20 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 ## E
 
-**Effect (algebraic).** A categorised operation against the program's evaluation context (scheduling, lens application, schema denotation, etc.). One of seven *families*. See [Effect monad](./explanation/effect-monad.md).
+**Effect (algebraic).** A categorised operation against the program's
+evaluation context (scheduling, transform application, schema denotation,
+etc.). See [Effect monad](./explanation/effect-monad.md).
 
 **Effect chain.** A sequence of DSP effects on a bus, applied in pipe order. See [How-to: write an effect chain](./how-to/write-effect-chain.md).
 
 ## F
 
-**Fade-in / fade-out.** Lens that linearly scales velocity across a bar window. See [Lens catalogue](./reference/lenses.md).
+**Fade-in / fade-out.** Transform that linearly scales velocity across a bar
+window. See [Transform catalogue](./reference/transforms.md).
 
-**Family (effect).** One of `sched`, `lens`, `bridge`, `schema`, `kernel`, `recipe`, `bus`. See [Effect families](./reference/effect-families.md).
+**Family (effect).** One of `sched`, `transform`, `bridge`, `schema`,
+`kernel`, `recipe`, `bus`, `param`, or `rand`. See [Effect
+families](./reference/effect-families.md).
 
 **Fibration.** A functor from a total category to a base category with suitable cartesian lifts. Neume's recipe section/merge algebra does not itself establish this stronger structure. See [Recipe sections, projections, and realization lifts](./explanation/recipe-section-merge.md).
 
@@ -62,9 +67,12 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Genre.** A coherent multi-axis bundle of recipes plus axis-spanning parameters. See [Genres](./reference/genres.md).
 
-**GetPut, PutGet, PutPut.** The three lens laws (@foster2007combinators) every neume lens satisfies.
+**GetPut, PutGet, PutPut.** The three classical lens laws
+(@foster2007combinators). Neume's `FocusRegistry` checks them over an explicit
+bounded sample carrier and records that scope in a certificate.
 
-**Ghost notes.** Low-velocity grid hits added between primary onsets. The `ghost` lens.
+**Ghost notes.** Low-velocity grid hits added between primary onsets. The
+`ghost` transform.
 
 **GTTM.** Generative Theory of Tonal Music (@lerdahl1983generative). Time-span and prolongational reductions live in [`neume-hierarchy`](./explanation/free-hierarchy.md).
 
@@ -74,7 +82,8 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Hub form.** The `ProgramView` representation that every language view's parse / emit goes through. See [Foreign bridges](./explanation/foreign-bridges.md).
 
-**Humanize.** Lens that adds uniform timing and velocity noise. See [Lens catalogue](./reference/lenses.md).
+**Humanize.** Transform that adds uniform timing and velocity noise. See
+[Transform catalogue](./reference/transforms.md).
 
 ## I
 
@@ -84,7 +93,9 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 ## L
 
-**Lens.** A pair `(get, put)` satisfying the lens laws. The neume registry's lenses are pattern endomorphisms; bridges are lenses between schemas. See [Lens catalogue](./reference/lenses.md).
+**Lens.** A pair `(get, put)` satisfying the lens laws. One-way pattern
+operations are transforms, not lenses. See [Transforms, lenses, and
+round-trip evidence](./explanation/semantics/06-transforms-and-optics.md).
 
 **Loop (declaration).** A session-view launchable cell declared `loop 'NAME' voices [...]`. Repeats indefinitely while launched.
 
@@ -108,7 +119,8 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Per-event highlight.** The token-level "now playing" highlight in the TUI source pane, computed from per-token byte spans in the mini-notation. Strudel-style (@roos2023strudel). See [Playback highlighting](./explanation/playback-highlighting.md).
 
-**Pipe operator (`|>`).** Apply a lens to a pattern. See [Composition operators](./reference/composition-operators.md).
+**Pipe operator (`|>`).** Apply a transform to a pattern. See [Composition
+operators](./reference/composition-operators.md).
 
 **PPQ.** Pulses Per Quarter note. The PPQ constant (default 480) divides each quarter note into discrete ticks.
 
@@ -144,7 +156,8 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Strudel.** Browser-based Tidal Cycles re-implementation (@roos2023strudel). The per-token playback highlight is borrowed from Strudel.
 
-**Swing.** Lens that shifts odd-grid events by a small tick offset to add shuffle feel.
+**Swing.** Transform that shifts odd-grid events by a small tick offset to add
+shuffle feel.
 
 ## T
 

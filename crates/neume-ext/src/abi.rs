@@ -1,7 +1,7 @@
 //! Deterministic, bounded component payload encoding.
 
 use neume_core::{MidiEvent, Pattern};
-use neume_lens::{LensArg, LensCtx};
+use neume_pattern_transform::{PatternTransformArg, PatternTransformContext};
 
 use crate::{ExtError, GeneratorStep, HostLimits};
 
@@ -12,16 +12,16 @@ const STEP_MAGIC: &[u8; 4] = b"NES1";
 pub(crate) fn encode_apply(
     name: &str,
     pattern: &Pattern<MidiEvent>,
-    args: &[LensArg],
-    context: &LensCtx,
+    args: &[PatternTransformArg],
+    context: &PatternTransformContext,
     limits: &HostLimits,
 ) -> Result<Vec<u8>, ExtError> {
     check_len("input events", pattern.len(), limits.max_events)?;
-    check_len("lens arguments", args.len(), limits.max_args)?;
+    check_len("transform arguments", args.len(), limits.max_args)?;
     let mut writer = Writer::new(limits.max_call_bytes);
     writer.bytes(APPLY_MAGIC)?;
     writer.string(name)?;
-    writer.u32(len_u32(args.len(), "lens arguments")?)?;
+    writer.u32(len_u32(args.len(), "transform arguments")?)?;
     for argument in args {
         write_arg(&mut writer, argument, 0, limits)?;
     }
@@ -56,10 +56,10 @@ pub(crate) fn decode_apply(
     let name = reader.string()?;
     if name != expected_name {
         return Err(ExtError::Abi(format!(
-            "guest changed lens name from `{expected_name}` to `{name}`"
+            "guest changed transform name from `{expected_name}` to `{name}`"
         )));
     }
-    let argument_count = reader.count("lens arguments", limits.max_args)?;
+    let argument_count = reader.count("transform arguments", limits.max_args)?;
     for _ in 0..argument_count {
         skip_arg(&mut reader, 0, limits)?;
     }
@@ -157,49 +157,49 @@ pub(crate) fn decode_step(
 
 fn write_arg(
     writer: &mut Writer,
-    argument: &LensArg,
+    argument: &PatternTransformArg,
     depth: usize,
     limits: &HostLimits,
 ) -> Result<(), ExtError> {
     if depth > limits.max_arg_depth {
         return Err(ExtError::Limit(format!(
-            "lens argument nesting exceeds {}",
+            "transform argument nesting exceeds {}",
             limits.max_arg_depth
         )));
     }
     match argument {
-        LensArg::Int(value) => {
+        PatternTransformArg::Int(value) => {
             writer.u8(0)?;
             writer.i32(*value)
         }
-        LensArg::UInt(value) => {
+        PatternTransformArg::UInt(value) => {
             writer.u8(1)?;
             writer.u32(*value)
         }
-        LensArg::Float(value) => {
+        PatternTransformArg::Float(value) => {
             writer.u8(2)?;
             writer.u64(value.to_bits())
         }
-        LensArg::Str(value) => {
+        PatternTransformArg::Str(value) => {
             writer.u8(3)?;
             writer.string(value)
         }
-        LensArg::Expr(value) => {
+        PatternTransformArg::Expr(value) => {
             writer.u8(4)?;
             writer.string(value)
         }
-        LensArg::Symbol(value) => {
+        PatternTransformArg::Symbol(value) => {
             writer.u8(5)?;
             writer.string(value)
         }
-        LensArg::List(values) | LensArg::Tuple(values) => {
-            writer.u8(if matches!(argument, LensArg::List(_)) {
+        PatternTransformArg::List(values) | PatternTransformArg::Tuple(values) => {
+            writer.u8(if matches!(argument, PatternTransformArg::List(_)) {
                 6
             } else {
                 7
             })?;
-            check_len("nested lens arguments", values.len(), limits.max_args)?;
-            writer.u32(len_u32(values.len(), "nested lens arguments")?)?;
+            check_len("nested transform arguments", values.len(), limits.max_args)?;
+            writer.u32(len_u32(values.len(), "nested transform arguments")?)?;
             for value in values {
                 write_arg(writer, value, depth + 1, limits)?;
             }
@@ -228,12 +228,16 @@ fn skip_arg(reader: &mut Reader<'_>, depth: usize, limits: &HostLimits) -> Resul
             reader.string()?;
         }
         6 | 7 => {
-            let count = reader.count("nested lens arguments", limits.max_args)?;
+            let count = reader.count("nested transform arguments", limits.max_args)?;
             for _ in 0..count {
                 skip_arg(reader, depth + 1, limits)?;
             }
         }
-        tag => return Err(ExtError::Abi(format!("unknown LensArg tag {tag}"))),
+        tag => {
+            return Err(ExtError::Abi(format!(
+                "unknown PatternTransformArg tag {tag}"
+            )));
+        }
     }
     Ok(())
 }

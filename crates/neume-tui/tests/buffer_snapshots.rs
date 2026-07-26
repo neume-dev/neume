@@ -352,17 +352,19 @@ fn snapshot_timeline_four_bars_one_section() {
 }
 
 // ---------------------------------------------------------------------
-// lens_chain
+// transform_chain
 // ---------------------------------------------------------------------
 
 #[test]
-fn snapshot_lens_chain_two_lenses() {
+fn snapshot_transform_chain_two_transforms() {
     let source = "voice lead on synth = \"c4 e4 g4\" |> humanize(5) |> swing(0.55)\n";
     let mut app = App::new();
     app.load_buffer("scratch", source).unwrap();
     deterministic_scrub(&mut app);
-    let s = render_to_string(120, 3, |f| widgets::lens_chain::draw(f, f.area(), &app));
-    assert_snapshot("lens_chain_two_lenses", &s);
+    let s = render_to_string(120, 3, |f| {
+        widgets::transform_chain::draw(f, f.area(), &app)
+    });
+    assert_snapshot("transform_chain_two_transforms", &s);
 }
 
 // ---------------------------------------------------------------------
@@ -411,7 +413,7 @@ fn snapshot_log_pane_three_messages_one_error() {
         error: false,
     });
     app.snapshot.messages.push_back(StatusMessage {
-        text: "schedule error: unknown lens `humaize`".into(),
+        text: "schedule error: unknown transform `humaize`".into(),
         error: true,
     });
     let s = render_to_string(120, 12, |f| widgets::log_pane::draw(f, f.area(), &app));
@@ -497,7 +499,7 @@ fn snapshot_help_overlay_cheat_sheet() {
 
 #[test]
 fn snapshot_diagnostic_pane_parse_error() {
-    // A schedule-time error (unknown lens) surfaces a diagnostic whose
+    // A schedule-time error (unknown transform) surfaces a diagnostic whose
     // snippet shows the offending source line and a caret marker.
     let source = "voice kick on drums = \"bd ~\" |> humaize(5)\n";
     let mut app = App::new();

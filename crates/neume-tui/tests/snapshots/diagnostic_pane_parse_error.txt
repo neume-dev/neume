@@ -1,7 +1,7 @@
 
 
-                  ┌ error[E_UNKNOWN_LENS] - F3/Esc to close ─────────────────────────────────────────┐
-                  │error[E_UNKNOWN_LENS]: unknown lens `humaize`                                     │
+                  ┌ error[E_UNKNOWN_TRANSFORM] - F3/Esc to close ────────────────────────────────────┐
+                  │error[E_UNKNOWN_TRANSFORM]: unknown transform `humaize`                           │
                   │  --> scratch.neu:1:33                                                            │
                   │   |                                                                              │
                   │  1 | voice kick on drums = "bd ~" |> humaize(5)                                  │
@@ -16,5 +16,3 @@
                   │                                                                                  │
                   │                                                                                  │
                   └──────────────────────────────────────────────────────────────────────────────────┘
-
-

@@ -1,7 +1,7 @@
 //! Per-position groove offset templates for
-//! [`neume_lens::apply_groove_template`].
+//! [`neume_pattern_transform::apply_groove_template`].
 //!
-//! Each template is a [`neume_lens::GrooveTemplate`] with paired
+//! Each template is a [`neume_pattern_transform::GrooveTemplate`] with paired
 //! 16-position timing and velocity offset slices. These constants
 //! pin the *numerical* overlay; descriptive groove-feature recipes
 //! live in `neume_genres::groove` (when ported) and are a separate
@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use neume_lens::GrooveTemplate;
+use neume_pattern_transform::GrooveTemplate;
 
 const AMBIENT_TIMING: [i32; 16] = [0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1, 0];
 const AMBIENT_VELOCITY: [i32; 16] = [3, -2, 0, -3, 1, -2, 0, -3, 2, -2, 0, -3, 1, -2, 0, -4];

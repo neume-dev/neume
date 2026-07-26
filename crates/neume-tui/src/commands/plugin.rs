@@ -9,7 +9,7 @@
 //! `:plugin-map TRACK PARAM EXPR` parses `EXPR` through the neume
 //! grammar (re-using the `param ... = <expr>` statement walker) and
 //! compiles it into a [`neume_live::param_runtime::Evaluator`] before
-//! shipping it to the audio thread. Mini-notation, lens chains, and
+//! shipping it to the audio thread. Mini-notation, transform chains, and
 //! every other expression form that the param runtime rejects surface
 //! as a parse / compile error rather than silently no-op'ing.
 

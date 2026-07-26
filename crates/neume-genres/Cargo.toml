@@ -19,7 +19,7 @@ neume-cat      = { path = "../neume-cat" }
 neume-core     = { path = "../neume-core" }
 neume-features = { path = "../neume-features" }
 neume-harmony  = { path = "../neume-harmony" }
-neume-lens     = { path = "../neume-lens" }
+neume-pattern-transform     = { path = "../neume-pattern-transform" }
 neume-solve    = { path = "../neume-solve" }
 serde          = { workspace = true }
 serde_json     = { workspace = true }

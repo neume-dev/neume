@@ -460,16 +460,16 @@ fn surface_decl_preserves_clause_order() {
 }
 
 #[test]
-fn lens_decl_long_form_round_trips() {
-    let source = "lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n";
+fn transform_decl_long_form_round_trips() {
+    let source = "transform carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n";
     let printed = round_trip(source);
-    assert!(printed.contains("lens carnatic_to_western : raga -> diatonic where"));
+    assert!(printed.contains("transform carnatic_to_western : raga -> diatonic where"));
     assert!(printed.contains("ra1 \u{21A6} C"));
 }
 
 #[test]
-fn lens_decl_long_form_with_rules_and_complement_round_trips() {
-    let source = "lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n    complement gamaka, alapana\n";
+fn transform_decl_long_form_with_rules_and_complement_round_trips() {
+    let source = "transform carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n    complement gamaka, alapana\n";
     let printed = round_trip(source);
     assert!(printed.contains("ra1 \u{21A6} C"));
     assert!(printed.contains("complement gamaka, alapana"));
@@ -616,9 +616,9 @@ fn fixture_full_surface_round_trips() {
 }
 
 #[test]
-fn fixture_lens_pipeline_round_trips() {
+fn fixture_transform_pipeline_round_trips() {
     round_trip_fixture(include_str!(
-        "../../../examples/small/lenses/lens_pipeline.neu"
+        "../../../examples/small/transforms/transform_pipeline.neu"
     ));
 }
 

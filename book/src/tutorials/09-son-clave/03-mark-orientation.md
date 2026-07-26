@@ -56,23 +56,23 @@ the important point that martillo is a performed instrumental pattern with
 variation, not one MIDI alias repeated forever. The code's rim/tom sequence is
 only an audible reduction.
 
-## Why bounded variation is a lens
+## Why bounded variation is a transform
 
-The `pocket` lens composes:
+The `pocket` transform composes:
 
 ```text
 humanize(3, 4) |> phrase(:breathe, 4, 0.10)
 ```
 
 The first operation adds small deterministic timing and velocity differences;
-the root seed inherited by stochastic lenses keeps tests and playback
+the root seed inherited by stochastic transforms keeps tests and playback
 repeatable. The second shapes a four-bar velocity arc.
 
 Do not read `humanize` as “make this authentically human.” Poole's research
 shows that performed groove involves structured interaction and musicians'
 shared timing concepts, not generic random error
 ([Poole 2021](https://www.cambridge.org/core/journals/journal-of-the-royal-musical-association/article/abs/groove-in-cuban-son-and-salsa-performance/9DEE7591774981551731D67D3A48652A)).
-The lens merely prevents the electronic guide from being perfectly flat.
+The transform merely prevents the electronic guide from being perfectly flat.
 
 ## Inspect the MIDI
 

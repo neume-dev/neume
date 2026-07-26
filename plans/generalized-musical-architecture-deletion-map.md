@@ -43,7 +43,7 @@ to this conversion are:
 | `neume-harmony` | `neume-cat`, `neume-core` | A supposedly universal layer owns fixed 12-EDO chord data and progression behavior. |
 | `neume-genres` | `neume-cat`, `neume-constraint`, `neume-core`, `neume-features`, `neume-harmony`, `neume-pattern-transform`, `neume-solve`, `neume-stoch` | Domain data, executable mechanisms, policies, and registries are combined. |
 | `neume-recipe` | `neume-cat`, `neume-core`, `neume-genres`, `neume-stoch`, `neume-synth` | The intended registry layer depends on the current domain bundle, which constrains an acyclic package API. |
-| `neume-dsl` | analysis, bus, cat, core, effect, genres, grammar, harmony, hierarchy, lens, recipe, solve, stoch, synth | Parsing, semantic data, registry lookup, realization, and materialization converge in the scheduler. |
+| `neume-dsl` | analysis, bus, cat, core, effect, genres, grammar, harmony, hierarchy, pattern-transform, recipe, solve, stoch, synth | Parsing, semantic data, registry lookup, realization, and materialization converge in the scheduler. |
 | `neume-pattern-transform` | cat, core, ornament, solve, stoch, synth, harmony | A materialized-pattern transform layer receives harmony as a privileged context. |
 | `neume-solve` | cat, constraint, core, hierarchy, harmony | The otherwise reusable CSP engine seeds pitch domains directly from `HarmonicContext`. |
 | `neume-analysis` | cat, core, features, genres, hierarchy, solve | General analyzers are coupled to the current genre bundle; one voice-leading analyzer is semantically misnamed. |
@@ -143,7 +143,7 @@ facade with re-exported chord names.
 | `TimeTree<E>`, weighted span allocation, graft, quantize, skeleton | **Keep / adapt** | Integrate tick ranges, cycles, hierarchy, and regions in STR-004. Preserve generic allocation and grafting. |
 | GTTM, Schenker, Narmour, and nested-cyclic builders | **Keep as analysis implementations / package data** | STR-005 plus appropriate domain packages. They are not universal semantics and should not be baked into the structure carrier. |
 | `neume-effect::Term<R>`, `Effect`, `Handler`, `Chain`, recording/replay/family handlers | **Keep / adapt** | TRN-002/003 typed free transformation evaluation and TRN-005 explanation. Preserve unhandled-versus-failed semantics. |
-| Current lens/scheduling/kernel/bridge effect families and handlers | **Adapt** | Register typed transform and realization handlers. Remove any effect kind that exists solely to invoke the old harmony scheduler during DEL-006. |
+| Current transform/scheduling/kernel/bridge effect families and handlers | **Adapt** | Register typed transform and realization handlers. Remove any effect kind that exists solely to invoke the old harmony scheduler during DEL-006. |
 
 ### 5. DSL and scheduler
 
@@ -166,15 +166,15 @@ leave the old semantics alive.
 | Harmony declaration scheduling | Parses symbols, looks up `neume_genres::harmony_recipe`, walks locally, and inserts a timeline. | **Replace / delete** | Typed elaboration/expansion and package transforms before realization (DSL-004/005/009, PKG-003/004, RZN). DEL-005. |
 | `eval_plr_walk_expr` | Parses a major/minor spelling, executes the PLR walk, then emits fixed root-position MIDI triads at velocity 88. | **Delete** | Abstract PLR path + registered voicing/instrument realization (PKG-004/005, RZN-001/004/006/008). DEL-003. |
 | `fallback_harmonic_timeline` and built-in `Cmaj7` fallbacks | Infers a major/minor 12-EDO chord from key/root or silently installs Cmaj7/empty context. | **Delete** | Explicit package/context defaults with domain-aware diagnostics (DSL-004/008, PKG-001). No compatibility fallback. DEL-006. |
-| Special call/lens dispatch for `chord`, `solve`, and `figure` | Scheduler rewrites or injects harmonic context rather than dispatching typed operations uniformly. | **Replace** | TRN-003 handlers, RZN APIs, and DSL-009 boundary. DEL-002/005/006. |
-| `eval.rs`, `kernel.rs`, `lens_laws.rs`, `neume-steer::genome` exhaustive `Expr::PlrWalk` handling | Compile-time consumers of the special node. | **Adapt** | Consume generic typed transform/realization expressions. Remove old branches in DSL-010/DEL-006. |
-| TUI AST inspector `HarmonyDecl` rendering | Labels harmony as a lens-role node. | **Replace** | UX-003 structure/analysis panes and updated AST labels. DEL-006. |
+| Special call/transform dispatch for `chord`, `solve`, and `figure` | Scheduler rewrites or injects harmonic context rather than dispatching typed operations uniformly. | **Replace** | TRN-003 handlers, RZN APIs, and DSL-009 boundary. DEL-002/005/006. |
+| `eval.rs`, `kernel.rs`, `transform_checks.rs`, `neume-steer::genome` exhaustive `Expr::PlrWalk` handling | Compile-time consumers of the special node. | **Adapt** | Consume generic typed transform/realization expressions. Remove old branches in DSL-010/DEL-006. |
+| TUI AST inspector `HarmonyDecl` rendering | Labels harmony as a transform-role node. | **Replace** | UX-003 structure/analysis panes and updated AST labels. DEL-006. |
 
 There is no legacy parser mode to preserve. After DSL-010, the removed harmony
 declaration and PLR node should fail with intentional, tested diagnostics
 (TEST-007), not be translated on load.
 
-### 6. Lenses and figuration
+### 6. Transforms and figuration
 
 | Current path | Disposition | Replacement and deletion gate |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ declaration and PLR node should fail with intentional, tested diagnostics
 | Objective registry entry `"voice_leading_smoothness"` and genre feature references | **Deleted** | Packages may interpret a declared coordinate as pitch and name a policy accordingly; no universal flattened-event feature ID remains. DEL-004 complete. |
 
 Mock `Chromatic`, `Triad`, and `PitchSet` implementations of
-`HarmonicContext` occur across solver, analysis, DSL, live, and lens tests.
+`HarmonicContext` occur across solver, analysis, DSL, live, and pattern-transform tests.
 They are conversion fixtures, not evidence that the trait is general. Replace
 them with small registered test theories/models and candidate providers under
 TEST-001/002/004.
@@ -229,7 +229,7 @@ TEST-001/002/004.
 | MusicXML importer `<chord/>` handling | **Keep** | It means simultaneous-notes notation, not the universal harmony object. Preserve event import and add optional MusicXML harmony/analysis mapping under VIEW-004. |
 | MusicXML exporter `<chord/>` handling | **Keep / extend** | Continue materialized simultaneity export after RZN-008; add structural chord/analysis notation only through VIEW-004. |
 | MIDI, MPE, audio/runtime, RPP, and synth output | **Keep** | These consume materialized results only. RZN-008 becomes the boundary; exporters must not recover abstract structure heuristically. |
-| `neume-history::Derivation` and content-addressed schema history | **Keep / adapt** | Preserve VCS/schema machinery. Replace trace-only lens/genre records with stable structure, transform, realization, policy, and artifact relations under STR-001/006 and VIEW-005. |
+| `neume-history::Derivation` and content-addressed schema history | **Keep / adapt** | Preserve VCS/schema machinery. Replace trace-only transform/genre records with stable structure, transform, realization, policy, and artifact relations under STR-001/006 and VIEW-005. |
 | `TransformApplication` trace | **Adapt** | Generic transform application record with typed signature and stable source/result IDs (TRN-005, VIEW-005). |
 | `Genre` pushout trace | **Adapt** | Package composition and model/context provenance (PKG-001, STR-006, VIEW-005). |
 | `neume-olog::Olog` schema wrapper, union, projection, and traversal | **Keep / extend** | VIEW-006. Structural schemas should make entity/analysis/realization/derivation queries direct. |
@@ -258,7 +258,7 @@ coverage:
 - PLR involution/composition tests remain with the PLR groupoid;
 - progression reproducibility becomes generic weighted-path reproducibility;
 - timeline validation becomes generic region validation;
-- chord-lens nearest-member behavior either becomes a correctly named generic
+- chord-transform nearest-member behavior either becomes a correctly named generic
   transform test or is removed;
 - solver membership tests become model/candidate-provider tests;
 - scheduler tests assert typed expansion, realization requests, and
@@ -302,7 +302,7 @@ requirement.
 | Hard-coded functional/PLR `MorLabel` application | CAT-001/004/008, TRN, PKG-003/004 | DEL-003, DEL-005 |
 | Dedicated PLR AST and scheduler | DSL-003/005/009, PKG-004/005, RZN-008 | DEL-003 |
 | Opaque harmony schema constraints | STR-006/007/008, VIEW-001 | DEL-006 |
-| Nearest-tone `chord` lens | TRN-006, RZN-001/002/004 | DEL-002 |
+| Nearest-tone `chord` transform | TRN-006, RZN-001/002/004 | DEL-002 |
 | Chord-relative figuration and greedy voicing | PKG-003/005/009, RZN-002/004/005/008 | DEL-002, DEL-006 |
 | Genre harmony registry/direct scheduler lookup | CAT-007, PKG-001/003/004, DSL-004 | DEL-005 |
 | Solver pitch-domain seeding from harmony | RZN-001/002/003/006 | DEL-006 |
@@ -310,9 +310,9 @@ requirement.
 | Flattened voice-leading analyzer | CAT-004, RZN-004 | DEL-004 |
 | Silent Cmaj7/key-derived fallback | PKG-001 defaults plus DSL-008 diagnostics | DEL-006 |
 | Materialized-only foreign schemas | STR-007, VIEW-001 through VIEW-004 | DEL-006 duplicate schemas |
-| Trace-only lens/genre history | STR-001/006, TRN-005, VIEW-005 | DEL-006 stale trace shapes |
+| Trace-only transform/genre history | STR-001/006, TRN-005, VIEW-005 | DEL-006 stale trace shapes |
 | Generic olog without musical structural queries | STR-007, VIEW-006 | No deletion; extend |
-| TUI harmony-as-lens inspector | UX-001/003 | DEL-006 old pane/AST branch |
+| TUI harmony-as-transform inspector | UX-001/003 | DEL-006 old pane/AST branch |
 | Legacy examples, tests, and docs | DSL-010, TEST-003/005/007, DOC-001 through DOC-005 | DEL-006 |
 
 ## Deletion milestones and gates
@@ -399,11 +399,11 @@ historical prose—not as universal core concepts.
 | Risk | Why it is real in the current code | Control / owner |
 | --- | --- | --- |
 | Replacing useful abstractions while deleting narrow APIs | Generic walks, law bridges, free hierarchies, effect handlers, CSP propagation, and modal frames already exist. | Treat the **Keep / adapt** tables as preservation requirements; TEST-001/004 and ARC-004 dependency review. |
-| Creating a new structure-shaped dependency cycle | `neume-recipe` currently depends on `neume-genres`, while genres depend on solver/lens/harmony. | ARC-004 puts contracts below implementations and chooses one built-in aggregation point. |
+| Creating a new structure-shaped dependency cycle | `neume-recipe` currently depends on `neume-genres`, while genres depend on solver/pattern-transform/harmony. | ARC-004 puts contracts below implementations and chooses one built-in aggregation point. |
 | Rebranding `ChordObject` instead of generalizing | Root, quality, 12-EDO, and MIDI assumptions are spread through context, solver, DSL, figuration, and tests. | M3 cross-theory gate and TEST-003; reject these fields from universal carriers. |
 | Preserving two semantic sources of truth | Current denotation stores opaque strings while scheduling reparses and materializes them separately. | STR-007/008 canonical round trips; DSL-009 consumes checked denotation; DEL-006 removes duplicates. |
 | Losing musical intent during direct break | Existing progression weights, modal roles, figuration cells, and rule sets contain useful data despite narrow encoding. | Move data into typed packages; ARC-006 baselines and package golden/oracle tests. |
-| Confusing structural transforms with materialized lenses | `chord` and `figure` currently mix selection, voicing, and MIDI mutation. | TRN-004 precise structural focus, RZN boundary, glossary ARC-005, DEL-002. |
+| Confusing structural transforms with materialized pattern transforms | `chord` and `figure` currently mix selection, voicing, and MIDI mutation. | TRN-004 precise structural focus, RZN boundary, glossary ARC-005, DEL-002. |
 | Greedy/local realization surviving behind a new API | Progression walks and figuration choose locally; changing voices/cardinality needs global correspondence. | RZN-004/005 oracle fixtures (TEST-002); no scheduler realization shortcuts. |
 | Identity/provenance loss | Positional `StateId`, optional source spans, and trace records cannot answer structural derivation queries. | STR-001/006, TRN-005, TEST-005, VIEW-005/006. |
 | Treating package defaults as universal fallback | Scheduler silently installs Cmaj7 or key-derived major/minor harmony. | DSL-008 diagnostics and explicit PKG-001 defaults; DEL-006 negative tests. |
@@ -421,7 +421,7 @@ This map is ready for architecture review when:
   the dispositions above;
 - every production dependency on `neume-harmony` is represented in a
   conversion assignment;
-- all current harmony AST, parsing, denotation, scheduling, chord lens, PLR,
+- all current harmony AST, parsing, denotation, scheduling, chord transform, PLR,
   progression, voice-leading, constraint, export, foreign view, example, test,
   and documentation paths have an explicit owner;
 - the M5 search list is extended if implementation discovers another legacy

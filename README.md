@@ -15,7 +15,7 @@ or crate boundaries.
 - `crates/neume-grammar` tree-sitter grammar for the `.neu` DSL, packaged for direct use from Rust.
 - `crates/neume-dsl` abstract syntax tree, tree-sitter walker, and canonical unparser for `.neu`.
 - `crates/neume-foreign` foreign-DSL AST-to-AST bridges: Lilypond, ABC, SuperCollider, Csound, and Tidal-mini parsers, plus Panproto protolens descriptions and round-trip fixtures.
-- `crates/neume-lens` pattern transforms (humanize, swing, fade, ghost, approach, accent, grace, phrase, groove, vinyl drift, dynamic shapes) over `neume-core`.
+- `crates/neume-pattern-transform` pattern transforms (humanize, swing, fade, ghost, approach, accent, grace, phrase, groove, vinyl drift, dynamic shapes) over `neume-core`.
 - `crates/neume-effect` Effect Theory, a free-monad-shaped `Term`, and handler composition for the legacy unified DSL evaluator.
 - `crates/neume-rt` sample-accurate real-time runtime: transport, scheduler, audio / MIDI / OSC I/O.
 - `crates/neume-synth` built-in polyphonic multi-timbral instrument: subtractive voices, FM ops, GM-style drum kit, and a preset library.

@@ -45,7 +45,7 @@ The short `micro_pluck` envelope makes the cyclical melodic landmarks easy to
 locate. Its gain is kept below the drum voice, and a short dark room gives
 only a little tail. `kit :default` maps the punctuation's named strokes into
 the built-in percussion engine. It is useful for structural listening but is
-not tabla synthesis. The root `@seed` lets both `humanize` lenses add subtle,
+not tabla synthesis. The root `@seed` lets both `humanize` transforms add subtle,
 repeatable onset and velocity variation.
 
 Mute `theka` and replay. You can still hear a four-bar phrase, but you lose the

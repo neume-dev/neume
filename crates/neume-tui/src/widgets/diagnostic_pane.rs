@@ -5,7 +5,7 @@
 //! focused report:
 //!
 //! ```text
-//!     error[E_UNKNOWN_LENS]: unknown lens `humaize`
+//!     error[E_UNKNOWN_TRANSFORM]: unknown transform `humaize`
 //!       --> scratch.neu:3:23
 //!        |
 //!      3 | voice v on drums = "60" |> humaize(5)
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn renders_without_panic_when_loaded_has_diagnostic() {
         let mut app = App::new();
-        // A typo'd lens name surfaces a schedule diagnostic with a
+        // A typo'd transform name surfaces a schedule diagnostic with a
         // "did you mean ...?" hint.
         let _ = app.load_buffer("scratch.neu", "voice v on drums = \"60\" |> humaize(5)\n");
         let has_diag = app

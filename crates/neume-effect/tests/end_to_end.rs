@@ -39,13 +39,13 @@ impl Handler for SchedHandler {
     }
 }
 
-/// A handler that pretends to be the Lens interpreter: it accepts
+/// A handler that pretends to be the Transform interpreter: it accepts
 /// `apply(name)` effects and returns a stub success.
-struct LensHandler {
+struct TransformHandler {
     pub applied: Vec<String>,
 }
 
-impl LensHandler {
+impl TransformHandler {
     fn new() -> Self {
         Self {
             applied: Vec::new(),
@@ -53,9 +53,9 @@ impl LensHandler {
     }
 }
 
-impl Handler for LensHandler {
+impl Handler for TransformHandler {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
-        if effect.family != EffectFamily::Lens {
+        if effect.family != EffectFamily::Transform {
             return Err(HandlerError::unhandled(effect));
         }
         let name = match &effect.args {
@@ -86,7 +86,7 @@ fn handler_chain_drives_multi_family_term() {
     .bind(|tick| {
         Term::perform(
             Effect::new(
-                EffectFamily::Lens,
+                EffectFamily::Transform,
                 "apply",
                 ModelValue::Str("transpose".into()),
             ),
@@ -94,28 +94,28 @@ fn handler_chain_drives_multi_family_term() {
         )
     });
 
-    // Chain: SchedHandler first; falls through to LensHandler on rejection.
+    // Chain: SchedHandler first; falls through to TransformHandler on rejection.
     let sched = SchedHandler::new();
-    let lens = LensHandler::new();
-    let mut chain = Chain::new(sched, lens);
+    let transform = TransformHandler::new();
+    let mut chain = Chain::new(sched, transform);
 
     let final_tick = run(term, &mut chain).expect("run ok");
     assert_eq!(final_tick, 15, "sched accumulated 10+5 = 15");
 
-    // Inner handler observed two advances; lens handler observed one apply.
+    // Inner handler observed two advances; transform handler observed one apply.
     assert_eq!(chain.first.tick, 15);
     assert_eq!(chain.second.applied, vec!["transpose".to_owned()]);
 }
 
 #[test]
 fn unrecognized_effect_propagates_as_unhandled() {
-    // Build a term that fires a Bridge effect; we install only Sched + Lens
+    // Build a term that fires a Bridge effect; we install only Sched + Transform
     // handlers, so the chain rejects.
     let term: Term<i64> = Term::perform(
         Effect::new(EffectFamily::Bridge, "translate", ModelValue::Null),
         |_| 0,
     );
-    let mut chain = Chain::new(SchedHandler::new(), LensHandler::new());
+    let mut chain = Chain::new(SchedHandler::new(), TransformHandler::new());
     let err = run(term, &mut chain).unwrap_err();
     assert!(matches!(err, HandlerError::Unhandled { .. }));
 }
@@ -188,7 +188,7 @@ impl Handler for LogHandler {
 
 fn sample_term() -> Term<()> {
     let e1 = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
-    let e2 = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
+    let e2 = Effect::new(EffectFamily::Transform, "transpose", ModelValue::Int(5));
     let e3 = Effect::new(EffectFamily::Bus, "route", ModelValue::Null);
     Term::perform(e1, |_| ())
         .bind(move |_| Term::perform(e2, |_| ()))
@@ -221,26 +221,26 @@ fn chain_is_associative_on_trace() {
     // partition the effect families, and any associative regrouping
     // must produce the same per-family observation counts.
     let sched_inner = LogHandler::new();
-    let lens_inner = LogHandler::new();
+    let transform_inner = LogHandler::new();
     let bus_inner = LogHandler::new();
 
     let mut left = neume_effect::Chain::new(
         neume_effect::Chain::new(
             FamilyHandler::new(EffectFamily::Sched, sched_inner),
-            FamilyHandler::new(EffectFamily::Lens, lens_inner),
+            FamilyHandler::new(EffectFamily::Transform, transform_inner),
         ),
         FamilyHandler::new(EffectFamily::Bus, bus_inner),
     );
     run(sample_term(), &mut left).expect("left ok");
 
     let sched_inner2 = LogHandler::new();
-    let lens_inner2 = LogHandler::new();
+    let transform_inner2 = LogHandler::new();
     let bus_inner2 = LogHandler::new();
 
     let mut right = neume_effect::Chain::new(
         FamilyHandler::new(EffectFamily::Sched, sched_inner2),
         neume_effect::Chain::new(
-            FamilyHandler::new(EffectFamily::Lens, lens_inner2),
+            FamilyHandler::new(EffectFamily::Transform, transform_inner2),
             FamilyHandler::new(EffectFamily::Bus, bus_inner2),
         ),
     );
@@ -264,7 +264,7 @@ fn never_handler_alone_rejects_every_effect() {
 
 #[test]
 fn all_four_production_handlers_compose_into_a_full_dispatch_stack() {
-    use neume_effect::{BridgeHandler, KernelHandler, LensHandler, SchedHandler};
+    use neume_effect::{BridgeHandler, KernelHandler, SchedHandler, TransformHandler};
 
     // Build a Term that exercises every production family in order.
     let term: Term<Vec<i64>> = Term::perform(
@@ -277,7 +277,7 @@ fn all_four_production_handlers_compose_into_a_full_dispatch_stack() {
     .bind(|prefix| {
         Term::perform(
             Effect::new(
-                EffectFamily::Lens,
+                EffectFamily::Transform,
                 "apply",
                 ModelValue::Str("transpose".into()),
             ),
@@ -318,7 +318,7 @@ fn all_four_production_handlers_compose_into_a_full_dispatch_stack() {
     let mut chain = neume_effect::Chain::new(
         SchedHandler::new(),
         neume_effect::Chain::new(
-            LensHandler::new(),
+            TransformHandler::new(),
             neume_effect::Chain::new(BridgeHandler::new(), KernelHandler::new()),
         ),
     );

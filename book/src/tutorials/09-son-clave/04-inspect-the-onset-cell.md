@@ -88,7 +88,7 @@ parts of two duplicated melodies. Editors and schedulers can still see that
 The abstraction is intentionally generic. It partitions phases and delays an
 answer; it does not generate Spanish lyrics, choose a coro text, improvise a
 soneo, or model leadership and participation among singers. Son's actual
-call-and-response practice exceeds the role lens. UNESCO's description places
+call-and-response practice exceeds the role transform. UNESCO's description places
 improvisation, social transmission, performance, and dance at the center
 ([UNESCO](https://ich.unesco.org/en/RL/the-practice-of-cuban-son-02299)).
 
@@ -118,7 +118,7 @@ guajeo outlines recurring harmonic areas through displaced attacks. The
 composition therefore has memory and direction: an event in cycle 7 can answer
 one in cycle 5, and cycle 8 prepares the loop back to cycle 1.
 
-The `ensemble_pocket` lens adds a small eight-cycle contour and bounded,
+The `ensemble_pocket` transform adds a small eight-cycle contour and bounded,
 seeded perturbation. It is a reproducible electronic performance decision.
 It cannot substitute for the live timing relationships documented by Poole
 ([Poole 2021](https://www.cambridge.org/core/journals/journal-of-the-royal-musical-association/article/abs/groove-in-cuban-son-and-salsa-performance/9DEE7591774981551731D67D3A48652A)).
@@ -153,7 +153,7 @@ the surrounding phrase as chapter 1 did.
   culturally situated improvisation.
 - Its equal-tempered pitches and synth presets are software choices.
 - Its seeded timing noise is not measured Cuban microtiming.
-- The role lens is a useful derivation record, not a theory of human ensemble
+- The role transform is a useful derivation record, not a theory of human ensemble
   roles.
 
 Use the software to ask better listening questions. For musical learning,

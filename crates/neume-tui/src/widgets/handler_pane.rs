@@ -39,7 +39,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
                 Span::styled("on ", theme.style(Role::ForegroundDim)),
                 Span::styled(voices.join(", "), theme.style(Role::Voice)),
                 Span::raw("  "),
-                Span::styled(format!("state[{state_len}]"), theme.style(Role::Lens)),
+                Span::styled(format!("state[{state_len}]"), theme.style(Role::Transform)),
                 Span::raw("  "),
                 Span::styled(
                     format!("handler[{handler_len}]"),

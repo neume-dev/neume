@@ -28,7 +28,7 @@ The generalized architecture will use these semantic crate boundaries:
   `neume-bus`, and `neume-devices` family for execution of already compiled
   performance plans.
 
-`neume-harmony`, `neume-genres`, `neume-recipe`, `neume-lens`,
+`neume-harmony`, `neume-genres`, `neume-recipe`, `neume-pattern-transform`,
 `neume-effect`, `neume-constraint`, `neume-solve`, `neume-features`,
 `neume-hierarchy`, `neume-ornament`, and `neume-foreign` are not target
 public boundaries. Their reusable implementations move to the owners named
@@ -47,9 +47,9 @@ workspace packages and 125 normal workspace dependency edges. In particular:
 
 | Current source | Current semantic/runtime dependencies |
 | --- | --- |
-| `neume-dsl` | analysis, bus, category, effects, genres, grammar, harmony, hierarchy, lenses, recipes, solver, stochastic engine, synth |
-| `neume-lens` | category, core, harmony, ornament, solver, stochastic engine, synth |
-| `neume-genres` | category, constraints, core, features, harmony, lenses, solver |
+| `neume-dsl` | analysis, bus, category, effects, genres, grammar, harmony, hierarchy, pattern transforms, recipes, solver, stochastic engine, synth |
+| `neume-pattern-transform` | category, core, harmony, ornament, solver, stochastic engine, synth |
+| `neume-genres` | category, constraints, core, features, harmony, pattern transforms, solver |
 | `neume-recipe` | category, core, genres, stochastic engine, synth |
 | `neume-foreign` | core, DSL, DSP, effects, grammar, synth |
 | `neume-live` | bus, core, devices, DSL, DSP, output, runtime, solver, synth |
@@ -135,8 +135,10 @@ Target normal workspace dependencies: `neume-core`.
 
 ### `neume-transform`: typed transformations
 
-`neume-transform` directly replaces `neume-lens` and absorbs the reusable
-execution machinery from `neume-effect` and `neume-ornament`. It owns:
+`neume-transform` owns the typed structural calculus and lawful optics.
+`neume-pattern-transform` retains executable one-way transformations over
+materialized patterns, while `neume-effect` retains handler composition. The
+boundaries are wired rather than collapsed. `neume-transform` owns:
 
 - `TransformTerm<A, B>` and its identity, composition, tensor, focus,
   substitution, explicit-choice, and lawful-iteration constructors;
@@ -447,8 +449,8 @@ utilities must not become hidden runtime boundaries.
 | `neume-core` | retain; remove Panproto, migration, and VCS ownership |
 | `neume-harmony` | delete; carriers to `neume-structure`, tonal content to `neume-packages`, operations to transform/realize |
 | `neume-cat` | retain; remove direct Panproto ownership |
-| `neume-lens` | replace directly with `neume-transform` |
-| `neume-effect` | merge reusable transform execution into `neume-transform`; delete |
+| `neume-pattern-transform` | retain as the typed one-way materialized-pattern layer; use `neume-transform` registrations for structural focus |
+| `neume-effect` | retain reusable handler composition; use the `Transform` family for effectful transform dispatch |
 | `neume-ornament` | generic primitives to transform, idiomatic vocabularies to packages; delete |
 | `neume-features` | merge into `neume-analysis`; delete |
 | `neume-hierarchy` | carriers to structure, algorithms to analysis; delete |
@@ -496,14 +498,10 @@ No `neume-cat-legacy` or `ModelValue` re-export is introduced.
 
 ### 3. Replace transformation ownership
 
-Create `neume-transform`, move typed transformation terms and generic pattern
-operations, and update every caller. Fold reusable effect execution and
-generic ornament primitives into it. Move idiomatic ornament vocabularies to
-packages.
-
-Delete `neume-lens`, `neume-effect`, and `neume-ornament` after their callers,
-tests, docs, and examples move. Do not retain the old word “lens” for one-way
-transforms.
+Create `neume-transform`, move typed structural transformation terms into it,
+and update every caller. Wire the existing `neume-pattern-transform`,
+`neume-effect`, and `neume-ornament` abstractions to that boundary rather than
+deleting them. Do not retain the old word “lens” for one-way transforms.
 
 ### 4. Consolidate analysis and realization
 

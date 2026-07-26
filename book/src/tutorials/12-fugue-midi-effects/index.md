@@ -14,7 +14,7 @@ You will:
 
 1. derive a real answer from one named subject;
 2. stagger three entries into an exposition;
-3. hear pitch, velocity, timing, and note-insertion lenses separately;
+3. hear pitch, velocity, timing, and note-insertion transforms separately;
 4. apply restrained versions of those effects to the complete fugue.
 
 ## Before you begin
@@ -34,11 +34,11 @@ Then follow the four chapters:
 
 ## What “MIDI effect” means here
 
-A Neume lens receives a `Pattern<MidiEvent>` and returns a transformed
+A Neume transform receives a `Pattern<MidiEvent>` and returns a transformed
 pattern. It can change notes, onset times, or velocities before an instrument
 sees them. The built-in synth then turns those events into audio. That is a
 different stage from a DSP effect such as reverb, which processes audio after
 synthesis.
 
 By the end, you will be able to choose an effect by musical purpose instead
-of treating every lens as interchangeable.
+of treating every transform as interchangeable.

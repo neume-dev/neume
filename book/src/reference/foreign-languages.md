@@ -47,14 +47,14 @@ Lossless on:
 - Voice name + bus
 
 Lossy / complement:
-- Lens chains on a voice ride through as a `\neumeExpression "<body>"` sentinel inside the music block.
+- Transform chains on a voice ride through as a `\neumeExpression "<body>"` sentinel inside the music block.
 - The `@bpm` directive emits as `\tempo 4 = N`.
 
 ### ABC notation
 
 Module: [`abc_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/abc_view.rs).
 
-ABC has no native concept of buses or modulation, so the bus assignment is carried as an `% bus="..."` comment line and the lens chain rides as an `% pattern="..."` complement marker. The note-emission shape is the ABC `K:`-header + per-voice body convention.
+ABC has no native concept of buses or modulation, so the bus assignment is carried as an `% bus="..."` comment line and the transform chain rides as an `% pattern="..."` complement marker. The note-emission shape is the ABC `K:`-header + per-voice body convention.
 
 Lossless on pitched material, lossy on neume-specific structure (carried through complement).
 
@@ -64,7 +64,7 @@ Module: [`supercollider_view.rs`](https://github.com/aaronstevenwhite/neume/blob
 
 Renders each voice as a `Pdef(\name, Pbind(\bus, \..., \dur, ..., \midinote, Pseq([..., \rest, ...], inf)))`. The Tempo clock is set from `@bpm`. The `Pbind` `\bus` arg holds the bus name as a Symbol; the SuperCollider runtime would ignore the `\bus` key, but the reverse lens reads it back.
 
-Lossless on pitched material and rhythmic structure. Lens chains ride through as SuperCollider comments.
+Lossless on pitched material and rhythmic structure. Transform chains ride through as SuperCollider comments.
 
 ### Csound
 
@@ -82,7 +82,7 @@ Lossless on:
 - Per-voice mini-notation patterns
 - Bus assignments (via the `bus` control)
 - BPM (via `setcps`)
-- Pattern transformations (`fast`, `slow`, `rev`, `every`, `jux`, `ply`, ...) that have direct neume-lens equivalents.
+- Pattern transformations (`fast`, `slow`, `rev`, `every`, `jux`, `ply`, ...) that have direct neume-pattern-transform equivalents.
 
 The full Tidal control vocabulary lives in [`bridges/tidal_controls.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/tidal_controls.rs).
 

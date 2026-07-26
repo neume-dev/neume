@@ -16,7 +16,7 @@ The top-level interpretation. Statements transform a program state (an environme
 - `group NAME { MEMBERS } volume=DB pan=X`
 - `param HOST.PARAM = EXPR`
 
-Other forms (`module`, `record`, `lens`, `macro`, `improv kernel`, etc.) follow the same pattern; they are covered in dedicated chapters or omitted for compactness.
+Other forms (`module`, `record`, `transform`, `macro`, `improv kernel`, etc.) follow the same pattern; they are covered in dedicated chapters or omitted for compactness.
 
 ## Semantic domain
 

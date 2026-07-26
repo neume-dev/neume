@@ -1,6 +1,6 @@
 
 # `a || b` stacks `a` and `b` in parallel (polyphony). Distinct
-# from `>>` (sequential) and `|>` (lens pipe).
+# from `>>` (sequential) and `|>` (transform pipe).
 @bpm 120
 
 bus keys : synth 'default'

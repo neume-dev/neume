@@ -26,7 +26,7 @@ enum NeumeToken {
     NEUME_INDENT,
     NEUME_DEDENT,
     // Emitted in place of NEUME_NEWLINE when an indented follow-on
-    // line begins with a lens-chain operator (`|>`, `>>`, `||`); the
+    // line begins with a transform-chain operator (`|>`, `>>`, `||`); the
     // grammar absorbs it so the operator continues the current
     // expression instead of starting a new statement.
     NEUME_PIPE_CONTINUATION,
@@ -213,14 +213,14 @@ bool tree_sitter_neume_external_scanner_scan(void *payload, TSLexer *lexer,
 
     lexer->mark_end(lexer);
 
-    // Lens-chain continuation. A follow-on line whose first token is a
+    // Transform-chain continuation. A follow-on line whose first token is a
     // chain operator (`|>`, `>>`, `||`) continues the current
     // expression rather than starting a new statement. The token so
     // far ends before the operator (mark_end above); emitting
     // NEUME_PIPE_CONTINUATION here consumes only the intervening
     // newline and indentation and leaves the operator to lex inline,
     // so the multi-line chain builds the same tree as the inline form.
-    // The grammar makes NEUME_PIPE_CONTINUATION valid only in a lens
+    // The grammar makes NEUME_PIPE_CONTINUATION valid only in a transform
     // chain's operand position, which keeps this from firing where a
     // statement-terminating newline is the sole legal token.
     if (valid_symbols[NEUME_PIPE_CONTINUATION]) {

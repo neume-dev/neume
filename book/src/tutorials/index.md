@@ -17,7 +17,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 90 min | [Compose around son clave](./09-son-clave/index.md) | An eight-cycle canto-to-montuno miniature with bass, guajeo, percussion, and call-response |
 | 90 min | [Compose with Aksak usul as a hierarchy](./10-ottoman-aksak/index.md) | An eight-cycle Rast/Aksak miniature with named usul, darb detail, and melodic dialogue |
 | 90 min | [Compose a melodic study in Maqam Rast](./11-maqam-rast/index.md) | A lower-jins theme, ghammaz-directed question and answer, and composed qafla |
-| 60 min | [Compose a fugue and shape its MIDI events](./12-fugue-midi-effects/index.md) | A three-voice A-minor fugue and an audible comparison of pitch, velocity, timing, and note-insertion lenses |
+| 60 min | [Compose a fugue and shape its MIDI events](./12-fugue-midi-effects/index.md) | A three-voice A-minor fugue and an audible comparison of pitch, velocity, timing, and note-insertion transforms |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six

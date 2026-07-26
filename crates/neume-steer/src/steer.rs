@@ -6,7 +6,7 @@ use neume_analysis::{
     AnalysisCtx, AnalysisError, AnalyzerRegistry, MeterSpec, Objective, ObjectiveError, score,
 };
 use neume_dsl::{Expr, Program, ScheduleError, Stmt, schedule};
-use neume_lens::{LensRegistry, default_registry};
+use neume_pattern_transform::{PatternTransformRegistry, default_registry};
 use neume_stoch::{SeedLabel, SeedPath};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -101,8 +101,8 @@ pub fn try_steer(
 ) -> Result<SteerReport, SteerError> {
     let body = voice_body(program, voice)
         .ok_or_else(|| SteerError::MissingVoice { name: voice.into() })?;
-    let lenses = default_registry();
-    let genome = discover_genome(body, &lenses)?;
+    let transforms = default_registry();
+    let genome = discover_genome(body, &transforms)?;
     try_steer_genome(program, voice, &genome, objective, spec, analyzers)
 }
 
@@ -403,16 +403,16 @@ fn sample_value(
                 *value as u64
             })
         }
-        Knob::LensSwap { pool, .. } => {
+        Knob::TransformSwap { pool, .. } => {
             let current = match node {
                 Expr::Call { func, .. } => func,
                 Expr::Identifier { name, .. } => name,
-                _ => unreachable!("lens knob validated"),
+                _ => unreachable!("transform knob validated"),
             };
             if mutate {
-                KnobValue::Lens(pool[(path.draw_u64() as usize) % pool.len()].clone())
+                KnobValue::PatternTransform(pool[(path.draw_u64() as usize) % pool.len()].clone())
             } else {
-                KnobValue::Lens(current.clone())
+                KnobValue::PatternTransform(current.clone())
             }
         }
         Knob::Reorder { .. } => {
@@ -454,7 +454,10 @@ fn unit(path: &SeedPath) -> f64 {
     (path.draw_u64() >> 11) as f64 / DENOMINATOR
 }
 
-fn discover_genome(base: Expr, lenses: &LensRegistry) -> Result<Genome, GenomeError> {
+fn discover_genome(
+    base: Expr,
+    transforms: &PatternTransformRegistry,
+) -> Result<Genome, GenomeError> {
     let mut knobs = Vec::new();
     for path in all_paths(&base) {
         let Some(node) = at_path(&base, &path) else {
@@ -467,7 +470,7 @@ fn discover_genome(base: Expr, lenses: &LensRegistry) -> Result<Genome, GenomeEr
                 if func == "compose" && args.len() > 1 {
                     knobs.push(Knob::Reorder { path: path.clone() });
                 }
-                if lenses.get(func).is_some() {
+                if transforms.get(func).is_some() {
                     for (index, argument) in args.iter().enumerate() {
                         if let Expr::Number { value, .. } = argument {
                             let radius = value.abs().max(12.0);
@@ -823,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_discovery_wires_registered_lens_arguments() {
+    fn automatic_discovery_wires_registered_transform_arguments() {
         let program = neume_dsl::parse("voice lead on main = \"60\" |> transpose(0)\n").unwrap();
         let body = voice_body(&program, "lead").unwrap();
         let genome = discover_genome(body, &default_registry()).unwrap();

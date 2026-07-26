@@ -3,13 +3,13 @@
 //! The Theory layer is the deepest panproto integration: every neume
 //! `record` becomes a Sort with its fields as outgoing operations,
 //! every `theory <axis> : <recipe>` becomes a Sort named after the
-//! axis carrying the recipe identifier, every `lens` declaration
+//! axis carrying the recipe identifier, every `transform` declaration
 //! contributes a directed equation, and `extends` chains realize as
 //! Theory parents.
 //!
 //! The output is a single [`panproto_gat::Theory`] which can be fed
 //! to `panproto_gat::check_model`, `panproto_gat::colimit`, the
-//! migration engine, and the lens / morphism toolchain.
+//! migration engine, and the transform / morphism toolchain.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ fn sort_atom(name: &str) -> GatSortExpr {
     GatSortExpr::app(name.to_owned(), Vec::new())
 }
 
-use crate::ast::{LensBody, ModuleParam, Program, RecordField, SortExpr, Stmt};
+use crate::ast::{ModuleParam, Program, RecordField, SortExpr, Stmt, TransformBody};
 use crate::unparse::unparse_sort_expr;
 
 /// Translate `prog` into a panproto-gat [`Theory`].
@@ -65,22 +65,22 @@ pub fn theory(prog: &Program, theory_name: &str) -> Theory {
                     extend_with(inner, &mut sorts, &mut ops, &mut extends);
                 }
             }
-            Stmt::LensDecl { name, body, .. } => match body {
-                LensBody::Long { source, target, .. } => {
+            Stmt::TransformDecl { name, body, .. } => match body {
+                TransformBody::Long { source, target, .. } => {
                     if !sorts.iter().any(|s| s.name.as_ref() == source.as_str()) {
                         sorts.push(Sort::simple(source.as_str()));
                     }
                     if !sorts.iter().any(|s| s.name.as_ref() == target.as_str()) {
                         sorts.push(Sort::simple(target.as_str()));
                     }
-                    // The lens itself is an operation source -> target.
+                    // The transform itself is an operation source -> target.
                     ops.push(Operation {
                         name: Arc::from(name.as_str()),
                         inputs: vec![(Arc::from("x"), sort_atom(source.as_str()), Implicit::No)],
                         output: sort_atom(target.as_str()),
                     });
                 }
-                LensBody::Short { .. } => {}
+                TransformBody::Short { .. } => {}
             },
             _ => {}
         }
@@ -175,9 +175,10 @@ mod tests {
     }
 
     #[test]
-    fn lens_long_form_emits_named_operation() {
-        let prog = parse("lens carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n")
-            .unwrap();
+    fn transform_long_form_emits_named_operation() {
+        let prog =
+            parse("transform carnatic_to_western : raga -> diatonic where\n    ra1 \u{21A6} C\n")
+                .unwrap();
         let th = theory(&prog, "Bridges");
         assert!(th.has_sort("raga"));
         assert!(th.has_sort("diatonic"));

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use neume_history::History;
 use neume_history::derivation::{
-    ArtifactDigest, Derivation, LensApplication, SchemaColimitRecord, Trace, TraceInput,
+    ArtifactDigest, Derivation, SchemaColimitRecord, Trace, TraceInput, TransformApplication,
 };
 use panproto_gat::Name;
 use panproto_schema::SchemaBuilder;
@@ -27,9 +27,9 @@ fn derivation(seed: u64, artifact: ArtifactDigest) -> Derivation {
             120.0,
             480,
             TraceInput {
-                lens_applications: vec![LensApplication {
+                transform_applications: vec![TransformApplication {
                     voice: "lead".to_owned(),
-                    lens: "humanize".to_owned(),
+                    transform: "humanize".to_owned(),
                     args: vec!["0.1".to_owned()],
                     seed: Some(seed),
                 }],

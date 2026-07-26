@@ -3,7 +3,7 @@
 //!
 //! The TUI talks to the engine exclusively through the
 //! [`crate::bridge::live`] command channel; this module owns the
-//! engine handle and provides a [`pump_block`] helper used by the
+//! engine handle and provides a `pump_block` helper used by the
 //! offline / null-sink driver during tests and `:play`-without-audio.
 
 use std::sync::Arc;

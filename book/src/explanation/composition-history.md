@@ -78,7 +78,7 @@ The `SchemaDiff` type produced by `history diff` is exactly this structural view
 
 ## Three-way merge
 
-When two collaborators edit the same `.neu` file (one renames a voice, the other tweaks the lens chain on that voice), a text merge can produce conflicts on every touched line. A schema merge sees them as orthogonal: the rename touches vertex name; the lens chain touches a downstream constraint. The merge resolves automatically.
+When two collaborators edit the same `.neu` file (one renames a voice, the other tweaks the transform chain on that voice), a text merge can produce conflicts on every touched line. A schema merge sees them as orthogonal: the rename touches vertex name; the transform chain touches a downstream constraint. The merge resolves automatically.
 
 Conflicts that *are* genuinely incompatible (both collaborators rename the
 same voice differently) appear in `MergeOutcome::conflicts`; `is_clean()`
@@ -97,7 +97,7 @@ let bad_rev = history.bisect(good, bad, |schema| {
 })?;
 ```
 
-Useful for finding the commit that broke a voice or a lens. The bisect explores $O(\log N)$ revisions of the $N$ between `good` and `bad`.
+Useful for finding the commit that broke a voice or a transform. The bisect explores $O(\log N)$ revisions of the $N$ between `good` and `bad`.
 
 ## Olog projection at a revision
 

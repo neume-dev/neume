@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use neume_cat::instances::cyclic_tower2::CyclicTower2;
 use neume_cat::traits::CyclicTower;
 use neume_core::{CycleForm, StrokeClass};
-use neume_lens::{LensArg, StrokeBinding};
+use neume_pattern_transform::{PatternTransformArg, StrokeBinding};
 
 use crate::positions::position_cycle;
 
@@ -182,44 +182,44 @@ pub fn punctuation_cycle(punctuation: &Punctuation, pulse_ticks: i64) -> Option<
 }
 
 /// Expand a named punctuation and caller-supplied drum bindings into the
-/// generic `punctuate` lens argument contract.
+/// generic `punctuate` transform argument contract.
 ///
 /// The scheduler calls this after resolving mini-notation/GM aliases; the
-/// lens crate therefore has no dependency on this registry.
+/// transform crate therefore has no dependency on this registry.
 #[must_use]
-pub fn punctuation_lens_args(
+pub fn punctuation_transform_args(
     punctuation: &Punctuation,
     bindings: &[StrokeBinding],
     strength: f64,
-) -> Vec<LensArg> {
+) -> Vec<PatternTransformArg> {
     let strokes = punctuation
         .strokes
         .iter()
         .map(|assign| {
-            LensArg::Tuple(vec![
-                LensArg::UInt(assign.phase),
-                assign
-                    .level
-                    .map_or(LensArg::Int(-1), |level| LensArg::UInt(u32::from(level))),
-                LensArg::Symbol(assign.stroke.to_owned()),
-                LensArg::UInt(u32::from(assign.velocity)),
+            PatternTransformArg::Tuple(vec![
+                PatternTransformArg::UInt(assign.phase),
+                assign.level.map_or(PatternTransformArg::Int(-1), |level| {
+                    PatternTransformArg::UInt(u32::from(level))
+                }),
+                PatternTransformArg::Symbol(assign.stroke.to_owned()),
+                PatternTransformArg::UInt(u32::from(assign.velocity)),
             ])
         })
         .collect();
     let bindings = bindings
         .iter()
         .map(|binding| {
-            LensArg::Tuple(vec![
-                LensArg::Symbol(binding.stroke.clone()),
-                LensArg::UInt(u32::from(binding.pitch)),
-                LensArg::UInt(u32::from(binding.channel)),
+            PatternTransformArg::Tuple(vec![
+                PatternTransformArg::Symbol(binding.stroke.clone()),
+                PatternTransformArg::UInt(u32::from(binding.pitch)),
+                PatternTransformArg::UInt(u32::from(binding.channel)),
             ])
         })
         .collect();
     vec![
-        LensArg::List(strokes),
-        LensArg::List(bindings),
-        LensArg::Float(strength),
+        PatternTransformArg::List(strokes),
+        PatternTransformArg::List(bindings),
+        PatternTransformArg::Float(strength),
     ]
 }
 
@@ -280,7 +280,7 @@ fn colotomy() -> Vec<StrokeAssign> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use neume_lens::{StrokeHit, realize_punctuation, rotate_strokes};
+    use neume_pattern_transform::{StrokeHit, realize_punctuation, rotate_strokes};
 
     use super::*;
 
@@ -423,10 +423,12 @@ mod tests {
     }
 
     #[test]
-    fn lens_argument_assembler_keeps_stroke_names_and_bindings() {
+    fn transform_argument_assembler_keeps_stroke_names_and_bindings() {
         let punctuation = punctuation("bell_122122").unwrap();
-        let args = punctuation_lens_args(punctuation, &bindings(punctuation), 0.75);
-        assert!(matches!(&args[0], LensArg::List(values) if values.len() == 7));
-        assert!(matches!(&args[2], LensArg::Float(value) if (*value - 0.75).abs() < f64::EPSILON));
+        let args = punctuation_transform_args(punctuation, &bindings(punctuation), 0.75);
+        assert!(matches!(&args[0], PatternTransformArg::List(values) if values.len() == 7));
+        assert!(
+            matches!(&args[2], PatternTransformArg::Float(value) if (*value - 0.75).abs() < f64::EPSILON)
+        );
     }
 }

@@ -14,12 +14,12 @@ This section is the canonical specification of every public surface neume expose
 | [TUI](./tui.md) | The `neume-tui` binary's keybinds, modes, and ex-commands |
 | [Grammar](./grammar.md) | Top-level grammar rules, the parser's external scanner, and the lexical conventions |
 | [Directives](./directives.md) | The `@bpm`, `@meter`, `@key`, etc. composition-level directives |
-| [Declarations](./declarations.md) | The fifteen statement forms (`voice`, `bus`, `section`, `lens`, `let`, `theory`, ...) |
+| [Declarations](./declarations.md) | The fifteen statement forms (`voice`, `bus`, `section`, `transform`, `let`, `theory`, ...) |
 | [Expressions](./expressions.md) | The expression grammar, precedence table, and atomic-literal lexicon |
 | [Mini-notation](./mini-notation.md) | The string-literal pattern language: tokens, repeats, brackets, rests, drum aliases |
 | [Composition operators](./composition-operators.md) | `>>`, `\|\|`, `\|>` semantics and precedence |
 | [Bus targets and routing](./bus-targets.md) | `synth`, `vst3`, `clap`, `midi`, `osc`, `cv`, `device`, plus the projection form |
-| [Lens catalogue](./lenses.md) | Every built-in lens with signature, behaviour, and source pointer |
+| [Transform catalogue](./transforms.md) | Every built-in transform with signature, behaviour, and source pointer |
 | [Effect families](./effect-families.md) | The seven `Effect` families and their handler bindings |
 | [Recipe registries](./recipes.md) | Pitch, rhythm, groove, motif, form, control, space, timbre, interaction registries |
 | [Genre registry](./genres.md) | The `genre(name)` lookup, conflict policies, and certified merge algebra |

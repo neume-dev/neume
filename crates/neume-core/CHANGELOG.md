@@ -20,13 +20,13 @@
 
 ### Downstream lockstep updates (no shims, per R4)
 
-- `neume-lens` (12 files): every lens function signature updated to `&Pattern<MidiEvent>` / `Pattern<MidiEvent>`.
+- `neume-pattern-transform` (12 files): every transform function signature updated to `&Pattern<MidiEvent>` / `Pattern<MidiEvent>`.
 - `neume-output` (5 files): MIDI/Lilypond/MusicXML/RPP writers updated.
 - `neume-rt` (2 files): scheduler and engine updated.
 - `neume-live` (5 files): clip/launcher/session/runtime/track updated.
 - `neume-dsl` (2 files): mini-notation parser and schedule materialiser updated.
 - `neume-genres`, `neume-cli`, `neume-tui`: call-sites updated.
-- Integration tests (`crates/neume-lens/tests/chained.rs`, `crates/neume-live/tests/cross_feature.rs`, `crates/neume-output/tests/golden.rs`) and examples (`crates/neume-output/examples/gen_goldens.rs`) updated.
+- Integration tests (`crates/neume-pattern-transform/tests/chained.rs`, `crates/neume-live/tests/cross_feature.rs`, `crates/neume-output/tests/golden.rs`) and examples (`crates/neume-output/examples/gen_goldens.rs`) updated.
 - `quick_xml::events::Event as XmlEvent` import in `musicxml.rs` preserved (collateral perl-substitution damage repaired).
 
 ### Test totals after Phase 2

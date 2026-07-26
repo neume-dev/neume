@@ -50,14 +50,14 @@ send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=
 send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
 send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-lens breathe     = __in__ |> phrase(:breathe, 64, 0.08)
-lens swell       = __in__ |> phrase(:swell, 128, 0.06)
-lens drift       = __in__ |> vinyl_drift(2, 31)
-lens humanize_m  = __in__ |> humanize(4, 3, 23)
-lens jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
-lens brush_arc   = __in__ |> velocity_arc(0, 89, 22, 0.85) |> humanize(6, 4, 47)
-lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
-lens bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
+transform breathe     = __in__ |> phrase(:breathe, 64, 0.08)
+transform swell       = __in__ |> phrase(:swell, 128, 0.06)
+transform drift       = __in__ |> vinyl_drift(2, 31)
+transform humanize_m  = __in__ |> humanize(4, 3, 23)
+transform jazz_pocket = __in__ |> swing(5, 16) |> humanize_m
+transform brush_arc   = __in__ |> velocity_arc(0, 89, 22, 0.85) |> humanize(6, 4, 47)
+transform bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
+transform bell_arc    = __in__ |> velocity_arc(0, 32, 28, 0.9) |> humanize(8, 5, 17)
 
 # --- Inverted polymodal voicings -----------------------------
 # Full 7-note Phrygian (1 b2 b3 4 5 b6 b7) HIGH, full 7-note

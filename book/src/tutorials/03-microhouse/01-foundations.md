@@ -49,7 +49,7 @@ theory pitch  : dorian
 theory rhythm : four_on_floor
 ```
 
-These come from [`microhouse_d_dorian.neu:43-44`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L43-L44). A `theory` declaration registers a per-axis choice that downstream lenses, recipe lookups, and the `panproto-gat` model check can read. The rhythm choice is executable: `four_on_floor` supplies sixteen sixteenth-note pulses grouped 4+4+4+4, which occupies one 4/4 bar. It does not turn those sixteen pulses into sixteen quarter notes. `dorian` and `four_on_floor` are recipe names; the registry tables live in `crates/neume-genres/src/pitch_recipes.rs` and `crates/neume-genres/src/rhythm_recipes.rs`. The reference page on [theory declarations](../../reference/declarations.md#theory-declarations) lists every axis.
+These come from [`microhouse_d_dorian.neu:43-44`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L43-L44). A `theory` declaration registers a per-axis choice that downstream transforms, recipe lookups, and the `panproto-gat` model check can read. The rhythm choice is executable: `four_on_floor` supplies sixteen sixteenth-note pulses grouped 4+4+4+4, which occupies one 4/4 bar. It does not turn those sixteen pulses into sixteen quarter notes. `dorian` and `four_on_floor` are recipe names; the registry tables live in `crates/neume-genres/src/pitch_recipes.rs` and `crates/neume-genres/src/rhythm_recipes.rs`. The reference page on [theory declarations](../../reference/declarations.md#theory-declarations) lists every axis.
 
 ## The six buses
 

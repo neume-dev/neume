@@ -47,7 +47,7 @@ The arithmetic is $8 + 15 \times 8 = 128$:
 - `fade_in(0, 2, 0)` acts in the active segment's local coordinates. Local bars 0-2 are global bars 8-10.
 - `fade_out(112, 120, 0)` is likewise local: those are global bars 120-128, the complete outro.
 
-This local-coordinate point is load-bearing. A lens is applied before `rest(8) >> ...` shifts the resulting pattern onto the arrangement timeline. Writing `fade_in(8, 10, 0)` inside the active segment would leave its first eight local bars at full velocity; the preceding `rest(8)` does not make the lens interpret its arguments globally.
+This local-coordinate point is load-bearing. A transform is applied before `rest(8) >> ...` shifts the resulting pattern onto the arrangement timeline. Writing `fade_in(8, 10, 0)` inside the active segment would leave its first eight local bars at full velocity; the preceding `rest(8)` does not make the transform interpret its arguments globally.
 
 The whole bass line above runs through `sub_groove` (defined in chapter 2):
 
@@ -77,7 +77,7 @@ The drums and sub now play together. You should hear the bass enter at bar 8 wit
 
 ### A note for musicologists
 
-The push-pull lens is the lens-categorical witness of the *micro-timing displacement* that musicology has tried to formalise as *expressive timing* or *participatory discrepancy* (Charles Keil's term). Lewin's Generalised Interval System [@lewin1987gmit] would model push-pull as a group action of $(\mathbb{Z}, +)$ on the time axis of the pattern; the lens implementation at [`crates/neume-lens/src/timing.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-lens/src/timing.rs) is exactly that action restricted to a finite four-beat orbit. The implementation is in tens of lines of code; the resulting feel is the difference between a record that "sits" and one that "drags".
+The push-pull transform is the transform-categorical witness of the *micro-timing displacement* that musicology has tried to formalise as *expressive timing* or *participatory discrepancy* (Charles Keil's term). Lewin's Generalised Interval System [@lewin1987gmit] would model push-pull as a group action of $(\mathbb{Z}, +)$ on the time axis of the pattern; the transform implementation at [`crates/neume-pattern-transform/src/timing.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/timing.rs) is exactly that action restricted to a finite four-beat orbit. The implementation is in tens of lines of code; the resulting feel is the difference between a record that "sits" and one that "drags".
 
 ## What you have so far
 
@@ -85,7 +85,7 @@ The drums and the sub bass are in place. The lower half of the track is done. Th
 
 ## See also
 
-- [Reference: lenses](../../reference/lenses.md)
+- [Reference: transforms](../../reference/transforms.md)
 - [Reference: composition operators](../../reference/composition-operators.md)
 - [Previous: drums](./02-drums.md)
 - [Next: harmony](./04-harmony.md)

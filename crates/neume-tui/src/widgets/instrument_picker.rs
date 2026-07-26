@@ -385,7 +385,7 @@ fn flatten_into<'a, S: std::hash::BuildHasher>(
 // ---------------------------------------------------------------------
 
 /// Format a canonical `bus` declaration for `descriptor`, naming it
-/// `name`. Matches [`neume_dsl::unparse`]'s output exactly: single
+/// `name`. Matches [`neume_dsl::unparse()`]'s output exactly: single
 /// quotes around the path and the plugin / class id.
 #[must_use]
 pub fn format_bus_statement(name: &str, descriptor: &PluginDescriptor) -> String {

@@ -11,7 +11,7 @@
     { "include": "#section-decl" },
     { "include": "#loop-decl" },
     { "include": "#let-decl" },
-    { "include": "#lens-decl" },
+    { "include": "#transform-decl" },
     { "include": "#improv-decl" },
     { "include": "#module-decl" },
     { "include": "#import-export" },
@@ -85,11 +85,11 @@
         "2": { "name": "entity.name.function.neu" }
       }
     },
-    "lens-decl": {
-      "match": "\\b(lens)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+    "transform-decl": {
+      "match": "\\b(transform)\\s+([A-Za-z_][A-Za-z0-9_]*)",
       "captures": {
-        "1": { "name": "keyword.declaration.lens.neu" },
-        "2": { "name": "entity.name.lens.neu" }
+        "1": { "name": "keyword.declaration.transform.neu" },
+        "2": { "name": "entity.name.transform.neu" }
       }
     },
     "improv-decl": {

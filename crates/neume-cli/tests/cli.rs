@@ -416,7 +416,7 @@ fn parse_summary_prints_metadata_for_titled_program() {
 }
 
 #[test]
-fn parse_diagnostic_for_unknown_lens_includes_did_you_mean() {
+fn parse_diagnostic_for_unknown_transform_includes_did_you_mean() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("bad.neu");
     std::fs::write(&input, "voice v on drums = \"60 62\" |> humaize(5)\n").unwrap();
@@ -425,7 +425,7 @@ fn parse_diagnostic_for_unknown_lens_includes_did_you_mean() {
         .args(["parse", input.to_str().unwrap()])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("E_UNKNOWN_LENS"))
+        .stderr(predicate::str::contains("E_UNKNOWN_TRANSFORM"))
         .stderr(predicate::str::contains("did you mean `humanize`"));
 }
 
@@ -724,16 +724,26 @@ fn olog_path_returns_empty_when_no_directed_route_exists() {
 }
 
 #[test]
-fn lenses_list_includes_well_known_built_ins() {
+fn transforms_list_includes_well_known_built_ins() {
     Command::cargo_bin("neume")
         .unwrap()
-        .args(["lenses", "list"])
+        .args(["transforms", "list"])
         .assert()
         .success()
         .stdout(predicate::str::contains("humanize"))
         .stdout(predicate::str::contains("swing"))
         .stdout(predicate::str::contains("density"))
         .stdout(predicate::str::contains("color"));
+}
+
+#[test]
+fn old_lenses_subcommand_is_rejected_without_an_alias() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["lenses", "list"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("unrecognized subcommand 'lenses'"));
 }
 
 #[test]

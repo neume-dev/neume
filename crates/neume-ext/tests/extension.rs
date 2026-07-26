@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use neume_core::ticks::{BAR, Meter, PPQ};
 use neume_core::{MidiEvent, Pattern};
-use neume_ext::{ExtensionHost, Lens, LensArg, LensCtx, LensError, LensRegistry, Manifest};
+use neume_ext::{
+    ExtensionHost, Manifest, PatternTransform, PatternTransformArg, PatternTransformContext,
+    PatternTransformError, PatternTransformRegistry,
+};
 use neume_stoch::SeedPath;
 use proptest::prelude::*;
 
@@ -16,8 +19,8 @@ fn manifest() -> Manifest {
     Manifest::from_toml(include_str!("fixtures/manifest.toml")).unwrap()
 }
 
-fn context(seed: u64) -> LensCtx {
-    LensCtx {
+fn context(seed: u64) -> PatternTransformContext {
+    PatternTransformContext {
         span: BAR,
         cycle: Meter::standard().to_cycle(),
         ppq: PPQ as u32,
@@ -44,11 +47,16 @@ fn wasm_transpose_matches_native_through_existing_registry() {
     let loaded = ExtensionHost::new(1_000_000)
         .load(TRANSPOSE, &manifest())
         .unwrap();
-    let mut registry = LensRegistry::new();
-    loaded.register_into(&mut registry);
+    let mut registry = PatternTransformRegistry::new();
+    loaded.register_into(&mut registry).unwrap();
     let input = pattern(&[0, 60, 125]);
     let (actual, span) = registry
-        .apply("wasm-transpose", &input, &[LensArg::Int(5)], &context(7))
+        .apply(
+            "wasm-transpose",
+            &input,
+            &[PatternTransformArg::Int(5)],
+            &context(7),
+        )
         .unwrap();
     assert_eq!(actual, input.transpose(5));
     assert_eq!(span, BAR);
@@ -63,11 +71,11 @@ fn separate_hosts_are_byte_deterministic() {
         .load(TRANSPOSE, &manifest())
         .unwrap();
     let input = pattern(&[40, 60, 80]);
-    let args = [LensArg::Int(-7)];
-    let a = first.lenses()[0]
+    let args = [PatternTransformArg::Int(-7)];
+    let a = first.transforms()[0]
         .apply(&input, &args, &context(99))
         .unwrap();
-    let b = second.lenses()[0]
+    let b = second.transforms()[0]
         .apply(&input, &args, &context(99))
         .unwrap();
     assert_eq!(a, b);
@@ -83,23 +91,23 @@ proptest! {
         let loaded = ExtensionHost::new(1_000_000)
             .load(TRANSPOSE, &manifest())
             .unwrap();
-        let lens = &loaded.lenses()[0];
+        let transform = &loaded.transforms()[0];
         let input = pattern(&pitches);
-        let args = [LensArg::Int(semitones)];
-        let first = lens.apply(&input, &args, &context(seed)).unwrap();
-        let second = lens.apply(&input, &args, &context(seed)).unwrap();
+        let args = [PatternTransformArg::Int(semitones)];
+        let first = transform.apply(&input, &args, &context(seed)).unwrap();
+        let second = transform.apply(&input, &args, &context(seed)).unwrap();
         prop_assert_eq!(&first, &second);
         prop_assert_eq!(first.0, input.transpose(semitones));
     }
 }
 
 #[test]
-fn fuel_exhaustion_is_an_inapplicable_lens_error() {
+fn fuel_exhaustion_is_an_inapplicable_transform_error() {
     let loaded = ExtensionHost::new(2_000).load(LOOP, &manifest()).unwrap();
-    let error = loaded.lenses()[0]
-        .apply(&pattern(&[60]), &[LensArg::Int(1)], &context(0))
+    let error = loaded.transforms()[0]
+        .apply(&pattern(&[60]), &[PatternTransformArg::Int(1)], &context(0))
         .unwrap_err();
-    assert!(matches!(error, LensError::Inapplicable { .. }));
+    assert!(matches!(error, PatternTransformError::Inapplicable { .. }));
     assert!(error.to_string().contains("fuel"));
 }
 
@@ -121,9 +129,9 @@ fn components_with_ambient_imports_are_rejected() {
 fn manifest_validation_rejects_duplicates_and_unknown_fields() {
     let duplicate = r#"
         schema_version = 1
-        [[lenses]]
+        [[transforms]]
         name = "same"
-        [[lenses]]
+        [[transforms]]
         name = "same"
     "#;
     assert!(Manifest::from_toml(duplicate).is_err());
@@ -131,12 +139,12 @@ fn manifest_validation_rejects_duplicates_and_unknown_fields() {
 }
 
 #[test]
-fn loaded_lens_is_an_arc_of_the_existing_trait() {
+fn loaded_transform_is_an_arc_of_the_existing_trait() {
     let loaded = ExtensionHost::new(1_000_000)
         .load(TRANSPOSE, &manifest())
         .unwrap();
-    let lens: Arc<dyn Lens> = loaded.lenses()[0].clone();
-    assert_eq!(lens.name(), "wasm-transpose");
+    let transform: Arc<dyn PatternTransform> = loaded.transforms()[0].clone();
+    assert_eq!(transform.name(), "wasm-transpose");
 }
 
 #[test]
@@ -144,7 +152,7 @@ fn generator_drives_the_existing_time_pattern_stream() {
     let manifest = Manifest::from_toml(
         r#"
             schema_version = 1
-            [[lenses]]
+            [[transforms]]
             name = "echo"
             [generator]
             name = "pulse"

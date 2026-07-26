@@ -30,9 +30,9 @@ In neume, $A$ is `ProgramView` (the canonical hub form: bpm, voices, complement)
 
 A lens cannot represent everything: some neume information has no Lilypond counterpart. The lens carries that information through as a *complement*: a side-channel attached to the lens output that the foreign-language tooling ignores but the inverse lens reads back.
 
-For Lilypond: lens chains on a voice (e.g. `|> humanize(4, 3) |> swing(7, 16)`) become `\neumeExpression "..."` sentinels inside the music block. Lilypond renderers skip the sentinels; the inverse lens parses them back into AST lens chains.
+For Lilypond: transform chains on a voice (e.g. `|> humanize(4, 3) |> swing(7, 16)`) become `\neumeExpression "..."` sentinels inside the music block. Lilypond renderers skip the sentinels; the inverse lens parses them back into AST transform chains.
 
-For ABC: bus assignments and lens chains ride through as `% ...` comment lines. The complement is the set of comment lines the lens emitted; the inverse lens reads them back into the neume schema.
+For ABC: bus assignments and transform chains ride through as `% ...` comment lines. The complement is the set of comment lines the lens emitted; the inverse lens reads them back into the neume schema.
 
 For Tidal: bus assignments ride through as `# bus "..."` control merges. Tidal's runtime would treat them as unknown controls and ignore them; the inverse lens reads them back.
 

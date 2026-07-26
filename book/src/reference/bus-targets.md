@@ -100,7 +100,7 @@ Sends the bus's events as OSC messages to the given address. The runtime opens o
 bus NAME = EXPR
 ```
 
-The bus *is* the output of an expression, typically a lens chain over another bus or a stack of buses. Useful for creating named sub-mixes or post-effect taps:
+The bus *is* the output of an expression, typically a transform chain over another bus or a stack of buses. Useful for creating named sub-mixes or post-effect taps:
 
 ```neume
 percussion drums = kit :default

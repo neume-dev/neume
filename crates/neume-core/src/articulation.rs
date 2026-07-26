@@ -24,7 +24,7 @@
 //! [`articulation_velocity_bump`] and [`articulation_duration_factor`]
 //! realise the playback semantics of each articulation. They are pure
 //! total functions; their composition with the host `MidiEvent` is the
-//! `apply_decoration` Lens. Notation-only variants return the identity
+//! `apply_decoration` transform. Notation-only variants return the identity
 //! ([`articulation_velocity_bump`] returns `0`,
 //! [`articulation_duration_factor`] returns `1.0`).
 

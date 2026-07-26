@@ -83,21 +83,21 @@ send slap     : delay  time=0.369 feedback=0.40 cross_feed=0.30 lp_hz=5000 hp_hz
 send pp       : delay  time=0.492 feedback=0.22 cross_feed=0.85 lp_hz=4500 hp_hz=250 mix=1.0
 send bus_comp : compressor threshold=-14 ratio=2.0 knee=10 attack=20 release=100
 
-# --- Groove lenses ------------------------------------------
-lens sh = __in__ |> swing(7, 16)
-lens ji = __in__ |> humanize(4, 3, 17)
-lens br = __in__ |> velocity_arc(0, 16, 10, 0.82)
-lens gb = __in__ |> ghost([3, 11], 28, 16, 1)
-lens dr = __in__ |> vinyl_drift(2, 31)
-lens el_bass    = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 1)], 6)
-lens ji_bass    = __in__ |> humanize(7, 5, 23)
-lens v_bass     = __in__ |> velocity_arc(0, 16, 8, 0.7)
-lens micropocket = __in__ |> sh |> ji |> br
-lens backbeat    = __in__ |> ji |> gb
-lens sub_groove  = __in__ |> el_bass |> ji_bass |> v_bass
-lens dubby       = __in__ |> micropocket |> dr
-lens pad_breath  = __in__ |> phrase(:breathe, 16, 0.18)
-lens stab_swell  = __in__ |> phrase(:swell, 8, 0.15)
+# --- Groove transforms ------------------------------------------
+transform sh = __in__ |> swing(7, 16)
+transform ji = __in__ |> humanize(4, 3, 17)
+transform br = __in__ |> velocity_arc(0, 16, 10, 0.82)
+transform gb = __in__ |> ghost([3, 11], 28, 16, 1)
+transform dr = __in__ |> vinyl_drift(2, 31)
+transform el_bass    = __in__ |> push_pull([(0, -3), (1, 2), (2, -2), (3, 1)], 6)
+transform ji_bass    = __in__ |> humanize(7, 5, 23)
+transform v_bass     = __in__ |> velocity_arc(0, 16, 8, 0.7)
+transform micropocket = __in__ |> sh |> ji |> br
+transform backbeat    = __in__ |> ji |> gb
+transform sub_groove  = __in__ |> el_bass |> ji_bass |> v_bass
+transform dubby       = __in__ |> micropocket |> dr
+transform pad_breath  = __in__ |> phrase(:breathe, 16, 0.18)
+transform stab_swell  = __in__ |> phrase(:swell, 8, 0.15)
 
 # --- Drum atoms (each is exactly 1 bar) --------------------
 let kick_4ofloor   = "36 36 36 36"

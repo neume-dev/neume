@@ -25,12 +25,12 @@ The flagship tutorial walks through the construction of [Microhouse in D Dorian]
 
 ## What neume is
 
-A composition language with typed transformations, a smaller set of genuine
-bidirectional optics, grammar-backed foreign-language bridges, and explicit
-algebraic registrations. One-way pattern operations are transforms even where
-the prerelease surface still uses the legacy `lens` keyword. A registration
-may carry exhaustive or explicitly non-exhaustive law evidence; merely
-implementing a trait or constructing a `Theory` is not itself a proof.
+A composition language with typed transformations, executable structural
+optics, grammar-backed foreign-language bridges, and explicit algebraic
+registrations. One-way pattern operations use the `transform` keyword and
+typed pattern-transform registry. A registration may carry exhaustive or
+explicitly non-exhaustive law evidence; merely implementing a trait or
+constructing a `Theory` is not itself a proof.
 
 ## What neume is not
 

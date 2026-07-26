@@ -120,7 +120,7 @@ copy drift between prose and executable source.
 
 ### Parse succeeds but scheduling fails
 
-Check registry names, tuning names, bus targets, lens arguments, and numeric
+Check registry names, tuning names, bus targets, transform arguments, and numeric
 ranges. Parsing only proves the syntax; scheduling resolves the musical
 objects.
 

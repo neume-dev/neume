@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use neume_core::ticks::Ticks;
 use neume_features::{DeviationKind, GrooveDeterminism, GrooveFeatures};
-use neume_lens::LensArg;
+use neume_pattern_transform::PatternTransformArg;
 
 const MILLIS_PER_MINUTE: f64 = 60_000.0;
 const SECONDS_PER_MINUTE: f64 = 60.0;
@@ -39,36 +39,36 @@ fn ticks_per_millisecond(bpm: f64, ppq: u32) -> f64 {
     bpm * f64::from(ppq) / MILLIS_PER_MINUTE
 }
 
-fn stable_seed(name: &str, lens_name: &str) -> u32 {
+fn stable_seed(name: &str, transform_name: &str) -> u32 {
     // FNV-1a makes the stochastic recipes reproducible without relying on
     // `DefaultHasher`, whose output is deliberately unspecified.
     name.bytes()
         .chain([b':'])
-        .chain(lens_name.bytes())
+        .chain(transform_name.bytes())
         .fold(0x811c_9dc5_u32, |hash, byte| {
             (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
         })
 }
 
-fn push_pull_args(offset_ticks: i32, ppq: u32, grid: Ticks) -> Vec<LensArg> {
+fn push_pull_args(offset_ticks: i32, ppq: u32, grid: Ticks) -> Vec<PatternTransformArg> {
     let grid = grid.max(1);
     let bar_ticks = i64::from(ppq.max(1)) * 4;
     let positions = bar_ticks.div_euclid(grid).max(1);
     let offsets = (0..positions)
         .map(|position| {
-            LensArg::Tuple(vec![
-                LensArg::UInt(position.min(i64::from(u32::MAX)) as u32),
-                LensArg::Int(offset_ticks),
+            PatternTransformArg::Tuple(vec![
+                PatternTransformArg::UInt(position.min(i64::from(u32::MAX)) as u32),
+                PatternTransformArg::Int(offset_ticks),
             ])
         })
         .collect();
     vec![
-        LensArg::List(offsets),
-        LensArg::Int(grid.min(i64::from(i32::MAX)) as i32),
+        PatternTransformArg::List(offsets),
+        PatternTransformArg::Int(grid.min(i64::from(i32::MAX)) as i32),
     ]
 }
 
-/// Compile a descriptive groove recipe into existing registered lens calls.
+/// Compile a descriptive groove recipe into existing registered transform calls.
 ///
 /// Invocations always appear in the order `swing`, `push_pull`, `humanize`,
 /// then `vinyl_drift`, omitting stages for which the recipe has no physical
@@ -80,12 +80,12 @@ fn push_pull_args(offset_ticks: i32, ppq: u32, grid: Ticks) -> Vec<LensArg> {
 /// period is converted from seconds to ticks. The zero in the middle argument
 /// is the existing optional seed slot.
 #[must_use]
-pub fn groove_lens_chain(
+pub fn groove_transform_chain(
     recipe: &GrooveFeatures,
     bpm: f64,
     ppq: u32,
     grid: Ticks,
-) -> Vec<(String, Vec<LensArg>)> {
+) -> Vec<(String, Vec<PatternTransformArg>)> {
     let mut chain = Vec::with_capacity(4);
     let active_grid = grid.max(1);
 
@@ -96,8 +96,8 @@ pub fn groove_lens_chain(
         chain.push((
             "swing".to_owned(),
             vec![
-                LensArg::Int(offset),
-                LensArg::Int(active_grid.min(i64::from(i32::MAX)) as i32),
+                PatternTransformArg::Int(offset),
+                PatternTransformArg::Int(active_grid.min(i64::from(i32::MAX)) as i32),
             ],
         ));
     }
@@ -115,9 +115,9 @@ pub fn groove_lens_chain(
         chain.push((
             "humanize".to_owned(),
             vec![
-                LensArg::UInt(timing),
-                LensArg::UInt(0),
-                LensArg::UInt(stable_seed(&recipe.name, "humanize")),
+                PatternTransformArg::UInt(timing),
+                PatternTransformArg::UInt(0),
+                PatternTransformArg::UInt(stable_seed(&recipe.name, "humanize")),
             ],
         ));
     }
@@ -132,9 +132,9 @@ pub fn groove_lens_chain(
         chain.push((
             "vinyl_drift".to_owned(),
             vec![
-                LensArg::UInt(amount),
-                LensArg::UInt(0),
-                LensArg::UInt(period_ticks),
+                PatternTransformArg::UInt(amount),
+                PatternTransformArg::UInt(0),
+                PatternTransformArg::UInt(period_ticks),
             ],
         ));
     }
@@ -351,10 +351,10 @@ mod tests {
         let recipe = groove_recipe("dilla_swing").unwrap();
 
         assert_eq!(
-            groove_lens_chain(recipe, 120.0, 480, 120),
+            groove_transform_chain(recipe, 120.0, 480, 120),
             vec![(
                 "swing".to_owned(),
-                vec![LensArg::Int(19), LensArg::Int(120)],
+                vec![PatternTransformArg::Int(19), PatternTransformArg::Int(120)],
             )]
         );
     }
@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn vinyl_drift_compiles_period_and_depth_into_tick_amplitude() {
         let recipe = groove_recipe("vinyl_drift").unwrap();
-        let chain = groove_lens_chain(recipe, 120.0, 480, 120);
+        let chain = groove_transform_chain(recipe, 120.0, 480, 120);
 
         assert_eq!(chain.len(), 1);
         assert_eq!(chain[0].0, "vinyl_drift");
@@ -370,7 +370,11 @@ mod tests {
         // seconds at 120 BPM and 480 PPQ is a 7,680-tick period.
         assert_eq!(
             chain[0].1,
-            [LensArg::UInt(36), LensArg::UInt(0), LensArg::UInt(7_680),]
+            [
+                PatternTransformArg::UInt(36),
+                PatternTransformArg::UInt(0),
+                PatternTransformArg::UInt(7_680),
+            ]
         );
     }
 
@@ -388,24 +392,24 @@ mod tests {
         };
 
         assert_eq!(
-            groove_lens_chain(&recipe, 120.0, 480, 120),
+            groove_transform_chain(&recipe, 120.0, 480, 120),
             vec![
                 (
                     "swing".to_owned(),
-                    vec![LensArg::Int(30), LensArg::Int(120)],
+                    vec![PatternTransformArg::Int(30), PatternTransformArg::Int(120)],
                 ),
                 (
                     "push_pull".to_owned(),
                     vec![
-                        LensArg::List(
+                        PatternTransformArg::List(
                             (0..16)
-                                .map(|position| LensArg::Tuple(vec![
-                                    LensArg::UInt(position),
-                                    LensArg::Int(12),
+                                .map(|position| PatternTransformArg::Tuple(vec![
+                                    PatternTransformArg::UInt(position),
+                                    PatternTransformArg::Int(12),
                                 ]))
                                 .collect(),
                         ),
-                        LensArg::Int(120),
+                        PatternTransformArg::Int(120),
                     ],
                 ),
             ]
@@ -428,7 +432,7 @@ mod tests {
             ..Default::default()
         };
 
-        let names = groove_lens_chain(&recipe, 100.0, 480, 120)
+        let names = groove_transform_chain(&recipe, 100.0, 480, 120)
             .into_iter()
             .map(|(name, _)| name)
             .collect::<Vec<_>>();
@@ -446,18 +450,30 @@ mod tests {
             ..Default::default()
         };
 
-        let chain = groove_lens_chain(&recipe, f64::NAN, 0, 0);
+        let chain = groove_transform_chain(&recipe, f64::NAN, 0, 0);
         assert_eq!(
             chain[0].1[0],
-            LensArg::List(vec![
-                LensArg::Tuple(vec![LensArg::UInt(0), LensArg::Int(0)]),
-                LensArg::Tuple(vec![LensArg::UInt(1), LensArg::Int(0)]),
-                LensArg::Tuple(vec![LensArg::UInt(2), LensArg::Int(0)]),
-                LensArg::Tuple(vec![LensArg::UInt(3), LensArg::Int(0)]),
+            PatternTransformArg::List(vec![
+                PatternTransformArg::Tuple(vec![
+                    PatternTransformArg::UInt(0),
+                    PatternTransformArg::Int(0)
+                ]),
+                PatternTransformArg::Tuple(vec![
+                    PatternTransformArg::UInt(1),
+                    PatternTransformArg::Int(0)
+                ]),
+                PatternTransformArg::Tuple(vec![
+                    PatternTransformArg::UInt(2),
+                    PatternTransformArg::Int(0)
+                ]),
+                PatternTransformArg::Tuple(vec![
+                    PatternTransformArg::UInt(3),
+                    PatternTransformArg::Int(0)
+                ]),
             ])
         );
-        assert_eq!(chain[1].1[0], LensArg::UInt(0));
-        assert_eq!(chain[2].1[0], LensArg::UInt(0));
+        assert_eq!(chain[1].1[0], PatternTransformArg::UInt(0));
+        assert_eq!(chain[2].1[0], PatternTransformArg::UInt(0));
     }
 
     #[test]

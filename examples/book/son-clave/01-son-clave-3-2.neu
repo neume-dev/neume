@@ -11,7 +11,7 @@ percussion maracas = kit :default
 
 let maraca_eighths = "sh sh sh sh sh sh sh sh"
 
-lens four_bar_breath = __in__ |> phrase(:breathe, 4, 0.12)
+transform four_bar_breath = __in__ |> phrase(:breathe, 4, 0.12)
 
 voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
 voice maraca_flow on maracas = maraca_eighths |> laya(numerator=2, denominator=1) |> repeat(4) |> four_bar_breath

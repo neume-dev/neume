@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use neume_cat::instances::ensemble_operad::EnsembleOp;
 use neume_core::{CycleForm, StrokeClass};
-use neume_lens::{LensArg, RoleRule, RoleScheme, RoleSpec};
+use neume_pattern_transform::{PatternTransformArg, RoleRule, RoleScheme, RoleSpec};
 
 /// Named complementary-role registry.
 pub static ROLE_SCHEMES: LazyLock<HashMap<&'static str, RoleScheme>> = LazyLock::new(|| {
@@ -88,36 +88,45 @@ pub fn role_scheme_operation(name: &str) -> Option<EnsembleOp> {
     EnsembleOp::scheme(name, scheme.roles.iter().map(|role| role.name.clone())).ok()
 }
 
-/// Expand one registered role to the mechanism-only `role` lens contract.
+/// Expand one registered role to the mechanism-only `role` transform contract.
 #[must_use]
-pub fn role_lens_args(scheme: &RoleScheme, role_name: &str) -> Option<Vec<LensArg>> {
+pub fn role_transform_args(
+    scheme: &RoleScheme,
+    role_name: &str,
+) -> Option<Vec<PatternTransformArg>> {
     let role = scheme.roles.iter().find(|role| role.name == role_name)?;
     Some(vec![
-        LensArg::Symbol(role.name.clone()),
-        LensArg::List(role.phases.iter().copied().map(LensArg::UInt).collect()),
+        PatternTransformArg::Symbol(role.name.clone()),
+        PatternTransformArg::List(
+            role.phases
+                .iter()
+                .copied()
+                .map(PatternTransformArg::UInt)
+                .collect(),
+        ),
         encode_role_rule(&role.rule)?,
     ])
 }
 
-fn encode_role_rule(rule: &RoleRule) -> Option<LensArg> {
+fn encode_role_rule(rule: &RoleRule) -> Option<PatternTransformArg> {
     match rule {
-        RoleRule::ComplementPhases => Some(LensArg::Tuple(vec![LensArg::Symbol(
-            "complement".to_owned(),
-        )])),
-        RoleRule::OffsetCopy { phase_offset } => Some(LensArg::Tuple(vec![
-            LensArg::Symbol("offset".to_owned()),
-            LensArg::Int(i32::try_from(*phase_offset).ok()?),
+        RoleRule::ComplementPhases => Some(PatternTransformArg::Tuple(vec![
+            PatternTransformArg::Symbol("complement".to_owned()),
         ])),
-        RoleRule::NeighborPitch { degree_steps } => Some(LensArg::Tuple(vec![
-            LensArg::Symbol("neighbor".to_owned()),
-            LensArg::Int(*degree_steps),
+        RoleRule::OffsetCopy { phase_offset } => Some(PatternTransformArg::Tuple(vec![
+            PatternTransformArg::Symbol("offset".to_owned()),
+            PatternTransformArg::Int(i32::try_from(*phase_offset).ok()?),
+        ])),
+        RoleRule::NeighborPitch { degree_steps } => Some(PatternTransformArg::Tuple(vec![
+            PatternTransformArg::Symbol("neighbor".to_owned()),
+            PatternTransformArg::Int(*degree_steps),
         ])),
         RoleRule::Answer {
             delay_phases,
             transform,
-        } => Some(LensArg::Tuple(vec![
-            LensArg::Symbol("answer".to_owned()),
-            LensArg::UInt(*delay_phases),
+        } => Some(PatternTransformArg::Tuple(vec![
+            PatternTransformArg::Symbol("answer".to_owned()),
+            PatternTransformArg::UInt(*delay_phases),
             encode_role_rule(transform)?,
         ])),
     }
@@ -136,7 +145,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use neume_core::{MidiEvent, Pattern};
-    use neume_lens::derive_roles;
+    use neume_pattern_transform::derive_roles;
 
     use super::*;
 
@@ -221,32 +230,34 @@ mod tests {
     }
 
     #[test]
-    fn role_lens_arguments_preserve_sangsih_offset_partition() {
+    fn role_transform_arguments_preserve_sangsih_offset_partition() {
         let scheme = role_scheme("kotekan_polos_sangsih").unwrap();
-        let args = role_lens_args(scheme, "sangsih").unwrap();
-        assert!(matches!(&args[0], LensArg::Symbol(name) if name == "sangsih"));
-        assert!(matches!(&args[1], LensArg::List(phases) if phases == &vec![
-            LensArg::UInt(1),
-            LensArg::UInt(3),
-            LensArg::UInt(5),
-            LensArg::UInt(7)
-        ]));
+        let args = role_transform_args(scheme, "sangsih").unwrap();
+        assert!(matches!(&args[0], PatternTransformArg::Symbol(name) if name == "sangsih"));
+        assert!(
+            matches!(&args[1], PatternTransformArg::List(phases) if phases == &vec![
+                PatternTransformArg::UInt(1),
+                PatternTransformArg::UInt(3),
+                PatternTransformArg::UInt(5),
+                PatternTransformArg::UInt(7)
+            ])
+        );
     }
 
     #[test]
-    fn role_lens_arguments_preserve_nested_answer_transform() {
-        let args = role_lens_args(role_scheme("call_response").unwrap(), "response").unwrap();
+    fn role_transform_arguments_preserve_nested_answer_transform() {
+        let args = role_transform_args(role_scheme("call_response").unwrap(), "response").unwrap();
         assert!(matches!(
             &args[2],
-            LensArg::Tuple(fields)
+            PatternTransformArg::Tuple(fields)
                 if matches!(&fields[..], [
-                    LensArg::Symbol(answer),
-                    LensArg::UInt(4),
-                    LensArg::Tuple(inner)
+                    PatternTransformArg::Symbol(answer),
+                    PatternTransformArg::UInt(4),
+                    PatternTransformArg::Tuple(inner)
                 ] if answer == "answer"
                     && matches!(&inner[..], [
-                        LensArg::Symbol(neighbor),
-                        LensArg::Int(0)
+                        PatternTransformArg::Symbol(neighbor),
+                        PatternTransformArg::Int(0)
                     ] if neighbor == "neighbor"))
         ));
     }

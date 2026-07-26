@@ -25,7 +25,7 @@ Those observations produce a practical route:
 The examples preserve Neume's registered `rast` modal frame and
 `maqam_24edo` tuning recipe. Active `^degree` atoms state authored contour;
 `mode_walk` remains visible as a quiet sketching process rather than being
-mistaken for sayr; phrase and humanization lenses shape dynamics and timing.
+mistaken for sayr; phrase and humanization transforms shape dynamics and timing.
 The final arrangement adds an explicitly labelled electronic proxy for the
 Maqsum skeleton.
 

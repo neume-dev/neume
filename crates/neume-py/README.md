@@ -2,7 +2,7 @@
 
 `neume-py` is the thin PyO3 surface over neume's existing Rust APIs. It
 marshals Python values at the boundary; pattern transformations, parsing,
-scheduling, lens dispatch, and file writing remain in their owning Rust
+scheduling, transform dispatch, and file writing remain in their owning Rust
 crates.
 
 ## Build and test
@@ -50,10 +50,10 @@ structured array with fields `start_tick`, `duration_ticks`, `pitch`,
 `velocity`, and `channel`.
 
 `Schedule.automations` reflects the shipping Rust API: its values are
-read-only `AutomationPlan` records, not note patterns. `apply_lens` accepts
+read-only `AutomationPlan` records, not note patterns. `apply_transform` accepts
 ordinary Python scalars, lists, and tuples and dispatches through
-`neume_lens::default_registry`; its optional context keywords only select the
-existing Rust lens context.
+`neume_pattern_transform::default_registry`; its optional context keywords only select the
+existing Rust transform context.
 
 For a CLI byte-for-byte golden cross-check, set `NEUME_CLI` to the built
 `neume` executable before running pytest. The test suite skips only that

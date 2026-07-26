@@ -1,8 +1,8 @@
-//! Sandboxed WebAssembly components exposed through neume's existing lens
+//! Sandboxed WebAssembly components exposed through neume's existing transform
 //! abstraction.
 //!
 //! Extensions have no host imports. Every call receives a deterministic,
-//! versioned byte encoding of its events, lens arguments, and [`LensCtx`],
+//! versioned byte encoding of its events, transform arguments, and [`PatternTransformContext`],
 //! runs in a fresh fuel-metered store, and returns validated MIDI events.
 
 #![warn(missing_docs)]
@@ -23,8 +23,12 @@ mod wit_contract {
 }
 
 pub use host::{
-    ExtError, ExtensionHost, GeneratorStep, HostLimits, LoadedExtension, WasmGenerator, WasmLens,
+    ExtError, ExtensionHost, GeneratorStep, HostLimits, LoadedExtension, WasmGenerator,
+    WasmTransform,
 };
-pub use manifest::{GeneratorManifest, LensManifest, MANIFEST_SCHEMA_VERSION, Manifest};
+pub use manifest::{GeneratorManifest, MANIFEST_SCHEMA_VERSION, Manifest, TransformManifest};
 
-pub use neume_lens::{Lens, LensArg, LensCtx, LensError, LensRegistry};
+pub use neume_pattern_transform::{
+    PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
+    PatternTransformRegistry,
+};

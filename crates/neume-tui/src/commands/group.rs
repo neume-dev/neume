@@ -3,7 +3,7 @@
 //! These commands forward to [`neume_live::LiveRuntime::add_group`] etc.
 //! through the [`Command`] enum, so the audio thread adopts the change
 //! on its next block. The TUI mirrors each mutation into its local
-//! [`Session`] snapshot so the mixer pane shows the new state without
+//! `Session` snapshot so the mixer pane shows the new state without
 //! waiting for the audio thread to acknowledge.
 
 use std::sync::Arc;

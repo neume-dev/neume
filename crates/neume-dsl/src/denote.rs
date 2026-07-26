@@ -5,7 +5,7 @@
 //! chapter pins these correspondences explicitly: records / ADTs are
 //! `record` vertices, modules are `module` vertices that aggregate
 //! their body via `body` edges, bus / voice / section / device /
-//! surface / mapping / lens / improv / macro / cue / constraint each
+//! surface / mapping / transform / improv / macro / cue / constraint each
 //! become a vertex of the matching kind, and sort references
 //! materialise vertex IDs in the schema's reference space.
 //!
@@ -42,7 +42,7 @@ pub const VERTEX_KINDS: &[&str] = &[
     "surface",
     "mapping",
     "param-mapping",
-    "lens",
+    "transform",
     "improv-kernel",
     "macro",
     "mod",
@@ -462,16 +462,16 @@ fn denote_stmt(
             }
             Some(mid)
         }
-        Stmt::LensDecl { name, body, .. } => {
-            let lid = vertex_id("lens", name, counter);
-            b = b.vertex(&lid, "lens", None)?;
+        Stmt::TransformDecl { name, body, .. } => {
+            let lid = vertex_id("transform", name, counter);
+            b = b.vertex(&lid, "transform", None)?;
             match body {
-                crate::ast::LensBody::Short { expr } => {
+                crate::ast::TransformBody::Short { expr } => {
                     let (nb, cid) = code_vertex(b, lid.as_str(), "body", expr, counter)?;
                     b = nb;
                     b = b.edge(&lid, &cid, "code", Some("body"))?;
                 }
-                crate::ast::LensBody::Long {
+                crate::ast::TransformBody::Long {
                     source,
                     target,
                     rules,
@@ -719,7 +719,7 @@ fn denote_stmt(
             }
             b = b.edge(&rid, &src_id, "source", Some(source.as_str()))?;
             // Target edge: shape depends on destination kind. Keep the
-            // edge labels stable so downstream lensings can pattern-
+            // edge labels stable so downstream transformations can pattern-
             // match on them.
             let (target_label, target_id, edge_label) = match target {
                 crate::ast::RouteTarget::Bus { name } => {

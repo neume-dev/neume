@@ -29,7 +29,7 @@ Every chapter follows the same six sections:
 | [Expressions](./03-expressions.md) | $\llbracket e \rrbracket\,\rho : \mathsf{Value}$ for every expression form. |
 | [Statements](./04-statements.md) | $\llbracket s \rrbracket : \mathsf{Env} \to \mathsf{Env}$ for top-level declarations. |
 | [Patterns and events](./05-patterns.md) | The pattern type and the mini-notation semantics. |
-| [Lenses and round-trip laws](./06-lenses.md) | $\mathsf{Lens}\,A\,B = (A \to B) \times (A \times B \to A)$ plus the GetPut / PutGet / PutPut laws. |
+| [Transforms, lenses, and round-trip evidence](./06-transforms-and-optics.md) | One-way pattern transforms, certified structural optics, and the GetPut / PutGet / PutPut laws for genuine lenses. |
 | [Effect terms and handlers](./07-effects.md) | The nine-family effect signature, free-monad-shaped term, handlers, and current law-evidence boundary. |
 | [Schedule and transport](./08-schedule.md) | The semantics of `>>`, `||`, `repeat`, `rest`, `strip`, `fade_in/out`. |
 | [Cross-language bridges](./09-bridges.md) | The bridge lens $\mathsf{Bridge} : \mathbf{Sch}_{\mathrm{neume}} \leftrightarrow \mathbf{Sch}_{\mathrm{foreign}}$ for each foreign language. |

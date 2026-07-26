@@ -21,7 +21,7 @@
 
 ### Pending in subsequent slices
 
-- Wire `panproto_lens::Lens` adapter: wrap a `RecipeBridge` as a true `panproto-lens` lens with a panproto Schema for source/target so the GetPut/PutGet checker (`crates/neume-dsl/src/lens_laws.rs:36`) can certify it directly.
+- Wire `panproto_lens::Lens` adapter: wrap a `RecipeBridge` as a true `panproto-lens` lens with a panproto Schema for source/target, then certify GetPut/PutGet over its declared carrier with the Panproto law-checking API.
 - Remaining 6 axes wired into `NeumeBundle` (form, motif, interaction, timbre, control, groove) and their per-axis bridge registries.
 - Deletion of `crates/neume-features/src/core.rs` passive enums and replacement of `PitchFeatures`/`RhythmFeatures`/etc. with `AxisFeatures<dyn DynTrait>`.
 
@@ -51,7 +51,7 @@
 ### Pending in subsequent slices
 
 - Wire the bridge registry into `NeumeGenreSectionMerge::merge_bundle` so cross-recipe Genre compositions explicitly invoke the registered bridge with its complement, surfacing approximation losses to the caller.
-- `panproto_lens::Lens` adapter: wrap a `RecipeBridge` as a true `panproto-lens` lens with a panproto Schema for source/target so the lens-law checker (`crates/neume-dsl/src/lens_laws.rs:36`) can certify it directly.
+- `panproto_lens::Lens` adapter: wrap a `RecipeBridge` as a true `panproto-lens` lens with a panproto Schema for source/target, then certify its laws over the declared carrier with the Panproto law-checking API.
 - Remaining 6 axes wired into `NeumeBundle` (form, motif, interaction, timbre, control, groove) and their per-axis bridge registries.
 - Deletion of `crates/neume-features/src/core.rs` passive enums.
 

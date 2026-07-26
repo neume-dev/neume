@@ -20,7 +20,7 @@ extension-module = ["pyo3/extension-module"]
 [dependencies]
 neume-core = { path = "../neume-core" }
 neume-dsl = { path = "../neume-dsl" }
-neume-lens = { path = "../neume-lens" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
 neume-output = { path = "../neume-output" }
 neume-stoch = { path = "../neume-stoch" }
 numpy = { workspace = true }

@@ -151,6 +151,28 @@ Likewise, a one-to-many branch does not assert that a split is aesthetically
 appropriate. Hard constraints and policy decide admissibility and preference;
 provenance records the decision.
 
+## Motion analysis follows identity, not event order
+
+The old `VoiceLeadingSmoothness` analyzer averaged pitch intervals between
+adjacent entries in one flattened event vector. That was not voice leading:
+adjacent entries can be simultaneous members of a sonority, and the same
+voice can reappear after several unrelated entries.
+
+The clean replacement is `CorrespondenceMotion`. A package supplies separate
+source and target coordinates in an explicitly named unit, and the analyzer
+measures only the branches of a `FiniteCorrespondence`. For example, a package
+may supply semitone coordinates for a tonal voicing, cents for a tuning
+realization, ratio-lattice exponents, staff positions, or physical locations.
+The universal analyzer assigns none of those interpretations itself.
+
+The summary retains exact total and mean displacement, maximum displacement,
+and separate continuation, split, merge, entry, and exit counts. Entry and
+exit do not receive an invented distance penalty; a package's realization
+policy decides what they cost. A regression fixture uses two three-member
+sonorities and verifies that only the three declared voice-continuation
+branches contribute motion. Within-sonority storage adjacency contributes
+nothing.
+
 ## Implemented guarantees
 
 The current APIs implement:
@@ -161,6 +183,8 @@ The current APIs implement:
 - weighted correspondence adaptation;
 - category-law checks over declared finite carriers;
 - a realization-facing record validated against source and target diagrams;
+- correspondence-aware exact motion statistics with no flattened-event
+  fallback;
 - scope, endpoint, duplicate, and tamper checks; and
 - result validation tying branches to concrete-entity traces.
 

@@ -4,7 +4,7 @@ A *Spivak olog* [@spivak2012olog] is a finite category whose objects are *concep
 
 ## In plain terms
 
-Every neume program has a knowledge-graph view: voices, buses, sends, groups, lenses, recipes are nodes; routes, parameter mappings, lens applications are arrows. The olog is that graph rendered with categorical discipline.
+Every neume program has a knowledge-graph view: voices, buses, sends, groups, transforms, recipes are nodes; routes, parameter mappings, and transform applications are arrows. The olog is that graph rendered with categorical discipline.
 
 You ask the olog questions like:
 
@@ -31,11 +31,11 @@ In neume, the concepts and relations come from the program schema:
 | `Voice` vertex | concept "voice X" |
 | `Bus` vertex | concept "bus B" |
 | `Send` vertex | concept "send S" |
-| `Lens` vertex | concept "lens L" |
+| `Transform` vertex | concept "transform T" |
 | `Recipe` vertex | concept "recipe R" |
 | edge "voice X plays on bus B" | arrow `voice X --plays-on--> bus B` |
 | edge "bus B sends to send S" | arrow `bus B --sends-to--> send S` |
-| edge "lens L applies to voice X" | arrow `lens L --applies-to--> voice X` |
+| edge "transform T applies to voice X" | arrow `transform T --applies-to--> voice X` |
 
 The conversion is `Olog::from_schema(schema) -> Olog`, in [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs).
 

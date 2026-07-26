@@ -8,7 +8,7 @@ Three voices live above the bass: a pad (the bed), an air drone (the high atmosp
 
 The pad walks Dm, C, G, Dm, four bars each. In Roman numerals against D Dorian this is i-VII-IV-i. The IV (Gmaj, not Gm) is the Dorian fingerprint, the chord that makes the mode itself rather than ordinary D minor. The sequence is the same one Miles Davis uses across the head of "So What" and Coltrane on "Impressions"; in 1990s deep-house lineage it shows up in Larry Heard and Kerri Chandler; rominimal records strip it back to the essential.
 
-Why this progression for microhouse: it has only four chords, only one of them strange (the Gmaj on the natural sixth), and it loops every sixteen bars exactly. That gives the listener a long, slow cycle they can fall into and recognise on the second turn. The microhouse listening contract is built on slow recognition: nothing changes fast, but every time it comes around it sounds a little different because the lenses jittered the timing or the section moved a hat in.
+Why this progression for microhouse: it has only four chords, only one of them strange (the Gmaj on the natural sixth), and it loops every sixteen bars exactly. That gives the listener a long, slow cycle they can fall into and recognise on the second turn. The microhouse listening contract is built on slow recognition: nothing changes fast, but every time it comes around it sounds a little different because the transforms jittered the timing or the section moved a hat in.
 
 ## Voicings without the root
 
@@ -101,9 +101,9 @@ The stab is more architecturally involved than the pad or air. It enters at bar 
 voice stab on stab = (rest(24) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_in(0, 4, 0)) >> rest(8) >> (((stab_cycle |> repeat(2)) >> stab_half_cycle) |> stab_swell) >> rest(8) >> ((stab_cycle >> stab_half_cycle) |> stab_swell |> fade_out(16, 24, 0)))
 ```
 
-Six segments: $24 + 24 + 8 + 40 + 8 + 24 = 128$. The first and final active windows are one 16-bar cycle plus the named 8-bar half-cycle. The middle window is two complete cycles plus the half-cycle: $2 \times 16 + 8 = 40$. Nothing is implicitly truncated, and a `strip` lens does not pretend to shorten a pattern's span—it only removes events while retaining time.
+Six segments: $24 + 24 + 8 + 40 + 8 + 24 = 128$. The first and final active windows are one 16-bar cycle plus the named 8-bar half-cycle. The middle window is two complete cycles plus the half-cycle: $2 \times 16 + 8 = 40$. Nothing is implicitly truncated, and a `strip` transform does not pretend to shorten a pattern's span—it only removes events while retaining time.
 
-The `stab_swell` lens applies the swell-shape phrase to velocity across the 8-bar phrase length: slow rise, fast tail, every 8 bars. That gives each stab pair (the two hits per bar) a *crescendo into the drop* feel, which echoes the dub aesthetic.
+The `stab_swell` transform applies the swell-shape phrase to velocity across the 8-bar phrase length: slow rise, fast tail, every 8 bars. That gives each stab pair (the two hits per bar) a *crescendo into the drop* feel, which echoes the dub aesthetic.
 
 Parse the file:
 

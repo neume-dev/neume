@@ -2,7 +2,7 @@
 
 Time budget: about three hours, broken into seven chapters of twenty to thirty minutes each.
 
-You will reconstruct, line by line, the 128-bar piece that ships at [`examples/compositions/microhouse_d_dorian.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu). The finished file is the answer key. The point of the tutorial is not to type that file but to understand why every line is there: which musical convention it serves, which neume construct expresses it, and which line in the source carries it. When you finish you will have written a piece that hits every load-bearing surface of the language (bus topology, sends and groups, lenses including the long-form bridge, mini-notation atoms, the sequential / parallel / pipe combinators, fade and strip and phrase lenses, parameter automation with LFOs, saw-LFO sidechain ducking, sections, language-view switching, and the offline meter + history tools), and you will have read it for the musical reasons rather than the syntactic ones.
+You will reconstruct, line by line, the 128-bar piece that ships at [`examples/compositions/microhouse_d_dorian.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu). The finished file is the answer key. The point of the tutorial is not to type that file but to understand why every line is there: which musical convention it serves, which neume construct expresses it, and which line in the source carries it. When you finish you will have written a piece that hits every load-bearing surface of the language (bus topology, sends and groups, transforms including the long-form bridge, mini-notation atoms, the sequential / parallel / pipe combinators, fade and strip and phrase transforms, parameter automation with LFOs, saw-LFO sidechain ducking, sections, language-view switching, and the offline meter + history tools), and you will have read it for the musical reasons rather than the syntactic ones.
 
 ## Why microhouse
 
@@ -41,7 +41,7 @@ The bass sits *off* this cycle. While the pad voices Dm7, Cmaj9, Gmaj, Dm7, the 
 By the end of chapter 7 you will have authored a file structurally identical to the bundled example. The chapter sequence:
 
 1. **[Foundations](./01-foundations.md)**. Project shell, theory declarations, six buses, four FX sends. About twenty minutes.
-2. **[Drums](./02-drums.md)**. Eleven one-bar atoms, eight groove lenses, eight drum voices with their fade and segment arithmetic. About thirty minutes.
+2. **[Drums](./02-drums.md)**. Eleven one-bar atoms, eight groove transforms, eight drum voices with their fade and segment arithmetic. About thirty minutes.
 3. **[Sub bass](./03-sub-bass.md)**. Four sub atoms, two four-bar phrases, their eight-bar cycle, and a continuous root-anchor voice. About fifteen minutes.
 4. **[Harmony](./04-harmony.md)**. Three chord voicings per part, three sixteen-bar cycles, the pad and air and stab voices. About twenty-five minutes.
 5. **[Arrangement](./05-arrangement.md)**. Eleven section declarations, the bar grid made formal. About fifteen minutes.
@@ -53,6 +53,6 @@ Open the answer-key file in another window so you can compare as you go. Open a 
 ## See also
 
 - [Reference: directives](../../reference/directives.md)
-- [Reference: lenses](../../reference/lenses.md)
+- [Reference: transforms](../../reference/transforms.md)
 - [Reference: composition operators](../../reference/composition-operators.md)
 - [Explanation: arrangement vs session](../../explanation/arrangement-vs-session.md)

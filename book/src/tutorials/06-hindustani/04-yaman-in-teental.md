@@ -43,7 +43,7 @@ The score wires, rather than copies:
 - the `sruti_22` tuning recipe;
 - the `hindustani_teental` cycle;
 - `punctuation(:theka_teental)` for the drum realization;
-- `phrase(:swell, ...)` and seeded `humanize(...)` lenses for a repeatable
+- `phrase(:swell, ...)` and seeded `humanize(...)` transforms for a repeatable
   dynamic and timing profile.
 
 The foreground `soft_lead` has slight portamento, a modest filter motion, and

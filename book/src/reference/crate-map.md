@@ -41,16 +41,16 @@ The `.neu` text-to-AST pipeline plus the AST.
 | Crate | One-line role |
 | --- | --- |
 | [`neume-grammar`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-grammar) | The tree-sitter grammar for `.neu` files. Ships the `LANGUAGE` constant, the precompiled `parser.c`, and `highlights.scm`. The single `unsafe` block in the workspace lives here (the C FFI shim). |
-| [`neume-dsl`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsl) | The DSL frontend: AST (`Program`, `Stmt`, `Expr`), tree-sitter walker, canonical unparser, schedule pass (`Program -> HashMap<voice_name, Pattern<MidiEvent>>`), the `Effect` handlers (`DslSchedHandler`, `DslLensHandler`, `DslBridgeHandler`, `DslKernelHandler`), constraint and lens-law checks, mini-notation parser, module merge, macro expansion. |
+| [`neume-dsl`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsl) | The DSL frontend: AST (`Program`, `Stmt`, `Expr`), tree-sitter walker, canonical unparser, schedule pass (`Program -> HashMap<voice_name, Pattern<MidiEvent>>`), effect handlers (`DslSchedHandler`, `DslTransformHandler`, `DslBridgeHandler`, `DslKernelHandler`), constraint and transform-declaration checks, mini-notation parser, module merge, macro expansion. |
 
-## Lenses and history
+## Pattern transforms and history
 
-The lens registry and the panproto-vcs facade.
+The one-way pattern-transform registry and the panproto-vcs facade.
 
 | Crate | One-line role |
 | --- | --- |
-| [`neume-lens`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-lens) | Every built-in lens (`humanize`, `swing`, `strip`, `fade_in`, `fade_out`, `velocity_arc`, `vinyl_drift`, `ghost`, `grace`, `accent`, `approach`, `phrase`, `noise`, `push_pull`, `color`, `density`, `glide`, ...) plus the runtime `LensRegistry` keyed on `LensArg` dispatch. |
-| [`neume-ext`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ext) | Fuel-metered WebAssembly component extensions for transforms currently exposed as lenses. |
+| [`neume-pattern-transform`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-pattern-transform) | Every built-in one-way pattern transform (`humanize`, `swing`, `strip`, `fade_in`, `fade_out`, `velocity_arc`, `vinyl_drift`, `ghost`, `grace`, `accent`, `approach`, `phrase`, `noise`, `push_pull`, `color`, `density`, `glide`, ...) plus the runtime `PatternTransformRegistry` keyed on typed `PatternTransformArg` dispatch. |
+| [`neume-ext`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ext) | Fuel-metered WebAssembly component extensions for pattern transforms. |
 | [`neume-history`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history) | Facade over `panproto-vcs` for composition history: commit, branch, three-way schema merge, blame, bisect, merge-base, is-ancestor, schema-at, olog-of-revision. |
 
 ## Real-time runtime
@@ -82,7 +82,7 @@ The two binaries.
 
 | Crate | One-line role |
 | --- | --- |
-| [`neume-cli`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cli) | The `neume` command-line binary: `parse`, `unparse`, `export`, `play`, `meter`, `meta`, `save-project`, `load-project`, `diff-project`, `genres`, `recipes`, `lenses`, `plugin`, `midi`, `history`, `olog`, `gui`. |
+| [`neume-cli`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-cli) | The `neume` command-line binary: `parse`, `unparse`, `export`, `play`, `meter`, `meta`, `save-project`, `load-project`, `diff-project`, `genres`, `recipes`, `transforms`, `plugin`, `midi`, `history`, `olog`, `gui`. |
 | [`neume-tui`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui) | The `neume-tui` terminal user interface binary: composition mode + improv mode, source pane with playback highlighting, ex-style command registry, language-view picker, instrument / effect / preset pickers, scope / spectrum / LUFS / MIDI-monitor inspectors. |
 | [`neume-py`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-py) | Python bindings for composition, parsing, and analysis workflows. |
 
@@ -113,7 +113,7 @@ boundaries rather than wrapping them:
 | `neume-view` | Bidirectional structural and notation views. |
 | `neume-output` | One-way concrete file exports. |
 
-The old `neume-harmony`, `neume-genres`, `neume-recipe`, `neume-lens`,
+The old `neume-harmony`, `neume-genres`, `neume-recipe`, `neume-pattern-transform`,
 `neume-effect`, `neume-constraint`, `neume-solve`, `neume-features`,
 `neume-hierarchy`, `neume-ornament`, and `neume-foreign` public boundaries
 are migration sources, not facades to preserve. Reusable abstractions move to

@@ -19,7 +19,7 @@
 // @ts-check
 
 const PREC = {
-  pipe:    1,    // |>   (lens application)
+  pipe:    1,    // |>   (transform application)
   compose: 2,    // >>   (sequential composition)
   stack:   3,    // ||   (parallel composition)
   range:   4,    // ..   (bar / cycle / tick ranges)
@@ -41,7 +41,7 @@ module.exports = grammar({
   // Newlines are NOT in `extras` because the external scanner needs
   // to see them to drive the layout rule. Horizontal whitespace and
   // comments still skip transparently. `_pipe_continuation` is the
-  // scanner's stand-in for a newline that precedes a lens-chain
+  // scanner's stand-in for a newline that precedes a transform-chain
   // operator on an indented follow-on line; skipping it as an extra
   // lets the operator bind exactly as in the inline spelling, so the
   // chain rules need no special multi-line case and keep their
@@ -52,7 +52,7 @@ module.exports = grammar({
 
   // `_pipe_continuation` is a zero-width-ish newline the external
   // scanner emits in place of `_newline` when an indented follow-on
-  // line begins with a lens-chain operator (`|>`, `>>`, `||`). Because
+  // line begins with a transform-chain operator (`|>`, `>>`, `||`). Because
   // it is a distinct token, the parser distinguishes "terminate the
   // statement" (`_newline`) from "continue the chain" purely by
   // lookahead, with no ambiguity.
@@ -114,7 +114,7 @@ module.exports = grammar({
       seq($.route_decl,       $._newline),
       seq($.midi_clock_decl,  $._newline),
       $.improv_decl,
-      $.lens_decl,
+      $.transform_decl,
       $.role_voices_decl,
       $.module_decl,
       $.macro_decl,
@@ -276,7 +276,7 @@ module.exports = grammar({
     markov_symbol: $ => choice($.dist_integer, $.string, $.mini_string),
 
     // ─────────────────────────────────────────────────────────────────
-    // buses, voices, sections, improv, lens, let
+    // buses, voices, sections, improv, transform, let
     // ─────────────────────────────────────────────────────────────────
     bus_decl: $ => seq(
       'bus',
@@ -419,31 +419,31 @@ module.exports = grammar({
       field('body', $._expr),
     ),
 
-    // Two forms: a short `lens N = E` for inline lens composition,
-    // and a long `lens N : T1 -> T2 where ... complement ... end`
+    // Two forms: a short `transform N = E` for inline transform composition,
+    // and a long `transform N : T1 -> T2 where ... complement ... end`
     // for cross-tradition bridges with explicit complement carriage.
-    lens_decl: $ => choice($._lens_decl_short, $._lens_decl_long),
+    transform_decl: $ => choice($._transform_decl_short, $._transform_decl_long),
 
-    _lens_decl_short: $ => seq(
-      'lens', field('name', $.identifier),
+    _transform_decl_short: $ => seq(
+      'transform', field('name', $.identifier),
       '=', field('body', $._expr),
       $._newline,
     ),
 
-    _lens_decl_long: $ => seq(
-      'lens', field('name', $.identifier),
-      ':', field('signature', $._lens_signature),
+    _transform_decl_long: $ => seq(
+      'transform', field('name', $.identifier),
+      ':', field('signature', $._transform_signature),
       'where', $._indent,
-      repeat(seq(field('rules', $.lens_rule), $._newline)),
+      repeat(seq(field('rules', $.transform_rule), $._newline)),
       optional(seq('complement', field('complement', commaSep1($.identifier)), $._newline)),
       $._dedent,
     ),
 
-    _lens_signature: $ => seq(
+    _transform_signature: $ => seq(
       field('source', $.identifier), '->', field('target', $.identifier),
     ),
 
-    lens_rule: $ => seq(
+    transform_rule: $ => seq(
       field('lhs', $._expr), '↦', field('rhs', $._expr),
     ),
 
@@ -1287,7 +1287,7 @@ module.exports = grammar({
       $.temper_expr,
     ),
 
-    // A lens chain may be written inline (`a |> b |> c`) or broken
+    // A transform chain may be written inline (`a |> b |> c`) or broken
     // across lines with the operator leading each follow-on line:
     //
     //   voice kick on drums = "bd ~ bd ~"
@@ -1392,7 +1392,7 @@ module.exports = grammar({
       'quote',
       field('ref', $.qualified_ident),
       'into',
-      field('lens', $._expr),
+      field('transform', $._expr),
     )),
 
     at_expr: $ => prec.left(seq(

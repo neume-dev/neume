@@ -58,7 +58,7 @@
         "keyword.declaration.section.neu",
         "keyword.declaration.loop.neu",
         "keyword.declaration.let.neu",
-        "keyword.declaration.lens.neu",
+        "keyword.declaration.transform.neu",
         "keyword.declaration.improv.neu",
         "keyword.declaration.kernel.neu",
         "keyword.declaration.module.neu",
@@ -103,9 +103,9 @@
       }
     },
     {
-      "name": "Lens names",
+      "name": "Transform names",
       "scope": [
-        "entity.name.lens.neu"
+        "entity.name.transform.neu"
       ],
       "settings": {
         "foreground": "#e0af68"

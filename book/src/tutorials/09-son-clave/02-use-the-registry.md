@@ -37,10 +37,10 @@ travels through existing layers:
 1. `neume-genres` resolves the public punctuation name.
 2. Its entry retains a pointed cycle and source stroke vocabulary.
 3. The scheduler binds the `claves` stroke to the typed kit target.
-4. The generic `Punctuate` lens realizes the assignments as a pattern.
+4. The generic `Punctuate` transform realizes the assignments as a pattern.
 5. `repeat(4)` composes that one-cycle result into the complete phrase.
 
-The registry owns the documented name and source data. The lens owns
+The registry owns the documented name and source data. The transform owns
 realization. The composition owns what other parts do around it. Keeping those
 responsibilities separate makes the piece readable and avoids scattering five
 unlabelled events through every example.
@@ -60,7 +60,7 @@ The code therefore keeps:
 - stable, shared clave information in `punctuation`;
 - compositional bass and plucked phrases in visible `pattern` blocks;
 - electronic timbre and balance in preset and `param` declarations;
-- phrase shaping in general lenses.
+- phrase shaping in general transforms.
 
 This is also why the programs do not define a private `son()` macro that hides
 all musical decisions behind one culturally overbroad name.

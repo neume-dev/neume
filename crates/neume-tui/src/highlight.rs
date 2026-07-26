@@ -194,7 +194,7 @@ fn capture_to_style_exact(name: &str, theme: &Theme) -> Option<Style> {
         "type" => theme
             .style(Role::Device)
             .add_modifier(Modifier::BOLD | Modifier::ITALIC),
-        "property" => theme.style(Role::Lens),
+        "property" => theme.style(Role::Transform),
         "variable" => theme.style(Role::Foreground),
         "constant" => theme.style(Role::Kernel).add_modifier(Modifier::BOLD),
         _ => return None,

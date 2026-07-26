@@ -1,6 +1,6 @@
 # Expressions
 
-The expression grammar covers every right-hand-side position in the language: voice bodies, lens definitions, `let` bindings, `param` values, section modifiers, every `EXPR` placeholder elsewhere. The grammar's `_expr` non-terminal is large; this page enumerates the forms in precedence order.
+The expression grammar covers every right-hand-side position in the language: voice bodies, transform definitions, `let` bindings, `param` values, section modifiers, every `EXPR` placeholder elsewhere. The grammar's `_expr` non-terminal is large; this page enumerates the forms in precedence order.
 
 ## Precedence table
 
@@ -17,7 +17,7 @@ In order from highest to lowest, matching the `PREC` constants in [`crates/neume
 | 8 | `&&` | left |
 | 7 | `\|\|` (stack in patterns; boolean OR elsewhere) | right (patterns); left (boolean) |
 | 6 | `>>` (sequential composition) | left |
-| 5 | `\|>` (pipe / lens application) | left |
+| 5 | `\|>` (pipe / transform application) | left |
 | 14 | `at` selector | postfix |
 
 Parentheses override precedence. Mini-notation strings (`"..."`) are atomic; the inner mini grammar has its own precedence.
@@ -77,8 +77,8 @@ self-explanatory.
 ### Pipe and combinators
 
 ```text
-PATTERN |> LENS                    -- apply LENS to PATTERN
-PATTERN |> LENS |> LENS            -- chain
+PATTERN |> TRANSFORM                    -- apply TRANSFORM to PATTERN
+PATTERN |> TRANSFORM |> TRANSFORM       -- chain
 PATTERN_A >> PATTERN_B             -- play A then B
 PATTERN_A || PATTERN_B             -- play A and B together
 ```
@@ -126,10 +126,10 @@ Sequences side-effecting expressions and `let` bindings. `yield EXPR` adds an it
 ### Quote into
 
 ```text
-quote QID into LENS
+quote QID into TRANSFORM
 ```
 
-Treats an unresolved qualified identifier as a value, then pipes it through a lens. Used for theory-level references that the lens treats as opaque.
+Treats an unresolved qualified identifier as a value, then pipes it through a transform. Used for theory-level references that the transform treats as opaque.
 
 ### At selector
 
@@ -206,7 +206,7 @@ Numeric constants and `ramp(from=..., to=...)` use plain parameter units.
 
 ## Sort expressions
 
-In `record` declarations and lens type signatures, the RHS of `:` is a *sort expression*:
+In `record` declarations and transform type signatures, the RHS of `:` is a *sort expression*:
 
 ```text
 SORT  := IDENT                           -- bare identifier
@@ -221,4 +221,4 @@ Example: `Pattern[MidiEvent]` is a parametric sort. `Carnatic.Raga` is qualified
 - [Reference: grammar](./grammar.md)
 - [Reference: composition operators](./composition-operators.md)
 - [Reference: mini-notation](./mini-notation.md)
-- [Reference: lens catalogue](./lenses.md)
+- [Reference: transform catalogue](./transforms.md)

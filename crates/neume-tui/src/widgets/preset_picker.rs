@@ -333,7 +333,7 @@ pub fn bus_at_cursor(lines: &[String], cursor_row: usize) -> Option<(String, usi
         "let ",
         "theory ",
         "macro ",
-        "lens ",
+        "transform ",
         "kernel ",
         "import ",
         "module ",

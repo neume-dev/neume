@@ -4,7 +4,7 @@ Three binary operators compose patterns into larger patterns. Each is implemente
 
 | Operator | Name | Tier | Type |
 | --- | --- | --- | --- |
-| `\|>` | Pipe (lens application) | 5 | `Pattern -> Lens -> Pattern` |
+| `\|>` | Pipe (transform application) | 5 | `Pattern -> Transform -> Pattern` |
 | `>>` | Sequential composition | 6 | `Pattern -> Pattern -> Pattern` |
 | `\|\|` | Parallel stack | 7 | `Pattern -> Pattern -> Pattern` |
 
@@ -13,10 +13,10 @@ Lower tier number is lower precedence, so within an unparenthesised expression `
 ## `|>` (pipe)
 
 ```text
-PATTERN |> LENS
+PATTERN |> TRANSFORM
 ```
 
-Applies `LENS` to `PATTERN`. Equivalent to a unary function call: `LENS(PATTERN)`. Chains left to right:
+Applies `TRANSFORM` to `PATTERN`. Equivalent to a unary function call: `TRANSFORM(PATTERN)`. Chains left to right:
 
 ```neume
 "bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
@@ -24,13 +24,13 @@ Applies `LENS` to `PATTERN`. Equivalent to a unary function call: `LENS(PATTERN)
 
 is `swing(humanize("bd ~ bd ~", 4, 3), 7, 16)`. Mathematical reading: function composition, with the data coming first.
 
-A lens itself can be defined via pipe with the placeholder `__in__`:
+A transform itself can be defined via pipe with the placeholder `__in__`:
 
 ```neume
-lens groove = __in__ |> humanize(4, 3) |> swing(7, 16)
+transform groove = __in__ |> humanize(4, 3) |> swing(7, 16)
 ```
 
-This makes `groove` a lens equivalent to `humanize(_, 4, 3) |> swing(_, 7, 16)`, where `_` is the placeholder for the pattern being piped in.
+This makes `groove` a transform equivalent to `humanize(_, 4, 3) |> swing(_, 7, 16)`, where `_` is the placeholder for the pattern being piped in.
 
 ## `>>` (sequential composition)
 
@@ -94,7 +94,7 @@ A two-bar pattern: bar 1 plays two kicks and a snare; bar 2 plays one kick and o
 voice line = ("a4 b4 c5" >> "d5 c5 b4") |> humanize(4, 3) |> swing(7, 16)
 ```
 
-The sequenced pattern is piped through two lenses. Parentheses around `>>` keep precedence clear.
+The sequenced pattern is piped through two transforms. Parentheses around `>>` keep precedence clear.
 
 ## Comparison with Tidal Cycles
 
@@ -102,17 +102,17 @@ In Tidal Cycles, the operators are:
 
 | Tidal | Neume |
 | --- | --- |
-| `#` (compose patterns) | `|>` (apply lens) (closest analogue) |
+| `#` (compose patterns) | `|>` (apply transform) (closest analogue) |
 | `<>` (alternate in cycles) | not directly supported (use `>>` of multiple bars) |
 | `cat` (concatenate within one cycle) | `>>` |
 | `stack` (parallel) | `||` |
-| `slow N`, `fast N` | `slow(N)`, `fast(N)` lenses |
+| `slow N`, `fast N` | `slow(N)`, `fast(N)` transforms |
 
 The neume model is *eager* (`Pattern` is a flat event list), so the same composition operators that work lazily in Tidal work concretely in neume. The price is that infinite patterns and lazy cycle-rotation become explicit (use `loop forever` and `cycle` in expressions; see [Reference: expressions](./expressions.md)).
 
 ## See also
 
 - [Reference: mini-notation](./mini-notation.md)
-- [Reference: lens catalogue](./lenses.md) for the lens functions used with `|>`.
+- [Reference: transform catalogue](./transforms.md) for the transform functions used with `|>`.
 - [Reference: expressions](./expressions.md) for the precedence table.
 - Implementation: [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs).

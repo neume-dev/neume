@@ -45,9 +45,9 @@ The implementation is at [`crates/neume-core/src/pattern.rs`](https://github.com
 ## Pattern operations
 
 `Pattern<MidiEvent>` values support one-way transforms and structural
-combinators such as `>>`, `||`, `repeat`, `rest`, and `strip`. The legacy
-`neume-lens` registry calls its one-way operations lenses, but its trait
-exposes only `apply`.
+combinators such as `>>`, `||`, `repeat`, `rest`, and `strip`.
+`neume-pattern-transform` exposes those operations through
+`PatternTransform::apply`.
 
 The operations provide candidate structure:
 
@@ -76,9 +76,10 @@ satisfying:
 $\mathbf{Lens}$ has lenses as morphisms and identity / composition defined componentwise.
 
 This is the mathematical reference structure. The pattern-transform registry
-does not implement it; long-form declarations currently receive conservative
-syntactic precondition checks. See
-[Transforms, lenses, and round-trip evidence](./06-lenses.md).
+does not implement it; long-form declarations receive conservative
+structural checks. Executable lawful focus/update lives in
+`neume_transform::StructuralOptic` and `FocusRegistry`. See
+[Transforms, lenses, and round-trip evidence](./06-transforms-and-optics.md).
 
 ## Schema structures
 
@@ -139,7 +140,7 @@ $$
 \begin{aligned}
 \mathsf{Value} ::=\ & \mathsf{Int}(\mathbb{Z}) \mid \mathsf{Float}(\mathbb{R}) \mid \mathsf{Bool}(\{T, F\}) \mid \mathsf{String}(\mathsf{Str}) \\
 & \mid \mathsf{Pattern}(\mathsf{Pattern\,MidiEvent}) \\
-& \mid \mathsf{Lens}(\mathsf{Lens\,Pattern\,Pattern}) \\
+& \mid \mathsf{Opaque}(\mathsf{Expr}) \\
 & \mid \mathsf{Bus}(\mathsf{BusValue}) \\
 & \mid \mathsf{Schema}(\mathsf{Schema}) \\
 & \mid \mathsf{List}([\mathsf{Value}]) \mid \mathsf{Tuple}([\mathsf{Value}]) \\
@@ -150,6 +151,8 @@ $$
 $$
 
 The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/eval.rs).
+Transform applications whose semantics require the scheduler are represented
+by `Value::Opaque` in this pure evaluator, not by a bidirectional lens value.
 
 ## Limits and colimits
 

@@ -74,7 +74,7 @@ musical idiom and that the dynamic interaction among parts is central.
 
 ## Hear the phrase shape
 
-The `phrase` lenses change velocity without rewriting notes:
+The `phrase` transforms change velocity without rewriting notes:
 
 - `:breathe` lets the low outline gently enter and leave;
 - `:swell` carries the middle and high layers toward a later peak;

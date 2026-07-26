@@ -25,7 +25,7 @@ pub struct ProgramView {
 }
 ```
 
-The `complement` is the lens's side-channel: information the foreign language cannot natively represent (e.g. lens chains in Lilypond, bus assignments in ABC).
+The `complement` is the lens's side-channel: information the foreign language cannot natively represent (e.g. transform chains in Lilypond, bus assignments in ABC).
 
 ## Semantic domain
 
@@ -109,5 +109,5 @@ The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`]
 
 - [Reference: foreign-language bridges](../../reference/foreign-languages.md)
 - [Foreign bridges as lenses](../foreign-bridges.md)
-- [Lenses and round-trip laws](./06-lenses.md)
+- [Lenses and round-trip laws](./06-transforms-and-optics.md)
 - Implementation: [`crates/neume-foreign/src/views/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign/src/views).

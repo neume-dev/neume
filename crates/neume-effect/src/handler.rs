@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn run_drives_chained_impure_steps() {
         let e1 = Effect::new(EffectFamily::Sched, "advance", ModelValue::Int(1));
-        let e2 = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Int(5));
+        let e2 = Effect::new(EffectFamily::Transform, "transpose", ModelValue::Int(5));
         let term: Term<i32> =
             Term::perform(e1.clone(), |_| 0).bind(move |_| Term::perform(e2.clone(), |_| 99));
         let mut h = TracingHandler::new();
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn family_handler_leaves_off_family_effects_unhandled() {
-        let mut h = FamilyHandler::new(EffectFamily::Lens, TracingHandler::new());
+        let mut h = FamilyHandler::new(EffectFamily::Transform, TracingHandler::new());
         let off_family = Effect::new(EffectFamily::Sched, "advance", ModelValue::Null);
         let err = h.handle(&off_family).unwrap_err();
         assert!(matches!(err, HandlerError::Unhandled { .. }));
@@ -534,18 +534,18 @@ mod tests {
 
     #[test]
     fn chain_falls_through_when_unhandled() {
-        // First handler only accepts Lens; second is a global tracer.
-        let lens_only = FamilyHandler::new(EffectFamily::Lens, TracingHandler::new());
+        // First handler only accepts Transform; second is a global tracer.
+        let transform_only = FamilyHandler::new(EffectFamily::Transform, TracingHandler::new());
         let global = TracingHandler::new();
-        let mut chain = Chain::new(lens_only, global);
+        let mut chain = Chain::new(transform_only, global);
 
-        let lens_eff = Effect::new(EffectFamily::Lens, "transpose", ModelValue::Null);
+        let transform_eff = Effect::new(EffectFamily::Transform, "transpose", ModelValue::Null);
         let sched_eff = Effect::new(EffectFamily::Sched, "advance", ModelValue::Null);
 
-        chain.handle(&lens_eff).unwrap();
+        chain.handle(&transform_eff).unwrap();
         chain.handle(&sched_eff).unwrap();
 
-        // lens_eff went to first (lens-only); sched_eff fell through to second.
+        // transform_eff went to first (transform-only); sched_eff fell through to second.
         assert_eq!(chain.first.inner.trace.len(), 1);
         assert_eq!(chain.second.trace.len(), 1);
     }

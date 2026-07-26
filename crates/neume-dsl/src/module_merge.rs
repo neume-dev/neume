@@ -3,7 +3,7 @@
 //! A `module NAME extends A, B exports X, Y body end` block declares
 //! a *named scope* whose body statements are local to the module. To
 //! make the module's exports visible in the surrounding program, we
-//! lift the body's `Stmt::LetDecl`, `Stmt::BusDecl`, `Stmt::LensDecl`,
+//! lift the body's `Stmt::LetDecl`, `Stmt::BusDecl`, `Stmt::TransformDecl`,
 //! `Stmt::VoiceDecl`, `Stmt::CueDecl`, `Stmt::OnCueDecl`, and
 //! `Stmt::ModDecl` declarations out of the module body and into the
 //! parent program, filtered by the module's `exports` list (when
@@ -127,7 +127,7 @@ fn merge_one_pass(prog: &Program) -> Program {
 fn decl_name(s: &Stmt) -> Option<&str> {
     match s {
         Stmt::LetDecl { name, .. }
-        | Stmt::LensDecl { name, .. }
+        | Stmt::TransformDecl { name, .. }
         | Stmt::ConstraintDecl { name, .. }
         | Stmt::MacroDecl { name, .. }
         | Stmt::ModuleDecl { name, .. }

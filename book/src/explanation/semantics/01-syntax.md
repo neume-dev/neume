@@ -15,7 +15,7 @@ $$
 \mathsf{Stmt} ::=\ & \mathsf{Directive} \mid \mathsf{ClickDecl} \mid \mathsf{CountInDecl} \mid \mathsf{TheoryDecl} \\
                   & \mid \mathsf{BusDecl} \mid \mathsf{VoiceDecl} \mid \mathsf{SectionDecl} \mid \mathsf{LoopDecl} \\
                   & \mid \mathsf{LetDecl} \mid \mathsf{ImportDecl} \mid \mathsf{ExportDecl} \mid \mathsf{ModuleDecl} \\
-                  & \mid \mathsf{RecordDecl} \mid \mathsf{LensDecl} \mid \mathsf{MacroDecl} \mid \mathsf{ModDecl} \\
+                  & \mid \mathsf{RecordDecl} \mid \mathsf{TransformDecl} \mid \mathsf{MacroDecl} \mid \mathsf{ModDecl} \\
                   & \mid \mathsf{SendDecl} \mid \mathsf{SendRoute} \mid \mathsf{GroupDecl} \mid \mathsf{ParamMapping} \\
                   & \mid \mathsf{SceneDecl} \mid \mathsf{DeviceDecl} \mid \mathsf{CueDecl} \mid \mathsf{OnCueDecl} \\
                   & \mid \mathsf{ConstraintDecl} \mid \mathsf{AlbumDecl} \mid \mathsf{TempoEvent} \\

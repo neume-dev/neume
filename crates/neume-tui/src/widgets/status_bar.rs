@@ -45,13 +45,13 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         if !s.modulations.is_empty() {
             spans.push(Span::styled(
                 format!(" {} LFOs ", s.modulations.len()),
-                theme.style(Role::Lens),
+                theme.style(Role::Transform),
             ));
         }
         if !s.automations.is_empty() {
             spans.push(Span::styled(
                 format!(" {} autos ", s.automations.len()),
-                theme.style(Role::Lens),
+                theme.style(Role::Transform),
             ));
         }
     }
@@ -77,7 +77,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         if guis > 0 {
             spans.push(Span::styled(
                 format!(" [gui:{guis}] "),
-                theme.style(Role::Lens),
+                theme.style(Role::Transform),
             ));
         }
         // MIDI-clock badges. The master arrow points right (we drive

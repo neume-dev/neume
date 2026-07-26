@@ -123,7 +123,7 @@ The proptest harness verifies:
 
 - **Lazy patterns**: Tidal's `Pattern a = Arc -> [Event a]` is lazy: an infinite pattern is a function whose arc is queried at evaluation time. Neume's pattern is *eager*: the whole bar is materialised at mini parse. The trade-off is simpler debugging at the cost of lazy infinite-cycle rotation.
 - **Continuous-value patterns**: Tidal supports patterns of continuous values (CC streams). Neume's pattern is discrete events; continuous-value parameters go through the separate `ParamRuntime`.
-- **Random-access patterns**: Tidal's `iter` and `shift` operate on lazy patterns; the eager equivalent is the `delay(N)` and `repeat(N)` lenses, which work but cost more.
+- **Random-access patterns**: Tidal's `iter` and `shift` operate on lazy patterns; the eager equivalent is the `delay(N)` and `repeat(N)` transforms, which work but cost more.
 
 ## See also
 

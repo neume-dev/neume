@@ -8,9 +8,9 @@
 //!
 //! The crate provides:
 //!
-//! - groove templates (used by [`neume_lens::apply_groove_template`]),
+//! - groove templates (used by [`neume_pattern_transform::apply_groove_template`]),
 //!   bass velocity-tier cells, and named per-bar step-position
-//!   patterns: pure overlay data the lens layer consumes directly.
+//!   patterns: pure overlay data the transform layer consumes directly.
 //! - Five axis-Features recipe registries (groove, timbre, space,
 //!   control, interaction) populating the named axis inhabitations
 //!   the recipe layer exposes.
@@ -59,7 +59,7 @@ pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
 pub use crate::figuration::{FIGURATION_CELLS, figuration_cell};
 pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
 pub use crate::genre::{DEFAULT_GENRE, GENRES, Genre, genre, list_genres};
-pub use crate::groove_recipes::{GROOVE_RECIPES, groove_lens_chain, groove_recipe};
+pub use crate::groove_recipes::{GROOVE_RECIPES, groove_recipe, groove_transform_chain};
 pub use crate::groove_templates::{GROOVE_TEMPLATES, groove_template};
 pub use crate::harmony_recipes::{HARMONY_RECIPES, harmony_recipe};
 pub use crate::interaction_recipes::{INTERACTION_RECIPES, interaction_recipe};
@@ -75,11 +75,14 @@ pub use crate::positions::{
     position_cycle, position_pattern,
 };
 pub use crate::punctuation::{
-    PUNCTUATIONS, Punctuation, StrokeAssign, punctuation, punctuation_cycle, punctuation_lens_args,
+    PUNCTUATIONS, Punctuation, StrokeAssign, punctuation, punctuation_cycle,
+    punctuation_transform_args,
 };
 pub use crate::registry::{GenreLayerInfo, GenreRegistry, PackError, PackReport, RecipeBundle};
 pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
-pub use crate::role_schemes::{ROLE_SCHEMES, role_lens_args, role_scheme, role_scheme_operation};
+pub use crate::role_schemes::{
+    ROLE_SCHEMES, role_scheme, role_scheme_operation, role_transform_args,
+};
 pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set};
 pub use crate::solver_plans::{SOLVER_PLANS, solver_plan};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};

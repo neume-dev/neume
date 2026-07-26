@@ -174,7 +174,7 @@ pub enum SchemaError {
     Duplicate(RuleId),
 }
 
-/// Shared schema registry, mirroring the lens registry's identifier dispatch.
+/// Shared schema registry, mirroring the transform registry's identifier dispatch.
 #[derive(Clone, Debug, Default)]
 pub struct ConstraintRegistry {
     schemas: HashMap<RuleId, Arc<ConstraintSchema>>,

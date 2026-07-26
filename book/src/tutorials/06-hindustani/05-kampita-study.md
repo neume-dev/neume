@@ -26,7 +26,7 @@ pitch-bend motion changes.
 
 ## Understand the limited model
 
-The ornament lens inserts oscillating pitch-bend events around host notes.
+The ornament transform inserts oscillating pitch-bend events around host notes.
 `depth=1` and `rate=4` are renderer parameters, not a transcription of a
 performer's motion. The `soft_lead` preset has enough sustain for bends to be
 audible, while moderate portamento connects note boundaries and the dark room
@@ -53,7 +53,7 @@ responsibilities:
 - preset and send parameters determine how clearly that motion is heard.
 
 The tutorial is successful when the phrase no longer sounds like a scale even
-with the lens removed, and when you can explain why the lens is a transparent
+with the transform removed, and when you can explain why the transform is a transparent
 software operation rather than a certificate of stylistic authenticity.
 
 To verify all five examples:

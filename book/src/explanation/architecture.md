@@ -68,7 +68,9 @@ The parser is incremental: when the source changes by a small edit, tree-sitter 
 
 The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) consumes the syntax tree and produces a `Program`: a tagged-union AST of every statement and expression. The walker runs the lexical-position-tagging, type-checking, and theory-axis-binding passes; ill-typed programs surface as `WalkError`s here.
 
-The `Program` shape lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs). Top-level statements include `Stmt::Voice`, `Stmt::Bus`, `Stmt::Section`, `Stmt::Lens`, `Stmt::Let`, etc.
+The `Program` shape lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
+Top-level statements include `Stmt::VoiceDecl`, `Stmt::BusDecl`,
+`Stmt::SectionDecl`, `Stmt::TransformDecl`, and `Stmt::LetDecl`.
 
 ### Stage 3: schedule (`neume-dsl::schedule`)
 
@@ -76,7 +78,7 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 
 - Mini-notation strings into per-event MIDI data.
 - `>>` and `||` combinators into shifted / merged event lists.
-- `|>` lens applications by looking up the lens in the registry and calling its `apply` method.
+- `|>` transform applications by looking up the transform in the typed registry and calling its `apply` method.
 - `repeat(N)`, `rest(N)`, `strip(...)`, `fade_in / fade_out` and other library combinators.
 - `let`-binding references.
 
@@ -112,7 +114,7 @@ The audio callback is the only thread that touches audio buffers; all command fl
 
 `neume export -i FILE -o PATH -f FORMAT` does not go through the LiveRuntime. Instead, after Stage 3 the schedule's `Pattern<MidiEvent>` per voice is fed to one of the writers in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) (or for Lilypond, the foreign-language bridge in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign)). The result is a file, not a sound.
 
-This is what makes neume composition reproducible: the same `.neu` source produces the same MIDI / MusicXML / Lilypond / Reaper RPP every time, because Stages 1-3 are deterministic and the writers are pure functions of the schedule. The only place randomness enters is in lenses with explicit seed arguments (`humanize(8, 4, 42)`) and in stochastic chooser expressions (`weighted_choice [...]`).
+This is what makes neume composition reproducible: the same `.neu` source produces the same MIDI / MusicXML / Lilypond / Reaper RPP every time, because Stages 1-3 are deterministic and the writers are pure functions of the schedule. The only place randomness enters is in transforms with explicit seed arguments (`humanize(8, 4, 42)`) and in stochastic chooser expressions (`weighted_choice [...]`).
 
 ## Cross-cutting concerns
 
@@ -135,7 +137,7 @@ CLAP and VST3 plugins live in-process. The engine boots them through `clack-host
 The denote pass (Stage 3') produces a Schema. The Schema flows into:
 
 - **`neume-history`**: a panproto-vcs repository. Each `save` commits a revision; `history diff` shows the structural difference between revisions; `history blame` traces attribution; `history merge` is a three-way Schema merge.
-- **`neume-olog`**: a Spivak olog over the program's concepts (voices, buses, sends, groups, lenses, recipes). The olog is a categorical knowledge graph; queries like "which voices route through `room`?" become path queries.
+- **`neume-olog`**: a Spivak olog over the program's concepts (voices, buses, sends, groups, transforms, recipes). The olog is a categorical knowledge graph; queries like "which voices route through `room`?" become path queries.
 
 ## See also
 

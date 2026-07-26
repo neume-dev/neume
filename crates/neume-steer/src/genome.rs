@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use neume_dsl::{DoStmt, Expr};
-use neume_lens::LensRegistry;
+use neume_pattern_transform::PatternTransformRegistry;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -33,11 +33,11 @@ pub enum Knob {
         /// Path to an [`Expr::Number`].
         path: ExprPath,
     },
-    /// Replace a call or identifier lens name from a declared pool.
-    LensSwap {
+    /// Replace a call or identifier transform name from a declared pool.
+    TransformSwap {
         /// Path to an [`Expr::Call`] or [`Expr::Identifier`].
         path: ExprPath,
-        /// Allowed registered lens names.
+        /// Allowed registered transform names.
         pool: Vec<String>,
     },
     /// Permute a `compose(...)`, binary composition, or pipe node.
@@ -54,7 +54,7 @@ impl Knob {
         match self {
             Self::NumArg { path, .. }
             | Self::Seed { path }
-            | Self::LensSwap { path, .. }
+            | Self::TransformSwap { path, .. }
             | Self::Reorder { path } => path,
         }
     }
@@ -67,8 +67,8 @@ pub enum KnobValue {
     Number(f64),
     /// Unsigned seed.
     Seed(u64),
-    /// Lens registry name.
-    Lens(String),
+    /// PatternTransform registry name.
+    PatternTransform(String),
     /// New child order, expressed as old indices in new order.
     Order(Vec<usize>),
 }
@@ -90,8 +90,8 @@ impl Genome {
         Ok(genome)
     }
 
-    /// Validate structural invariants without restricting lens pools to
-    /// built-ins. This permits programs to steer user-defined lenses.
+    /// Validate structural invariants without restricting transform pools to
+    /// built-ins. This permits programs to steer user-defined transforms.
     pub fn validate(&self) -> Result<(), GenomeError> {
         let mut paths = BTreeSet::new();
         for (index, knob) in self.knobs.iter().enumerate() {
@@ -142,12 +142,12 @@ impl Genome {
                         });
                     }
                 }
-                Knob::LensSwap { pool, .. } => {
+                Knob::TransformSwap { pool, .. } => {
                     if pool.is_empty() {
-                        return Err(GenomeError::EmptyLensPool { knob: index });
+                        return Err(GenomeError::EmptyTransformPool { knob: index });
                     }
                     if pool.iter().any(|name| name.trim().is_empty()) {
-                        return Err(GenomeError::EmptyLensName { knob: index });
+                        return Err(GenomeError::EmptyTransformName { knob: index });
                     }
                     if !matches!(node, Expr::Call { .. } | Expr::Identifier { .. }) {
                         return Err(GenomeError::WrongNode {
@@ -162,7 +162,7 @@ impl Genome {
                         _ => unreachable!("checked above"),
                     };
                     if !pool.contains(current) {
-                        return Err(GenomeError::LensOutsidePool {
+                        return Err(GenomeError::TransformOutsidePool {
                             knob: index,
                             name: current.clone(),
                         });
@@ -187,16 +187,19 @@ impl Genome {
         Ok(())
     }
 
-    /// Check that every lens-swap pool name is present in a registry.
+    /// Check that every transform-swap pool name is present in a registry.
     ///
-    /// User-defined program lenses should be inserted into the registry before
+    /// User-defined program transforms should be inserted into the registry before
     /// this optional validation pass.
-    pub fn validate_lenses(&self, registry: &LensRegistry) -> Result<(), GenomeError> {
+    pub fn validate_transforms(
+        &self,
+        registry: &PatternTransformRegistry,
+    ) -> Result<(), GenomeError> {
         for (knob, value) in self.knobs.iter().enumerate() {
-            if let Knob::LensSwap { pool, .. } = value {
+            if let Knob::TransformSwap { pool, .. } = value {
                 for name in pool {
                     if registry.get(name).is_none() {
-                        return Err(GenomeError::UnknownLens {
+                        return Err(GenomeError::UnknownTransform {
                             knob,
                             name: name.clone(),
                         });
@@ -296,9 +299,9 @@ fn apply_value(
             *is_float = false;
             unit.clear();
         }
-        (Knob::LensSwap { pool, .. }, KnobValue::Lens(value)) => {
+        (Knob::TransformSwap { pool, .. }, KnobValue::PatternTransform(value)) => {
             if !pool.contains(&value) {
-                return Err(GenomeError::LensOutsidePool {
+                return Err(GenomeError::TransformOutsidePool {
                     knob: knob_index,
                     name: value,
                 });
@@ -306,7 +309,7 @@ fn apply_value(
             match node {
                 Expr::Call { func, .. } => *func = value,
                 Expr::Identifier { name, .. } => *name = value,
-                _ => unreachable!("validated lens-swap knob"),
+                _ => unreachable!("validated transform-swap knob"),
             }
         }
         (Knob::Reorder { .. }, KnobValue::Order(order)) => reorder(node, &order, knob_index)?,
@@ -330,10 +333,10 @@ fn reorder(node: &mut Expr, order: &[usize], knob: usize) -> Result<(), GenomeEr
             }
         }
         Expr::Pipe { .. } => {
-            let mut lenses = Vec::new();
-            let source = flatten_pipe(node, &mut lenses);
-            validate_permutation(order, lenses.len(), knob)?;
-            let reordered = order.iter().map(|index| lenses[*index].clone());
+            let mut transforms = Vec::new();
+            let source = flatten_pipe(node, &mut transforms);
+            validate_permutation(order, transforms.len(), knob)?;
+            let reordered = order.iter().map(|index| transforms[*index].clone());
             *node = reordered.fold(source, |left, right| Expr::Pipe {
                 span: neume_dsl::Span::default(),
                 left: Box::new(left),
@@ -350,10 +353,10 @@ fn reorder(node: &mut Expr, order: &[usize], knob: usize) -> Result<(), GenomeEr
     Ok(())
 }
 
-fn flatten_pipe(expression: &Expr, lenses: &mut Vec<Expr>) -> Expr {
+fn flatten_pipe(expression: &Expr, transforms: &mut Vec<Expr>) -> Expr {
     if let Expr::Pipe { left, right, .. } = expression {
-        let source = flatten_pipe(left, lenses);
-        lenses.push((**right).clone());
+        let source = flatten_pipe(left, transforms);
+        transforms.push((**right).clone());
         source
     } else {
         expression.clone()
@@ -442,7 +445,7 @@ fn child(expression: &Expr, index: usize) -> Option<&Expr> {
             }
         }
         Expr::Do { body } => body.get(index).map(do_value),
-        Expr::Quote { lens, .. } => (index == 0).then_some(lens),
+        Expr::Quote { transform, .. } => (index == 0).then_some(transform),
         Expr::At { inner, .. } => (index == 0).then_some(inner),
         Expr::Branch { body, .. }
         | Expr::LoopForever { body }
@@ -520,7 +523,7 @@ fn child_mut(expression: &mut Expr, index: usize) -> Option<&mut Expr> {
             }
         }
         Expr::Do { body } => body.get_mut(index).map(do_value_mut),
-        Expr::Quote { lens, .. } => (index == 0).then_some(lens),
+        Expr::Quote { transform, .. } => (index == 0).then_some(transform),
         Expr::At { inner, .. } => (index == 0).then_some(inner),
         Expr::Branch { body, .. }
         | Expr::LoopForever { body }
@@ -565,7 +568,7 @@ const fn knob_value_name(knob: &Knob) -> &'static str {
     match knob {
         Knob::NumArg { .. } => "number",
         Knob::Seed { .. } => "seed",
-        Knob::LensSwap { .. } => "lens",
+        Knob::TransformSwap { .. } => "transform",
         Knob::Reorder { .. } => "order",
     }
 }
@@ -574,7 +577,7 @@ const fn knob_value_form(value: &KnobValue) -> &'static str {
     match value {
         KnobValue::Number(_) => "number",
         KnobValue::Seed(_) => "seed",
-        KnobValue::Lens(_) => "lens",
+        KnobValue::PatternTransform(_) => "transform",
         KnobValue::Order(_) => "order",
     }
 }
@@ -659,21 +662,21 @@ pub enum GenomeError {
         /// Actual form.
         actual: &'static str,
     },
-    /// A lens pool has no choices.
-    #[error("lens-swap knob {knob} has an empty pool")]
-    EmptyLensPool {
+    /// A transform pool has no choices.
+    #[error("transform-swap knob {knob} has an empty pool")]
+    EmptyTransformPool {
         /// Knob index.
         knob: usize,
     },
-    /// A lens pool contains an empty name.
-    #[error("lens-swap knob {knob} contains an empty lens name")]
-    EmptyLensName {
+    /// A transform pool contains an empty name.
+    #[error("transform-swap knob {knob} contains an empty transform name")]
+    EmptyTransformName {
         /// Knob index.
         knob: usize,
     },
-    /// A lens name is absent from the supplied registry.
-    #[error("lens-swap knob {knob} names unregistered lens `{name}`")]
-    UnknownLens {
+    /// A transform name is absent from the supplied registry.
+    #[error("transform-swap knob {knob} names unregistered transform `{name}`")]
+    UnknownTransform {
         /// Knob index.
         knob: usize,
         /// Unknown name.
@@ -705,9 +708,9 @@ pub enum GenomeError {
         /// Upper bound.
         hi: f64,
     },
-    /// Lens substitution is not in the declared pool.
-    #[error("knob {knob} cannot select lens `{name}` outside its pool")]
-    LensOutsidePool {
+    /// PatternTransform substitution is not in the declared pool.
+    #[error("knob {knob} cannot select transform `{name}` outside its pool")]
+    TransformOutsidePool {
         /// Knob index.
         knob: usize,
         /// Proposed name.
@@ -738,7 +741,7 @@ pub enum GenomeError {
 #[cfg(test)]
 mod tests {
     use neume_dsl::{Expr, Span};
-    use neume_lens::default_registry;
+    use neume_pattern_transform::default_registry;
 
     use super::*;
 
@@ -804,18 +807,18 @@ mod tests {
     }
 
     #[test]
-    fn lens_swap_uses_registry_and_fixed_path() {
+    fn transform_swap_uses_registry_and_fixed_path() {
         let genome = Genome::new(
             base(),
-            vec![Knob::LensSwap {
+            vec![Knob::TransformSwap {
                 path: vec![0],
                 pool: vec!["transpose".into(), "octave".into()],
             }],
         )
         .unwrap();
-        genome.validate_lenses(&default_registry()).unwrap();
+        genome.validate_transforms(&default_registry()).unwrap();
         let changed = genome
-            .substitute(0, KnobValue::Lens("octave".into()))
+            .substitute(0, KnobValue::PatternTransform("octave".into()))
             .unwrap();
         assert!(matches!(
             at_path(&changed, &[0]),

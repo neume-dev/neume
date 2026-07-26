@@ -3,7 +3,7 @@
 //! (recursively) parses, schedules, and denotes without errors.
 //!
 //! Catches "example drifted past the DSL" failures (recipe-name
-//! renames, lens signature changes, removed grammar productions)
+//! renames, transform signature changes, removed grammar productions)
 //! that pure unit tests miss because they don't exercise the real
 //! example file set users hit first.
 
@@ -44,7 +44,7 @@ const EXPECT_SCHEDULE_ERR: &[&str] = &[
     // Top-level `let` bound to a `match` expression with no playable
     // voice or section.
     "examples/small/expressions/match_expr.neu",
-    // Voice body is a `quote <name> into <lens>` expression, not a
+    // Voice body is a `quote <name> into <transform>` expression, not a
     // playable voice body form.
     "examples/small/expressions/quote_into.neu",
     // Top-level `let` bindings of tuple and list literals with no playable
@@ -61,7 +61,7 @@ const EXPECT_SCHEDULE_ERR: &[&str] = &[
     // parameters, so the schedule layer rejects it with a typed error.
     "examples/small/structure/module_decl.neu",
     // Comprehensive grammar-surface fixture; the schedule evaluator does
-    // not resolve the `humanize` lens constructor called in a `let`
+    // not resolve the `humanize` transform constructor called in a `let`
     // binding position.
     "examples/smoke/full_surface.neu",
 ];

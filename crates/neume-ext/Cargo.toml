@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Fuel-metered WebAssembly component extensions for neume lenses."
+description = "Fuel-metered WebAssembly component extensions for neume transforms."
 publish = false
 
 [lints]
@@ -15,7 +15,7 @@ workspace = true
 
 [dependencies]
 neume-core = { path = "../neume-core" }
-neume-lens = { path = "../neume-lens" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
 serde = { workspace = true }
 thiserror = { workspace = true }
 toml = { workspace = true }

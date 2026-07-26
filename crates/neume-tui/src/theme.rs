@@ -3,7 +3,7 @@
 //! Every widget looks up its colours by *role name* rather than by
 //! literal `Color::Rgb(...)`. A role is one of the structural
 //! categories of meaning the design document fixes (voice, section,
-//! motif, lens, kernel, device, clock, alert, plus base background /
+//! motif, transform, kernel, device, clock, alert, plus base background /
 //! foreground tones). The active [`Theme`] owns one [`ratatui::style::Style`]
 //! per role; widgets call [`Theme::style`] to fetch it.
 //!
@@ -20,7 +20,7 @@ use serde::Deserialize;
 /// A role is a stable name for a *kind* of element in the UI.
 ///
 /// Roles are deliberately structural (`Voice`, `Section`, `Motif`,
-/// `Lens`, `Kernel`, `Device`, `Clock`, `Alert`) plus the
+/// `Transform`, `Kernel`, `Device`, `Clock`, `Alert`) plus the
 /// container-level slots (`Background`, `Panel`, `PanelFocus`,
 /// `Foreground`, `ForegroundDim`, `BorderActive`, `BorderInactive`).
 /// Composite states (`Playing`, `Pending`, `Recording`, `Empty`,
@@ -46,8 +46,8 @@ pub enum Role {
     Section,
     /// Pattern / motif / mini-notation accent.
     Motif,
-    /// Lens / transform / automation accent.
-    Lens,
+    /// Transform / automation accent.
+    Transform,
     /// Improv kernel / handler accent.
     Kernel,
     /// Bus / device / port accent.
@@ -102,8 +102,8 @@ pub struct Palette {
     pub accent_section: Color,
     /// Motif / mini-notation accent.
     pub accent_motif: Color,
-    /// Lens accent.
-    pub accent_lens: Color,
+    /// Transform accent.
+    pub accent_transform: Color,
     /// Kernel accent.
     pub accent_kernel: Color,
     /// Device accent.
@@ -134,16 +134,16 @@ impl Palette {
             bg: Color::Indexed(234), // near-black
             bg_panel: Color::Indexed(235),
             bg_panel_focus: Color::Indexed(236),
-            fg: Color::Indexed(252),             // light grey
-            fg_dim: Color::Indexed(244),         // medium grey
-            accent_voice: Color::Indexed(111),   // soft blue
-            accent_section: Color::Indexed(150), // soft green
-            accent_motif: Color::Indexed(211),   // pink
-            accent_lens: Color::Indexed(215),    // orange
-            accent_kernel: Color::Indexed(141),  // lavender
-            accent_device: Color::Indexed(117),  // cyan
-            accent_clock: Color::Indexed(222),   // yellow
-            accent_alert: Color::Indexed(203),   // red
+            fg: Color::Indexed(252),               // light grey
+            fg_dim: Color::Indexed(244),           // medium grey
+            accent_voice: Color::Indexed(111),     // soft blue
+            accent_section: Color::Indexed(150),   // soft green
+            accent_motif: Color::Indexed(211),     // pink
+            accent_transform: Color::Indexed(215), // orange
+            accent_kernel: Color::Indexed(141),    // lavender
+            accent_device: Color::Indexed(117),    // cyan
+            accent_clock: Color::Indexed(222),     // yellow
+            accent_alert: Color::Indexed(203),     // red
             accent_section_soft: Color::Indexed(22),
             accent_alert_soft: Color::Indexed(52),
         }
@@ -187,7 +187,10 @@ impl Theme {
         styles.insert(Role::Voice, Style::default().fg(palette.accent_voice));
         styles.insert(Role::Section, Style::default().fg(palette.accent_section));
         styles.insert(Role::Motif, Style::default().fg(palette.accent_motif));
-        styles.insert(Role::Lens, Style::default().fg(palette.accent_lens));
+        styles.insert(
+            Role::Transform,
+            Style::default().fg(palette.accent_transform),
+        );
         styles.insert(Role::Kernel, Style::default().fg(palette.accent_kernel));
         styles.insert(Role::Device, Style::default().fg(palette.accent_device));
         styles.insert(Role::Clock, Style::default().fg(palette.accent_clock));
@@ -266,7 +269,10 @@ impl Theme {
                 colors.accent_section.as_deref(),
             )?;
             apply_color(&mut palette.accent_motif, colors.accent_motif.as_deref())?;
-            apply_color(&mut palette.accent_lens, colors.accent_lens.as_deref())?;
+            apply_color(
+                &mut palette.accent_transform,
+                colors.accent_transform.as_deref(),
+            )?;
             apply_color(&mut palette.accent_kernel, colors.accent_kernel.as_deref())?;
             apply_color(&mut palette.accent_device, colors.accent_device.as_deref())?;
             apply_color(&mut palette.accent_clock, colors.accent_clock.as_deref())?;
@@ -322,7 +328,7 @@ struct ColorsTable {
     accent_voice: Option<String>,
     accent_section: Option<String>,
     accent_motif: Option<String>,
-    accent_lens: Option<String>,
+    accent_transform: Option<String>,
     accent_kernel: Option<String>,
     accent_device: Option<String>,
     accent_clock: Option<String>,
@@ -362,7 +368,7 @@ mod tests {
             Role::Voice,
             Role::Section,
             Role::Motif,
-            Role::Lens,
+            Role::Transform,
             Role::Kernel,
             Role::Device,
             Role::Clock,

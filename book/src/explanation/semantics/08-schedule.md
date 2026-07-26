@@ -76,7 +76,7 @@ $$
 
 ### `rest(N)`
 
-`rest(N)` is not really a lens application but a primitive at the voice level:
+`rest(N)` is not really a transform application but a primitive at the voice level:
 
 $$
 \llbracket \mathsf{rest}(N) \rrbracket = ([],\ N \cdot \mathrm{BAR}).
@@ -152,13 +152,13 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 
 ## What is intentionally not modelled
 
-- **Tempo-aware lens semantics**: lenses operate on tick-keyed events; when the tempo changes mid-pattern the lens does not adapt. The fade and strip computations use bar-units which are tempo-independent.
+- **Tempo-aware transform semantics**: transforms operate on tick-keyed events; when the tempo changes mid-pattern the transform does not adapt. The fade and strip computations use bar-units which are tempo-independent.
 - **Live tempo automation**: the formal semantics treats tempo as a static map. At runtime the `param tempo.bpm = lfo(...)` form drives tempo changes; the formal extension is a generalisation to a tempo *function* (rather than a piecewise map).
 - **Sample-accurate sub-tick scheduling**: the runtime quantises event start ticks to the nearest tick; the formal semantics permits real-valued ticks but the implementation rounds.
 
 ## See also
 
 - [Reference: composition operators](../../reference/composition-operators.md)
-- [Reference: lens catalogue](../../reference/lenses.md)
+- [Reference: transform catalogue](../../reference/transforms.md)
 - [Explanation: scheduling and real-time safety](../scheduling-and-rt-safety.md)
 - Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs), [`crates/neume-rt/src/scheduler.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/scheduler.rs).

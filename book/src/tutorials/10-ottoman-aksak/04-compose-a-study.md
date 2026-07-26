@@ -76,7 +76,7 @@ constitute a complete makam seyir analysis. Consult the
 [Maqam Rast tutorial](../11-maqam-rast/index.md) and source recordings before
 making stronger modal claims.
 
-## Phrase and timing lenses
+## Phrase and timing transforms
 
 `long_phrase` composes:
 
@@ -84,7 +84,7 @@ making stronger modal claims.
 humanize(2, 3) |> phrase(:breathe, 8, 0.20)
 ```
 
-The inherited root seed keeps the tiny perturbations deterministic. The lens
+The inherited root seed keeps the tiny perturbations deterministic. The transform
 gives the electronic main line a long dynamic direction without obscuring its
 notated degrees.
 

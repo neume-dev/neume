@@ -11,7 +11,7 @@ that concrete `Term` implementation against the generic monad checker in
 `EffectFamily` currently has nine variants:
 
 ```text
-sched, lens, bridge, schema, kernel, recipe, bus, param, rand
+sched, transform, bridge, schema, kernel, recipe, bus, param, rand
 ```
 
 An effect stores a family, a string operation kind, and a

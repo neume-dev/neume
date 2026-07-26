@@ -65,7 +65,7 @@ The `elaboration` pipeline preserves the shared-source relation:
 - `irama(2)` contributes Neume's global hold-shaped tempo factor.
 
 The file starts at 44 BPM, and the current scheduler's factor produces an
-88-BPM transport. Every voice shares that transport. The lens does **not**
+88-BPM transport. Every voice shares that transport. The transform does **not**
 produce a gradual transition, named irama level, kendhang cue, or change of
 instrumental technique.
 

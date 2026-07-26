@@ -120,6 +120,6 @@ A parsed mini-string is a `Pattern<MidiEvent>` (a list of `MidiEvent`s, each wit
 ## See also
 
 - [Reference: composition operators](./composition-operators.md) for `>>`, `||`, `|>`.
-- [Reference: lens catalogue](./lenses.md) for transforms applied to mini-notation patterns.
+- [Reference: transform catalogue](./transforms.md) for transforms applied to mini-notation patterns.
 - [Tutorial: your first track](../tutorials/02-first-track.md) for a worked example.
 - Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs).

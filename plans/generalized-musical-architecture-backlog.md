@@ -159,7 +159,7 @@ Depends on: ARC-001.
 
 Work:
 
-- Inventory current harmony AST, parsing, denotation, scheduling, chord lens,
+- Inventory current harmony AST, parsing, denotation, scheduling, chord transform,
   PLR walks, progression recipes, voice-leading metrics, constraint rules,
   exports, foreign views, examples, and documentation.
 - For every narrow path, name the replacement backlog item and deletion item.
@@ -628,7 +628,7 @@ Acceptance:
 
 ## Epic RZN — Correspondence, realization, and optimization
 
-### [-] RZN-001 — Define realization request and result APIs
+### [x] RZN-001 — Define realization request and result APIs
 
 Priority: P0.
 Depends on: STR-006, CAT-005, TRN-003.
@@ -645,7 +645,7 @@ Acceptance:
 - API does not mention chord, MIDI, or SATB in universal types.
 - Results retain rejected-constraint and tie-break explanations.
 
-### [ ] RZN-002 — Implement bounded candidate generation
+### [x] RZN-002 — Implement bounded candidate generation
 
 Priority: P0.
 Depends on: RZN-001.
@@ -662,7 +662,7 @@ Acceptance:
 - The same engine accepts tonal voicings, ratio realizations, and non-pitched
   role assignments through registered realizers.
 
-### [-] RZN-003 — Separate hard constraints from cost policies
+### [x] RZN-003 — Separate hard constraints from cost policies
 
 Priority: P0.
 Depends on: RZN-002, CAT-003.
@@ -678,7 +678,7 @@ Acceptance:
 - No forbidden result can win through a lower soft cost.
 - Diagnostics identify the exact failed rule and structural entities.
 
-### [ ] RZN-004 — Implement global path optimization
+### [x] RZN-004 — Implement global path optimization
 
 Priority: P0.
 Depends on: RZN-002, RZN-003, CAT-004.
@@ -696,7 +696,7 @@ Acceptance:
 - A regression demonstrates why greedy local voicing is insufficient.
 - Results are reproducible across runs.
 
-### [ ] RZN-005 — Support changing cardinality and entity identity
+### [x] RZN-005 — Support changing cardinality and entity identity
 
 Priority: P1.
 Depends on: RZN-004.
@@ -1324,7 +1324,7 @@ Acceptance:
 - New package authors can add a model without writing bespoke checker
   plumbing.
 
-### [ ] TEST-002 — Build solver oracle fixtures
+### [x] TEST-002 — Build solver oracle fixtures
 
 Priority: P0.
 Depends on: RZN-004.
@@ -1516,7 +1516,7 @@ Acceptance:
 
 - Any remaining twelve-tone type is explicitly owned by a twelve-tone model.
 
-### [ ] DEL-002 — Delete the nearest-tone `chord` lens as the harmony API
+### [ ] DEL-002 — Delete the nearest-tone `chord` transform as the harmony API
 
 Priority: P1.
 Depends on: TRN-006, DSL-009.

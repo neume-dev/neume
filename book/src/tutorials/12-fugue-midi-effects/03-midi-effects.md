@@ -29,8 +29,8 @@ The third hearing chains three velocity transformations:
   profile on a 480-tick quarter-note grid;
 - `velocity_arc(0, 4, 2, 0.76)` shapes the larger four-bar rise and fall.
 
-Order matters. Each lens receives the velocities produced by the previous
-lens. Start with small strengths: a fugue needs independent lines, and an
+Order matters. Each transform receives the velocities produced by the previous
+transform. Start with small strengths: a fugue needs independent lines, and an
 overstated envelope can turn counterpoint into melody plus accompaniment.
 
 ## 3. Timing
@@ -55,7 +55,7 @@ The final hearing changes event count:
 
 These are the most invasive effects in the gallery. They create new notes, so
 they can introduce dissonance or collisions that pitch- and velocity-only
-lenses cannot. Apply them to a selected episode or cadence and listen in
+transforms cannot. Apply them to a selected episode or cadence and listen in
 context.
 
 ## Inspect before synthesis

@@ -20,7 +20,7 @@
 #
 # Tempo seams handled by `tempo at bar N ramp to X over Y bars`.
 # All bar coordinates inside `fade_in / fade_out / velocity_arc`
-# remain LOCAL to their per-movement let binding (the lens is
+# remain LOCAL to their per-movement let binding (the transform is
 # applied before the `>>` shifts the pattern into master time).
 # =============================================================
 
@@ -64,20 +64,20 @@ send tape     : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz
 send bitcrush : delay  time=0.683 feedback=0.78 cross_feed=0.35 lp_hz=1800 hp_hz=120 mix=1.0
 send glue     : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
 
-# --- Lenses -------------------------------------------------
-lens breathe     = __in__ |> phrase(:breathe, 64, 0.08)
-lens swell       = __in__ |> phrase(:swell, 128, 0.06)
-lens drift       = __in__ |> vinyl_drift(2, 31)
-lens humanize_l  = __in__ |> humanize(8, 5, 17)
-lens humanize_m  = __in__ |> humanize(4, 3, 23)
-lens humanize_h  = __in__ |> humanize(12, 8, 41)
-lens loose_pocket= __in__ |> humanize_h
-lens brush_arc   = __in__ |> velocity_arc(0, 64, 12, 0.7) |> humanize(10, 7, 47)
-lens wedge_swell = __in__ |> velocity_arc(0, 21, 18, 0.92)
-lens bell_arc    = __in__ |> velocity_arc(0, 32, 22, 0.85) |> humanize_l
-lens burble_walk = __in__ |> note_walk(2, [60, 84], 19) |> vinyl_drift(3, 19) |> humanize_h
-lens bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
-lens bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
+# --- Transforms ----------------------------------------------
+transform breathe     = __in__ |> phrase(:breathe, 64, 0.08)
+transform swell       = __in__ |> phrase(:swell, 128, 0.06)
+transform drift       = __in__ |> vinyl_drift(2, 31)
+transform humanize_l  = __in__ |> humanize(8, 5, 17)
+transform humanize_m  = __in__ |> humanize(4, 3, 23)
+transform humanize_h  = __in__ |> humanize(12, 8, 41)
+transform loose_pocket= __in__ |> humanize_h
+transform brush_arc   = __in__ |> velocity_arc(0, 64, 12, 0.7) |> humanize(10, 7, 47)
+transform wedge_swell = __in__ |> velocity_arc(0, 21, 18, 0.92)
+transform bell_arc    = __in__ |> velocity_arc(0, 32, 22, 0.85) |> humanize_l
+transform burble_walk = __in__ |> note_walk(2, [60, 84], 19) |> vinyl_drift(3, 19) |> humanize_h
+transform bulg_accent = __in__ |> accent([0, 4, 6], 9, 0.7)
+transform bulg_inv    = __in__ |> accent([0, 3, 5], 9, 0.7)
 
 # --- Pitch material (axes, cells, chords) -------------------
 #

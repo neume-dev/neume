@@ -17,7 +17,7 @@ The entry provides:
 - a public name;
 - a pointed 2+2+2+3 `CycleForm`;
 - source-facing `dum` and `tek` labels;
-- a route through the generic `Punctuate` lens;
+- a route through the generic `Punctuate` transform;
 - CLI inspection shared by every consumer.
 
 Those are reasons to improve around the abstraction rather than replacing it

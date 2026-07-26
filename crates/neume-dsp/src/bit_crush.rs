@@ -20,7 +20,7 @@
 //! Tidal's `# crush n` parameter is the number of bits retained
 //! (typical range `4..=16`). Higher `n` is less crushy. This module's
 //! `BitCrushParams { bits, decim_rate }` keeps the two axes
-//! independent so a downstream lens can map either Tidal's single
+//! independent so a downstream transform can map either Tidal's single
 //! `crush` knob (sets `bits`, leaves rate alone) or richer two-axis
 //! routes (set both from a control pair).
 

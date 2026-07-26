@@ -147,8 +147,8 @@ You built a 128-bar microhouse track from scratch, in seven chapters, in around 
 - Seven typed buses on three preset families (drum, deep-bass, warm-pad, fm-epiano, supersaw drone, default GM kit).
 - Four FX sends (reverb, slap delay, ping-pong delay, bus compressor).
 - Twelve drum atoms and four sub-bass atoms in mini-notation.
-- Fourteen groove lenses including the `__in__` pipe form, the long-form composite lenses, and the phrase contour lenses.
-- Eleven voices with full segment arithmetic via the `>>` (sequential), `||` (parallel), `|>` (lens application), `repeat`, `rest`, `fade_in`, `fade_out`, `strip` combinators.
+- Fourteen groove transforms including the `__in__` pipe form, the long-form composite transforms, and the phrase contour transforms.
+- Eleven voices with full segment arithmetic via the `>>` (sequential), `||` (parallel), `|>` (transform application), `repeat`, `rest`, `fade_in`, `fade_out`, `strip` combinators.
 - Eleven sections naming the timeline.
 - Twenty-three per-voice drum parameter assignments.
 - Six submix groups with computed dB attenuations.

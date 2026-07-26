@@ -72,7 +72,7 @@ use crate::mini::linear_event_token_offsets;
 /// Voices whose body is a linear mini-notation literal populate
 /// per-token spans here. Voices whose body uses complex
 /// mini-notation (brackets, multipliers, slowdowns) or is an
-/// expression (let-references, lens chains, combinators) are
+/// expression (let-references, transform chains, combinators) are
 /// absent from this map: the TUI then falls back to the
 /// voice-level coarse highlight returned by [`voice_spans`].
 pub type VoiceEventSpans = BTreeMap<String, Vec<SourceSpan>>;
@@ -205,7 +205,7 @@ fn voice_decl_entry(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, SourceS
 /// has N entries, in the same tick / source order.
 ///
 /// Voices whose body uses non-linear mini constructs (`[...]`,
-/// `*`, `/`) or whose body is an expression (let-references, lens
+/// `*`, `/`) or whose body is an expression (let-references, transform
 /// pipelines, combinators) do not appear in the returned map. The
 /// caller falls back to [`voice_spans`] for a voice-level highlight
 /// in those cases.
@@ -275,7 +275,7 @@ fn collect_voice_event_spans(node: Node<'_>, src_bytes: &[u8], out: &mut VoiceEv
 /// Project a single `voice_decl` to its `(name, Vec<event_span>)`
 /// when its body is a linear mini-notation literal we can fully
 /// resolve. Returns `None` for voices whose body is not a
-/// `mini_string` (let-reference, lens chain, etc.) and for voices
+/// `mini_string` (let-reference, transform chain, etc.) and for voices
 /// whose mini-string uses non-linear constructs.
 fn voice_decl_event_spans(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, Vec<SourceSpan>)> {
     // Same name extraction as the coarse walker.

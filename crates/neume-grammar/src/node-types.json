@@ -6792,10 +6792,6 @@
             "named": true
           },
           {
-            "type": "lens_decl",
-            "named": true
-          },
-          {
             "type": "let_decl",
             "named": true
           },
@@ -6881,6 +6877,10 @@
           },
           {
             "type": "theory_decl",
+            "named": true
+          },
+          {
+            "type": "transform_decl",
             "named": true
           },
           {
@@ -9171,740 +9171,6 @@
         "types": [
           {
             "type": "symbol",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "lens_decl",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "arc_expr",
-            "named": true
-          },
-          {
-            "type": "at_expr",
-            "named": true
-          },
-          {
-            "type": "automate_expr",
-            "named": true
-          },
-          {
-            "type": "binop_expr",
-            "named": true
-          },
-          {
-            "type": "branch_expr",
-            "named": true
-          },
-          {
-            "type": "call_expr",
-            "named": true
-          },
-          {
-            "type": "commit_expr",
-            "named": true
-          },
-          {
-            "type": "compose_expr",
-            "named": true
-          },
-          {
-            "type": "condition_expr",
-            "named": true
-          },
-          {
-            "type": "cycle_expr",
-            "named": true
-          },
-          {
-            "type": "dist_expr",
-            "named": true
-          },
-          {
-            "type": "do_expr",
-            "named": true
-          },
-          {
-            "type": "draw_expr",
-            "named": true
-          },
-          {
-            "type": "field_expr",
-            "named": true
-          },
-          {
-            "type": "fraction",
-            "named": true
-          },
-          {
-            "type": "gis_walk_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "if_expr",
-            "named": true
-          },
-          {
-            "type": "index_expr",
-            "named": true
-          },
-          {
-            "type": "labeled_stochastic_call_expr",
-            "named": true
-          },
-          {
-            "type": "let_expr",
-            "named": true
-          },
-          {
-            "type": "list_expr",
-            "named": true
-          },
-          {
-            "type": "loop_expr",
-            "named": true
-          },
-          {
-            "type": "match_expr",
-            "named": true
-          },
-          {
-            "type": "mini_string",
-            "named": true
-          },
-          {
-            "type": "mix_expr",
-            "named": true
-          },
-          {
-            "type": "number_atom",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_call_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_expr",
-            "named": true
-          },
-          {
-            "type": "perform_expr",
-            "named": true
-          },
-          {
-            "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "quote_expr",
-            "named": true
-          },
-          {
-            "type": "record_expr",
-            "named": true
-          },
-          {
-            "type": "seed_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_field_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_rhythm_expr",
-            "named": true
-          },
-          {
-            "type": "solve_chain_expr",
-            "named": true
-          },
-          {
-            "type": "solve_expr",
-            "named": true
-          },
-          {
-            "type": "stack_expr",
-            "named": true
-          },
-          {
-            "type": "steer_expr",
-            "named": true
-          },
-          {
-            "type": "stream_markov_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          },
-          {
-            "type": "temper_expr",
-            "named": true
-          },
-          {
-            "type": "tuple_expr",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unfold_markov_expr",
-            "named": true
-          },
-          {
-            "type": "weighted_choice_expr",
-            "named": true
-          }
-        ]
-      },
-      "complement": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": ",",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "rules": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "lens_rule",
-            "named": true
-          }
-        ]
-      },
-      "signature": {
-        "multiple": true,
-        "required": false,
-        "types": [
-          {
-            "type": "->",
-            "named": false
-          },
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "source": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "target": {
-        "multiple": false,
-        "required": false,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "lens_rule",
-    "named": true,
-    "fields": {
-      "lhs": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "arc_expr",
-            "named": true
-          },
-          {
-            "type": "at_expr",
-            "named": true
-          },
-          {
-            "type": "automate_expr",
-            "named": true
-          },
-          {
-            "type": "binop_expr",
-            "named": true
-          },
-          {
-            "type": "branch_expr",
-            "named": true
-          },
-          {
-            "type": "call_expr",
-            "named": true
-          },
-          {
-            "type": "commit_expr",
-            "named": true
-          },
-          {
-            "type": "compose_expr",
-            "named": true
-          },
-          {
-            "type": "condition_expr",
-            "named": true
-          },
-          {
-            "type": "cycle_expr",
-            "named": true
-          },
-          {
-            "type": "dist_expr",
-            "named": true
-          },
-          {
-            "type": "do_expr",
-            "named": true
-          },
-          {
-            "type": "draw_expr",
-            "named": true
-          },
-          {
-            "type": "field_expr",
-            "named": true
-          },
-          {
-            "type": "fraction",
-            "named": true
-          },
-          {
-            "type": "gis_walk_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "if_expr",
-            "named": true
-          },
-          {
-            "type": "index_expr",
-            "named": true
-          },
-          {
-            "type": "labeled_stochastic_call_expr",
-            "named": true
-          },
-          {
-            "type": "let_expr",
-            "named": true
-          },
-          {
-            "type": "list_expr",
-            "named": true
-          },
-          {
-            "type": "loop_expr",
-            "named": true
-          },
-          {
-            "type": "match_expr",
-            "named": true
-          },
-          {
-            "type": "mini_string",
-            "named": true
-          },
-          {
-            "type": "mix_expr",
-            "named": true
-          },
-          {
-            "type": "number_atom",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_call_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_expr",
-            "named": true
-          },
-          {
-            "type": "perform_expr",
-            "named": true
-          },
-          {
-            "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "quote_expr",
-            "named": true
-          },
-          {
-            "type": "record_expr",
-            "named": true
-          },
-          {
-            "type": "seed_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_field_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_rhythm_expr",
-            "named": true
-          },
-          {
-            "type": "solve_chain_expr",
-            "named": true
-          },
-          {
-            "type": "solve_expr",
-            "named": true
-          },
-          {
-            "type": "stack_expr",
-            "named": true
-          },
-          {
-            "type": "steer_expr",
-            "named": true
-          },
-          {
-            "type": "stream_markov_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          },
-          {
-            "type": "temper_expr",
-            "named": true
-          },
-          {
-            "type": "tuple_expr",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unfold_markov_expr",
-            "named": true
-          },
-          {
-            "type": "weighted_choice_expr",
-            "named": true
-          }
-        ]
-      },
-      "rhs": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "arc_expr",
-            "named": true
-          },
-          {
-            "type": "at_expr",
-            "named": true
-          },
-          {
-            "type": "automate_expr",
-            "named": true
-          },
-          {
-            "type": "binop_expr",
-            "named": true
-          },
-          {
-            "type": "branch_expr",
-            "named": true
-          },
-          {
-            "type": "call_expr",
-            "named": true
-          },
-          {
-            "type": "commit_expr",
-            "named": true
-          },
-          {
-            "type": "compose_expr",
-            "named": true
-          },
-          {
-            "type": "condition_expr",
-            "named": true
-          },
-          {
-            "type": "cycle_expr",
-            "named": true
-          },
-          {
-            "type": "dist_expr",
-            "named": true
-          },
-          {
-            "type": "do_expr",
-            "named": true
-          },
-          {
-            "type": "draw_expr",
-            "named": true
-          },
-          {
-            "type": "field_expr",
-            "named": true
-          },
-          {
-            "type": "fraction",
-            "named": true
-          },
-          {
-            "type": "gis_walk_expr",
-            "named": true
-          },
-          {
-            "type": "identifier",
-            "named": true
-          },
-          {
-            "type": "if_expr",
-            "named": true
-          },
-          {
-            "type": "index_expr",
-            "named": true
-          },
-          {
-            "type": "labeled_stochastic_call_expr",
-            "named": true
-          },
-          {
-            "type": "let_expr",
-            "named": true
-          },
-          {
-            "type": "list_expr",
-            "named": true
-          },
-          {
-            "type": "loop_expr",
-            "named": true
-          },
-          {
-            "type": "match_expr",
-            "named": true
-          },
-          {
-            "type": "mini_string",
-            "named": true
-          },
-          {
-            "type": "mix_expr",
-            "named": true
-          },
-          {
-            "type": "number_atom",
-            "named": true
-          },
-          {
-            "type": "paren_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_call_expr",
-            "named": true
-          },
-          {
-            "type": "pattern_expr",
-            "named": true
-          },
-          {
-            "type": "perform_expr",
-            "named": true
-          },
-          {
-            "type": "pipe_expr",
-            "named": true
-          },
-          {
-            "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
-            "type": "qualified_ident",
-            "named": true
-          },
-          {
-            "type": "quote_expr",
-            "named": true
-          },
-          {
-            "type": "record_expr",
-            "named": true
-          },
-          {
-            "type": "seed_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_field_expr",
-            "named": true
-          },
-          {
-            "type": "sieve_rhythm_expr",
-            "named": true
-          },
-          {
-            "type": "solve_chain_expr",
-            "named": true
-          },
-          {
-            "type": "solve_expr",
-            "named": true
-          },
-          {
-            "type": "stack_expr",
-            "named": true
-          },
-          {
-            "type": "steer_expr",
-            "named": true
-          },
-          {
-            "type": "stream_markov_expr",
-            "named": true
-          },
-          {
-            "type": "string",
-            "named": true
-          },
-          {
-            "type": "symbol",
-            "named": true
-          },
-          {
-            "type": "temper_expr",
-            "named": true
-          },
-          {
-            "type": "tuple_expr",
-            "named": true
-          },
-          {
-            "type": "unary_expr",
-            "named": true
-          },
-          {
-            "type": "unfold_markov_expr",
-            "named": true
-          },
-          {
-            "type": "weighted_choice_expr",
             "named": true
           }
         ]
@@ -13460,10 +12726,6 @@
             "named": true
           },
           {
-            "type": "lens_decl",
-            "named": true
-          },
-          {
             "type": "let_decl",
             "named": true
           },
@@ -13549,6 +12811,10 @@
           },
           {
             "type": "theory_decl",
+            "named": true
+          },
+          {
+            "type": "transform_decl",
             "named": true
           },
           {
@@ -15717,7 +14983,17 @@
     "type": "quote_expr",
     "named": true,
     "fields": {
-      "lens": {
+      "ref": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "qualified_ident",
+            "named": true
+          }
+        ]
+      },
+      "transform": {
         "multiple": false,
         "required": true,
         "types": [
@@ -15931,16 +15207,6 @@
           },
           {
             "type": "weighted_choice_expr",
-            "named": true
-          }
-        ]
-      },
-      "ref": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "qualified_ident",
             "named": true
           }
         ]
@@ -18539,10 +17805,6 @@
           "named": true
         },
         {
-          "type": "lens_decl",
-          "named": true
-        },
-        {
           "type": "let_decl",
           "named": true
         },
@@ -18628,6 +17890,10 @@
         },
         {
           "type": "theory_decl",
+          "named": true
+        },
+        {
+          "type": "transform_decl",
           "named": true
         },
         {
@@ -20231,6 +19497,740 @@
     }
   },
   {
+    "type": "transform_decl",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      },
+      "complement": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": ",",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "rules": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "transform_rule",
+            "named": true
+          }
+        ]
+      },
+      "signature": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "->",
+            "named": false
+          },
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "target": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "transform_rule",
+    "named": true,
+    "fields": {
+      "lhs": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      },
+      "rhs": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arc_expr",
+            "named": true
+          },
+          {
+            "type": "at_expr",
+            "named": true
+          },
+          {
+            "type": "automate_expr",
+            "named": true
+          },
+          {
+            "type": "binop_expr",
+            "named": true
+          },
+          {
+            "type": "branch_expr",
+            "named": true
+          },
+          {
+            "type": "call_expr",
+            "named": true
+          },
+          {
+            "type": "commit_expr",
+            "named": true
+          },
+          {
+            "type": "compose_expr",
+            "named": true
+          },
+          {
+            "type": "condition_expr",
+            "named": true
+          },
+          {
+            "type": "cycle_expr",
+            "named": true
+          },
+          {
+            "type": "dist_expr",
+            "named": true
+          },
+          {
+            "type": "do_expr",
+            "named": true
+          },
+          {
+            "type": "draw_expr",
+            "named": true
+          },
+          {
+            "type": "field_expr",
+            "named": true
+          },
+          {
+            "type": "fraction",
+            "named": true
+          },
+          {
+            "type": "gis_walk_expr",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "if_expr",
+            "named": true
+          },
+          {
+            "type": "index_expr",
+            "named": true
+          },
+          {
+            "type": "labeled_stochastic_call_expr",
+            "named": true
+          },
+          {
+            "type": "let_expr",
+            "named": true
+          },
+          {
+            "type": "list_expr",
+            "named": true
+          },
+          {
+            "type": "loop_expr",
+            "named": true
+          },
+          {
+            "type": "match_expr",
+            "named": true
+          },
+          {
+            "type": "mini_string",
+            "named": true
+          },
+          {
+            "type": "mix_expr",
+            "named": true
+          },
+          {
+            "type": "number_atom",
+            "named": true
+          },
+          {
+            "type": "paren_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_call_expr",
+            "named": true
+          },
+          {
+            "type": "pattern_expr",
+            "named": true
+          },
+          {
+            "type": "perform_expr",
+            "named": true
+          },
+          {
+            "type": "pipe_expr",
+            "named": true
+          },
+          {
+            "type": "pitch_atom",
+            "named": true
+          },
+          {
+            "type": "plr_walk_expr",
+            "named": true
+          },
+          {
+            "type": "qualified_ident",
+            "named": true
+          },
+          {
+            "type": "quote_expr",
+            "named": true
+          },
+          {
+            "type": "record_expr",
+            "named": true
+          },
+          {
+            "type": "seed_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_field_expr",
+            "named": true
+          },
+          {
+            "type": "sieve_rhythm_expr",
+            "named": true
+          },
+          {
+            "type": "solve_chain_expr",
+            "named": true
+          },
+          {
+            "type": "solve_expr",
+            "named": true
+          },
+          {
+            "type": "stack_expr",
+            "named": true
+          },
+          {
+            "type": "steer_expr",
+            "named": true
+          },
+          {
+            "type": "stream_markov_expr",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "temper_expr",
+            "named": true
+          },
+          {
+            "type": "tuple_expr",
+            "named": true
+          },
+          {
+            "type": "unary_expr",
+            "named": true
+          },
+          {
+            "type": "unfold_markov_expr",
+            "named": true
+          },
+          {
+            "type": "weighted_choice_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "tuple_expr",
     "named": true,
     "fields": {},
@@ -21124,10 +21124,6 @@
             "named": true
           },
           {
-            "type": "lens_decl",
-            "named": true
-          },
-          {
             "type": "let_decl",
             "named": true
           },
@@ -21213,6 +21209,10 @@
           },
           {
             "type": "theory_decl",
+            "named": true
+          },
+          {
+            "type": "transform_decl",
             "named": true
           },
           {
@@ -21869,10 +21869,6 @@
     "named": false
   },
   {
-    "type": "lens",
-    "named": false
-  },
-  {
     "type": "let",
     "named": false
   },
@@ -22219,6 +22215,10 @@
   },
   {
     "type": "track",
+    "named": false
+  },
+  {
+    "type": "transform",
     "named": false
   },
   {

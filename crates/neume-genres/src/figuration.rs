@@ -1,6 +1,6 @@
 //! Named style data for the chord-relative figuration engine.
 //!
-//! The realization mechanism lives in `neume-lens`. This module supplies
+//! The realization mechanism lives in `neume-transform`. This module supplies
 //! walking, keyboard, comping, acid, deep-tech, and Afro-Cuban cells through
 //! one data schema. The adapters consume the existing bass-cell and
 //! bass-voicing registries instead of maintaining parallel copies.
@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use neume_lens::figuration::{
+use neume_pattern_transform::figuration::{
     FigurationCell, FigurationStep, Flags, Selector, VelocityTier as FigurationVelocityTier,
 };
 
@@ -190,7 +190,9 @@ mod tests {
 
     use neume_core::ticks::{BAR, Meter};
     use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
-    use neume_lens::{LensArg, LensCtx, VelMap, realize_cell};
+    use neume_pattern_transform::{
+        PatternTransformArg, PatternTransformContext, VelMap, realize_cell,
+    };
     use neume_stoch::SeedPath;
 
     use super::*;
@@ -226,7 +228,7 @@ mod tests {
         let harmony =
             HarmonicTimeline::from_chords("c", vec![parse_chord_symbol("C7").unwrap()], 2 * BAR)
                 .unwrap();
-        let context = LensCtx {
+        let context = PatternTransformContext {
             span: 2 * BAR,
             cycle: Meter::standard().to_cycle(),
             ppq: 480,
@@ -262,9 +264,9 @@ mod tests {
     #[test]
     fn cell_packing_keeps_adapter_data_lossless() {
         let tumbao = figuration_cell("tumbao").unwrap();
-        let packed = tumbao.lens_arguments();
+        let packed = tumbao.transform_arguments();
         assert_eq!(packed.len(), 2);
-        let LensArg::List(steps) = &packed[1] else {
+        let PatternTransformArg::List(steps) = &packed[1] else {
             panic!("packed cell steps must be a list");
         };
         assert_eq!(steps.len(), tumbao.steps.len());

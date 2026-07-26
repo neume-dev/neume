@@ -10,7 +10,7 @@ instrument lead = synth :soft_lead
 percussion clave = kit :default
 percussion maracas = kit :default
 
-lens answer_shape = __in__ |> phrase(:swell, 4, 0.16)
+transform answer_shape = __in__ |> phrase(:swell, 4, 0.16)
 
 voice son_clave on clave = punctuation(:son_clave_2_3) |> repeat(4)
 voice maraca_flow on maracas = "sh*16" |> repeat(4) |> velocity_arc(0, 4, 3, 0.72)

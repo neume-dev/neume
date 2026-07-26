@@ -77,7 +77,7 @@ velocity_arc(0, 4, 3, 0.70)
 ```
 
 The dynamic high point arrives late, then releases into the return. Because the
-arc is a lens, pitch and rhythm remain readable in the `pattern` block.
+arc is a transform, pitch and rhythm remain readable in the `pattern` block.
 
 ## Hear the electronic orchestration
 

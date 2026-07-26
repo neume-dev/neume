@@ -12,8 +12,6 @@ description = "Certified, open package contracts and deterministic registries fo
 [dependencies]
 neume-cat = { path = "../neume-cat" }
 
-[workspace]
-
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"

@@ -14,7 +14,7 @@ use serde::Serialize;
 /// Recipe-browser description of one certified serial operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SeriesOperationDescriptor {
-    /// Registry spelling accepted by the `series` lens.
+    /// Registry spelling accepted by the `series` transform.
     pub name: &'static str,
     /// Whether the operation takes an integer argument.
     pub argument: Option<&'static str>,
