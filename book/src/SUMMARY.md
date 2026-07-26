@@ -76,6 +76,11 @@
     - [Select one globally coherent keyboard path](tutorials/17-tonal-jazz-keyboard/02-global-voicing.md)
     - [Turn harmony into bass, comping, melody, and groove](tutorials/17-tonal-jazz-keyboard/03-figuration-and-groove.md)
     - [Render, inspect, and listen critically](tutorials/17-tonal-jazz-keyboard/04-render-and-listen.md)
+- [Compose Evening Canticle with checked SATB voice leading](tutorials/18-satb-counterpoint/index.md)
+    - [Write melody and harmonic frames](tutorials/18-satb-counterpoint/01-melody-and-harmonic-frames.md)
+    - [Express authorship, range, and rule family](tutorials/18-satb-counterpoint/02-anchors-and-rules.md)
+    - [Select and materialize one global path](tutorials/18-satb-counterpoint/03-global-realization.md)
+    - [Shape the listening target and render it](tutorials/18-satb-counterpoint/04-render-and-listen.md)
 
 # How-to guides
 

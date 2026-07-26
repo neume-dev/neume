@@ -23,6 +23,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 85 min | [Compose a directional Yaman listening study](./15-directional-yaman/index.md) | Pole-led phrase movements, register-aware direction, structural diagnostics, and an exact 22-EDO audio target |
 | 95 min | [Compose *Bronze Flower*, a cyclic interlocking ensemble](./16-cyclic-interlocking/index.md) | Pointed cycle hierarchy, a density arc, complementary roles, global realization, and metallic paired synthesis |
 | 95 min | [Compose *Afterglow*, a globally voiced jazz-keyboard study](./17-tonal-jazz-keyboard/index.md) | A typed harmonic form, global drop-2 keyboard search, chord-relative walking bass, swung ensemble target, and critical listening |
+| 95 min | [Compose *Evening Canticle* with checked SATB voice leading](./18-satb-counterpoint/index.md) | An original four-part study with authored lines, open alto decisions, named hard rules, global realization, provenance, and a synthetic-choir target |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six
@@ -59,6 +60,13 @@ Choose *Afterglow* to explore Western tonal harmony without collapsing chord
 symbols into fixed MIDI stacks. It carries one original twenty-four-bar form
 through a global keyboard-voicing search, registry-backed bass figuration, and
 an explicitly limited electronic jazz target.
+
+Choose *Evening Canticle* to explore mixed-initiative four-part writing. You
+author harmonic frames and most of four melodic lines, leave selected alto
+notes open, and let the generic realization engine choose one complete path
+through the existing chorale rule set. The tutorial keeps chorale voice
+leading, Fux species, MIDI materialization, and synthetic-choir rendering
+explicitly separate.
 
 ## Setup
 
