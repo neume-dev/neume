@@ -11,6 +11,7 @@ pub mod abc;
 pub mod csound;
 pub mod lilypond;
 pub mod lilypond_emit;
+mod musicxml_codec;
 pub mod musicxml_structural;
 mod score_import;
 pub mod supercollider;
@@ -26,10 +27,12 @@ pub use lilypond::{
     articulation_from_lilypond_mark, lilypond_to_annotated_pattern, lilypond_to_pattern,
 };
 pub use lilypond_emit::{annotated_pattern_to_lilypond, pattern_to_lilypond};
+pub use musicxml_codec::{emit_structural_musicxml, parse_structural_musicxml};
 pub use musicxml_structural::{
     MusicXmlImplementationLoss, MusicXmlNotationLimit, MusicXmlRoundTripAudit, NotationHarmony,
     NotationVoice, StructuralMusicXmlComplement, StructuralMusicXmlDocument,
-    StructuralMusicXmlError, StructuralMusicXmlOptic, StructuralMusicXmlProjection,
+    StructuralMusicXmlError, StructuralMusicXmlImport, StructuralMusicXmlOptic,
+    StructuralMusicXmlProjection,
 };
 pub use score_import::{ImportedScore, ImportedVoice, musicxml_to_pattern, smf_to_patterns};
 pub use supercollider::supercollider_to_synthdefs;

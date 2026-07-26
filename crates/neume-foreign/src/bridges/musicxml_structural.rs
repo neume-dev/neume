@@ -54,6 +54,15 @@ pub enum StructuralMusicXmlError {
         /// Missing voice identity.
         voice: EntityId,
     },
+    /// XML parsing or emission failed.
+    #[error("structural MusicXML failure: {0}")]
+    Xml(String),
+    /// A structural value in the XML is malformed.
+    #[error("invalid structural MusicXML: {0}")]
+    InvalidDocument(String),
+    /// MusicXML harmony data cannot construct a valid tonal chord.
+    #[error("invalid MusicXML harmony: {0}")]
+    InvalidHarmony(String),
 }
 
 /// One MusicXML part with its stable structural voice identity.
@@ -337,6 +346,42 @@ pub struct MusicXmlRoundTripAudit {
     pub notation_limits: Vec<MusicXmlNotationLimit>,
     /// Unexpected losses in this implementation.
     pub implementation_losses: Vec<MusicXmlImplementationLoss>,
+}
+
+/// Result of importing the structural subset of MusicXML.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StructuralMusicXmlImport {
+    projection: StructuralMusicXmlProjection,
+    audit: MusicXmlRoundTripAudit,
+}
+
+impl StructuralMusicXmlImport {
+    /// Construct an import result from its typed projection and audit.
+    #[must_use]
+    pub const fn new(
+        projection: StructuralMusicXmlProjection,
+        audit: MusicXmlRoundTripAudit,
+    ) -> Self {
+        Self { projection, audit }
+    }
+
+    /// Imported structural projection.
+    #[must_use]
+    pub const fn projection(&self) -> &StructuralMusicXmlProjection {
+        &self.projection
+    }
+
+    /// Explicit target-limit and implementation-loss audit.
+    #[must_use]
+    pub const fn audit(&self) -> &MusicXmlRoundTripAudit {
+        &self.audit
+    }
+
+    /// Consume the result into its two parts.
+    #[must_use]
+    pub fn into_parts(self) -> (StructuralMusicXmlProjection, MusicXmlRoundTripAudit) {
+        (self.projection, self.audit)
+    }
 }
 
 /// Lawful optic selecting MusicXML-supported structure from a Neume document.
