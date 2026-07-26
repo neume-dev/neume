@@ -399,8 +399,7 @@ impl Iterator for ChainSolutionIter {
 
 impl ExactSizeIterator for ChainSolutionIter {}
 
-/// Refine with the seed rule/binding registries and a chromatic, flat metric
-/// context.
+/// Refine with the seed rule/binding registries and a flat metric context.
 ///
 /// This convenience form treats every entry of `parent` as one ordered pitch
 /// interface. Scheduler integrations that retain the parent template should
@@ -417,7 +416,7 @@ pub fn refine(parent: &Assignment, level: &LevelSpec) -> Result<ScoreCsp, Refine
         &facts,
         level,
         1,
-        &Chromatic,
+        None,
         &FlatRhythm,
         &bindings,
         &rules,
@@ -440,25 +439,48 @@ pub fn refine_with_context(
     rules: &ElaborationRuleRegistry,
 ) -> Result<ScoreCsp, RefineError> {
     let facts = parent_facts(parent_template, parent)?;
-    Ok(
-        materialize_level(parent, &facts, level, 1, harmonic, rhythm, bindings, rules)?
-            .into_iter()
-            .next()
-            .expect("every materialized level has at least one candidate")
-            .csp,
-    )
+    Ok(materialize_level(
+        parent,
+        &facts,
+        level,
+        1,
+        Some(harmonic),
+        rhythm,
+        bindings,
+        rules,
+    )?
+    .into_iter()
+    .next()
+    .expect("every materialized level has at least one candidate")
+    .csp)
 }
 
-/// Solve a chain with the seed registries and a shared chromatic/flat context.
+/// Solve a chain from its declared domains with the seed registries and a flat
+/// rhythmic context.
 #[must_use]
 pub fn solve_chain(problem: &RefinementProblem) -> ChainSolutionIter {
-    solve_chain_with_context(
+    solve_chain_from_domains(
         problem,
-        &Chromatic,
         &FlatRhythm,
         &InterfaceBindingRegistry::with_seed_bindings(),
         &ElaborationRuleRegistry::with_seed_rules(),
     )
+}
+
+/// Solve a chain from declared variable domains using caller-supplied
+/// rhythmic context and registries.
+#[must_use]
+pub fn solve_chain_from_domains(
+    problem: &RefinementProblem,
+    rhythm: &dyn RhythmicContext,
+    bindings: &InterfaceBindingRegistry,
+    rules: &ElaborationRuleRegistry,
+) -> ChainSolutionIter {
+    let results = solve_chain_owned(problem, None, rhythm, bindings, rules)
+        .unwrap_or_else(|error| vec![Err(error)]);
+    ChainSolutionIter {
+        inner: results.into_iter(),
+    }
 }
 
 /// Solve a chain using caller-supplied contexts and registries.
@@ -470,7 +492,7 @@ pub fn solve_chain_with_context(
     bindings: &InterfaceBindingRegistry,
     rules: &ElaborationRuleRegistry,
 ) -> ChainSolutionIter {
-    let results = solve_chain_owned(problem, harmonic, rhythm, bindings, rules)
+    let results = solve_chain_owned(problem, Some(harmonic), rhythm, bindings, rules)
         .unwrap_or_else(|error| vec![Err(error)]);
     ChainSolutionIter {
         inner: results.into_iter(),
@@ -600,7 +622,7 @@ struct ParentFact {
 
 fn solve_chain_owned(
     problem: &RefinementProblem,
-    harmonic: &dyn HarmonicContext,
+    harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
     bindings: &InterfaceBindingRegistry,
     rules: &ElaborationRuleRegistry,
@@ -687,7 +709,7 @@ fn descend(
     problem: &RefinementProblem,
     level_index: usize,
     solved: Vec<LevelSolution>,
-    harmonic: &dyn HarmonicContext,
+    harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
     bindings: &InterfaceBindingRegistry,
     rules: &ElaborationRuleRegistry,
@@ -788,7 +810,7 @@ fn materialize_level(
     facts: &[ParentFact],
     level: &LevelSpec,
     level_index: usize,
-    harmonic: &dyn HarmonicContext,
+    harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
     bindings: &InterfaceBindingRegistry,
     rules: &ElaborationRuleRegistry,
@@ -892,17 +914,16 @@ fn materialize_elaboration(
     binding: &dyn crate::InterfaceBinding,
     constraints: &[ConstraintInstance],
     level_index: usize,
-    harmonic: &dyn HarmonicContext,
+    harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
 ) -> Result<MaterializedLevel, RefineError> {
     let (template, groups, parent_children) = elaborated_template(facts, elaborations)?;
-    let mut csp = ScoreCsp::from_template(&template, harmonic, rhythm).map_err(|source| {
-        RefineError::Post {
+    let mut csp =
+        csp_from_template(&template, harmonic, rhythm).map_err(|source| RefineError::Post {
             level: level_index,
             source,
             blame: BTreeSet::new(),
-        }
-    })?;
+        })?;
     for fact in facts {
         let children = groups
             .iter()
@@ -941,17 +962,16 @@ fn build_csp(
     template: &PatternTemplate,
     constraints: &[ConstraintInstance],
     level: usize,
-    harmonic: &dyn HarmonicContext,
+    harmonic: Option<&dyn HarmonicContext>,
     rhythm: &dyn RhythmicContext,
     groups: &BTreeMap<VarId, ParentSlotId>,
 ) -> Result<ScoreCsp, RefineError> {
-    let mut csp = ScoreCsp::from_template(template, harmonic, rhythm).map_err(|source| {
-        RefineError::Post {
+    let mut csp =
+        csp_from_template(template, harmonic, rhythm).map_err(|source| RefineError::Post {
             level,
             source,
             blame: BTreeSet::new(),
-        }
-    })?;
+        })?;
     for constraint in constraints {
         let blame = constraint_scope(constraint)
             .iter()
@@ -965,6 +985,17 @@ fn build_csp(
             })?;
     }
     Ok(csp)
+}
+
+fn csp_from_template(
+    template: &PatternTemplate,
+    harmonic: Option<&dyn HarmonicContext>,
+    rhythm: &dyn RhythmicContext,
+) -> Result<ScoreCsp, PostError> {
+    harmonic.map_or_else(
+        || ScoreCsp::from_template_domains(template, rhythm),
+        |context| ScoreCsp::from_template(template, context, rhythm),
+    )
 }
 
 fn elaborated_template(
@@ -1320,22 +1351,6 @@ fn internal_node_count(tree: &Tree) -> usize {
         Tree::Seq(left, right) | Tree::Par(left, right) => {
             1 + internal_node_count(left) + internal_node_count(right)
         }
-    }
-}
-
-struct Chromatic;
-
-impl HarmonicContext for Chromatic {
-    fn name(&self) -> &'static str {
-        "chromatic refinement"
-    }
-
-    fn pitch_classes_at(&self, _tick: Ticks) -> Vec<u8> {
-        (0..12).collect()
-    }
-
-    fn root_at(&self, _tick: Ticks) -> u8 {
-        0
     }
 }
 

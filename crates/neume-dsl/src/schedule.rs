@@ -22,7 +22,7 @@ use neume_core::{
     CycleForm, HarmonicContext, MidiEvent, Pattern, PitchBendEvent, RhythmicContext, SignalSpec,
     StrokeClass, TickRange,
 };
-use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
+use neume_harmony::HarmonicTimeline;
 use neume_pattern_transform::StrokeBinding;
 use neume_pattern_transform::registry::{PatternTransformArg, PatternTransformContext};
 use neume_solve::{
@@ -30,7 +30,7 @@ use neume_solve::{
     ElaborationRule, ElaborationRuleId, ElaborationRuleRegistry, FieldKind, InterfaceBindingId,
     InterfaceBindingRegistry, LevelSpec, PatternTemplate, PostError, RefinementProblem, ScoreCsp,
     ShapeEnum, Slot, SlotValue, TemplateSource, VarId, VarSpec, VoiceTemplate,
-    solve_chain_with_context, to_hierarchy,
+    solve_chain_from_domains, to_hierarchy,
 };
 use neume_stoch::{MarkovChain, Mass, SeedLabel, SeedPath, Smoothing, StochKernel};
 use thiserror::Error;
@@ -714,47 +714,6 @@ fn solve_search_plan(
     }
 }
 
-fn solve_harmonic_context<'a>(
-    env: &'a PatternEnv<'_>,
-    span: Ticks,
-) -> Result<(Option<HarmonicTimeline>, &'a dyn HarmonicContext), ScheduleError> {
-    if env.harmonic_fields.len() > 1 {
-        return Err(ScheduleError::Solve {
-            detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
-        });
-    }
-    if let Some(harmonic) = env.harmonic_fields.values().next() {
-        return Ok((None, harmonic));
-    }
-    let fallback = HarmonicTimeline::from_chords(
-        "solve-default",
-        vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
-        span.max(1),
-    )
-    .expect("positive solve span produces a valid timeline");
-    // The returned trait-object reference cannot borrow the local fallback,
-    // so callers select it from the returned owner after this helper.
-    Ok((Some(fallback), EMPTY_HARMONIC_CONTEXT))
-}
-
-struct EmptyHarmonicContext;
-
-impl HarmonicContext for EmptyHarmonicContext {
-    fn name(&self) -> &str {
-        "empty"
-    }
-
-    fn pitch_classes_at(&self, _tick: Ticks) -> Vec<u8> {
-        Vec::new()
-    }
-
-    fn root_at(&self, _tick: Ticks) -> u8 {
-        0
-    }
-}
-
-static EMPTY_HARMONIC_CONTEXT: &EmptyHarmonicContext = &EmptyHarmonicContext;
-
 fn solve_chain_root_template(
     level_name: &str,
     slots: u32,
@@ -946,28 +905,18 @@ fn eval_solve_chain_expr(
     let rhythm = SolveRhythm {
         beat_ticks: env.beat_ticks(),
     };
-    let (fallback, selected_harmonic) = solve_harmonic_context(env, span)?;
-    let harmonic: &dyn HarmonicContext = fallback
-        .as_ref()
-        .map_or(selected_harmonic, |context| context);
     let problem = RefinementProblem { levels: specs };
     // The existing ShapeEnum carrier orders the largest admissible
     // elaboration first while retaining every structural alternative as a
     // searched branch.
-    let chain = solve_chain_with_context(
-        &problem,
-        harmonic,
-        &rhythm,
-        &binding_registry,
-        &rule_registry,
-    )
-    .next()
-    .ok_or_else(|| ScheduleError::Solve {
-        detail: "refinement search returned no result".to_owned(),
-    })?
-    .map_err(|error| ScheduleError::Solve {
-        detail: error.to_string(),
-    })?;
+    let chain = solve_chain_from_domains(&problem, &rhythm, &binding_registry, &rule_registry)
+        .next()
+        .ok_or_else(|| ScheduleError::Solve {
+            detail: "refinement search returned no result".to_owned(),
+        })?
+        .map_err(|error| ScheduleError::Solve {
+            detail: error.to_string(),
+        })?;
     let hierarchy = to_hierarchy(&chain);
     Ok((
         Pattern::from_events(neume_hierarchy::events(&hierarchy), env.voice_name.clone()),

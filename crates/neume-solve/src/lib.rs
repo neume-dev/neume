@@ -48,7 +48,7 @@ pub use refine::{
     ChainSolution, ChainSolutionIter, ElaborationRule, ElaborationRuleId, ElaborationRuleRegistry,
     LevelSolution, LevelSpec, ParentSlotId, RefineError, RefinementProblem, ShapeEnum,
     TemplateSource, flatten_hierarchy, refine, refine_with_context, solve_chain,
-    solve_chain_with_context, to_hierarchy,
+    solve_chain_from_domains, solve_chain_with_context, to_hierarchy,
 };
 pub use schema::{ConstraintRegistry, ConstraintSchema, PropagatorKind, RuleId, SchemaError};
 pub use search::{Engine, SearchError, compose_voice_seed};
