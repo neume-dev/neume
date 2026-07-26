@@ -12,7 +12,7 @@ use neume_serial::{
 };
 use neume_tonal::tonal_package_definition;
 
-use crate::{FixtureRow, Surface, row, supported, unsupported};
+use crate::{FixtureRow, Surface, row, supported};
 
 use super::echo_runtime;
 
@@ -125,20 +125,28 @@ voice pads on synth = plan
 
 pub(crate) fn serial_row() -> FixtureRow {
     const SOURCE: &str = "\
-use org.neume.theory.pitch_class_set_serial exposing [ordered_series, retrograde]
-row = ordered_series([0, 1, 4, 2]) |> retrograde()
+@bars 2
+use org.neume.theory.pitch_class_set_serial exposing [ordered_series, retrograde, register_path, event_rhythm, realization_plan, ordered_midi]
+bus keys : synth 'fm_epiano'
+source = ordered_series([0, 1, 4, 2])
+row = source |> retrograde()
+register_target = register_path([60, 64, 67, 72])
+timing_target = event_rhythm([0, 240, 600, 960], durations=[180, 300, 180, 420], velocities=[84, 70, 90, 76])
+plan = realization_plan(row, source=source, form=:retrograde, parameter=0, partitions=[2, 2], registers=register_target, timing=timing_target)
+realized = realize(plan, with=ordered_midi(), seed=23)
+voice line on keys = realized
 ";
-    let mut registry =
-        PackageRegistry::new(RegistryId::new("test.cross-theory.serial").expect("valid id"));
-    let snapshot = registry
-        .register(serial_package_definition().expect("serial package builds"))
-        .expect("serial package registers");
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
     let program = parse(SOURCE).expect("serial source parses");
-    let expanded = elaborate(&program, &snapshot).expect("serial source elaborates");
-    let encoded = expanded.definitions[0]
-        .1
-        .value
-        .as_ref()
+    let expanded = elaborate(&program, root.packages()).expect("serial source elaborates");
+    let encoded = expanded
+        .definitions
+        .iter()
+        .find_map(|(name, expression)| {
+            (name == "row")
+                .then_some(expression.value.as_ref())
+                .flatten()
+        })
         .expect("serial transform evaluates structurally");
     assert_eq!(
         decode_ordered_series_value(encoded)
@@ -157,6 +165,47 @@ row = ordered_series([0, 1, 4, 2]) |> retrograde()
         formatted,
         unparse(&parse(&formatted).expect("serial source reparses"))
     );
+    let schedule = root
+        .schedule(&program)
+        .expect("explicit serial plan realizes and schedules");
+    let pattern = schedule.voices["line"].clone();
+    assert_eq!(
+        pattern
+            .events()
+            .iter()
+            .map(|event| event.pitch() % 12)
+            .collect::<Vec<_>>(),
+        [2, 4, 1, 0]
+    );
+    let result = schedule.materializations["realized"].segments()[0]
+        .plan()
+        .realization();
+    let concrete = result
+        .traces()
+        .first()
+        .expect("serial result traces an ordered event")
+        .concrete_entity_id();
+    let inspection = neume_cli::inspect::render_provenance(
+        result,
+        Some(concrete),
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("retained serial result inspects");
+    for evidence in [
+        "package=org.neume.theory.pitch_class_set_serial@1.0.0",
+        "source_row",
+        "realized_row",
+        "row_form",
+        "partitions",
+        "ordered_position",
+        "correspondence=",
+    ] {
+        assert!(
+            inspection.contains(evidence),
+            "serial inspection omitted `{evidence}`:\n{inspection}"
+        );
+    }
+    render_midi(&pattern, "serial");
 
     let contract = serial_package_contract().expect("serial contract builds");
     assert!(
@@ -212,13 +261,13 @@ wrong = row |> tonal.plr(generator=:parallel, spelling=:flats)
                 Surface::Transform,
                 "registered retrograde evaluates to the exact reversed ordered carrier",
             ),
-            unsupported(
+            supported(
                 Surface::Realize,
-                "the serial package intentionally declares no realizer or concrete target",
+                "an explicit checked plan selects registered register and event-rhythm targets",
             ),
-            unsupported(
+            supported(
                 Surface::Schedule,
-                "the serial package has no StructuralRealizationBoundary scheduler adapter",
+                "the bundled generic scheduler consumes retained ordered-event materialization",
             ),
             supported(
                 Surface::Unparse,
@@ -228,13 +277,13 @@ wrong = row |> tonal.plr(generator=:parallel, spelling=:flats)
                 Surface::Reparse,
                 "canonical serial source reparses idempotently",
             ),
-            unsupported(
+            supported(
                 Surface::Render,
-                "no playback materializer is declared for an abstract ordered series",
+                "the explicit serial MIDI target serializes through neume-output",
             ),
-            unsupported(
+            supported(
                 Surface::Inspect,
-                "the serial package has no projection into a canonical MusicalDiagram yet",
+                "inspection retains source row, derived row form, partition, ordered position, and concrete event identity",
             ),
         ],
     )

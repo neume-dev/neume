@@ -151,13 +151,13 @@
         },
         {
           "surface": "realize",
-          "status": "unsupported",
-          "evidence": "the serial package intentionally declares no realizer or concrete target"
+          "status": "supported",
+          "evidence": "an explicit checked plan selects registered register and event-rhythm targets"
         },
         {
           "surface": "schedule",
-          "status": "unsupported",
-          "evidence": "the serial package has no StructuralRealizationBoundary scheduler adapter"
+          "status": "supported",
+          "evidence": "the bundled generic scheduler consumes retained ordered-event materialization"
         },
         {
           "surface": "unparse",
@@ -171,13 +171,13 @@
         },
         {
           "surface": "render",
-          "status": "unsupported",
-          "evidence": "no playback materializer is declared for an abstract ordered series"
+          "status": "supported",
+          "evidence": "the explicit serial MIDI target serializes through neume-output"
         },
         {
           "surface": "inspect",
-          "status": "unsupported",
-          "evidence": "the serial package has no projection into a canonical MusicalDiagram yet"
+          "status": "supported",
+          "evidence": "inspection retains source row, derived row form, partition, ordered position, and concrete event identity"
         }
       ]
     },
