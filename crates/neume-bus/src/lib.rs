@@ -7,23 +7,21 @@
 //! - [`PortKind`]: typed event kinds carried on a port (MIDI, OSC, CV,
 //!   Audio, user-defined).
 //! - [`Port`]: a named port with a `PortKind` annotation.
-//! - [`TypedBus`]: an Operad value whose leaves are routing endpoints and
+//! - [`TypedBus`]: a colored-operad value whose leaves are routing endpoints and
 //!   whose internal nodes are `Series` / `Parallel` composition operators.
 //!   `Series(a, b)` connects `a`'s output to `b`'s input; `Parallel(a, b)`
 //!   sends both `a` and `b` to a common downstream sink.
 //!
-//! The `TypedBus` operad satisfies the same algebraic axioms as the
-//! [`neume_cat::instances::temporal_media`] operad (right-associativity of
-//! `Series` and `Parallel`, commutativity of `Parallel`); the typed-port
-//! discipline is layered on top as a separate validation pass and does
-//! not change the operad's algebraic content. The shared axioms make
-//! `TypedBus` a colored variant of the temporal-media operad.
+//! [`TypedBusOperad`] implements [`neume_cat::ColoredOperad`]. Its colors are
+//! [`PortKind`] values, its operation profile lists hole kinds from left to
+//! right and the terminal output kind, and it supplies a distinct identity
+//! hole for every color. Ill-typed substitution is outside the operadic
+//! composition domain.
 //!
-//! Type checking (e.g. preventing a MIDI source from being composed into
-//! an audio input port) is performed by [`TypedBus::type_check`]; the
-//! operad axioms hold independently of typing, so `check_model` for the
-//! algebraic axioms is the rigorous baseline and `type_check` is the
-//! safety layer above it.
+//! Internal type checking (for example, preventing an already-built MIDI
+//! branch from feeding an audio-only branch) is performed separately by
+//! [`TypedBus::type_check`]. Canonical `Series` association and commutative
+//! `Parallel` ordering are normalization-algebra properties, not operad laws.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

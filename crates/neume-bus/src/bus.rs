@@ -1,21 +1,25 @@
-//! The `TypedBus` operad: typed wiring-diagram routing.
+//! The `TypedBus` colored operad: typed wiring-diagram routing.
 //!
-//! Algebraic content (identical to [`neume_cat::instances::temporal_media`]
-//! by labelled variants):
+//! Algebraic content:
 //!
 //! - `Hole` is the unit-arity placeholder (gets substituted at compose).
 //! - `Sink { name, kind }` is a 0-arity leaf: a routing endpoint.
 //! - `Series(a, b)` connects `a`'s output to `b`'s input.
 //! - `Parallel(a, b)` runs `a` and `b` together.
 //!
-//! Operad axioms `seq_assoc`, `par_assoc`, `par_comm` hold by the same
-//! right-associate + lex-sort normalisation as the temporal-media operad.
-//! Type-checking is a separate validation layered on top
-//! ([`TypedBus::type_check`]) and is not part of the operad axioms.
+//! A hole's [`PortKind`] is its operadic input color, and a bus's terminal
+//! kind is its output color. Substitution is defined exactly when each inner
+//! bus's output color matches the corresponding hole color. This makes
+//! [`TypedBusOperad`] a genuine [`neume_cat::ColoredOperad`] with one identity
+//! at every port kind.
+//!
+//! Internal flow validation remains a separate concern:
+//! [`TypedBus::type_check`] checks `Series` and `Parallel` junctions after a
+//! diagram has been built.
 
 use std::cmp::Ordering;
 
-use neume_cat::traits::Operad;
+use neume_cat::{ColoredOperad, OperationProfile};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -89,6 +93,25 @@ impl TypedBus {
         }
     }
 
+    /// Port colors of open holes in left-to-right substitution order.
+    #[must_use]
+    pub fn input_profile(&self) -> Vec<PortKind> {
+        let mut inputs = Vec::with_capacity(self.arity());
+        self.collect_input_profile(&mut inputs);
+        inputs
+    }
+
+    fn collect_input_profile(&self, inputs: &mut Vec<PortKind>) {
+        match self {
+            Self::Hole { kind } => inputs.push(kind.clone()),
+            Self::Sink { .. } => {}
+            Self::Series { left, right } | Self::Parallel { left, right } => {
+                left.collect_input_profile(inputs);
+                right.collect_input_profile(inputs);
+            }
+        }
+    }
+
     /// The output port kind this bus produces. For a `Hole`, it's the
     /// expected kind. For a `Sink`, it's the sink's kind. For series, it's
     /// the downstream sub-bus's output kind. For parallel, it's the (shared)
@@ -110,8 +133,7 @@ impl TypedBus {
     pub fn input_kind(&self) -> &PortKind {
         match self {
             Self::Hole { kind } | Self::Sink { kind, .. } => kind,
-            Self::Series { left, .. } => left.input_kind(),
-            Self::Parallel { left, .. } => left.input_kind(),
+            Self::Series { left, .. } | Self::Parallel { left, .. } => left.input_kind(),
         }
     }
 
@@ -271,14 +293,26 @@ impl TypedBus {
         }
     }
 
-    /// Substitute `inners[i]` for the `i`-th `Hole` (left-to-right traversal).
-    /// Requires `inners.len() == self.arity()`.
+    /// Substitute an inner bus for each hole in left-to-right traversal order.
+    ///
+    /// Substitution succeeds exactly when the number of inner buses equals
+    /// the number of holes and every inner output kind equals the
+    /// corresponding hole kind.
     #[must_use]
-    pub fn substitute(self, inners: &[Self]) -> Self {
+    pub fn substitute(self, inners: &[Self]) -> Option<Self> {
+        let inputs = self.input_profile();
+        if inputs.len() != inners.len()
+            || inputs
+                .iter()
+                .zip(inners)
+                .any(|(expected, inner)| expected != inner.output_kind())
+        {
+            return None;
+        }
         let mut iter = inners.iter().cloned();
         let out = self.substitute_inner(&mut iter);
         debug_assert!(iter.next().is_none(), "leftover substitutes");
-        out
+        Some(out)
     }
 
     /// Return the terminal sink for a single-destination diagram.
@@ -311,31 +345,26 @@ impl TypedBus {
     }
 }
 
-/// The `TypedBus` operad as a unit struct.
+/// The `TypedBus` colored operad.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TypedBusOperad;
 
-impl Operad for TypedBusOperad {
+impl ColoredOperad for TypedBusOperad {
+    type Color = PortKind;
     type Op = TypedBus;
 
-    fn arity(op: &Self::Op) -> usize {
-        op.arity()
+    fn profile(operation: &Self::Op) -> OperationProfile<Self::Color> {
+        OperationProfile::new(operation.input_profile(), operation.output_kind().clone())
     }
 
-    /// The identity bus: a Hole expecting a MIDI port. This is one of
-    /// infinitely many "identity at port kind k" buses; we pick MIDI as
-    /// the canonical instance because it's the most common bus kind in
-    /// neume. Different-typed identities are constructible directly via
-    /// `TypedBus::Hole { kind: ... }`.
-    fn id() -> Self::Op {
+    fn identity(color: &Self::Color) -> Self::Op {
         TypedBus::Hole {
-            kind: PortKind::Midi,
+            kind: color.clone(),
         }
     }
 
-    fn compose(outer: &Self::Op, inners: &[Self::Op]) -> Self::Op {
-        debug_assert_eq!(outer.arity(), inners.len(), "compose arity mismatch");
-        outer.clone().substitute(inners).normalize()
+    fn compose(outer: &Self::Op, inners: &[Self::Op]) -> Option<Self::Op> {
+        outer.clone().substitute(inners)
     }
 }
 
@@ -425,17 +454,31 @@ mod tests {
     }
 
     #[test]
-    fn operad_compose_left_unit() {
-        let s = midi_sink("a");
-        let id = TypedBusOperad::id();
-        assert_eq!(TypedBusOperad::compose(&id, &[s.clone()]), s);
+    fn colored_operad_compose_left_unit() {
+        let s = audio_sink("a");
+        let id = TypedBusOperad::identity(&PortKind::Audio);
+        assert_eq!(
+            TypedBusOperad::compose(&id, std::slice::from_ref(&s)),
+            Some(s)
+        );
     }
 
     #[test]
-    fn operad_compose_right_unit() {
-        let outer = series(midi_hole(), midi_hole());
-        let id = TypedBusOperad::id();
-        assert_eq!(TypedBusOperad::compose(&outer, &[id.clone(), id]), outer);
+    fn colored_operad_compose_right_unit_uses_each_input_color() {
+        let outer = series(
+            TypedBus::Hole {
+                kind: PortKind::Midi,
+            },
+            TypedBus::Hole {
+                kind: PortKind::Audio,
+            },
+        );
+        let identities = outer
+            .input_profile()
+            .iter()
+            .map(TypedBusOperad::identity)
+            .collect::<Vec<_>>();
+        assert_eq!(TypedBusOperad::compose(&outer, &identities), Some(outer));
     }
 
     #[test]
@@ -444,7 +487,16 @@ mod tests {
         let inners = [midi_sink("a"), midi_sink("b")];
         let result = TypedBusOperad::compose(&outer, &inners);
         let expected = series(midi_sink("a"), midi_sink("b"));
-        assert_eq!(result, expected);
+        assert_eq!(result, Some(expected));
+    }
+
+    #[test]
+    fn substitution_rejects_the_wrong_output_color() {
+        let outer = midi_hole();
+        assert_eq!(
+            TypedBusOperad::compose(&outer, &[audio_sink("speakers")]),
+            None
+        );
     }
 
     use proptest::prelude::*;

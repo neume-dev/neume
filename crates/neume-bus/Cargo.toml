@@ -7,7 +7,7 @@ license      = { workspace = true }
 authors      = { workspace = true }
 repository   = { workspace = true }
 homepage     = { workspace = true }
-description  = "Wiring-diagram-typed buses for neume: typed Port + TypedBus operad replacing the historical opaque-string bus routing."
+description  = "Wiring-diagram-typed buses for neume: typed ports and a colored-operad substitution algebra."
 
 [lints]
 workspace = true

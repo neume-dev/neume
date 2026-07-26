@@ -1,22 +1,15 @@
-//! Integration tests certifying that `TypedBus` satisfies the operad
-//! axioms (`series_assoc`, `parallel_assoc`, `parallel_comm`) and the
-//! operad unit laws.
+//! Bounded evidence for the `TypedBus` colored operad and its separate
+//! normalization algebra.
 //!
-//! `panproto_gat::check_model` requires the model's value carrier to be
-//! closed under every operation; for an operad with binary `series` /
-//! `parallel`, every finite-depth carrier produces depth+2 intermediate
-//! values when checking ternary equations like `series_assoc`. Rather
-//! than chase carrier closure to ever-larger depth (which explodes
-//! combinatorially: depth-2 yields ~10^7 triples), we certify the
-//! axioms by *direct enumeration*: pick a finite sample of buses,
-//! compute the normalised LHS and RHS of each axiom for every (x, y, z)
-//! triple, and assert equality. This is the same mathematical content
-//! check_model provides on a closed carrier — the equation is universally
-//! quantified over the chosen sample — without the carrier-closure
-//! restriction.
+//! Colored-operad laws are checked by the shared exhaustive checker on the
+//! declared bounded color and operation slices. `Series` associativity and
+//! commutative `Parallel` normalization are different algebraic claims; the
+//! direct enumerations below test those claims without calling them operad
+//! laws.
 
 use neume_bus::{Port, PortKind, TypedBus, TypedBusOperad};
-use neume_cat::traits::Operad;
+use neume_cat::ColoredOperad;
+use neume_cat::operad::check_bounded_colored_operad_laws;
 
 fn hole() -> TypedBus {
     TypedBus::Hole {
@@ -58,6 +51,41 @@ fn sample() -> Vec<TypedBus> {
         parallel(sink("a"), sink("b")),
         series(parallel(sink("a"), sink("b")), sink("c")),
     ]
+}
+
+fn colored_operations() -> Vec<TypedBus> {
+    vec![
+        TypedBusOperad::identity(&PortKind::Midi),
+        TypedBusOperad::identity(&PortKind::Audio),
+        sink("midi-a"),
+        TypedBus::Sink {
+            name: "audio-a".into(),
+            kind: PortKind::Audio,
+        },
+        series(hole(), hole()),
+        parallel(
+            TypedBus::Hole {
+                kind: PortKind::Audio,
+            },
+            TypedBus::Hole {
+                kind: PortKind::Audio,
+            },
+        ),
+    ]
+}
+
+#[test]
+fn colored_operad_laws_hold_on_declared_midi_audio_slice() {
+    let report = check_bounded_colored_operad_laws::<TypedBusOperad>(
+        &[PortKind::Midi, PortKind::Audio],
+        &colored_operations(),
+    );
+    assert!(
+        report.is_success(),
+        "typed bus colored-operad violations: {:#?}",
+        report.violations
+    );
+    assert!(report.checked_assignments > 1_000);
 }
 
 #[test]
@@ -106,20 +134,19 @@ fn parallel_commutativity_holds_on_full_pair_sample() {
 }
 
 #[test]
-fn operad_left_unit_holds_for_every_sample_bus() {
-    let id = TypedBusOperad::id();
+fn colored_operad_left_unit_holds_for_every_sample_bus() {
     for x in sample() {
+        let id = TypedBusOperad::identity(x.output_kind());
         assert_eq!(
-            TypedBusOperad::compose(&id, &[x.clone()]),
-            x,
+            TypedBusOperad::compose(&id, std::slice::from_ref(&x)),
+            Some(x.clone()),
             "left unit failed at {x:?}"
         );
     }
 }
 
 #[test]
-fn operad_right_unit_holds_for_every_compound_with_holes() {
-    let id = TypedBusOperad::id();
+fn colored_operad_right_unit_uses_each_hole_color() {
     let outers: &[TypedBus] = &[
         hole(),
         series(hole(), hole()),
@@ -128,20 +155,21 @@ fn operad_right_unit_holds_for_every_compound_with_holes() {
         parallel(parallel(hole(), hole()), hole()),
     ];
     for outer in outers {
-        let n = outer.arity();
-        let ids: Vec<TypedBus> = std::iter::repeat_with(|| id.clone()).take(n).collect();
-        // `compose` normalises its output; for the equation to hold on the
-        // nose we compare normalised forms on both sides.
+        let ids = outer
+            .input_profile()
+            .iter()
+            .map(TypedBusOperad::identity)
+            .collect::<Vec<_>>();
         assert_eq!(
             TypedBusOperad::compose(outer, &ids),
-            outer.clone().normalize(),
-            "right unit (up to normalisation) failed at {outer:?}"
+            Some(outer.clone()),
+            "right unit failed at {outer:?}"
         );
     }
 }
 
 #[test]
-fn operad_compose_arity_is_sum_of_inner_arities() {
+fn colored_operad_compose_arity_is_sum_of_inner_arities() {
     // outer = series(hole, parallel(hole, hole)), arity 3.
     let outer = series(hole(), parallel(hole(), hole()));
     assert_eq!(outer.arity(), 3);
@@ -152,8 +180,27 @@ fn operad_compose_arity_is_sum_of_inner_arities() {
         hole(),                    // arity 1
     ];
     let total: usize = inners.iter().map(TypedBus::arity).sum();
-    let result = TypedBusOperad::compose(&outer, &inners);
+    let result = TypedBusOperad::compose(&outer, &inners).unwrap();
     assert_eq!(result.arity(), total);
+}
+
+#[test]
+fn colored_operad_rejects_wrong_arity_and_wrong_color() {
+    let outer = series(hole(), hole());
+    assert_eq!(TypedBusOperad::compose(&outer, &[sink("one")]), None);
+    assert_eq!(
+        TypedBusOperad::compose(
+            &outer,
+            &[
+                sink("midi"),
+                TypedBus::Sink {
+                    name: "audio".into(),
+                    kind: PortKind::Audio,
+                },
+            ],
+        ),
+        None
+    );
 }
 
 #[test]

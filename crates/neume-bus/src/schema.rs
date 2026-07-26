@@ -274,7 +274,7 @@ mod tests {
                 let tgt: &str = e.tgt.as_ref();
                 kind == "type"
                     && tgt == "typed_bus"
-                    && (src.ends_with(".left") || src.ends_with(".right"))
+                    && matches!(src.rsplit_once('.'), Some((_, "left" | "right")))
             })
             .count();
         assert_eq!(recursive_count, 4, "expected 4 recursive type edges");

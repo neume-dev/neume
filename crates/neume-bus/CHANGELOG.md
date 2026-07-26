@@ -29,18 +29,19 @@
 - New crate `neume-bus` with workspace registration.
 - `port::PortKind` enum: `Midi`, `Osc`, `Cv`, `Audio`, `Custom(String)`. `compatible_with` predicate is reflexive on the well-known kinds and accepts matching `Custom` tags.
 - `port::Port { name, kind }` named port type with serde round-trip.
-- `bus::TypedBus` enum: `Hole { kind }`, `Sink { name, kind }`, `Series { left, right }`, `Parallel { left, right }`. Carries arity (count of holes), `output_kind`/`input_kind`, `type_check` (diagnoses `SeriesMismatch` and `ParallelMismatch`), full normalisation (right-associate series, right-associate + lex-sort parallel), substitution, and the `neume_cat::traits::Operad` impl as `TypedBusOperad`.
+- `bus::TypedBus` enum: `Hole { kind }`, `Sink { name, kind }`, `Series { left, right }`, `Parallel { left, right }`. Carries arity (count of holes), `output_kind`/`input_kind`, `type_check` (diagnoses `SeriesMismatch` and `ParallelMismatch`), full normalisation (right-associate series, right-associate + lex-sort parallel), and typed substitution.
+- `TypedBusOperad` implements `neume_cat::ColoredOperad`: operation profiles expose every hole color and the terminal output color, identities exist per `PortKind`, and composition rejects wrong arities and colors.
 - `bus::TypeError` enum with `SeriesMismatch` / `ParallelMismatch` diagnostics.
 
 ### Mathematical content
 
-- **Operad axioms** certified by *direct enumeration* on a 7-element bus sample:
+- **Normalization equations** checked by *direct enumeration* on a 7-element bus sample:
   - `series_associativity` over 343 triples (7³).
   - `parallel_associativity` over 343 triples.
   - `parallel_commutativity` over 49 pairs.
-  - Operad `left_unit` and `right_unit` (the latter up to normalisation) on every compound sample bus.
+- Colored-operad profiles, identities, composition domain, profile preservation, and heterogeneous associativity checked by the shared bounded checker.
   - `compose` arity = sum of inner arities on a representative outer.
-- Direct enumeration replaces `panproto_gat::check_model` here because the binary-arity operad operations produce depth+1 intermediate values that no finite carrier closes under; the mathematical content (universal quantification of the equation over the chosen sample) is preserved.
+- Direct enumeration covers the separate series/parallel normalization equations without claiming a complete carrier. The shared operad report is likewise bounded to its declared MIDI/audio slices.
 - **Type-checking** layered above the algebra: `Series` requires `left.output_kind() ~ right.input_kind()`; `Parallel` requires both branches to carry the same kind. Tests cover MIDI→Audio rejection and parallel-kind-mismatch rejection.
 
 ### Test totals after slice 1
