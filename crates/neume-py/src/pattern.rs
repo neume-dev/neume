@@ -54,7 +54,7 @@ fn filter_pattern(
 }
 
 /// An immutable Python wrapper around `neume_core::Pattern<MidiEvent>`.
-#[pyclass(module = "neume", name = "Pattern", frozen)]
+#[pyclass(module = "neume", name = "Pattern", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct PyPattern {
     pub(crate) inner: Pattern<MidiEvent>,

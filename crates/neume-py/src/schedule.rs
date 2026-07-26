@@ -17,7 +17,7 @@ fn cue_pattern(body: &CueBody) -> Option<Pattern<MidiEvent>> {
 }
 
 /// Parsed neume syntax tree.
-#[pyclass(module = "neume", name = "Program", frozen)]
+#[pyclass(module = "neume", name = "Program", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct PyProgram {
     pub(crate) inner: Program,
@@ -37,7 +37,7 @@ impl PyProgram {
 }
 
 /// A scheduled continuous-controller automation plan.
-#[pyclass(module = "neume", name = "AutomationPlan", frozen)]
+#[pyclass(module = "neume", name = "AutomationPlan", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct PyAutomationPlan {
     inner: AutomationPlan,
@@ -90,7 +90,7 @@ impl PyAutomationPlan {
 }
 
 /// Fully resolved patterns and metadata from `neume_dsl::schedule`.
-#[pyclass(module = "neume", name = "Schedule", frozen)]
+#[pyclass(module = "neume", name = "Schedule", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub(crate) struct PySchedule {
     pub(crate) inner: Schedule,
