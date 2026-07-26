@@ -16,13 +16,7 @@ const PPQ: u32 = 480;
 const BPM: f64 = 96.0;
 const SAMPLE_RATE: u32 = 48_000;
 const TAIL_SECONDS: f64 = 4.0;
-const TUTORIAL_ANCHORS: &[&str] = &[
-    "bronze_cycle",
-    "flower_hierarchy",
-    "complementary_roles",
-    "global_realization",
-    "bronze_render",
-];
+const TUTORIAL_ANCHORS: &[&str] = &["bronze_render"];
 
 // ANCHOR: bronze_cycle
 fn bronze_cycle() -> Result<(CycleForm, Pattern<MidiEvent>), Box<dyn std::error::Error>> {

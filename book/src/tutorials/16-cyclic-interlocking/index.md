@@ -13,7 +13,8 @@ gamelan. Its title, *Bronze Flower*, acknowledges Vitale's account of a
 Balinese metaphor: fast elaboration as flowers, slower core melody as
 branches, and punctuating gong and bass tones as the trunk.
 
-The universal package remains tradition-neutral. You will use:
+The universal package remains tradition-neutral. Through its concise language
+surface you will use:
 
 - `CycleForm` for a grouped pulse ring with a marked phase;
 - `CycleHierarchy` for nested, complete-cycle sections;
@@ -21,8 +22,10 @@ The universal package remains tradition-neutral. You will use:
 - `EnsembleOp` for stable role identities;
 - `ComplementaryRole` for collision-checked phase ownership;
 - `BoundaryStroke` for levelled punctuation;
-- `RealizationEngine` through `neume_cyclic::realize`, which selects the
-  complete ensemble assignment before creating concrete events.
+- `ensemble_capabilities` to declare the target's global part capacity;
+- `realize(..., with=ensemble())`, which invokes the existing
+  `RealizationEngine` and selects the complete ensemble assignment before
+  creating concrete events.
 
 ## Research before abstraction
 
@@ -86,13 +89,18 @@ frequencies.
 1. [Point a sixteen-pulse melodic cycle](./01-pointed-cycle.md)
 2. [Shape a density arc with complete cycles](./02-hierarchy-and-density.md)
 3. [Split roles and realize the whole ensemble](./03-roles-and-realization.md)
-4. [Render with metallic paired synthesis](./04-render-and-listen.md)
+4. [Render the cycle flower](./04-render-and-listen.md)
 
-All displayed Rust is included from
-`crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs`. Compile it:
+The main composition fragments are included from
+`examples/book/cyclic-interlocking/cycle-flower.neu`. Advanced target-design
+fragments remain included from
+`crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs`.
+
+Run both executable contracts:
 
 ```text
-cargo test -p neume-book-tests --test cyclic_interlocking_tutorial --no-run
+cargo test -p neume-book-tests --test cyclic_interlocking_dsl_tutorial
+cargo test -p neume-book-tests --test cyclic_interlocking_tutorial
 ```
 
 ## Model and authenticity limits
@@ -113,4 +121,3 @@ correspondence. It does not model:
 The internal names `polos` and `sangsih` point to the research context, but the
 implemented rule is only an even/odd attack partition. Passing its tests does
 not authenticate a kotekan.
-

@@ -1,4 +1,8 @@
-//! A complete five-cycle density arc with four complementary roles.
+//! Lower-level Rust construction of a complete cyclic density arc.
+//!
+//! Composers should start with the package language example at
+//! `examples/book/cyclic-interlocking/cycle-flower.neu`. This Rust example
+//! demonstrates direct library construction for package and target authors.
 
 use neume_cat::Operad;
 use neume_cat::instances::ensemble_operad::{EnsembleOp, EnsembleOperad};

@@ -5,26 +5,24 @@ Time budget: about twenty minutes.
 Compose form with cycle sections rather than copying event arrays twelve
 times.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs:flower_hierarchy}}
+```neume
+{{#include ../../../../examples/book/cyclic-interlocking/cycle-flower.neu:cyclic_hierarchy}}
 ```
 
 The result is a free hierarchy:
 
 ```text
 bronze-flower
-├── opening
-│   └── emergence:       3 cycles at 1/2
-├── center
-│   └── full-interlock:  6 cycles at 1
-└── return
-    └── release:         3 cycles at 1/2
+├── emergence:       3 cycles at 1/2
+├── full-interlock:  6 cycles at 1
+└── release:         3 cycles at 1/2
 ```
 
-`CycleHierarchy::sections` constructs an operation template with one hole per
-section and closes it by substitution. `CycleHierarchy::branch` then nests the
-three regions. Ordered leaves retain musical order; folding the hierarchy
-proves the total is twelve complete cycles.
+`cycle_hierarchy` delegates to `CycleHierarchy::sections`, which constructs an
+operation template with one hole per section and closes it by substitution.
+Ordered leaves retain musical order; folding the hierarchy proves the total
+is twelve complete cycles. Library authors can nest these values further with
+`CycleHierarchy::branch` without changing the package codec.
 
 ## Hear density without changing cycle duration
 

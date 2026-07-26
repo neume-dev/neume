@@ -14,7 +14,23 @@ bus bronze @ ch=1 : synth 'fm_bell'
 
 # ANCHOR: cyclic_cycle
 pointed = pointed_cycle([8, 8], anchor=0, labels=[:anchor, :stressed], pulse_ticks=120)
-source = [source_event(69, channel=0, duration_ticks=92, phase=0, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=1, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=2, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=3, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=4, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=5, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=6, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=7, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=8, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=9, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=10, pulse_ticks=120, velocity=96), source_event(76, channel=0, duration_ticks=92, phase=11, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=12, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=13, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=14, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=15, pulse_ticks=120, velocity=96)]
+phase_00 = source_event(69, channel=0, duration_ticks=92, phase=0, pulse_ticks=120, velocity=96)
+phase_01 = source_event(71, channel=0, duration_ticks=92, phase=1, pulse_ticks=120, velocity=96)
+phase_02 = source_event(70, channel=0, duration_ticks=92, phase=2, pulse_ticks=120, velocity=96)
+phase_03 = source_event(73, channel=0, duration_ticks=92, phase=3, pulse_ticks=120, velocity=96)
+phase_04 = source_event(71, channel=0, duration_ticks=92, phase=4, pulse_ticks=120, velocity=96)
+phase_05 = source_event(74, channel=0, duration_ticks=92, phase=5, pulse_ticks=120, velocity=96)
+phase_06 = source_event(73, channel=0, duration_ticks=92, phase=6, pulse_ticks=120, velocity=96)
+phase_07 = source_event(70, channel=0, duration_ticks=92, phase=7, pulse_ticks=120, velocity=96)
+phase_08 = source_event(71, channel=0, duration_ticks=92, phase=8, pulse_ticks=120, velocity=96)
+phase_09 = source_event(73, channel=0, duration_ticks=92, phase=9, pulse_ticks=120, velocity=96)
+phase_10 = source_event(74, channel=0, duration_ticks=92, phase=10, pulse_ticks=120, velocity=96)
+phase_11 = source_event(76, channel=0, duration_ticks=92, phase=11, pulse_ticks=120, velocity=96)
+phase_12 = source_event(74, channel=0, duration_ticks=92, phase=12, pulse_ticks=120, velocity=96)
+phase_13 = source_event(73, channel=0, duration_ticks=92, phase=13, pulse_ticks=120, velocity=96)
+phase_14 = source_event(71, channel=0, duration_ticks=92, phase=14, pulse_ticks=120, velocity=96)
+phase_15 = source_event(70, channel=0, duration_ticks=92, phase=15, pulse_ticks=120, velocity=96)
+source = [phase_00, phase_01, phase_02, phase_03, phase_04, phase_05, phase_06, phase_07, phase_08, phase_09, phase_10, phase_11, phase_12, phase_13, phase_14, phase_15]
 # ANCHOR_END: cyclic_cycle
 
 # ANCHOR: cyclic_hierarchy

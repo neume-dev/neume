@@ -4,8 +4,8 @@ Time budget: about twenty-five minutes.
 
 Build one ensemble-role operation and close the plan.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs:complementary_roles}}
+```neume
+{{#include ../../../../examples/book/cyclic-interlocking/cycle-flower.neu:cyclic_roles}}
 ```
 
 The `EnsembleOp` has two leaves:
@@ -65,8 +65,8 @@ groups audible.
 
 ## Select all parts globally
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs:global_realization}}
+```neume
+{{#include ../../../../examples/book/cyclic-interlocking/cycle-flower.neu:cyclic_realization}}
 ```
 
 One realization request contains two abstract sources:
@@ -87,6 +87,10 @@ not realize one role successfully and discover the missing gong at the end.
 The executable checks four assignments and four correspondence branches.
 This evidence is package-independent: downstream inspection can see the
 abstract-to-concrete split without understanding kotekan vocabulary.
+
+`ensemble_capabilities(4)` is part of the authored plan. Reducing it to three
+causes global realization to fail before any role pattern or punctuation
+event is materialized.
 
 ## Understand the event count
 
@@ -121,4 +125,3 @@ invariant.
 
 [Previous: shape hierarchy](./02-hierarchy-and-density.md) ·
 [Next: render and listen](./04-render-and-listen.md)
-

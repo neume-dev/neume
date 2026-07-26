@@ -4,11 +4,11 @@ Time budget: about twenty minutes.
 
 Start with one complete cycle before thinking about form or instrumentation.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/cyclic_interlocking_tutorial.rs:bronze_cycle}}
+```neume
+{{#include ../../../../examples/book/cyclic-interlocking/cycle-flower.neu:cyclic_cycle}}
 ```
 
-`CycleForm::new` receives:
+`pointed_cycle` receives:
 
 - 120 ticks per pulse;
 - two groups of eight pulses;
@@ -57,8 +57,8 @@ line instead of alternating a single pitch.
 ## Keep pitch outside the cyclic carrier
 
 `CycleForm` knows nothing about MIDI, pelog, harmony, or tuning. The separate
-`Pattern<MidiEvent>` is a concrete authored cycle passed to the package's MIDI
-adapter.
+`source_event` values form the concrete authored cycle passed to the package's
+MIDI adapter.
 
 That boundary is intentional. A future tradition package could feed the same
 cycle hierarchy with:
@@ -102,4 +102,3 @@ The test asserts sixteen phases and source events. Later plan construction
 will additionally prove that role ownership covers this grid exactly.
 
 [Next: shape hierarchy and density](./02-hierarchy-and-density.md)
-
