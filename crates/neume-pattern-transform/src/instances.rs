@@ -719,7 +719,8 @@ impl crate::registry::PatternTransform for NoteWalk {
 /// fade_out, velocity_arc, vinyl_drift, strip, accent, ghost, grace,
 /// approach, phrase, noise, push_pull), the two pattern-generation
 /// transforms (color, density), the melodic-drift transform (note_walk), and
-/// the context-taking harmonic quantizer (`chord`).
+/// the package-independent rhythmic, melodic, dynamic, and process
+/// transformations introduced by the typed architecture.
 /// `random_walk`, `glide`, and `choice` exist as library functions
 /// in this crate but are not registered as DSL transforms: `random_walk`
 /// emits a CV sequence and `glide` emits pitch-bend events, neither
@@ -752,7 +753,6 @@ pub fn default_registry() -> PatternTransformRegistry {
     register_builtin(&mut reg, Color);
     register_builtin(&mut reg, Density);
     register_builtin(&mut reg, NoteWalk);
-    register_builtin(&mut reg, crate::chord::Chord);
     register_builtin(&mut reg, crate::punctuate::Punctuate);
     register_builtin(&mut reg, crate::interlock::Role);
     register_builtin(&mut reg, crate::solve::Solve);
@@ -827,7 +827,6 @@ mod tests {
             "phrase",
             "noise",
             "push_pull",
-            "chord",
         ] {
             assert!(names.iter().any(|n| n == name), "missing {name}");
         }

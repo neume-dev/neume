@@ -17,7 +17,6 @@
 pub mod accent;
 pub mod approach;
 pub mod choice;
-pub mod chord;
 pub mod color;
 pub mod common;
 pub mod density;
@@ -59,7 +58,6 @@ pub use crate::registry::{
 pub use crate::accent::apply_accent_pattern;
 pub use crate::approach::chromatic_approach;
 pub use crate::choice::{WeightedVariant, choose};
-pub use crate::chord::Chord;
 pub use crate::color::color;
 pub use crate::common::{PatternTransformTarget, clamp_velocity};
 pub use crate::density::density;
