@@ -10,9 +10,10 @@ The current bridge includes:
 - a kind-tagged stable-identity schema for `SemanticId` and every typed
   structural ID;
 - exact, field-level schemas and codecs for theory references, model
-  requirements, model references, tunings, temporal contexts, ensemble
-  capabilities, analysis frames, package references, deterministic seed
-  paths, and complete musical contexts;
+  requirements, model references, tunings, temporal contexts, ensemble and
+  instrument capabilities, coordinate ranges, candidate instrument demands,
+  analysis frames, package references, deterministic seed paths, and complete
+  musical contexts;
 - strict codecs for theory-indexed entities, ordered hyper-relations,
   recursive open extension payloads, and complete musical diagrams;
 - strict codecs for points, intervals, cycle phases, hierarchy nodes, live

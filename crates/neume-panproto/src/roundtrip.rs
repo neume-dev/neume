@@ -191,6 +191,26 @@ pub const STRUCTURAL_COVERAGE: &[StructuralCoverage] = &[
         UnknownExtensionBehavior::NotApplicable,
     ),
     covered(
+        "CapabilityRange",
+        "context",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "CapabilityCoordinate",
+        "context",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "InstrumentCapabilities",
+        "context",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
+        "InstrumentDemand",
+        "context",
+        UnknownExtensionBehavior::NotApplicable,
+    ),
+    covered(
         "MusicalContext",
         "context",
         UnknownExtensionBehavior::NotApplicable,
@@ -200,6 +220,8 @@ pub const STRUCTURAL_COVERAGE: &[StructuralCoverage] = &[
     leaf("TemporalMode", "context"),
     leaf("SeedPathSegment", "context"),
     leaf("CapabilityName", "context"),
+    leaf("TuningControl", "context"),
+    leaf("OutputCapability", "context"),
     leaf("TuningRatio", "context"),
     leaf("EqualDivisionTuning", "context"),
     leaf("RatioTuning", "context"),

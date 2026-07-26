@@ -4,11 +4,13 @@ use std::collections::BTreeSet;
 
 use neume_core::SemanticId;
 use neume_structure::{
-    AnalysisFrameRef, AnalysisId, CapabilityName, ContextId, CycleContext, DeterministicSeedPath,
-    EnsembleCapabilities, EqualDivisionTuning, FieldRequirement, Frequency, FrequencyReference,
-    FrequencyTuning, LiveHorizon, MeterContext, ModelContextRequirements, ModelRef, MusicalContext,
-    NamedTuningRef, PackageRef, RatioTuning, SeedPathSegment, TemporalContext, TemporalMode,
-    TheoryId, TheoryRef, TuningRatio, TuningReference,
+    AnalysisFrameRef, AnalysisId, CapabilityCoordinate, CapabilityName, CapabilityRange, ContextId,
+    CycleContext, DeterministicSeedPath, EnsembleCapabilities, EqualDivisionTuning,
+    FieldRequirement, Frequency, FrequencyReference, FrequencyTuning, InstrumentCapabilities,
+    InstrumentDemand, LiveHorizon, MeterContext, ModelContextRequirements, ModelRef,
+    MusicalContext, NamedTuningRef, OutputCapability, PackageRef, RatioTuning, SeedPathSegment,
+    TemporalContext, TemporalMode, TheoryId, TheoryRef, TuningControl, TuningRatio,
+    TuningReference,
 };
 use panproto_gat::ModelValue;
 use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
@@ -25,6 +27,10 @@ const ENTRIES: &[&str] = &[
     "model_ref",
     "tuning_reference",
     "temporal_context",
+    "capability_range",
+    "instrument_capabilities",
+    "capability_coordinate",
+    "instrument_demand",
     "ensemble_capabilities",
     "analysis_frame_ref",
     "package_ref",
@@ -93,6 +99,38 @@ const VERTICES: &[(&str, &str)] = &[
         "ensemble_capabilities.max_simultaneous_entities",
         "optional",
     ),
+    ("ensemble_capabilities.instrument_profiles", "list"),
+    ("instrument_profile_entry", "record"),
+    ("instrument_profile_entry.name", "string"),
+    ("instrument_profile_entry.profile", "record"),
+    ("instrument_capabilities", "record"),
+    ("instrument_capabilities.sounding_ranges", "list"),
+    ("instrument_capabilities.physical_positions", "list"),
+    (
+        "instrument_capabilities.max_simultaneous_entities",
+        "integer",
+    ),
+    ("instrument_capabilities.tuning_control", "enum"),
+    ("instrument_capabilities.bend_range", "optional"),
+    ("instrument_capabilities.max_divisi_parts", "integer"),
+    ("instrument_capabilities.outputs", "list"),
+    ("capability_range", "record"),
+    ("capability_range.dimension", "string"),
+    ("capability_range.unit", "string"),
+    ("capability_range.minimum", "integer"),
+    ("capability_range.maximum", "integer"),
+    ("capability_coordinate", "record"),
+    ("capability_coordinate.dimension", "string"),
+    ("capability_coordinate.unit", "string"),
+    ("capability_coordinate.value", "integer"),
+    ("instrument_demand", "record"),
+    ("instrument_demand.sounding_coordinates", "list"),
+    ("instrument_demand.physical_positions", "list"),
+    ("instrument_demand.simultaneous_entities", "integer"),
+    ("instrument_demand.tuning_control", "enum"),
+    ("instrument_demand.bend", "optional"),
+    ("instrument_demand.divisi_parts", "integer"),
+    ("instrument_demand.output", "enum"),
     ("seed_path", "record"),
     ("seed_path.root", "u64"),
     ("seed_path.segments", "list"),
@@ -289,6 +327,145 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "ensemble_capabilities.max_simultaneous_entities",
         "prop",
         "max_simultaneous_entities",
+    ),
+    (
+        "ensemble_capabilities",
+        "ensemble_capabilities.instrument_profiles",
+        "prop",
+        "instrument_profiles",
+    ),
+    (
+        "instrument_profile_entry",
+        "instrument_profile_entry.name",
+        "prop",
+        "name",
+    ),
+    (
+        "instrument_profile_entry",
+        "instrument_profile_entry.profile",
+        "prop",
+        "profile",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.sounding_ranges",
+        "prop",
+        "sounding_ranges",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.physical_positions",
+        "prop",
+        "physical_positions",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.max_simultaneous_entities",
+        "prop",
+        "max_simultaneous_entities",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.tuning_control",
+        "prop",
+        "tuning_control",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.bend_range",
+        "prop",
+        "bend_range",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.max_divisi_parts",
+        "prop",
+        "max_divisi_parts",
+    ),
+    (
+        "instrument_capabilities",
+        "instrument_capabilities.outputs",
+        "prop",
+        "outputs",
+    ),
+    (
+        "capability_range",
+        "capability_range.dimension",
+        "prop",
+        "dimension",
+    ),
+    ("capability_range", "capability_range.unit", "prop", "unit"),
+    (
+        "capability_range",
+        "capability_range.minimum",
+        "prop",
+        "minimum",
+    ),
+    (
+        "capability_range",
+        "capability_range.maximum",
+        "prop",
+        "maximum",
+    ),
+    (
+        "capability_coordinate",
+        "capability_coordinate.dimension",
+        "prop",
+        "dimension",
+    ),
+    (
+        "capability_coordinate",
+        "capability_coordinate.unit",
+        "prop",
+        "unit",
+    ),
+    (
+        "capability_coordinate",
+        "capability_coordinate.value",
+        "prop",
+        "value",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.sounding_coordinates",
+        "prop",
+        "sounding_coordinates",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.physical_positions",
+        "prop",
+        "physical_positions",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.simultaneous_entities",
+        "prop",
+        "simultaneous_entities",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.tuning_control",
+        "prop",
+        "tuning_control",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.bend",
+        "prop",
+        "bend",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.divisi_parts",
+        "prop",
+        "divisi_parts",
+    ),
+    (
+        "instrument_demand",
+        "instrument_demand.output",
+        "prop",
+        "output",
     ),
     ("seed_path", "seed_path.root", "prop", "root"),
     ("seed_path", "seed_path.segments", "prop", "segments"),
@@ -1288,6 +1465,408 @@ pub(crate) fn decode_seed_value(
     Ok(path)
 }
 
+/// Encode a package-defined capability range structurally.
+#[must_use]
+pub fn encode_capability_range(value: &CapabilityRange) -> ModelValue {
+    record([
+        (
+            "dimension".to_owned(),
+            ModelValue::Str(value.dimension().as_str().to_owned()),
+        ),
+        (
+            "unit".to_owned(),
+            ModelValue::Str(value.unit().as_str().to_owned()),
+        ),
+        ("minimum".to_owned(), ModelValue::Int(value.minimum())),
+        ("maximum".to_owned(), ModelValue::Int(value.maximum())),
+    ])
+}
+
+/// Decode a package-defined capability range.
+///
+/// # Errors
+///
+/// Rejects schema changes, malformed fields, invalid names, and reversed
+/// bounds.
+pub fn decode_capability_range(
+    schema: &Schema,
+    value: &ModelValue,
+) -> Result<CapabilityRange, ContextBridgeError> {
+    checked(schema, || decode_capability_range_value(value))
+}
+
+fn decode_capability_range_value(
+    value: &ModelValue,
+) -> Result<CapabilityRange, ContextBridgeError> {
+    require_record(
+        value,
+        &["dimension", "unit", "minimum", "maximum"],
+        "capability_range",
+    )?;
+    carrier(
+        "capability range",
+        CapabilityRange::new(
+            capability_name(field(value, "dimension")?, "capability range dimension")?,
+            capability_name(field(value, "unit")?, "capability range unit")?,
+            integer(field(value, "minimum")?, "capability range minimum")?,
+            integer(field(value, "maximum")?, "capability range maximum")?,
+        ),
+    )
+}
+
+/// Encode one exact capability coordinate.
+#[must_use]
+pub fn encode_capability_coordinate(value: &CapabilityCoordinate) -> ModelValue {
+    record([
+        (
+            "dimension".to_owned(),
+            ModelValue::Str(value.dimension().as_str().to_owned()),
+        ),
+        (
+            "unit".to_owned(),
+            ModelValue::Str(value.unit().as_str().to_owned()),
+        ),
+        ("value".to_owned(), ModelValue::Int(value.value())),
+    ])
+}
+
+/// Decode one exact capability coordinate.
+///
+/// # Errors
+///
+/// Rejects schema changes, malformed fields, and invalid names.
+pub fn decode_capability_coordinate(
+    schema: &Schema,
+    value: &ModelValue,
+) -> Result<CapabilityCoordinate, ContextBridgeError> {
+    checked(schema, || decode_capability_coordinate_value(value))
+}
+
+fn decode_capability_coordinate_value(
+    value: &ModelValue,
+) -> Result<CapabilityCoordinate, ContextBridgeError> {
+    require_record(
+        value,
+        &["dimension", "unit", "value"],
+        "capability_coordinate",
+    )?;
+    Ok(CapabilityCoordinate::new(
+        capability_name(
+            field(value, "dimension")?,
+            "capability coordinate dimension",
+        )?,
+        capability_name(field(value, "unit")?, "capability coordinate unit")?,
+        integer(field(value, "value")?, "capability coordinate value")?,
+    ))
+}
+
+/// Encode a backend-neutral instrument demand.
+#[must_use]
+pub fn encode_instrument_demand(value: &InstrumentDemand) -> ModelValue {
+    record([
+        (
+            "sounding_coordinates".to_owned(),
+            ModelValue::List(
+                value
+                    .sounding_coordinates()
+                    .iter()
+                    .map(encode_capability_coordinate)
+                    .collect(),
+            ),
+        ),
+        (
+            "physical_positions".to_owned(),
+            ModelValue::List(
+                value
+                    .physical_positions()
+                    .iter()
+                    .map(encode_capability_coordinate)
+                    .collect(),
+            ),
+        ),
+        (
+            "simultaneous_entities".to_owned(),
+            ModelValue::Int(i64::from(value.simultaneous_entities())),
+        ),
+        (
+            "tuning_control".to_owned(),
+            ModelValue::Str(tuning_control_name(value.tuning_control()).to_owned()),
+        ),
+        (
+            "bend".to_owned(),
+            value
+                .bend()
+                .map_or(ModelValue::Null, encode_capability_coordinate),
+        ),
+        (
+            "divisi_parts".to_owned(),
+            ModelValue::Int(i64::from(value.divisi_parts())),
+        ),
+        (
+            "output".to_owned(),
+            ModelValue::Str(output_capability_name(value.output()).to_owned()),
+        ),
+    ])
+}
+
+/// Decode a backend-neutral instrument demand.
+///
+/// # Errors
+///
+/// Rejects schema changes, malformed fields, duplicate dimensions, zero
+/// counts, and unknown tuning/output modes.
+pub fn decode_instrument_demand(
+    schema: &Schema,
+    value: &ModelValue,
+) -> Result<InstrumentDemand, ContextBridgeError> {
+    checked(schema, || decode_instrument_demand_value(value))
+}
+
+fn decode_instrument_demand_value(
+    value: &ModelValue,
+) -> Result<InstrumentDemand, ContextBridgeError> {
+    require_record(
+        value,
+        &[
+            "sounding_coordinates",
+            "physical_positions",
+            "simultaneous_entities",
+            "tuning_control",
+            "bend",
+            "divisi_parts",
+            "output",
+        ],
+        "instrument_demand",
+    )?;
+    let simultaneous = u32_value(
+        field(value, "simultaneous_entities")?,
+        "demand simultaneous entities",
+    )?;
+    if simultaneous == 0 {
+        return value_error("demand simultaneous entities must be positive".to_owned());
+    }
+    let divisi = u32_value(field(value, "divisi_parts")?, "demand divisi parts")?;
+    if divisi == 0 {
+        return value_error("demand divisi parts must be positive".to_owned());
+    }
+    let mut demand = InstrumentDemand::new()
+        .with_simultaneous_entities(simultaneous)
+        .with_tuning_control(decode_tuning_control(field(value, "tuning_control")?)?)
+        .with_divisi_parts(divisi)
+        .with_output(decode_output_capability(field(value, "output")?)?);
+    let mut sounding_dimensions = BTreeSet::new();
+    for coordinate in list(
+        field(value, "sounding_coordinates")?,
+        "demand sounding coordinates",
+    )? {
+        let coordinate = decode_capability_coordinate_value(coordinate)?;
+        if !sounding_dimensions.insert(coordinate.dimension().clone()) {
+            return value_error(format!(
+                "duplicate demand sounding dimension `{}`",
+                coordinate.dimension().as_str()
+            ));
+        }
+        demand = demand.with_sounding_coordinate(coordinate);
+    }
+    let mut position_dimensions = BTreeSet::new();
+    for coordinate in list(
+        field(value, "physical_positions")?,
+        "demand physical positions",
+    )? {
+        let coordinate = decode_capability_coordinate_value(coordinate)?;
+        if !position_dimensions.insert(coordinate.dimension().clone()) {
+            return value_error(format!(
+                "duplicate demand position dimension `{}`",
+                coordinate.dimension().as_str()
+            ));
+        }
+        demand = demand.with_physical_position(coordinate);
+    }
+    if let Some(bend) = option(field(value, "bend")?) {
+        demand = demand.with_bend(decode_capability_coordinate_value(bend)?);
+    }
+    Ok(demand)
+}
+
+/// Encode a complete instrument capability profile.
+#[must_use]
+pub fn encode_instrument_capabilities(value: &InstrumentCapabilities) -> ModelValue {
+    record([
+        (
+            "sounding_ranges".to_owned(),
+            ModelValue::List(
+                value
+                    .sounding_ranges()
+                    .values()
+                    .map(encode_capability_range)
+                    .collect(),
+            ),
+        ),
+        (
+            "physical_positions".to_owned(),
+            ModelValue::List(
+                value
+                    .physical_positions()
+                    .values()
+                    .map(encode_capability_range)
+                    .collect(),
+            ),
+        ),
+        (
+            "max_simultaneous_entities".to_owned(),
+            ModelValue::Int(i64::from(value.max_simultaneous_entities())),
+        ),
+        (
+            "tuning_control".to_owned(),
+            ModelValue::Str(tuning_control_name(value.tuning_control()).to_owned()),
+        ),
+        (
+            "bend_range".to_owned(),
+            value
+                .bend_range()
+                .map_or(ModelValue::Null, encode_capability_range),
+        ),
+        (
+            "max_divisi_parts".to_owned(),
+            ModelValue::Int(i64::from(value.max_divisi_parts())),
+        ),
+        (
+            "outputs".to_owned(),
+            ModelValue::List(
+                value
+                    .outputs()
+                    .iter()
+                    .map(|output| ModelValue::Str(output_capability_name(*output).to_owned()))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+/// Decode a complete instrument capability profile.
+///
+/// # Errors
+///
+/// Rejects schema changes, malformed fields, duplicate dimensions, zero
+/// polyphony/divisi, unknown tuning or output modes, and empty output sets.
+pub fn decode_instrument_capabilities(
+    schema: &Schema,
+    value: &ModelValue,
+) -> Result<InstrumentCapabilities, ContextBridgeError> {
+    checked(schema, || decode_instrument_capabilities_value(value))
+}
+
+fn decode_instrument_capabilities_value(
+    value: &ModelValue,
+) -> Result<InstrumentCapabilities, ContextBridgeError> {
+    require_record(
+        value,
+        &[
+            "sounding_ranges",
+            "physical_positions",
+            "max_simultaneous_entities",
+            "tuning_control",
+            "bend_range",
+            "max_divisi_parts",
+            "outputs",
+        ],
+        "instrument_capabilities",
+    )?;
+    let mut profile = carrier(
+        "instrument capabilities",
+        InstrumentCapabilities::new().with_max_simultaneous_entities(u32_value(
+            field(value, "max_simultaneous_entities")?,
+            "instrument maximum polyphony",
+        )?),
+    )?
+    .with_tuning_control(decode_tuning_control(field(value, "tuning_control")?)?);
+    profile = carrier(
+        "instrument capabilities",
+        profile.with_max_divisi_parts(u32_value(
+            field(value, "max_divisi_parts")?,
+            "instrument maximum divisi",
+        )?),
+    )?;
+    let mut outputs = BTreeSet::new();
+    for output in list(field(value, "outputs")?, "instrument outputs")? {
+        let decoded = decode_output_capability(output)?;
+        if !outputs.insert(decoded) {
+            return value_error(format!(
+                "duplicate instrument output `{}`",
+                output_capability_name(decoded)
+            ));
+        }
+    }
+    profile = carrier("instrument capabilities", profile.with_outputs(outputs))?;
+    for range in list(
+        field(value, "sounding_ranges")?,
+        "instrument sounding ranges",
+    )? {
+        profile = carrier(
+            "instrument capabilities",
+            profile.with_sounding_range(decode_capability_range_value(range)?),
+        )?;
+    }
+    for range in list(
+        field(value, "physical_positions")?,
+        "instrument physical positions",
+    )? {
+        profile = carrier(
+            "instrument capabilities",
+            profile.with_physical_position(decode_capability_range_value(range)?),
+        )?;
+    }
+    if let Some(range) = option(field(value, "bend_range")?) {
+        profile = profile.with_bend_range(decode_capability_range_value(range)?);
+    }
+    Ok(profile)
+}
+
+const fn tuning_control_name(value: TuningControl) -> &'static str {
+    match value {
+        TuningControl::Fixed => "fixed",
+        TuningControl::SharedStepwise => "shared_stepwise",
+        TuningControl::PerEntityStepwise => "per_entity_stepwise",
+        TuningControl::SharedContinuous => "shared_continuous",
+        TuningControl::PerEntityContinuous => "per_entity_continuous",
+    }
+}
+
+fn decode_tuning_control(value: &ModelValue) -> Result<TuningControl, ContextBridgeError> {
+    match string(value, "tuning control")?.as_str() {
+        "fixed" => Ok(TuningControl::Fixed),
+        "shared_stepwise" => Ok(TuningControl::SharedStepwise),
+        "per_entity_stepwise" => Ok(TuningControl::PerEntityStepwise),
+        "shared_continuous" => Ok(TuningControl::SharedContinuous),
+        "per_entity_continuous" => Ok(TuningControl::PerEntityContinuous),
+        other => value_error(format!("unknown tuning control `{other}`")),
+    }
+}
+
+const fn output_capability_name(value: OutputCapability) -> &'static str {
+    match value {
+        OutputCapability::DiscreteEvents => "discrete_events",
+        OutputCapability::ContinuousSignals => "continuous_signals",
+        OutputCapability::PerEntityControls => "per_entity_controls",
+    }
+}
+
+fn decode_output_capability(value: &ModelValue) -> Result<OutputCapability, ContextBridgeError> {
+    match string(value, "output capability")?.as_str() {
+        "discrete_events" => Ok(OutputCapability::DiscreteEvents),
+        "continuous_signals" => Ok(OutputCapability::ContinuousSignals),
+        "per_entity_controls" => Ok(OutputCapability::PerEntityControls),
+        other => value_error(format!("unknown output capability `{other}`")),
+    }
+}
+
+fn capability_name(
+    value: &ModelValue,
+    name: &'static str,
+) -> Result<CapabilityName, ContextBridgeError> {
+    carrier(name, CapabilityName::new(string(value, name)?))
+}
+
 /// Encode ensemble capabilities in canonical sorted order.
 #[must_use]
 pub fn encode_ensemble_capabilities(value: &EnsembleCapabilities) -> ModelValue {
@@ -1300,6 +1879,24 @@ pub fn encode_ensemble_capabilities(value: &EnsembleCapabilities) -> ModelValue 
                 .map_or(ModelValue::Null, |maximum| {
                     ModelValue::Int(i64::from(maximum))
                 }),
+        ),
+        (
+            "instrument_profiles".to_owned(),
+            ModelValue::List(
+                value
+                    .instrument_profiles()
+                    .iter()
+                    .map(|(name, profile)| {
+                        record([
+                            ("name".to_owned(), ModelValue::Str(name.as_str().to_owned())),
+                            (
+                                "profile".to_owned(),
+                                encode_instrument_capabilities(profile),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
         ),
     ])
 }
@@ -1315,7 +1912,11 @@ pub fn decode_ensemble_capabilities(
 fn decode_ensemble_value(value: &ModelValue) -> Result<EnsembleCapabilities, ContextBridgeError> {
     require_record(
         value,
-        &["capabilities", "max_simultaneous_entities"],
+        &[
+            "capabilities",
+            "max_simultaneous_entities",
+            "instrument_profiles",
+        ],
         "ensemble_capabilities",
     )?;
     let mut ensemble = EnsembleCapabilities::new();
@@ -1326,6 +1927,19 @@ fn decode_ensemble_value(value: &ModelValue) -> Result<EnsembleCapabilities, Con
         ensemble = carrier(
             "ensemble capabilities",
             ensemble.with_max_simultaneous_entities(u32_value(maximum, "maximum polyphony")?),
+        )?;
+    }
+    for entry in list(
+        field(value, "instrument_profiles")?,
+        "ensemble instrument profiles",
+    )? {
+        require_record(entry, &["name", "profile"], "instrument profile entry")?;
+        ensemble = carrier(
+            "ensemble capabilities",
+            ensemble.with_instrument_profile(
+                capability_name(field(entry, "name")?, "instrument profile name")?,
+                decode_instrument_capabilities_value(field(entry, "profile")?)?,
+            ),
         )?;
     }
     Ok(ensemble)
@@ -1674,10 +2288,86 @@ mod tests {
             model
         );
 
+        let sounding = CapabilityRange::new(
+            capability("sounding.ratio-exponent"),
+            capability("lattice-step"),
+            -24,
+            24,
+        )
+        .unwrap();
+        assert_eq!(
+            decode_capability_range(&schema(), &encode_capability_range(&sounding)).unwrap(),
+            sounding
+        );
+        let profile = InstrumentCapabilities::new()
+            .with_sounding_range(sounding)
+            .unwrap()
+            .with_physical_position(
+                CapabilityRange::new(
+                    capability("fingerboard.position"),
+                    capability("micrometre"),
+                    0,
+                    900_000,
+                )
+                .unwrap(),
+            )
+            .unwrap()
+            .with_max_simultaneous_entities(4)
+            .unwrap()
+            .with_tuning_control(TuningControl::PerEntityContinuous)
+            .with_bend_range(
+                CapabilityRange::new(
+                    capability("pitch.offset"),
+                    capability("millicent"),
+                    -300_000,
+                    300_000,
+                )
+                .unwrap(),
+            )
+            .with_max_divisi_parts(8)
+            .unwrap()
+            .with_outputs([
+                OutputCapability::DiscreteEvents,
+                OutputCapability::ContinuousSignals,
+                OutputCapability::PerEntityControls,
+            ])
+            .unwrap();
+        assert_eq!(
+            decode_instrument_capabilities(&schema(), &encode_instrument_capabilities(&profile))
+                .unwrap(),
+            profile
+        );
+        let demand = InstrumentDemand::new()
+            .with_sounding_coordinate(CapabilityCoordinate::new(
+                capability("sounding.ratio-exponent"),
+                capability("lattice-step"),
+                7,
+            ))
+            .with_physical_position(CapabilityCoordinate::new(
+                capability("fingerboard.position"),
+                capability("micrometre"),
+                400_000,
+            ))
+            .with_simultaneous_entities(4)
+            .with_tuning_control(TuningControl::PerEntityContinuous)
+            .with_bend(CapabilityCoordinate::new(
+                capability("pitch.offset"),
+                capability("millicent"),
+                50_000,
+            ))
+            .with_divisi_parts(4)
+            .with_output(OutputCapability::PerEntityControls);
+        assert_eq!(
+            decode_instrument_demand(&schema(), &encode_instrument_demand(&demand)).unwrap(),
+            demand
+        );
+        profile.validate_demand(&demand).unwrap();
         let ensemble = EnsembleCapabilities::new()
             .with_capability(capability("breath"))
             .with_capability(capability("multiphonic"))
             .with_max_simultaneous_entities(3)
+            .unwrap()
+            .with_instrument_profile(capability("strings"), profile)
             .unwrap();
         assert_eq!(
             decode_ensemble_capabilities(&schema(), &encode_ensemble_capabilities(&ensemble))
@@ -1751,6 +2441,23 @@ mod tests {
         let unknown = tagged("clockwork", record([]));
         assert!(matches!(
             decode_temporal_context(&schema(), &unknown),
+            Err(ContextBridgeError::MalformedValue(_))
+        ));
+
+        let profile = InstrumentCapabilities::new();
+        let mut unknown_control = encode_instrument_capabilities(&profile);
+        *field_mut(&mut unknown_control, "tuning_control") =
+            ModelValue::Str("automatic-western".to_owned());
+        assert!(matches!(
+            decode_instrument_capabilities(&schema(), &unknown_control),
+            Err(ContextBridgeError::MalformedValue(_))
+        ));
+
+        let demand = InstrumentDemand::new();
+        let mut zero_polyphony = encode_instrument_demand(&demand);
+        *field_mut(&mut zero_polyphony, "simultaneous_entities") = ModelValue::Int(0);
+        assert!(matches!(
+            decode_instrument_demand(&schema(), &zero_polyphony),
             Err(ContextBridgeError::MalformedValue(_))
         ));
     }

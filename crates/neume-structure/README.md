@@ -13,8 +13,12 @@ The crate currently provides:
 - validated tuning references for arbitrary EDOs, exact ratios, exact
   frequency tables, named tunings, and non-pitched models;
 - meter, cycle, free-time, and bounded/open live-horizon contexts;
-- ensemble capabilities, analysis-frame and package references, and
-  deterministic seed paths;
+- ensemble capabilities with named instrument/role profiles, coordinate and
+  physical-position ranges, polyphony, tuning and bend control, divisi, and
+  backend-neutral output forms;
+- validated instrument demands which reject unsupported ranges, units,
+  tuning control, polyphony, divisi, bend, and output before rendering;
+- analysis-frame and package references and deterministic seed paths;
 - finite theory-indexed `MusicalDiagram` values with typed open extension
   payloads, ordered hyper-relations, validation, traversal, restriction,
   union, and substitution;
@@ -31,6 +35,14 @@ voices, or twelve-tone pitch classes. The same diagram carrier can therefore
 represent a tonal sonority, an ordered or unordered pitch collection, a ratio
 aggregate, a rhythmic cycle, or an unpitched ensemble role while retaining the
 selected theory, model, and context.
+
+Capability coordinates follow the same rule. The core stores a validated
+dimension name, unit name, and inclusive integer range; a package decides
+whether those mean frequency, a ratio-lattice exponent, a staff position, a
+string and fret, a keyboard key, a stroke class, or something else. This lets
+keyboard, fretted-string, vocal, divisi-string, microtonal-controller, and
+non-pitched profiles share validation machinery without making any one layout
+universal.
 
 Stable identity is semantic rather than positional. Canonical content and a
 versioned domain derive each digest, with the stable parent included for

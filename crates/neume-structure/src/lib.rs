@@ -22,10 +22,11 @@ pub use analysis::{
     AnalysisStatus, Confidence, ProvenanceSource, RealizationKind, SourceReference,
 };
 pub use context::{
-    CapabilityName, ContextError, ContextField, CycleContext, DeterministicSeedPath,
-    EnsembleCapabilities, FieldRequirement, LiveHorizon, MeterContext, ModelContextRequirements,
-    ModelRef, MusicalContext, MusicalContextBuilder, SeedPathSegment, TemporalContext,
-    TemporalMode,
+    CapabilityCoordinate, CapabilityName, CapabilityRange, ContextError, ContextField,
+    CycleContext, DeterministicSeedPath, EnsembleCapabilities, FieldRequirement,
+    InstrumentCapabilities, InstrumentDemand, LiveHorizon, MeterContext, ModelContextRequirements,
+    ModelRef, MusicalContext, MusicalContextBuilder, OutputCapability, SeedPathSegment,
+    TemporalContext, TemporalMode, TuningControl,
 };
 pub use diagram::{
     DiagramCarrier, DiagramError, DiagramScope, Entity, EntityKey, EntityKind, ExtensionField,

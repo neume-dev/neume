@@ -1,6 +1,6 @@
 //! Explicit theory/model references and musical interpretation contexts.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use neume_core::{CanonicalBytes, SemanticId, Ticks};
 use serde::{Deserialize, Serialize};
@@ -450,18 +450,662 @@ impl TryFrom<String> for CapabilityName {
     }
 }
 
+/// Inclusive range on a named, package-interpreted capability coordinate.
+///
+/// The core deliberately does not assign a keyboard, staff, MIDI, or
+/// modulo-12 meaning to the coordinate. A package names both the dimension
+/// (for example `sounding.pitch`, `string`, or `fret`) and its unit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "CapabilityRangeWire", into = "CapabilityRangeWire")]
+pub struct CapabilityRange {
+    dimension: CapabilityName,
+    unit: CapabilityName,
+    minimum: i64,
+    maximum: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CapabilityRangeWire {
+    dimension: CapabilityName,
+    unit: CapabilityName,
+    minimum: i64,
+    maximum: i64,
+}
+
+impl CapabilityRange {
+    /// Construct an inclusive coordinate range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::InvalidCapabilityRange`] when `minimum` is
+    /// greater than `maximum`.
+    pub fn new(
+        dimension: CapabilityName,
+        unit: CapabilityName,
+        minimum: i64,
+        maximum: i64,
+    ) -> Result<Self, ContextError> {
+        if minimum > maximum {
+            return Err(ContextError::InvalidCapabilityRange {
+                dimension,
+                minimum,
+                maximum,
+            });
+        }
+        Ok(Self {
+            dimension,
+            unit,
+            minimum,
+            maximum,
+        })
+    }
+
+    /// Return the package-defined coordinate name.
+    #[must_use]
+    pub const fn dimension(&self) -> &CapabilityName {
+        &self.dimension
+    }
+
+    /// Return the package-defined unit name.
+    #[must_use]
+    pub const fn unit(&self) -> &CapabilityName {
+        &self.unit
+    }
+
+    /// Return the inclusive lower bound.
+    #[must_use]
+    pub const fn minimum(&self) -> i64 {
+        self.minimum
+    }
+
+    /// Return the inclusive upper bound.
+    #[must_use]
+    pub const fn maximum(&self) -> i64 {
+        self.maximum
+    }
+
+    /// Return whether `value` lies inside the inclusive range.
+    #[must_use]
+    pub const fn contains(&self, value: i64) -> bool {
+        value >= self.minimum && value <= self.maximum
+    }
+}
+
+impl From<CapabilityRange> for CapabilityRangeWire {
+    fn from(value: CapabilityRange) -> Self {
+        Self {
+            dimension: value.dimension,
+            unit: value.unit,
+            minimum: value.minimum,
+            maximum: value.maximum,
+        }
+    }
+}
+
+impl TryFrom<CapabilityRangeWire> for CapabilityRange {
+    type Error = ContextError;
+
+    fn try_from(value: CapabilityRangeWire) -> Result<Self, Self::Error> {
+        Self::new(value.dimension, value.unit, value.minimum, value.maximum)
+    }
+}
+
+/// How an instrument can alter tuning after an entity is assigned.
+///
+/// This ordering is capability-based, not a temperament model: tuning systems
+/// and pitch coordinates remain package data.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TuningControl {
+    /// The instrument uses the context's fixed tuning.
+    #[default]
+    Fixed,
+    /// One shared tuning state may change between discrete events.
+    SharedStepwise,
+    /// Each sounding entity may select a discrete tuning state.
+    PerEntityStepwise,
+    /// One shared tuning state may vary continuously.
+    SharedContinuous,
+    /// Each sounding entity may vary continuously.
+    PerEntityContinuous,
+}
+
+impl TuningControl {
+    /// Return whether this control supports a requested minimum mode.
+    #[must_use]
+    pub const fn supports(self, required: Self) -> bool {
+        match required {
+            Self::Fixed => true,
+            Self::SharedStepwise => !matches!(self, Self::Fixed),
+            Self::PerEntityStepwise => {
+                matches!(self, Self::PerEntityStepwise | Self::PerEntityContinuous)
+            }
+            Self::SharedContinuous => {
+                matches!(self, Self::SharedContinuous | Self::PerEntityContinuous)
+            }
+            Self::PerEntityContinuous => matches!(self, Self::PerEntityContinuous),
+        }
+    }
+}
+
+/// Backend-neutral output form an instrument can materialize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputCapability {
+    /// Time-stamped discrete entities.
+    DiscreteEvents,
+    /// Sampled or piecewise-continuous control signals.
+    ContinuousSignals,
+    /// Independently addressable per-entity controls.
+    PerEntityControls,
+}
+
+/// Capability model for one named instrument or ensemble role profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "InstrumentWire", into = "InstrumentWire")]
+pub struct InstrumentCapabilities {
+    sounding_ranges: BTreeMap<CapabilityName, CapabilityRange>,
+    physical_positions: BTreeMap<CapabilityName, CapabilityRange>,
+    max_simultaneous_entities: u32,
+    tuning_control: TuningControl,
+    bend_range: Option<CapabilityRange>,
+    max_divisi_parts: u32,
+    outputs: BTreeSet<OutputCapability>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct InstrumentWire {
+    sounding_ranges: BTreeMap<CapabilityName, CapabilityRange>,
+    physical_positions: BTreeMap<CapabilityName, CapabilityRange>,
+    max_simultaneous_entities: u32,
+    tuning_control: TuningControl,
+    bend_range: Option<CapabilityRange>,
+    max_divisi_parts: u32,
+    outputs: BTreeSet<OutputCapability>,
+}
+
+impl InstrumentCapabilities {
+    /// Construct a monophonic fixed-tuning discrete-event profile.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            sounding_ranges: BTreeMap::new(),
+            physical_positions: BTreeMap::new(),
+            max_simultaneous_entities: 1,
+            tuning_control: TuningControl::Fixed,
+            bend_range: None,
+            max_divisi_parts: 1,
+            outputs: BTreeSet::from([OutputCapability::DiscreteEvents]),
+        }
+    }
+
+    /// Add a sounding-coordinate range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::DuplicateCapabilityDimension`] when another
+    /// range already uses the same dimension.
+    pub fn with_sounding_range(mut self, range: CapabilityRange) -> Result<Self, ContextError> {
+        insert_range(&mut self.sounding_ranges, range)?;
+        Ok(self)
+    }
+
+    /// Add a physical-position or fingering-coordinate range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::DuplicateCapabilityDimension`] when another
+    /// position already uses the same dimension.
+    pub fn with_physical_position(mut self, range: CapabilityRange) -> Result<Self, ContextError> {
+        insert_range(&mut self.physical_positions, range)?;
+        Ok(self)
+    }
+
+    /// Set the maximum simultaneous entities.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::ZeroPolyphony`] for zero.
+    pub fn with_max_simultaneous_entities(mut self, maximum: u32) -> Result<Self, ContextError> {
+        if maximum == 0 {
+            return Err(ContextError::ZeroPolyphony);
+        }
+        self.max_simultaneous_entities = maximum;
+        Ok(self)
+    }
+
+    /// Set the available tuning control.
+    #[must_use]
+    pub const fn with_tuning_control(mut self, control: TuningControl) -> Self {
+        self.tuning_control = control;
+        self
+    }
+
+    /// Set the package-interpreted bend range.
+    #[must_use]
+    pub fn with_bend_range(mut self, range: CapabilityRange) -> Self {
+        self.bend_range = Some(range);
+        self
+    }
+
+    /// Set the maximum number of independently realized divisi parts.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::ZeroDivisi`] for zero.
+    pub fn with_max_divisi_parts(mut self, maximum: u32) -> Result<Self, ContextError> {
+        if maximum == 0 {
+            return Err(ContextError::ZeroDivisi);
+        }
+        self.max_divisi_parts = maximum;
+        Ok(self)
+    }
+
+    /// Add an output capability.
+    #[must_use]
+    pub fn with_output(mut self, output: OutputCapability) -> Self {
+        self.outputs.insert(output);
+        self
+    }
+
+    /// Replace the supported output forms.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::EmptyOutputCapabilities`] when the iterator is
+    /// empty.
+    pub fn with_outputs(
+        mut self,
+        outputs: impl IntoIterator<Item = OutputCapability>,
+    ) -> Result<Self, ContextError> {
+        self.outputs = outputs.into_iter().collect();
+        if self.outputs.is_empty() {
+            return Err(ContextError::EmptyOutputCapabilities);
+        }
+        Ok(self)
+    }
+
+    /// Return sounding-coordinate ranges in canonical dimension order.
+    #[must_use]
+    pub const fn sounding_ranges(&self) -> &BTreeMap<CapabilityName, CapabilityRange> {
+        &self.sounding_ranges
+    }
+
+    /// Return physical-position ranges in canonical dimension order.
+    #[must_use]
+    pub const fn physical_positions(&self) -> &BTreeMap<CapabilityName, CapabilityRange> {
+        &self.physical_positions
+    }
+
+    /// Return the maximum simultaneous entities.
+    #[must_use]
+    pub const fn max_simultaneous_entities(&self) -> u32 {
+        self.max_simultaneous_entities
+    }
+
+    /// Return the available tuning control.
+    #[must_use]
+    pub const fn tuning_control(&self) -> TuningControl {
+        self.tuning_control
+    }
+
+    /// Return the optional bend range.
+    #[must_use]
+    pub const fn bend_range(&self) -> Option<&CapabilityRange> {
+        self.bend_range.as_ref()
+    }
+
+    /// Return the maximum independently realized divisi parts.
+    #[must_use]
+    pub const fn max_divisi_parts(&self) -> u32 {
+        self.max_divisi_parts
+    }
+
+    /// Return supported output forms.
+    #[must_use]
+    pub const fn outputs(&self) -> &BTreeSet<OutputCapability> {
+        &self.outputs
+    }
+
+    /// Validate a backend-neutral realization demand before rendering.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first exact unsupported dimension, value, tuning mode,
+    /// polyphony, divisi, bend, or output demand.
+    pub fn validate_demand(&self, demand: &InstrumentDemand) -> Result<(), ContextError> {
+        demand.validate()?;
+        if demand.simultaneous_entities > self.max_simultaneous_entities {
+            return Err(ContextError::PolyphonyExceeded {
+                requested: demand.simultaneous_entities,
+                maximum: self.max_simultaneous_entities,
+            });
+        }
+        if demand.divisi_parts > self.max_divisi_parts {
+            return Err(ContextError::DivisiExceeded {
+                requested: demand.divisi_parts,
+                maximum: self.max_divisi_parts,
+            });
+        }
+        if !self.tuning_control.supports(demand.tuning_control) {
+            return Err(ContextError::UnsupportedTuningControl {
+                requested: demand.tuning_control,
+                available: self.tuning_control,
+            });
+        }
+        if !self.outputs.contains(&demand.output) {
+            return Err(ContextError::UnsupportedOutput {
+                requested: demand.output,
+            });
+        }
+        validate_coordinates(&self.sounding_ranges, &demand.sounding_coordinates)?;
+        validate_coordinates(&self.physical_positions, &demand.physical_positions)?;
+        if let Some(bend) = &demand.bend {
+            let Some(available) = &self.bend_range else {
+                return Err(ContextError::UnsupportedBend);
+            };
+            if available.dimension != bend.dimension
+                || available.unit != bend.unit
+                || !available.contains(bend.value)
+            {
+                return Err(ContextError::BendOutOfRange {
+                    dimension: bend.dimension.clone(),
+                    value: bend.value,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), ContextError> {
+        if self.max_simultaneous_entities == 0 {
+            return Err(ContextError::ZeroPolyphony);
+        }
+        if self.max_divisi_parts == 0 {
+            return Err(ContextError::ZeroDivisi);
+        }
+        if self.outputs.is_empty() {
+            return Err(ContextError::EmptyOutputCapabilities);
+        }
+        validate_range_map(&self.sounding_ranges)?;
+        validate_range_map(&self.physical_positions)?;
+        Ok(())
+    }
+}
+
+impl Default for InstrumentCapabilities {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl From<InstrumentCapabilities> for InstrumentWire {
+    fn from(value: InstrumentCapabilities) -> Self {
+        Self {
+            sounding_ranges: value.sounding_ranges,
+            physical_positions: value.physical_positions,
+            max_simultaneous_entities: value.max_simultaneous_entities,
+            tuning_control: value.tuning_control,
+            bend_range: value.bend_range,
+            max_divisi_parts: value.max_divisi_parts,
+            outputs: value.outputs,
+        }
+    }
+}
+
+impl TryFrom<InstrumentWire> for InstrumentCapabilities {
+    type Error = ContextError;
+
+    fn try_from(value: InstrumentWire) -> Result<Self, Self::Error> {
+        let capabilities = Self {
+            sounding_ranges: value.sounding_ranges,
+            physical_positions: value.physical_positions,
+            max_simultaneous_entities: value.max_simultaneous_entities,
+            tuning_control: value.tuning_control,
+            bend_range: value.bend_range,
+            max_divisi_parts: value.max_divisi_parts,
+            outputs: value.outputs,
+        };
+        capabilities.validate()?;
+        Ok(capabilities)
+    }
+}
+
+/// One exact coordinate value requested from an instrument profile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapabilityCoordinate {
+    dimension: CapabilityName,
+    unit: CapabilityName,
+    value: i64,
+}
+
+impl CapabilityCoordinate {
+    /// Construct a coordinate demand.
+    #[must_use]
+    pub const fn new(dimension: CapabilityName, unit: CapabilityName, value: i64) -> Self {
+        Self {
+            dimension,
+            unit,
+            value,
+        }
+    }
+
+    /// Return the dimension.
+    #[must_use]
+    pub const fn dimension(&self) -> &CapabilityName {
+        &self.dimension
+    }
+
+    /// Return the unit.
+    #[must_use]
+    pub const fn unit(&self) -> &CapabilityName {
+        &self.unit
+    }
+
+    /// Return the requested value.
+    #[must_use]
+    pub const fn value(&self) -> i64 {
+        self.value
+    }
+}
+
+/// Backend-neutral requirements for one candidate instrument assignment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "InstrumentDemandWire", into = "InstrumentDemandWire")]
+pub struct InstrumentDemand {
+    sounding_coordinates: Vec<CapabilityCoordinate>,
+    physical_positions: Vec<CapabilityCoordinate>,
+    simultaneous_entities: u32,
+    tuning_control: TuningControl,
+    bend: Option<CapabilityCoordinate>,
+    divisi_parts: u32,
+    output: OutputCapability,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct InstrumentDemandWire {
+    sounding_coordinates: Vec<CapabilityCoordinate>,
+    physical_positions: Vec<CapabilityCoordinate>,
+    simultaneous_entities: u32,
+    tuning_control: TuningControl,
+    bend: Option<CapabilityCoordinate>,
+    divisi_parts: u32,
+    output: OutputCapability,
+}
+
+impl InstrumentDemand {
+    /// Construct a monophonic fixed-tuning discrete-event demand.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            sounding_coordinates: Vec::new(),
+            physical_positions: Vec::new(),
+            simultaneous_entities: 1,
+            tuning_control: TuningControl::Fixed,
+            bend: None,
+            divisi_parts: 1,
+            output: OutputCapability::DiscreteEvents,
+        }
+    }
+
+    /// Add a sounding-coordinate demand.
+    #[must_use]
+    pub fn with_sounding_coordinate(mut self, coordinate: CapabilityCoordinate) -> Self {
+        self.sounding_coordinates.push(coordinate);
+        self
+    }
+
+    /// Add a physical-position or fingering demand.
+    #[must_use]
+    pub fn with_physical_position(mut self, coordinate: CapabilityCoordinate) -> Self {
+        self.physical_positions.push(coordinate);
+        self
+    }
+
+    /// Request a simultaneous-entity count.
+    #[must_use]
+    pub const fn with_simultaneous_entities(mut self, count: u32) -> Self {
+        self.simultaneous_entities = count;
+        self
+    }
+
+    /// Request a minimum tuning-control mode.
+    #[must_use]
+    pub const fn with_tuning_control(mut self, control: TuningControl) -> Self {
+        self.tuning_control = control;
+        self
+    }
+
+    /// Request an exact bend coordinate.
+    #[must_use]
+    pub fn with_bend(mut self, bend: CapabilityCoordinate) -> Self {
+        self.bend = Some(bend);
+        self
+    }
+
+    /// Request a divisi part count.
+    #[must_use]
+    pub const fn with_divisi_parts(mut self, count: u32) -> Self {
+        self.divisi_parts = count;
+        self
+    }
+
+    /// Request an output form.
+    #[must_use]
+    pub const fn with_output(mut self, output: OutputCapability) -> Self {
+        self.output = output;
+        self
+    }
+
+    /// Return sounding-coordinate demands in source order.
+    #[must_use]
+    pub fn sounding_coordinates(&self) -> &[CapabilityCoordinate] {
+        &self.sounding_coordinates
+    }
+
+    /// Return physical-position demands in source order.
+    #[must_use]
+    pub fn physical_positions(&self) -> &[CapabilityCoordinate] {
+        &self.physical_positions
+    }
+
+    /// Return the requested simultaneous-entity count.
+    #[must_use]
+    pub const fn simultaneous_entities(&self) -> u32 {
+        self.simultaneous_entities
+    }
+
+    /// Return the requested minimum tuning control.
+    #[must_use]
+    pub const fn tuning_control(&self) -> TuningControl {
+        self.tuning_control
+    }
+
+    /// Return the optional bend demand.
+    #[must_use]
+    pub const fn bend(&self) -> Option<&CapabilityCoordinate> {
+        self.bend.as_ref()
+    }
+
+    /// Return the requested divisi part count.
+    #[must_use]
+    pub const fn divisi_parts(&self) -> u32 {
+        self.divisi_parts
+    }
+
+    /// Return the requested output form.
+    #[must_use]
+    pub const fn output(&self) -> OutputCapability {
+        self.output
+    }
+
+    fn validate(&self) -> Result<(), ContextError> {
+        if self.simultaneous_entities == 0 {
+            return Err(ContextError::ZeroPolyphony);
+        }
+        if self.divisi_parts == 0 {
+            return Err(ContextError::ZeroDivisi);
+        }
+        validate_unique_coordinates(&self.sounding_coordinates)?;
+        validate_unique_coordinates(&self.physical_positions)?;
+        Ok(())
+    }
+}
+
+impl Default for InstrumentDemand {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl From<InstrumentDemand> for InstrumentDemandWire {
+    fn from(value: InstrumentDemand) -> Self {
+        Self {
+            sounding_coordinates: value.sounding_coordinates,
+            physical_positions: value.physical_positions,
+            simultaneous_entities: value.simultaneous_entities,
+            tuning_control: value.tuning_control,
+            bend: value.bend,
+            divisi_parts: value.divisi_parts,
+            output: value.output,
+        }
+    }
+}
+
+impl TryFrom<InstrumentDemandWire> for InstrumentDemand {
+    type Error = ContextError;
+
+    fn try_from(value: InstrumentDemandWire) -> Result<Self, Self::Error> {
+        let demand = Self {
+            sounding_coordinates: value.sounding_coordinates,
+            physical_positions: value.physical_positions,
+            simultaneous_entities: value.simultaneous_entities,
+            tuning_control: value.tuning_control,
+            bend: value.bend,
+            divisi_parts: value.divisi_parts,
+            output: value.output,
+        };
+        demand.validate()?;
+        Ok(demand)
+    }
+}
+
 /// Capabilities available to a realization ensemble.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "EnsembleWire", into = "EnsembleWire")]
 pub struct EnsembleCapabilities {
     capabilities: BTreeSet<CapabilityName>,
     max_simultaneous_entities: Option<u32>,
+    instrument_profiles: BTreeMap<CapabilityName, InstrumentCapabilities>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct EnsembleWire {
     capabilities: BTreeSet<CapabilityName>,
     max_simultaneous_entities: Option<u32>,
+    instrument_profiles: BTreeMap<CapabilityName, InstrumentCapabilities>,
 }
 
 impl EnsembleCapabilities {
@@ -471,6 +1115,7 @@ impl EnsembleCapabilities {
         Self {
             capabilities: BTreeSet::new(),
             max_simultaneous_entities: None,
+            instrument_profiles: BTreeMap::new(),
         }
     }
 
@@ -510,6 +1155,51 @@ impl EnsembleCapabilities {
     pub const fn max_simultaneous_entities(&self) -> Option<u32> {
         self.max_simultaneous_entities
     }
+
+    /// Register a named instrument or ensemble-role profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::DuplicateInstrumentProfile`] rather than
+    /// silently replacing a profile.
+    pub fn with_instrument_profile(
+        mut self,
+        name: CapabilityName,
+        profile: InstrumentCapabilities,
+    ) -> Result<Self, ContextError> {
+        profile.validate()?;
+        if self
+            .instrument_profiles
+            .insert(name.clone(), profile)
+            .is_some()
+        {
+            return Err(ContextError::DuplicateInstrumentProfile { name });
+        }
+        Ok(self)
+    }
+
+    /// Return registered instrument profiles in canonical name order.
+    #[must_use]
+    pub const fn instrument_profiles(&self) -> &BTreeMap<CapabilityName, InstrumentCapabilities> {
+        &self.instrument_profiles
+    }
+
+    /// Validate a demand against a named profile before candidate rendering.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ContextError::UnknownInstrumentProfile`] when the profile is
+    /// absent, or the exact profile capability violation otherwise.
+    pub fn validate_instrument_demand(
+        &self,
+        name: &CapabilityName,
+        demand: &InstrumentDemand,
+    ) -> Result<(), ContextError> {
+        self.instrument_profiles
+            .get(name)
+            .ok_or_else(|| ContextError::UnknownInstrumentProfile { name: name.clone() })?
+            .validate_demand(demand)
+    }
 }
 
 impl From<EnsembleCapabilities> for EnsembleWire {
@@ -517,6 +1207,7 @@ impl From<EnsembleCapabilities> for EnsembleWire {
         Self {
             capabilities: value.capabilities,
             max_simultaneous_entities: value.max_simultaneous_entities,
+            instrument_profiles: value.instrument_profiles,
         }
     }
 }
@@ -531,8 +1222,66 @@ impl TryFrom<EnsembleWire> for EnsembleCapabilities {
         Ok(Self {
             capabilities: value.capabilities,
             max_simultaneous_entities: value.max_simultaneous_entities,
+            instrument_profiles: value.instrument_profiles,
         })
     }
+}
+
+fn insert_range(
+    ranges: &mut BTreeMap<CapabilityName, CapabilityRange>,
+    range: CapabilityRange,
+) -> Result<(), ContextError> {
+    let dimension = range.dimension.clone();
+    if ranges.insert(dimension.clone(), range).is_some() {
+        return Err(ContextError::DuplicateCapabilityDimension { dimension });
+    }
+    Ok(())
+}
+
+fn validate_range_map(
+    ranges: &BTreeMap<CapabilityName, CapabilityRange>,
+) -> Result<(), ContextError> {
+    for (dimension, range) in ranges {
+        if dimension != range.dimension() {
+            return Err(ContextError::CapabilityDimensionMismatch {
+                key: dimension.clone(),
+                range: range.dimension().clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_coordinates(
+    ranges: &BTreeMap<CapabilityName, CapabilityRange>,
+    coordinates: &[CapabilityCoordinate],
+) -> Result<(), ContextError> {
+    for coordinate in coordinates {
+        let Some(range) = ranges.get(coordinate.dimension()) else {
+            return Err(ContextError::UnsupportedCapabilityDimension {
+                dimension: coordinate.dimension.clone(),
+            });
+        };
+        if range.unit() != coordinate.unit() || !range.contains(coordinate.value()) {
+            return Err(ContextError::CapabilityValueOutOfRange {
+                dimension: coordinate.dimension.clone(),
+                value: coordinate.value,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_unique_coordinates(coordinates: &[CapabilityCoordinate]) -> Result<(), ContextError> {
+    let mut dimensions = BTreeSet::new();
+    for coordinate in coordinates {
+        if !dimensions.insert(coordinate.dimension.clone()) {
+            return Err(ContextError::DuplicateCapabilityDimension {
+                dimension: coordinate.dimension.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Context fields and capabilities required or rejected by a model.
@@ -1245,6 +1994,119 @@ pub enum ContextError {
     /// Simultaneous-entity capability was zero.
     #[error("maximum simultaneous entities must be positive")]
     ZeroPolyphony,
+    /// A coordinate range placed its lower bound above its upper bound.
+    #[error(
+        "capability range `{}` has minimum {minimum} above maximum {maximum}",
+        dimension.as_str()
+    )]
+    InvalidCapabilityRange {
+        /// Invalid coordinate dimension.
+        dimension: CapabilityName,
+        /// Invalid lower bound.
+        minimum: i64,
+        /// Invalid upper bound.
+        maximum: i64,
+    },
+    /// The same coordinate dimension was registered twice.
+    #[error("capability dimension `{}` was registered twice", dimension.as_str())]
+    DuplicateCapabilityDimension {
+        /// Duplicate dimension.
+        dimension: CapabilityName,
+    },
+    /// A serialized range-map key disagreed with the range's own dimension.
+    #[error(
+        "capability map key `{}` disagrees with range dimension `{}`",
+        key.as_str(),
+        range.as_str()
+    )]
+    CapabilityDimensionMismatch {
+        /// Map key.
+        key: CapabilityName,
+        /// Dimension stored in the range.
+        range: CapabilityName,
+    },
+    /// A demand named a coordinate unsupported by the selected profile.
+    #[error(
+        "instrument profile does not support capability dimension `{}`",
+        dimension.as_str()
+    )]
+    UnsupportedCapabilityDimension {
+        /// Unsupported dimension.
+        dimension: CapabilityName,
+    },
+    /// A demanded coordinate used the wrong unit or exceeded its range.
+    #[error(
+        "capability value {value} is outside the supported `{}` range or unit",
+        dimension.as_str()
+    )]
+    CapabilityValueOutOfRange {
+        /// Rejected dimension.
+        dimension: CapabilityName,
+        /// Rejected value.
+        value: i64,
+    },
+    /// Instrument divisi capability was zero.
+    #[error("maximum divisi parts must be positive")]
+    ZeroDivisi,
+    /// An instrument profile could not materialize any output form.
+    #[error("instrument profile must support at least one output capability")]
+    EmptyOutputCapabilities,
+    /// The same named instrument profile was registered twice.
+    #[error("instrument profile `{}` was registered twice", name.as_str())]
+    DuplicateInstrumentProfile {
+        /// Duplicate profile name.
+        name: CapabilityName,
+    },
+    /// A demand selected an unknown instrument profile.
+    #[error("instrument profile `{}` is not registered", name.as_str())]
+    UnknownInstrumentProfile {
+        /// Missing profile name.
+        name: CapabilityName,
+    },
+    /// A candidate exceeded an instrument's simultaneous-entity bound.
+    #[error("candidate requests {requested} simultaneous entities, maximum is {maximum}")]
+    PolyphonyExceeded {
+        /// Requested simultaneous entities.
+        requested: u32,
+        /// Available maximum.
+        maximum: u32,
+    },
+    /// A candidate exceeded an instrument's divisi bound.
+    #[error("candidate requests {requested} divisi parts, maximum is {maximum}")]
+    DivisiExceeded {
+        /// Requested divisi parts.
+        requested: u32,
+        /// Available maximum.
+        maximum: u32,
+    },
+    /// A candidate required finer tuning control than the profile supports.
+    #[error("candidate requests {requested:?} tuning control, available is {available:?}")]
+    UnsupportedTuningControl {
+        /// Requested minimum control.
+        requested: TuningControl,
+        /// Available control.
+        available: TuningControl,
+    },
+    /// A candidate requested an unsupported output form.
+    #[error("instrument profile does not support {requested:?} output")]
+    UnsupportedOutput {
+        /// Requested output.
+        requested: OutputCapability,
+    },
+    /// A candidate requested bend from an instrument without bend support.
+    #[error("instrument profile does not support bend")]
+    UnsupportedBend,
+    /// A bend coordinate used the wrong dimension/unit or exceeded its range.
+    #[error(
+        "bend value {value} is outside the supported `{}` range or unit",
+        dimension.as_str()
+    )]
+    BendOutOfRange {
+        /// Rejected bend dimension.
+        dimension: CapabilityName,
+        /// Rejected bend value.
+        value: i64,
+    },
     /// A capability was both required and forbidden.
     #[error("capability `{}` cannot be both required and forbidden", capability.as_str())]
     CapabilityRequirementConflict {
@@ -1499,6 +2361,60 @@ fn push_ensemble(canonical: &mut CanonicalBytes, ensemble: &EnsembleCapabilities
             canonical.push_u64("max_simultaneous_entities", u64::from(maximum));
         }
         None => canonical.push_bool("bounded_polyphony", false),
+    }
+    for (name, profile) in ensemble.instrument_profiles() {
+        canonical.push_str("instrument_profile", name.as_str());
+        canonical.push_u64(
+            "profile_polyphony",
+            u64::from(profile.max_simultaneous_entities()),
+        );
+        canonical.push_u64(
+            "profile_tuning_control",
+            tuning_control_tag(profile.tuning_control()),
+        );
+        canonical.push_u64("profile_divisi", u64::from(profile.max_divisi_parts()));
+        for range in profile.sounding_ranges().values() {
+            push_capability_range(canonical, "sounding", range);
+        }
+        for range in profile.physical_positions().values() {
+            push_capability_range(canonical, "position", range);
+        }
+        match profile.bend_range() {
+            Some(range) => {
+                canonical.push_bool("profile_has_bend", true);
+                push_capability_range(canonical, "bend", range);
+            }
+            None => canonical.push_bool("profile_has_bend", false),
+        }
+        for output in profile.outputs() {
+            canonical.push_u64("profile_output", output_capability_tag(*output));
+        }
+    }
+}
+
+fn push_capability_range(canonical: &mut CanonicalBytes, role: &str, range: &CapabilityRange) {
+    canonical.push_str("range_role", role);
+    canonical.push_str("range_dimension", range.dimension().as_str());
+    canonical.push_str("range_unit", range.unit().as_str());
+    canonical.push_i64("range_minimum", range.minimum());
+    canonical.push_i64("range_maximum", range.maximum());
+}
+
+const fn tuning_control_tag(control: TuningControl) -> u64 {
+    match control {
+        TuningControl::Fixed => 0,
+        TuningControl::SharedStepwise => 1,
+        TuningControl::PerEntityStepwise => 2,
+        TuningControl::SharedContinuous => 3,
+        TuningControl::PerEntityContinuous => 4,
+    }
+}
+
+const fn output_capability_tag(output: OutputCapability) -> u64 {
+    match output {
+        OutputCapability::DiscreteEvents => 0,
+        OutputCapability::ContinuousSignals => 1,
+        OutputCapability::PerEntityControls => 2,
     }
 }
 
@@ -1844,6 +2760,197 @@ mod tests {
         assert!(matches!(
             right.combine_for_composite(&no_common),
             Err(ContextError::NoCommonTemporalMode)
+        ));
+    }
+
+    fn range(dimension: &str, unit: &str, minimum: i64, maximum: i64) -> CapabilityRange {
+        CapabilityRange::new(
+            CapabilityName::new(dimension).unwrap(),
+            CapabilityName::new(unit).unwrap(),
+            minimum,
+            maximum,
+        )
+        .unwrap()
+    }
+
+    fn coordinate(dimension: &str, unit: &str, value: i64) -> CapabilityCoordinate {
+        CapabilityCoordinate::new(
+            CapabilityName::new(dimension).unwrap(),
+            CapabilityName::new(unit).unwrap(),
+            value,
+        )
+    }
+
+    #[test]
+    fn instrument_profiles_are_tradition_neutral_and_reject_impossible_candidates() {
+        let keyboard = InstrumentCapabilities::new()
+            .with_sounding_range(range("sounding.pitch", "midi-note", 21, 108))
+            .unwrap()
+            .with_physical_position(range("key", "key-index", 0, 87))
+            .unwrap()
+            .with_max_simultaneous_entities(10)
+            .unwrap();
+        let guitar = InstrumentCapabilities::new()
+            .with_sounding_range(range("sounding.pitch", "midi-note", 40, 88))
+            .unwrap()
+            .with_physical_position(range("string", "ordinal", 1, 6))
+            .unwrap()
+            .with_physical_position(range("fret", "ordinal", 0, 24))
+            .unwrap()
+            .with_bend_range(range("pitch.offset", "millicent", -200_000, 200_000))
+            .with_max_simultaneous_entities(6)
+            .unwrap();
+        let soprano = InstrumentCapabilities::new()
+            .with_sounding_range(range(
+                "sounding.frequency",
+                "millihertz",
+                261_626,
+                1_046_502,
+            ))
+            .unwrap()
+            .with_tuning_control(TuningControl::SharedContinuous);
+        let strings = InstrumentCapabilities::new()
+            .with_sounding_range(range("sounding.ratio-exponent", "lattice-step", -32, 32))
+            .unwrap()
+            .with_physical_position(range("fingerboard.position", "micrometre", 0, 900_000))
+            .unwrap()
+            .with_tuning_control(TuningControl::PerEntityContinuous)
+            .with_max_divisi_parts(8)
+            .unwrap()
+            .with_output(OutputCapability::ContinuousSignals)
+            .with_output(OutputCapability::PerEntityControls);
+        let microtonal_controller = InstrumentCapabilities::new()
+            .with_sounding_range(range(
+                "sounding.frequency",
+                "millihertz",
+                16_352,
+                20_000_000,
+            ))
+            .unwrap()
+            .with_tuning_control(TuningControl::PerEntityStepwise)
+            .with_output(OutputCapability::PerEntityControls);
+
+        let ensemble = EnsembleCapabilities::new()
+            .with_instrument_profile(CapabilityName::new("keyboard").unwrap(), keyboard)
+            .unwrap()
+            .with_instrument_profile(CapabilityName::new("guitar").unwrap(), guitar)
+            .unwrap()
+            .with_instrument_profile(CapabilityName::new("satb.soprano").unwrap(), soprano)
+            .unwrap()
+            .with_instrument_profile(CapabilityName::new("strings").unwrap(), strings)
+            .unwrap()
+            .with_instrument_profile(
+                CapabilityName::new("microtonal-controller").unwrap(),
+                microtonal_controller,
+            )
+            .unwrap();
+
+        ensemble
+            .validate_instrument_demand(
+                &CapabilityName::new("keyboard").unwrap(),
+                &InstrumentDemand::new()
+                    .with_sounding_coordinate(coordinate("sounding.pitch", "midi-note", 60))
+                    .with_simultaneous_entities(10),
+            )
+            .unwrap();
+        assert!(matches!(
+            ensemble.validate_instrument_demand(
+                &CapabilityName::new("keyboard").unwrap(),
+                &InstrumentDemand::new().with_sounding_coordinate(coordinate(
+                    "sounding.pitch",
+                    "midi-note",
+                    109
+                )),
+            ),
+            Err(ContextError::CapabilityValueOutOfRange { .. })
+        ));
+        assert!(matches!(
+            ensemble.validate_instrument_demand(
+                &CapabilityName::new("guitar").unwrap(),
+                &InstrumentDemand::new().with_physical_position(coordinate("fret", "ordinal", 25)),
+            ),
+            Err(ContextError::CapabilityValueOutOfRange { .. })
+        ));
+        assert!(matches!(
+            ensemble.validate_instrument_demand(
+                &CapabilityName::new("satb.soprano").unwrap(),
+                &InstrumentDemand::new().with_simultaneous_entities(2),
+            ),
+            Err(ContextError::PolyphonyExceeded { .. })
+        ));
+        ensemble
+            .validate_instrument_demand(
+                &CapabilityName::new("strings").unwrap(),
+                &InstrumentDemand::new()
+                    .with_divisi_parts(8)
+                    .with_tuning_control(TuningControl::PerEntityContinuous)
+                    .with_output(OutputCapability::ContinuousSignals),
+            )
+            .unwrap();
+        assert!(matches!(
+            ensemble.validate_instrument_demand(
+                &CapabilityName::new("microtonal-controller").unwrap(),
+                &InstrumentDemand::new().with_tuning_control(TuningControl::PerEntityContinuous),
+            ),
+            Err(ContextError::UnsupportedTuningControl { .. })
+        ));
+    }
+
+    #[test]
+    fn capability_profiles_are_identity_bearing_and_strictly_serialized() {
+        let profile = InstrumentCapabilities::new()
+            .with_sounding_range(range("sounding.pitch", "degree", -12, 12))
+            .unwrap()
+            .with_tuning_control(TuningControl::PerEntityContinuous);
+        let ensemble = EnsembleCapabilities::new()
+            .with_instrument_profile(CapabilityName::new("voice").unwrap(), profile)
+            .unwrap();
+        let theory = theory("capability_identity");
+        let model = ModelRef::new(
+            &theory,
+            "capability_identity",
+            "1",
+            ModelContextRequirements::new(),
+        )
+        .unwrap();
+        let context = MusicalContext::builder(
+            theory,
+            model,
+            TemporalContext::Free,
+            DeterministicSeedPath::root(5),
+        )
+        .with_ensemble(ensemble)
+        .build()
+        .unwrap();
+        round_trip(&context);
+
+        let mut changed = context.ensemble().clone();
+        changed = changed
+            .with_instrument_profile(
+                CapabilityName::new("percussion").unwrap(),
+                InstrumentCapabilities::new(),
+            )
+            .unwrap();
+        let rebuilt = MusicalContext::builder(
+            context.theory().clone(),
+            context.model().clone(),
+            context.temporal().clone(),
+            context.seed_path().clone(),
+        )
+        .with_ensemble(changed)
+        .build()
+        .unwrap();
+        assert_ne!(context.id(), rebuilt.id());
+
+        let invalid = CapabilityRange::new(
+            CapabilityName::new("fret").unwrap(),
+            CapabilityName::new("ordinal").unwrap(),
+            24,
+            0,
+        );
+        assert!(matches!(
+            invalid,
+            Err(ContextError::InvalidCapabilityRange { .. })
         ));
     }
 }

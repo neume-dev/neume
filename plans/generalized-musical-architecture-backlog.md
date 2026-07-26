@@ -711,7 +711,7 @@ Acceptance:
 - Triad→seventh, solo→divisi, and merge/exit fixtures produce valid
   correspondences and explain their costs.
 
-### [ ] RZN-006 — Add ensemble and instrument capability models
+### [x] RZN-006 — Add ensemble and instrument capability models
 
 Priority: P1.
 Depends on: RZN-002, STR-002.

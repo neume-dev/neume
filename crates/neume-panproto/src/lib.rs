@@ -30,12 +30,14 @@ pub use analysis::{
 };
 pub use context::{
     ContextBridgeError, context_protocol, context_schema, decode_analysis_frame_ref,
-    decode_ensemble_capabilities, decode_model_ref, decode_model_requirements,
-    decode_musical_context, decode_package_ref, decode_seed_path, decode_temporal_context,
-    decode_theory_ref, decode_tuning_reference, encode_analysis_frame_ref,
-    encode_ensemble_capabilities, encode_model_ref, encode_model_requirements,
-    encode_musical_context, encode_package_ref, encode_seed_path, encode_temporal_context,
-    encode_theory_ref, encode_tuning_reference, validate_context_schema,
+    decode_capability_coordinate, decode_capability_range, decode_ensemble_capabilities,
+    decode_instrument_capabilities, decode_instrument_demand, decode_model_ref,
+    decode_model_requirements, decode_musical_context, decode_package_ref, decode_seed_path,
+    decode_temporal_context, decode_theory_ref, decode_tuning_reference, encode_analysis_frame_ref,
+    encode_capability_coordinate, encode_capability_range, encode_ensemble_capabilities,
+    encode_instrument_capabilities, encode_instrument_demand, encode_model_ref,
+    encode_model_requirements, encode_musical_context, encode_package_ref, encode_seed_path,
+    encode_temporal_context, encode_theory_ref, encode_tuning_reference, validate_context_schema,
 };
 pub use diagram::{
     DiagramBridgeError, DiagramCodec, decode_diagram_scope, decode_entity, decode_entity_key,
