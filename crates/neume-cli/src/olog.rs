@@ -154,16 +154,31 @@ impl From<OlogArchitecturePath> for ArchitectureQuery {
 #[derive(Subcommand, Debug)]
 pub enum OlogInstanceQuery {
     /// List concrete entities realizing one abstract entity.
+    #[command(
+        after_help = "EXAMPLES:\n  neume olog query realizes --result realization.json --source entity1:phrase"
+    )]
     Realizes(OlogRealizesArgs),
     /// Show the transform trace that introduced one concrete entity.
-    #[command(name = "introduced-by")]
+    #[command(
+        name = "introduced-by",
+        after_help = "EXAMPLES:\n  neume olog query introduced-by --result realization.json --entity entity1:note"
+    )]
     IntroducedBy(OlogIntroducedByArgs),
     /// List regions carrying more than one distinct analysis.
-    #[command(name = "competing-analyses")]
+    #[command(
+        name = "competing-analyses",
+        after_help = "EXAMPLES:\n  neume olog query competing-analyses roman.json set-class.json"
+    )]
     CompetingAnalyses(OlogCompetingAnalysesArgs),
     /// Explain a selected one-to-many realization.
+    #[command(
+        after_help = "EXAMPLES:\n  neume olog query doubling --request request.json --result realization.json --source entity1:phrase"
+    )]
     Doubling(OlogDoublingArgs),
     /// List packages attributed to one structural operation.
+    #[command(
+        after_help = "EXAMPLES:\n  neume olog query package --result realization.json --operation transpose"
+    )]
     Package(OlogPackageArgs),
 }
 
