@@ -1,4 +1,0 @@
-@bpm 72
-@bars 1
-
-voice balungan on synth = "60 62 64 67" |> laya(2, 1) |> irama(2)

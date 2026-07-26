@@ -15,7 +15,7 @@ const ACTIVATION_EXAMPLES: &[&str] = &[
     "euclid_5_16.neu",
     "gamaka.neu",
     "groove_dilla.neu",
-    "irama.neu",
+    "book/javanese/03-cycle-and-tempo-study.neu",
     "kotekan.neu",
     "modal_dorian.neu",
     "modal_rast.neu",
