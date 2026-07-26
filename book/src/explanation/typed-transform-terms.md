@@ -118,8 +118,8 @@ The smart constructors reject:
 - iteration whose signature or registered algebra is incompatible.
 
 Sequential construction also normalizes nested sequences and identities.
-Normalization reduces representation drift; it is not by itself an
-observational proof that a future evaluator preserves every musical meaning.
+Normalization reduces representation drift; it is not by itself evidence
+that any registered evaluator preserves every musical meaning.
 
 ## Category arrows are optional and specific
 
@@ -261,7 +261,7 @@ repeat, temporal shift, and an explicitly named `midi-channel` pointwise map.
 It does not copy their algorithms or present MIDI channel mapping as a
 universal musical operation.
 
-## Current and pending boundary
+## Implemented boundary
 
 Implemented now:
 
@@ -275,7 +275,7 @@ Implemented now:
 - separate class-specific resource and cardinality enforcement;
 - deterministic relation and optimizing-result selection;
 - direct and free-effect-handler execution through one registry;
-- stable generic-family declarations; and
+- stable generic-family declarations;
 - adapters reusing suitable existing pattern operations;
 - context-bound, tamper-evident trace and realization carriers;
 - concise and expanded explanations for evaluated and persisted results;

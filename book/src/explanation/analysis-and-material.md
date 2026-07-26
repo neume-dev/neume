@@ -139,15 +139,19 @@ Implemented now:
 - immutable overlays with zero-or-more analyses;
 - queries by kind and frame;
 - strict scope and subject validation;
-- explicit selection of prescriptive analyses for later realization; and
-- Panproto round trips for analysis carriers.
+- explicit selection of prescriptive analyses for realization;
+- registered bounded realization search and provenance-complete
+  materialization from selected requests;
+- Panproto round trips for analysis carriers; and
+- CLI and TUI views for regions, overlapping analyses, derivations, candidates,
+  and realized structure.
 
-Pending:
+The remaining boundary is narrower:
 
-- generalized DSL syntax for constructing and querying these values;
+- package-qualified DSL components can produce analyses and realization plans,
+  but the language has no first-class general syntax for constructing and
+  querying arbitrary `AnalysisOverlay` values; and
 - package-specific compatibility or contradiction relations between analyses;
-- a complete realization engine that consumes selected requests; and
-- user interfaces for presenting overlapping or conflicting analyses.
 
 ## Mathematical and cultural limits
 

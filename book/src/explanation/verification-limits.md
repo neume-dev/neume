@@ -209,8 +209,9 @@ That establishes fidelity for covered carriers. It does not establish:
 
 Coverage is machine-readable through `structural_coverage_inventory`.
 The current transform and realization families contain no
-`NotYetBridged` entries. Package, final DSL-program, and materialized runtime
-schemas remain pending.
+`NotYetBridged` entries. Package and registry projections are also bridged.
+The complete elaborated DSL program and event-bearing materialization plan are
+not represented as monolithic generalized wire carriers.
 
 ## Optimization claims
 
@@ -224,10 +225,21 @@ correspondence are internally coherent. Without:
 - deterministic tie-breaking; and
 - evidence that the selected candidate is minimal,
 
-the result cannot claim global optimality.
+the result alone cannot claim global optimality.
 
-The current realization crate intentionally does not make that claim. It owns
-the evidence carriers while search remains pending.
+`RealizationEngine::realize` supplies the missing search evidence for its
+declared finite problem. Registered generators have enforced finite bounds;
+hard constraints remove infeasible candidates before scoring; soft costs use
+exact rational quantities; dynamic programming compares every reachable path;
+and deterministic tie-breaking is retained in `RealizationSearchResult`.
+Tests compare the selected path with exhaustive brute force on small
+fixtures.
+
+The resulting claim is deliberately scoped: the selected path is minimal in
+the finite candidate graph supplied by those generators and evaluators. It
+does not establish that candidate generation covered every musically possible
+realization, nor does a finalized single-position `RealizationResult` carry
+the whole path-optimality argument by itself.
 
 ## Cultural claims need different accountability
 
