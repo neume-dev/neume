@@ -186,16 +186,28 @@ fn deeptech_sparse_name(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use neume_core::ticks::{BAR, Meter};
-    use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
-    use neume_pattern_transform::{
-        PatternTransformArg, PatternTransformContext, VelMap, realize_cell,
-    };
+    use neume_core::{HarmonicContext, Ticks};
+    use neume_pattern_transform::{PatternTransformContext, VelMap, realize_cell};
     use neume_stoch::SeedPath;
 
     use super::*;
+
+    struct C7;
+
+    impl HarmonicContext for C7 {
+        fn name(&self) -> &str {
+            "C7"
+        }
+
+        fn pitch_classes_at(&self, _: Ticks) -> Vec<u8> {
+            vec![0, 4, 7, 10]
+        }
+
+        fn root_at(&self, _: Ticks) -> u8 {
+            0
+        }
+    }
 
     #[test]
     fn registry_contains_style_neutral_core_cells() {
@@ -225,9 +237,6 @@ mod tests {
 
     #[test]
     fn tumbao_realization_sounds_the_bar_two_fifth_with_velocity_delta() {
-        let harmony =
-            HarmonicTimeline::from_chords("c", vec![parse_chord_symbol("C7").unwrap()], 2 * BAR)
-                .unwrap();
         let context = PatternTransformContext {
             span: 2 * BAR,
             cycle: Meter::standard().to_cycle(),
@@ -237,14 +246,10 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
-            harmonic_context: Some(Arc::new(harmony)),
         };
         let realized = realize_cell(
             figuration_cell("tumbao").unwrap(),
-            context
-                .harmonic_context
-                .as_ref()
-                .map(|harmony| harmony.as_ref() as &dyn neume_core::HarmonicContext),
+            &C7,
             (36, 60),
             &VelMap::default(),
             2,
@@ -259,16 +264,5 @@ mod tests {
             .unwrap();
         assert_eq!(fifth.pitch() % 12, 7);
         assert_eq!(fifth.velocity(), 94);
-    }
-
-    #[test]
-    fn cell_packing_keeps_adapter_data_lossless() {
-        let tumbao = figuration_cell("tumbao").unwrap();
-        let packed = tumbao.transform_arguments();
-        assert_eq!(packed.len(), 2);
-        let PatternTransformArg::List(steps) = &packed[1] else {
-            panic!("packed cell steps must be a list");
-        };
-        assert_eq!(steps.len(), tumbao.steps.len());
     }
 }

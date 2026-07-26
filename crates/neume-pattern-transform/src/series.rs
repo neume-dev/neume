@@ -468,7 +468,6 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
-            harmonic_context: None,
         }
     }
 

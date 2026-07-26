@@ -763,7 +763,6 @@ pub fn default_registry() -> PatternTransformRegistry {
     register_builtin(&mut reg, crate::quantize::ModeWalk);
     register_builtin(&mut reg, crate::laya::Laya);
     register_builtin(&mut reg, crate::laya::Irama);
-    register_builtin(&mut reg, crate::figuration::Figure);
     register_builtin(&mut reg, crate::ornament::Ornament);
     reg
 }
@@ -794,7 +793,6 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
-            harmonic_context: None,
         }
     }
 
@@ -918,7 +916,6 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
-            harmonic_context: None,
         };
         let args = [
             PatternTransformArg::Int(0),

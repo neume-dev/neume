@@ -5,7 +5,7 @@ use neume_pattern_transform::{PatternTransformArg, PatternTransformContext};
 
 use crate::{ExtError, GeneratorStep, HostLimits};
 
-const APPLY_MAGIC: &[u8; 4] = b"NEX1";
+const APPLY_MAGIC: &[u8; 4] = b"NEX2";
 const UNFOLD_MAGIC: &[u8; 4] = b"NEU1";
 const STEP_MAGIC: &[u8; 4] = b"NES1";
 
@@ -32,12 +32,6 @@ pub(crate) fn encode_apply(
     writer.string(&context.voice_name)?;
     writer.u64(context.stochastic_seed(name, None))?;
     writer.u8(u8::from(context.seed_override.is_some()))?;
-    writer.string(
-        context
-            .harmonic_context
-            .as_ref()
-            .map_or("", |harmonic| harmonic.name()),
-    )?;
     writer.string(&pattern.name)?;
     writer.u32(len_u32(pattern.len(), "input events")?)?;
     for event in pattern.events() {
@@ -82,7 +76,6 @@ pub(crate) fn decode_apply(
             "guest returned an invalid optional-seed flag".to_owned(),
         ));
     }
-    let _harmony = reader.string()?;
     let pattern_name = reader.string()?;
     let event_count = reader.count("output events", limits.max_events)?;
     let mut events = Vec::with_capacity(event_count);

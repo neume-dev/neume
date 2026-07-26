@@ -64,7 +64,7 @@ pub use crate::dynamic::{DynamicShape, velocity_at_position};
 pub use crate::euclid::{Euclid, Onsets, bjorklund, realize_onsets};
 pub use crate::fade::{fade_in, fade_out, velocity_arc};
 pub use crate::figuration::{
-    FigurationCell, FigurationStep, Figure, Flags, Selector, VelMap,
+    FigurationCell, FigurationStep, Flags, Selector, VelMap,
     VelocityTier as FigurationVelocityTier, realize_cell,
 };
 pub use crate::ghost::ghost;

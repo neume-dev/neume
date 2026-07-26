@@ -2367,7 +2367,6 @@ fn apply_transform(
     let mut transform_args: Vec<PatternTransformArg> =
         args.iter().map(expr_to_transform_arg).collect();
     let mut transform_cycle = env.cycle.clone();
-    let mut selected_figure_harmony = None;
     if func == "punctuate" {
         let name =
             transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
@@ -2512,45 +2511,6 @@ fn apply_transform(
                 }
             }
         }
-    } else if func == "figure" {
-        let name =
-            transform_args_field(args).ok_or_else(|| ScheduleError::PatternTransformError {
-                transform: func.to_owned(),
-                detail: "expected a figuration-cell name symbol".to_owned(),
-                span: error_span,
-            })?;
-        let mut cell = neume_genres::figuration_cell(name)
-            .cloned()
-            .ok_or_else(|| ScheduleError::PatternTransformError {
-                transform: func.to_owned(),
-                detail: format!("unknown figuration cell `{name}`"),
-                span: error_span,
-            })?;
-        let extra_start = symbol_argument(args, 1)
-            .filter(|candidate| env.harmonic_fields.contains_key(*candidate))
-            .map_or(1, |harmony| {
-                selected_figure_harmony = Some(harmony);
-                2
-            });
-        // A key/root fallback is a scale, not a chord timeline. Keep named
-        // cells reusable by adapting their chromatic approach selectors at
-        // this boundary; explicit harmonic fields retain true chromatic
-        // approaches to their next chord.
-        let has_declared_harmony =
-            selected_figure_harmony.is_some() || env.harmonic_fields.len() == 1;
-        if !has_declared_harmony {
-            for step in &mut cell.steps {
-                if let neume_pattern_transform::figuration::Selector::Approach(offset) =
-                    step.selector
-                {
-                    step.selector =
-                        neume_pattern_transform::figuration::Selector::ScaleStep(offset);
-                }
-            }
-        }
-        transform_args = vec![PatternTransformArg::Symbol(name.to_owned())];
-        transform_args.extend(cell.transform_arguments());
-        transform_args.extend(args.iter().skip(extra_start).map(expr_to_transform_arg));
     } else if func == "laya" {
         let numerator = args.first().or_else(|| named_argument(kwargs, "numerator"));
         let denominator = args
@@ -2567,28 +2527,6 @@ fn apply_transform(
         }
         transform_args.push(PatternTransformArg::UInt(tuning_edo(env.tuning)));
     }
-    let harmonic_context = if matches!(func, "solve" | "figure") {
-        let declared = selected_figure_harmony
-            .and_then(|name| env.harmonic_fields.get(name))
-            .or_else(|| transform_args_field(args).and_then(|name| env.harmonic_fields.get(name)))
-            .or_else(|| {
-                (env.harmonic_fields.len() == 1)
-                    .then(|| env.harmonic_fields.values().next())
-                    .flatten()
-            })
-            .cloned();
-        declared
-            .or_else(|| {
-                (func == "figure")
-                    .then(|| fallback_harmonic_timeline(env))
-                    .flatten()
-            })
-            .map(|timeline| {
-                Arc::new(timeline) as Arc<dyn neume_core::HarmonicContext + Send + Sync>
-            })
-    } else {
-        None
-    };
     let ctx = PatternTransformContext {
         span,
         cycle: transform_cycle,
@@ -2598,7 +2536,6 @@ fn apply_transform(
         seed_path: env.seed_path.clone(),
         seed_occurrence: occurrence,
         seed_override,
-        harmonic_context,
     };
     if func == "process" {
         let process = build_process(args, error_span, &ctx)?;
@@ -2795,35 +2732,6 @@ fn tuning_edo(tuning: Option<&str>) -> u32 {
         "makam_53edo" => 53,
         _ => 12,
     }
-}
-
-fn fallback_harmonic_timeline(env: &PatternEnv<'_>) -> Option<HarmonicTimeline> {
-    let source = if env.root.trim().is_empty() {
-        env.key.trim()
-    } else {
-        env.root.trim()
-    };
-    let mut characters = source.chars();
-    let letter = characters.next()?.to_ascii_uppercase();
-    if !matches!(letter, 'A'..='G') {
-        return None;
-    }
-    let mut symbol = letter.to_string();
-    if let Some(accidental @ ('#' | 'b')) = characters.next() {
-        symbol.push(accidental);
-    }
-    if env.key.to_ascii_lowercase().contains("minor") {
-        symbol.push('m');
-    }
-    let chord = parse_chord_symbol(&symbol).ok()?;
-    HarmonicTimeline::new(
-        format!("fallback:{symbol}"),
-        vec![(
-            TickRange::new(0, Ticks::from(env.bars.max(1)) * env.bar_ticks()),
-            chord,
-        )],
-    )
-    .ok()
 }
 
 fn build_process(

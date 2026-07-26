@@ -26,7 +26,7 @@
       local.get 3
       call $alloc)
 
-    ;; Decode NEX1 just far enough to find events, then apply the first Int
+    ;; Decode NEX2 just far enough to find events, then apply the first Int
     ;; argument exactly like Pattern<MidiEvent>::transpose.
     (func (export "apply") (param $ptr i32) (param $len i32) (result i32)
       (local $cursor i32) (local $amount i32) (local $count i32)
@@ -68,14 +68,6 @@
       ;; seed + optional flag
       local.get $cursor
       i32.const 9
-      i32.add
-      local.set $cursor
-      ;; harmony string
-      local.get $cursor
-      i32.load
-      local.get $cursor
-      i32.const 4
-      i32.add
       i32.add
       local.set $cursor
       ;; pattern name

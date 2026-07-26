@@ -2,18 +2,16 @@
 //!
 //! The mechanism types in this module intentionally live below the genre
 //! registry. Genre crates provide named [`FigurationCell`] values, while the
-//! scheduler packs the selected cell into [`PatternTransformArg`] values for [`Figure`].
-//! This keeps harmonic realization reusable without introducing a dependency
-//! from `neume-transform` back to `neume-genres`.
+//! owning musical package selects a cell and supplies an explicit harmonic
+//! realization context. This keeps the mechanism reusable without making a
+//! generic pattern-transform registry interpret harmony.
 
 use std::ops::{BitOr, BitOrAssign};
 
 use neume_core::ticks::Ticks;
 use neume_core::{HarmonicContext, MidiEvent, Pattern};
 
-use crate::{
-    PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
-};
+use crate::{PatternTransformContext, PatternTransformError};
 
 /// Chord-relative pitch selection vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -92,27 +90,6 @@ pub enum VelocityTier {
     Ghost,
     /// Barely audible supporting note.
     SubGhost,
-}
-
-impl VelocityTier {
-    fn symbol(self) -> &'static str {
-        match self {
-            Self::Accent => "accent",
-            Self::Main => "main",
-            Self::Ghost => "ghost",
-            Self::SubGhost => "sub_ghost",
-        }
-    }
-
-    fn from_symbol(symbol: &str) -> Option<Self> {
-        match symbol {
-            "accent" => Some(Self::Accent),
-            "main" => Some(Self::Main),
-            "ghost" => Some(Self::Ghost),
-            "sub_ghost" => Some(Self::SubGhost),
-            _ => None,
-        }
-    }
 }
 
 /// Concrete velocity mapping for figuration tiers.
@@ -230,33 +207,6 @@ impl FigurationCell {
                     .saturating_add(1)
             })
     }
-
-    /// Pack this cell for scheduler-to-transform dispatch.
-    ///
-    /// The result occupies argument positions 1 and 2 after the scheduler
-    /// places the registry name at position 0.
-    #[must_use]
-    pub fn transform_arguments(&self) -> Vec<PatternTransformArg> {
-        vec![
-            PatternTransformArg::UInt(self.grid),
-            PatternTransformArg::List(
-                self.steps
-                    .iter()
-                    .map(|step| {
-                        let (selector, value) = selector_parts(step.selector);
-                        PatternTransformArg::Tuple(vec![
-                            PatternTransformArg::Int(step.position),
-                            PatternTransformArg::Symbol(selector.to_owned()),
-                            PatternTransformArg::Int(value),
-                            PatternTransformArg::Symbol(step.velocity.symbol().to_owned()),
-                            PatternTransformArg::UInt(u32::from(step.flags.bits())),
-                            PatternTransformArg::Int(i32::from(step.velocity_delta)),
-                        ])
-                    })
-                    .collect(),
-            ),
-        ]
-    }
 }
 
 /// Realize a named cell through the current harmony and register.
@@ -271,21 +221,17 @@ impl FigurationCell {
 ///
 /// # Errors
 ///
-/// Returns [`PatternTransformError::Inapplicable`] when no harmonic context is available,
-/// the register is invalid, or the cell has invalid positions. Returns the
-/// same error if a validated MIDI event cannot be constructed.
+/// Returns [`PatternTransformError::Inapplicable`] when the register is
+/// invalid or the cell has invalid positions. Returns the same error if a
+/// validated MIDI event cannot be constructed.
 pub fn realize_cell(
     cell: &FigurationCell,
-    harmonic: Option<&dyn HarmonicContext>,
+    harmonic: &dyn HarmonicContext,
     register: (u8, u8),
     velocities: &VelMap,
     bars: u32,
     context: &PatternTransformContext,
 ) -> Result<Pattern<MidiEvent>, PatternTransformError> {
-    let harmonic = harmonic.ok_or_else(|| PatternTransformError::Inapplicable {
-        transform: "figure".to_owned(),
-        message: "no harmonic context is available".to_owned(),
-    })?;
     if cell.grid == 0 {
         return Err(inapplicable("cell grid must be positive"));
     }
@@ -366,54 +312,6 @@ pub fn realize_cell(
     }
 
     Ok(Pattern::from_events(events, context.voice_name.clone()))
-}
-
-/// Generator transform `figure(:name, grid, steps, lo?, hi?, bars?)`.
-///
-/// User-facing calls contain only `(:name, lo?, hi?, bars?)`. The scheduler
-/// resolves the name in `neume-genres`, then rewrites the arguments to the
-/// packed layout documented by [`FigurationCell::transform_arguments`].
-pub struct Figure;
-
-impl PatternTransform for Figure {
-    fn name(&self) -> &'static str {
-        "figure"
-    }
-
-    fn apply(
-        &self,
-        _pattern: &Pattern<MidiEvent>,
-        args: &[PatternTransformArg],
-        context: &PatternTransformContext,
-    ) -> Result<(Pattern<MidiEvent>, Ticks), PatternTransformError> {
-        let (name, cell) = packed_cell(args)?;
-        let lo = optional_midi(args.get(3), 36, 3)?;
-        let hi = optional_midi(args.get(4), 60, 4)?;
-        let default_bars = u32::try_from(
-            context
-                .span
-                .saturating_add(context.bar_ticks().saturating_sub(1))
-                / context.bar_ticks().max(1),
-        )
-        .unwrap_or(u32::MAX)
-        .max(1);
-        let bars = optional_u32(args.get(5), default_bars, 5)?;
-        let harmonic = context
-            .harmonic_context
-            .as_ref()
-            .map(|context| context.as_ref() as &dyn HarmonicContext);
-        let mut realized =
-            realize_cell(&cell, harmonic, (lo, hi), &VelMap::default(), bars, context)?;
-        realized.name = if name.is_empty() {
-            context.voice_name.clone()
-        } else {
-            format!("{}:{name}", context.voice_name)
-        };
-        Ok((
-            realized,
-            Ticks::from(bars).saturating_mul(context.bar_ticks()),
-        ))
-    }
 }
 
 fn selected_pitch_class(
@@ -506,153 +404,6 @@ fn nearest_pitch_class(
         })
 }
 
-fn selector_parts(selector: Selector) -> (&'static str, i32) {
-    match selector {
-        Selector::Root => ("root", 0),
-        Selector::ChordTone(ordinal) => ("chord_tone", i32::from(ordinal)),
-        Selector::ScaleStep(step) => ("scale_step", i32::from(step)),
-        Selector::Approach(offset) => ("approach", i32::from(offset)),
-        Selector::Fixed(offset) => ("fixed", i32::from(offset)),
-    }
-}
-
-fn selector_from_parts(symbol: &str, value: i32) -> Option<Selector> {
-    let signed = i8::try_from(value).ok()?;
-    match symbol {
-        "root" => Some(Selector::Root),
-        "chord_tone" => u8::try_from(value).ok().map(Selector::ChordTone),
-        "scale_step" => Some(Selector::ScaleStep(signed)),
-        "approach" => Some(Selector::Approach(signed)),
-        "fixed" => Some(Selector::Fixed(signed)),
-        _ => None,
-    }
-}
-
-fn packed_cell(
-    args: &[PatternTransformArg],
-) -> Result<(String, FigurationCell), PatternTransformError> {
-    let name = match args.first() {
-        Some(PatternTransformArg::Symbol(name) | PatternTransformArg::Str(name)) => name.clone(),
-        _ => return Err(bad_arg(0, "expected a figuration-cell name")),
-    };
-    let grid = match args.get(1) {
-        Some(PatternTransformArg::UInt(grid)) if *grid > 0 => *grid,
-        Some(PatternTransformArg::Int(grid)) if *grid > 0 => {
-            u32::try_from(*grid).map_err(|_| bad_arg(1, "grid does not fit u32"))?
-        }
-        _ => return Err(bad_arg(1, "expected a positive grid size")),
-    };
-    let Some(PatternTransformArg::List(tuples)) = args.get(2) else {
-        return Err(bad_arg(2, "expected a list of packed figuration steps"));
-    };
-    let steps = tuples
-        .iter()
-        .enumerate()
-        .map(|(index, tuple)| unpack_step(tuple, index))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((name, FigurationCell::new(grid, steps)))
-}
-
-fn unpack_step(
-    argument: &PatternTransformArg,
-    index: usize,
-) -> Result<FigurationStep, PatternTransformError> {
-    let PatternTransformArg::Tuple(fields) = argument else {
-        return Err(bad_arg(
-            2,
-            format!("step {index} must be a six-field tuple"),
-        ));
-    };
-    if fields.len() != 6 {
-        return Err(bad_arg(
-            2,
-            format!("step {index} must be a six-field tuple"),
-        ));
-    }
-    let position = signed(&fields[0])
-        .ok_or_else(|| bad_arg(2, format!("step {index} position must be an integer")))?;
-    let selector_name = symbol(&fields[1])
-        .ok_or_else(|| bad_arg(2, format!("step {index} selector must be a symbol")))?;
-    let selector_value = signed(&fields[2])
-        .ok_or_else(|| bad_arg(2, format!("step {index} selector value must be an integer")))?;
-    let selector = selector_from_parts(selector_name, selector_value)
-        .ok_or_else(|| bad_arg(2, format!("step {index} has an invalid selector")))?;
-    let tier_name = symbol(&fields[3])
-        .ok_or_else(|| bad_arg(2, format!("step {index} velocity tier must be a symbol")))?;
-    let velocity = VelocityTier::from_symbol(tier_name)
-        .ok_or_else(|| bad_arg(2, format!("step {index} has an invalid velocity tier")))?;
-    let flag_bits = unsigned(&fields[4])
-        .and_then(|value| u8::try_from(value).ok())
-        .ok_or_else(|| bad_arg(2, format!("step {index} flags must fit u8")))?;
-    let velocity_delta = signed(&fields[5])
-        .and_then(|value| i8::try_from(value).ok())
-        .ok_or_else(|| bad_arg(2, format!("step {index} velocity delta must fit i8")))?;
-    Ok(FigurationStep {
-        position,
-        selector,
-        velocity,
-        flags: Flags::from_bits_truncate(flag_bits),
-        velocity_delta,
-    })
-}
-
-fn optional_midi(
-    argument: Option<&PatternTransformArg>,
-    default: u8,
-    position: usize,
-) -> Result<u8, PatternTransformError> {
-    match argument {
-        None => Ok(default),
-        Some(argument) => signed(argument)
-            .and_then(|value| u8::try_from(value).ok())
-            .ok_or_else(|| bad_arg(position, "expected a MIDI pitch in 0..=127")),
-    }
-}
-
-fn optional_u32(
-    argument: Option<&PatternTransformArg>,
-    default: u32,
-    position: usize,
-) -> Result<u32, PatternTransformError> {
-    match argument {
-        None => Ok(default),
-        Some(argument) => {
-            unsigned(argument).ok_or_else(|| bad_arg(position, "expected a non-negative integer"))
-        }
-    }
-}
-
-fn signed(argument: &PatternTransformArg) -> Option<i32> {
-    match argument {
-        PatternTransformArg::Int(value) => Some(*value),
-        PatternTransformArg::UInt(value) => i32::try_from(*value).ok(),
-        _ => None,
-    }
-}
-
-fn unsigned(argument: &PatternTransformArg) -> Option<u32> {
-    match argument {
-        PatternTransformArg::UInt(value) => Some(*value),
-        PatternTransformArg::Int(value) => u32::try_from(*value).ok(),
-        _ => None,
-    }
-}
-
-fn symbol(argument: &PatternTransformArg) -> Option<&str> {
-    match argument {
-        PatternTransformArg::Symbol(value) | PatternTransformArg::Str(value) => Some(value),
-        _ => None,
-    }
-}
-
-fn bad_arg(position: usize, message: impl Into<String>) -> PatternTransformError {
-    PatternTransformError::BadArg {
-        transform: "figure".to_owned(),
-        position,
-        message: message.into(),
-    }
-}
-
 fn inapplicable(message: impl Into<String>) -> PatternTransformError {
     PatternTransformError::Inapplicable {
         transform: "figure".to_owned(),
@@ -662,16 +413,47 @@ fn inapplicable(message: impl Into<String>) -> PatternTransformError {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
+    use neume_core::HarmonicContext;
     use neume_core::ticks::{BAR, Meter, PPQ};
-    use neume_core::{HarmonicContext, TickRange};
-    use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
     use neume_stoch::SeedPath;
 
     use super::*;
 
-    fn context(harmony: HarmonicTimeline, bars: u32) -> PatternTransformContext {
+    #[derive(Clone)]
+    struct TestHarmony {
+        name: &'static str,
+        changes: Vec<(Ticks, u8, Vec<u8>)>,
+    }
+
+    impl TestHarmony {
+        fn new(name: &'static str, changes: Vec<(Ticks, u8, Vec<u8>)>) -> Self {
+            Self { name, changes }
+        }
+
+        fn change_at(&self, tick: Ticks) -> &(Ticks, u8, Vec<u8>) {
+            self.changes
+                .iter()
+                .rev()
+                .find(|(start, _, _)| *start <= tick)
+                .unwrap_or(&self.changes[0])
+        }
+    }
+
+    impl HarmonicContext for TestHarmony {
+        fn name(&self) -> &str {
+            self.name
+        }
+
+        fn pitch_classes_at(&self, tick: Ticks) -> Vec<u8> {
+            self.change_at(tick).2.clone()
+        }
+
+        fn root_at(&self, tick: Ticks) -> u8 {
+            self.change_at(tick).1
+        }
+    }
+
+    fn context(bars: u32) -> PatternTransformContext {
         PatternTransformContext {
             span: Ticks::from(bars) * BAR,
             cycle: Meter::standard().to_cycle(),
@@ -681,7 +463,6 @@ mod tests {
             seed_path: SeedPath::root(0),
             seed_occurrence: 0,
             seed_override: None,
-            harmonic_context: Some(Arc::new(harmony)),
         }
     }
 
@@ -699,20 +480,18 @@ mod tests {
 
     #[test]
     fn walking_bass_tracks_chords_and_approaches_changes() {
-        let harmony = HarmonicTimeline::from_chords(
+        let harmony = TestHarmony::new(
             "ii-v-i",
             vec![
-                parse_chord_symbol("Dm7").unwrap(),
-                parse_chord_symbol("G7").unwrap(),
-                parse_chord_symbol("Cmaj7").unwrap(),
+                (0, 2, vec![0, 2, 5, 9]),
+                (BAR, 7, vec![2, 5, 7, 11]),
+                (2 * BAR, 0, vec![0, 4, 7, 11]),
             ],
-            BAR,
-        )
-        .unwrap();
-        let ctx = context(harmony.clone(), 3);
+        );
+        let ctx = context(3);
         let realized = realize_cell(
             &walking_cell(),
-            Some(&harmony),
+            &harmony,
             (36, 60),
             &VelMap::default(),
             3,
@@ -746,35 +525,20 @@ mod tests {
     }
 
     #[test]
-    fn packed_cell_round_trips_through_generator_transform() {
-        let harmony = HarmonicTimeline::new(
-            "fallback-from-key",
-            vec![(TickRange::new(0, BAR), parse_chord_symbol("A").unwrap())],
-        )
-        .unwrap();
-        let ctx = context(harmony, 1);
+    fn cell_is_realized_directly_with_an_explicit_harmonic_context() {
+        let harmony = TestHarmony::new("A", vec![(0, 9, vec![1, 4, 9])]);
+        let ctx = context(1);
         let cell = walking_cell();
-        let mut args = vec![PatternTransformArg::Symbol("walking_4".to_owned())];
-        args.extend(cell.transform_arguments());
-        args.extend([
-            PatternTransformArg::UInt(36),
-            PatternTransformArg::UInt(60),
-            PatternTransformArg::UInt(1),
-        ]);
-        let (realized, span) = Figure
-            .apply(&Pattern::empty("source"), &args, &ctx)
-            .unwrap();
-        assert_eq!(span, BAR);
+        let realized =
+            realize_cell(&cell, &harmony, (36, 60), &VelMap::default(), 1, &ctx).unwrap();
         assert_eq!(realized.len(), 4);
         assert!(realized.events().iter().all(|event| event.channel() == 2));
     }
 
     #[test]
     fn slide_has_a_documented_legato_fallback() {
-        let harmony =
-            HarmonicTimeline::from_chords("acid", vec![parse_chord_symbol("C").unwrap()], BAR)
-                .unwrap();
-        let ctx = context(harmony.clone(), 1);
+        let harmony = TestHarmony::new("C", vec![(0, 0, vec![0, 4, 7])]);
+        let ctx = context(1);
         let cell = FigurationCell::new(
             16,
             vec![
@@ -783,22 +547,19 @@ mod tests {
                 FigurationStep::new(1, Selector::Fixed(7), VelocityTier::Main),
             ],
         );
-        let result =
-            realize_cell(&cell, Some(&harmony), (36, 60), &VelMap::default(), 1, &ctx).unwrap();
+        let result = realize_cell(&cell, &harmony, (36, 60), &VelMap::default(), 1, &ctx).unwrap();
         assert!(result.events()[0].duration_ticks() > BAR / 16);
     }
 
     #[test]
     fn figuration_respects_non_four_four_bar_grid() {
-        let harmony =
-            HarmonicTimeline::from_chords("three", vec![parse_chord_symbol("C").unwrap()], 1_440)
-                .unwrap();
-        let mut ctx = context(harmony.clone(), 1);
+        let harmony = TestHarmony::new("C", vec![(0, 0, vec![0, 4, 7])]);
+        let mut ctx = context(1);
         ctx.span = 1_440;
         ctx.cycle = Meter::new(3, 4).to_cycle();
         let result = realize_cell(
             &walking_cell(),
-            Some(&harmony),
+            &harmony,
             (36, 60),
             &VelMap::default(),
             1,

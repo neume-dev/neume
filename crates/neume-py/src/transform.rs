@@ -78,7 +78,6 @@ pub(crate) fn apply_transform(
         seed_path: SeedPath::root(seed),
         seed_occurrence: 0,
         seed_override: None,
-        harmonic_context: None,
     };
     let (transformed, _) = neume_pattern_transform::default_registry()
         .apply(name, &pattern.inner, &marshalled, &context)

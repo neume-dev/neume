@@ -29,7 +29,6 @@ fn context(seed: u64) -> PatternTransformContext {
         seed_path: SeedPath::root(seed),
         seed_occurrence: 0,
         seed_override: None,
-        harmonic_context: None,
     }
 }
 

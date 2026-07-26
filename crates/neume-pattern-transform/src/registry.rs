@@ -14,7 +14,7 @@
 //! cycle number.
 
 use neume_core::ticks::Ticks;
-use neume_core::{CycleForm, HarmonicContext, MidiEvent, Pattern};
+use neume_core::{CycleForm, MidiEvent, Pattern};
 use neume_stoch::{SeedLabel, SeedPath};
 use neume_transform::{TransformError, TransformName};
 use std::collections::BTreeMap;
@@ -146,8 +146,6 @@ pub struct PatternTransformContext {
     pub seed_occurrence: u64,
     /// Explicit `seed = N` override supplied by the DSL call.
     pub seed_override: Option<u64>,
-    /// Harmonic field selected by a context-taking transform such as `chord`.
-    pub harmonic_context: Option<Arc<dyn HarmonicContext + Send + Sync>>,
 }
 
 impl std::fmt::Debug for PatternTransformContext {
@@ -162,10 +160,6 @@ impl std::fmt::Debug for PatternTransformContext {
             .field("seed_path", &self.seed_path)
             .field("seed_occurrence", &self.seed_occurrence)
             .field("seed_override", &self.seed_override)
-            .field(
-                "harmonic_context",
-                &self.harmonic_context.as_ref().map(|context| context.name()),
-            )
             .finish()
     }
 }
