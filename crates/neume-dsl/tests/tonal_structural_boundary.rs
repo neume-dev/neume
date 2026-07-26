@@ -114,3 +114,24 @@ fn inapplicable_structural_plr_fails_during_typed_elaboration() {
         "diagnostics were {diagnostics:#?}"
     );
 }
+
+#[test]
+fn one_plr_structure_targets_another_voicing_policy_without_scheduler_changes() {
+    let program = parse(
+        "@bars 4\n\
+         use org.neume.tonal.western exposing [chord_symbol, plr, keyboard_voicing_plan]\n\
+         bus synth : synth 'default'\n\
+         keyboard_plan = keyboard_voicing_plan([chord_symbol('C'), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats) |> plr(generator=:leading_tone_exchange, spelling=:flats) |> plr(generator=:relative, spelling=:flats)], texture=:shell, low=40, high=76, voices=3, doubling=:none, maximum_candidates=16)\n\
+         voice pads on synth = keyboard_plan\n",
+    )
+    .expect("alternate typed PLR policy parses");
+    let schedule =
+        tonal_boundary::schedule(&program).expect("alternate registered voicing policy schedules");
+
+    assert_eq!(
+        schedule.materializations["keyboard_plan"].segments().len(),
+        4
+    );
+    assert_eq!(schedule.voices["pads"].len(), 12);
+    assert_eq!(schedule.voices["pads"].duration_ticks(), 7_680);
+}
