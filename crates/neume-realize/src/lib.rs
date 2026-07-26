@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 mod engine;
 mod live;
+mod materialization_persistence;
 mod materialize;
 
 pub use engine::{
@@ -41,6 +42,10 @@ pub use engine::{
 pub use live::{
     CommittedSelection, LiveRealizationError, LiveRealizationHandle, LiveRealizationSnapshot,
     LiveRealizer,
+};
+pub use materialization_persistence::{
+    MaterializationPlanCodec, MaterializationPlanCodecError, SharedMaterializationPlan,
+    materialization_plan_schema,
 };
 pub use materialize::{
     ControlPoint, ControlSignal, MaterializationDraft, MaterializationError, MaterializationPlan,
@@ -2638,12 +2643,12 @@ fn diff_policy(
         }
     }
     for (kind, left_term) in &left_hard {
-        if let Some(right_term) = right_hard.get(kind) {
-            if left_term.parameters != right_term.parameters {
-                changes.push(StructuralChange::TransformChanged {
-                    path: format!("policy.hard.{}", kind.as_str()),
-                });
-            }
+        if let Some(right_term) = right_hard.get(kind)
+            && left_term.parameters != right_term.parameters
+        {
+            changes.push(StructuralChange::TransformChanged {
+                path: format!("policy.hard.{}", kind.as_str()),
+            });
         }
     }
     let left_soft = left
@@ -3584,6 +3589,7 @@ mod tests {
             MaterializationUse::OfflineRender,
             MaterializationUse::Export,
             MaterializationUse::Highlighting,
+            MaterializationUse::History,
         ] {
             assert_eq!(plan.for_use(usage).id(), plan.id());
         }
@@ -3622,6 +3628,128 @@ mod tests {
         let lower = MaterializationPlan::new(&result, materialization_draft(&result, 4)).unwrap();
         let upper = MaterializationPlan::new(&result, materialization_draft(&result, 5)).unwrap();
         assert_ne!(lower.id(), upper.id());
+    }
+
+    #[test]
+    fn materialization_schema_is_strict_ordered_recursive_and_nominal() {
+        let schema = materialization_plan_schema().unwrap();
+        assert_eq!(schema.protocol, "neume_materialization_plan_v1");
+        assert_eq!(
+            panproto_schema::primary_entry(&schema).map(ToString::to_string),
+            Some("materialization_plan".to_owned())
+        );
+        for vertex in [
+            "materialization_plan",
+            "realization_result",
+            "pattern",
+            "event_payload",
+            "control_signal",
+            "output_provenance",
+            "output_reference",
+            "extension_payload",
+            "extension_value",
+        ] {
+            assert!(schema.vertices.contains_key(vertex), "{vertex}");
+        }
+        assert!(schema.edges.keys().any(|edge| {
+            edge.src.as_ref() == "events"
+                && edge.tgt.as_ref() == "event_payload"
+                && edge
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.as_ref() == "event")
+        }));
+        assert!(schema.edges.keys().any(|edge| {
+            edge.src.as_ref() == "extension_value"
+                && edge.tgt.as_ref() == "extension_payload"
+                && edge
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.as_ref() == "record")
+        }));
+    }
+
+    #[test]
+    fn materialization_plan_round_trips_without_rerunning_realization() {
+        let result = result_fixture();
+        let plan = MaterializationPlan::new(&result, materialization_draft(&result, 11)).unwrap();
+        let encoded = MaterializationPlanCodec::<FixtureEvent>::encode(&plan).unwrap();
+        assert_eq!(
+            encoded,
+            MaterializationPlanCodec::<FixtureEvent>::encode(&plan).unwrap(),
+            "canonical plan bytes must be deterministic"
+        );
+
+        let decoded = MaterializationPlanCodec::<FixtureEvent>::decode(&encoded).unwrap();
+        assert_eq!(decoded.id(), plan.id());
+        assert_eq!(decoded.realization(), plan.realization());
+        assert_eq!(decoded.pattern(), plan.pattern());
+        assert_eq!(decoded.controls(), plan.controls());
+        assert_eq!(decoded.provenance(), plan.provenance());
+        assert_eq!(
+            decoded.provenance()[0].output_fingerprint(),
+            plan.provenance()[0].output_fingerprint()
+        );
+    }
+
+    #[test]
+    fn shared_reloaded_plan_serves_every_downstream_surface() {
+        let result = result_fixture();
+        let plan = MaterializationPlan::new(&result, materialization_draft(&result, 7)).unwrap();
+        let encoded = MaterializationPlanCodec::<FixtureEvent>::encode(&plan).unwrap();
+        let shared = MaterializationPlanCodec::<FixtureEvent>::decode_shared(&encoded).unwrap();
+        let playback = shared.for_use(MaterializationUse::Playback);
+        for usage in [
+            MaterializationUse::OfflineRender,
+            MaterializationUse::Export,
+            MaterializationUse::Highlighting,
+            MaterializationUse::History,
+        ] {
+            let consumer = shared.for_use(usage);
+            assert!(std::sync::Arc::ptr_eq(&playback, &consumer));
+            assert_eq!(consumer.id(), plan.id());
+        }
+    }
+
+    #[test]
+    fn changed_event_payload_with_equal_timing_cannot_reuse_plan_identity() {
+        let result = result_fixture();
+        let plan = MaterializationPlan::new(&result, materialization_draft(&result, 4)).unwrap();
+        let encoded = MaterializationPlanCodec::<FixtureEvent>::encode(&plan).unwrap();
+        let mut altered = serde_json::from_slice::<serde_json::Value>(&encoded).unwrap();
+        altered["pattern"]["events"][0]["degree"] = serde_json::json!(99);
+        let altered = serde_json::to_vec(&altered).unwrap();
+
+        assert!(matches!(
+            MaterializationPlanCodec::<FixtureEvent>::decode(&altered),
+            Err(MaterializationPlanCodecError::PlanIdentityMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn persisted_plan_rejects_wrong_event_sort_and_output_fingerprint() {
+        let result = result_fixture();
+        let plan = MaterializationPlan::new(&result, materialization_draft(&result, 4)).unwrap();
+        let encoded = MaterializationPlanCodec::<FixtureEvent>::encode(&plan).unwrap();
+        let mut wrong_sort = serde_json::from_slice::<serde_json::Value>(&encoded).unwrap();
+        wrong_sort["event_sort"] = serde_json::json!("another.event");
+        assert!(matches!(
+            MaterializationPlanCodec::<FixtureEvent>::decode(
+                &serde_json::to_vec(&wrong_sort).unwrap()
+            ),
+            Err(MaterializationPlanCodecError::EventSortMismatch { .. })
+        ));
+
+        let mut altered_fingerprint =
+            serde_json::from_slice::<serde_json::Value>(&encoded).unwrap();
+        altered_fingerprint["provenance"][0]["output_fingerprint"]["fields"][0]["value"]["value"] =
+            serde_json::json!(41);
+        assert!(matches!(
+            MaterializationPlanCodec::<FixtureEvent>::decode(
+                &serde_json::to_vec(&altered_fingerprint).unwrap()
+            ),
+            Err(MaterializationPlanCodecError::PlanIdentityMismatch { .. })
+        ));
     }
 
     #[test]

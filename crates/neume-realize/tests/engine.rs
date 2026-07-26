@@ -615,6 +615,19 @@ fn exact_dp_matches_brute_force_and_beats_greedy() {
     assert_eq!(result.summary().generated_candidates, 4);
     assert_eq!(result.summary().feasible_candidates, 4);
     assert_eq!(result.summary().evaluated_transitions, 4);
+    assert_eq!(result.ranked_candidates().len(), 4);
+    assert_eq!(result.ranked_candidates()[0].position(), 0);
+    assert_eq!(result.ranked_candidates()[0].rank(), 1);
+    assert_eq!(
+        result.ranked_candidates()[0].candidate().concrete().id(),
+        candidate_a.concrete().id(),
+        "audition rank is exact local evidence, independent of global transition choice"
+    );
+    assert_eq!(result.ranked_candidates()[1].rank(), 2);
+    assert_eq!(
+        result.ranked_candidates()[1].candidate().concrete().id(),
+        candidate_b.concrete().id()
+    );
     assert_eq!(
         result.selected()[0].candidate().concrete().id(),
         candidate_b.concrete().id()

@@ -262,7 +262,7 @@ impl<E: Event> MaterializationPlan<E> {
         draft: MaterializationDraft<E>,
     ) -> Result<Self, MaterializationError> {
         validate_provenance(result, &draft)?;
-        let id = derive_plan_id(result.id(), &draft);
+        let id = derive_plan_id(result.id(), &draft)?;
         Ok(Self {
             id,
             realization: Arc::new(result.clone()),
@@ -336,6 +336,8 @@ pub enum MaterializationUse {
     Export,
     /// Structural UI highlighting.
     Highlighting,
+    /// Composition history, diff, and blame.
+    History,
 }
 
 /// Registered theory/model-specific materialization implementation.
@@ -458,6 +460,9 @@ pub enum MaterializationError {
     /// Provenance does not belong to the supplied result.
     #[error("output provenance does not match validated realization result")]
     ProvenanceResultMismatch,
+    /// An event could not be encoded into canonical identity bytes.
+    #[error("event payload could not be encoded canonically: {0}")]
+    EventEncoding(String),
 }
 
 fn validate_provenance<E: Event>(
@@ -512,13 +517,18 @@ fn validate_provenance<E: Event>(
 fn derive_plan_id<E: Event>(
     result_id: RealizationId,
     draft: &MaterializationDraft<E>,
-) -> RealizationId {
+) -> Result<RealizationId, MaterializationError> {
     let mut canonical = CanonicalBytes::new();
     canonical.push_str("event_sort", E::event_sort_name());
     canonical.push_str("pattern_name", &draft.pattern.name);
     for event in draft.pattern.events() {
         canonical.push_i64("event_start", event.start_tick());
         canonical.push_i64("event_duration", event.duration_ticks());
+        canonical.push_bytes(
+            "event_payload",
+            &crate::materialization_persistence::canonical_json_bytes(event)
+                .map_err(MaterializationError::EventEncoding)?,
+        );
     }
     for control in &draft.controls {
         canonical.push_str("control", control.control.as_str());
@@ -551,5 +561,5 @@ fn derive_plan_id<E: Event>(
         canonical.push_id("derivation", provenance.derivation_node_id.semantic_id());
         canonical.push_bytes("decisions", &provenance.decisions.canonical_bytes());
     }
-    RealizationId::from_parent(result_id, &canonical)
+    Ok(RealizationId::from_parent(result_id, &canonical))
 }

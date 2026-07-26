@@ -1019,6 +1019,59 @@ impl SelectedCandidate {
     }
 }
 
+/// One feasible candidate retained in deterministic local audition order.
+///
+/// This is deliberately position-local evidence. The globally selected path
+/// remains authoritative when transition costs make a different combination
+/// optimal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankedCandidateEvidence {
+    position: usize,
+    request_id: RealizationId,
+    rank: usize,
+    candidate: GeneratedCandidate,
+    local_costs: Vec<NamedCost>,
+    local_total: ExactCost,
+}
+
+impl RankedCandidateEvidence {
+    /// Return the zero-based progression position.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
+    /// Return the immutable request ranked at this position.
+    #[must_use]
+    pub const fn request_id(&self) -> RealizationId {
+        self.request_id
+    }
+
+    /// Return the one-based deterministic local rank.
+    #[must_use]
+    pub const fn rank(&self) -> usize {
+        self.rank
+    }
+
+    /// Return the feasible structural candidate.
+    #[must_use]
+    pub const fn candidate(&self) -> &GeneratedCandidate {
+        &self.candidate
+    }
+
+    /// Return the named local cost contributions.
+    #[must_use]
+    pub fn local_costs(&self) -> &[NamedCost] {
+        &self.local_costs
+    }
+
+    /// Return the exact locally weighted total.
+    #[must_use]
+    pub const fn local_total(&self) -> ExactCost {
+        self.local_total
+    }
+}
+
 /// Auditable bounded-search counts.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchSummary {
@@ -1089,6 +1142,7 @@ impl SelectionDerivation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RealizationSearchResult {
     selected: Vec<SelectedCandidate>,
+    ranked_candidates: Vec<RankedCandidateEvidence>,
     transitions: Vec<CandidateTransition>,
     derivation: Vec<SelectionDerivation>,
     total_cost: ExactCost,
@@ -1103,6 +1157,12 @@ impl RealizationSearchResult {
     #[must_use]
     pub fn selected(&self) -> &[SelectedCandidate] {
         &self.selected
+    }
+
+    /// Return every feasible candidate in position and local-cost order.
+    #[must_use]
+    pub fn ranked_candidates(&self) -> &[RankedCandidateEvidence] {
+        &self.ranked_candidates
     }
 
     /// Return concrete correspondences between adjacent selections.
@@ -1405,6 +1465,43 @@ impl RealizationEngine {
                 position: requests.len() - 1,
             })?;
         let tie_break_diagnostics = tie_diagnostics(&best, &states, requests.last().unwrap())?;
+        let mut ranked_candidates = Vec::new();
+        for (position, candidates) in feasible_layers.iter().enumerate() {
+            let request = &requests[position];
+            let mut rows = candidates
+                .iter()
+                .map(|candidate| {
+                    let local_costs = self.local_costs(request, candidate)?;
+                    let local_total = sum_weighted_costs(&local_costs)?;
+                    let tie_values = self.tie_values(request, candidate)?;
+                    Ok((candidate.clone(), local_costs, local_total, tie_values))
+                })
+                .collect::<Result<Vec<_>, RealizationError>>()?;
+            rows.sort_by(|left, right| {
+                (
+                    left.2,
+                    left.3.as_slice(),
+                    left.0.concrete().id(),
+                    left.0.correspondence().id(),
+                )
+                    .cmp(&(
+                        right.2,
+                        right.3.as_slice(),
+                        right.0.concrete().id(),
+                        right.0.correspondence().id(),
+                    ))
+            });
+            ranked_candidates.extend(rows.into_iter().enumerate().map(
+                |(rank, (candidate, local_costs, local_total, _))| RankedCandidateEvidence {
+                    position,
+                    request_id: request.id(),
+                    rank: rank + 1,
+                    candidate,
+                    local_costs,
+                    local_total,
+                },
+            ));
+        }
         let selected = best
             .chosen_indices
             .iter()
@@ -1441,6 +1538,7 @@ impl RealizationEngine {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(RealizationSearchResult {
             selected,
+            ranked_candidates,
             transitions: best.chosen_transitions,
             derivation,
             total_cost: best.total,
@@ -1550,6 +1648,12 @@ impl RealizationEngine {
             .get(kind)
             .ok_or_else(|| RealizationError::MissingSoftEvaluator { kind: kind.clone() })
     }
+}
+
+fn sum_weighted_costs(costs: &[NamedCost]) -> Result<ExactCost, RealizationError> {
+    costs.iter().try_fold(ExactCost::zero(), |total, cost| {
+        total.checked_add(cost.weighted())
+    })
 }
 
 fn selection_id(

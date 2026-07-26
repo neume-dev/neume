@@ -20,8 +20,7 @@ neume-core = { path = "../neume-core" }
 neume-solve = { path = "../neume-solve" }
 neume-structure = { path = "../neume-structure" }
 neume-transform = { path = "../neume-transform" }
+panproto-schema = { workspace = true }
 serde = { workspace = true }
-thiserror = { workspace = true }
-
-[dev-dependencies]
 serde_json = { workspace = true }
+thiserror = { workspace = true }
