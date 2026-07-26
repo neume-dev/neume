@@ -1,169 +1,38 @@
-# tree-sitter-neume
+# neume-grammar
 
-Tree-sitter grammar for Neume `.neu` source. The host grammar is deliberately
-theory-neutral: musical domains enter through packages, not privileged chord,
-mode, stroke, or cycle tokens.
+`neume-grammar` packages the tree-sitter grammar for Neume's `.neu` language.
 
-## Tutorial: write and inspect a typed package program
+> **Status:** Neume is prerelease. Source syntax may change without
+> compatibility parsers.
 
-Start with an explicit package import. `use` introduces a qualifier; only the
-names in `exposing` may also be written unqualified.
+## Purpose
 
-```neu
-use org.example.tonal as tonal exposing [chord]
+Use this crate when an editor, parser, or bridge needs the canonical tree-sitter
+language and syntax-highlighting queries.
 
-changes : List[tonal.Chord]
-changes = [
-    chord(root=:c, quality=:major),
-    tonal.chord(root=:d, quality=:minor),
-]
+## Highlights
 
-motion : Transform[tonal.Chord, tonal.Chord]
-motion = tonal.invert() >> tonal.transpose(steps=2)
+- Generated C parser exposed as a Rust `LANGUAGE` constant.
+- Canonical `grammar.js` source and highlight queries.
+- Coverage for declarations, expressions, mini-notation, and ergonomic syntax.
+- Integration with Panproto's music-grammar registry.
 
-request = realize(
-    changes,
-    with=tonal.render(),
-    policy=tonal.closest_voicing(),
-    constraints=[tonal.in_register(low=48, high=84)],
-    seed=7,
-)
-```
+## Use
 
-Generate the parser and inspect the concrete syntax tree:
+Rebuild and verify the parser from the workspace:
 
 ```sh
-cd crates/neume-grammar
-tree-sitter generate
-tree-sitter parse example.neu
+cargo test -p neume-grammar
 ```
 
-The parser records syntax only. `neume-dsl` resolves the package, invokes
-structural constructors/notation, infers sorts, checks transform composition
-and realization applicability, and produces the qualified core expansion.
+See the regeneration guide before changing `grammar.js`.
 
-## How-to
+## Boundaries
 
-### Import two same-named operations
+This crate recognizes syntax. AST walking, semantic checks, expansion,
+formatting, and scheduling live in `neume-dsl`.
 
-Do not expose the colliding local name. Keep each operation qualified:
+## Documentation
 
-```neu
-use org.example.tonal as tonal
-use org.example.cyclic as cyclic
-
-voicing_change = tonal.invert()
-cycle_change = cyclic.invert()
-```
-
-An `exposing [invert]` on both imports is a compile error with a remediation
-that points back to qualified use.
-
-### Use a package notation provider
-
-Strings always remain strings in the host language. Pass one to the notation
-component that gives it domain meaning:
-
-```neu
-use org.example.tonal as tonal
-cadence = tonal.parse('C:maj7 | A:min7 | D:min7 | G:7')
-```
-
-There is no host-level chord token and no implicit notation selection.
-
-### Declare a recursively structured domain value
-
-`harmony` accepts a recursively spanned structural tree. Every constructor,
-field, alteration, duration, and nested value remains individually
-source-addressable:
-
-```neu
-harmony 'changes' = [
-    tonal.chord(root=:c, quality=:major, duration=2),
-    tonal.chord(
-        root=tonal.pitch(letter=:d, accidental=:flat),
-        quality=tonal.quality(kind=:dominant, extension=7),
-        duration=2,
-    ),
-]
-```
-
-Scheduling this declaration directly is rejected. A selected package realizer
-must first elaborate/materialize it.
-
-### Validate grammar changes
-
-```sh
-cd crates/neume-grammar
-tree-sitter generate
-tree-sitter test
-```
-
-Commit `grammar.js`, the regenerated `src/grammar.json`,
-`src/node-types.json`, `src/parser.c`, relevant corpus fixtures, and highlight
-query changes together.
-
-## Reference
-
-Generic compilation statements are:
-
-```text
-use PACKAGE_PATH [as ALIAS] [exposing [NAME, ...]]
-export NAME, ...
-NAME : TYPE
-NAME[(PARAM[: TYPE], ...)] = EXPRESSION
-harmony 'NAME' = STRUCTURAL_EXPRESSION
-```
-
-Types use qualified constructors with square-bracket arguments:
-
-```text
-List[T]
-Transform[Source, Target]
-Constraint[Source]
-Policy[Source]
-Realizer[Source, Target]
-RealizationRequest[Source, Target]
-package_alias.ObjectSort
-```
-
-Core expression operators are:
-
-| Syntax | Meaning |
-|---|---|
-| `value \|> transform` | typed transform application |
-| `first >> second` | sequential transform composition |
-| `left \|\| right` | parallel transform composition |
-| `focus(:name, transform, model='key')` | lawful structural focus reference |
-| `context(value, theory='key', model='key')` | explicit local context override |
-| `realize(value, with=..., policy=..., constraints=[...], seed=N)` | typed realization request |
-
-Structural declarations admit integers, strings, symbols, references,
-qualified constructors, lists, and records. They do not admit opaque
-domain-specific lexer tokens.
-
-## Explanation
-
-Package qualification is semantic identity, not namespacing decoration.
-Expansion retains `package-id@version::component` plus selected theory and
-model dependencies. Consequently two packages may safely define operations
-with the same local name, and formatted source can round-trip without losing
-which musical interpretation was chosen.
-
-The split between grammar and elaboration also keeps editor tooling open.
-Tree-sitter can parse a file before packages are installed; the compiler then
-uses the immutable public package registry for vocabulary discovery,
-applicability checks, domain diagnostics, and canonical expansion. Adding a
-tradition changes package data and implementations, not `grammar.js`.
-
-## Repository layout
-
-```text
-crates/neume-grammar/
-├── grammar.js              hand-written source of truth
-├── src/                    generated by `tree-sitter generate`
-├── test/corpus/            concrete-tree fixtures
-├── queries/highlights.scm  editor highlight query
-├── tree-sitter.json
-└── package.json
-```
+See [Rebuild the grammar](../../book/src/how-to/rebuild-grammar.md) and the
+[grammar reference](../../book/src/reference/grammar.md).

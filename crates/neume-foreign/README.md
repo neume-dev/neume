@@ -1,0 +1,40 @@
+# neume-foreign
+
+`neume-foreign` provides grammar-driven bridges and editable views between
+Neume and other music languages.
+
+> **Status:** Neume is prerelease. Bridge protocols may change without
+> compatibility layers.
+
+## Purpose
+
+Use this crate to parse, inspect, convert, or project Lilypond, ABC,
+SuperCollider, Csound, Tidal mini-notation, and Tidal Cycles through registered
+structural protocols.
+
+## Highlights
+
+- Real tree-sitter parsing through Panproto's parser registry.
+- Foreign schemas, bridge evidence, and bounded round-trip corpora.
+- Canonical Neume, Lilypond, ABC, SuperCollider, Csound, and Tidal views.
+- Source-span extraction for live playback highlighting.
+
+## Use
+
+Convert at the command line:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from lilypond --to abc score.ly
+cargo test -p neume-foreign
+```
+
+## Boundaries
+
+Bridges walk parsed schemas; they do not pattern-match source text. A bounded
+corpus result is not presented as unrestricted semantic equivalence.
+
+## Documentation
+
+See [Foreign-language bridges](../../book/src/reference/foreign-languages.md)
+and [Foreign bridges as lenses](../../book/src/explanation/foreign-bridges.md).
