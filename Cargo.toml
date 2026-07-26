@@ -119,7 +119,7 @@ neume-modal = { path = "crates/neume-modal" }
 
 # parsing / IO
 tree-sitter = "0.26"
-quick-xml   = "0.39"
+quick-xml   = "0.41"
 midly       = "0.5"
 sha2        = "0.10"
 

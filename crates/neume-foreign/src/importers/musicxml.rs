@@ -36,7 +36,7 @@ fn attr(
             attribute.map_err(|error| ImportError::invalid("MusicXML", error.to_string()))?;
         if local_name(attribute.key.as_ref()) == key {
             return attribute
-                .decode_and_unescape_value(decoder)
+                .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
                 .map(|value| Some(value.into_owned()))
                 .map_err(|error| ImportError::invalid("MusicXML", error.to_string()));
         }
@@ -256,7 +256,7 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
             }
             Ok(XmlEvent::Text(value)) => {
                 let decoded = value
-                    .xml_content()
+                    .xml10_content()
                     .map_err(|error| ImportError::invalid("MusicXML", error.to_string()))?;
                 text.push_str(&decoded);
             }

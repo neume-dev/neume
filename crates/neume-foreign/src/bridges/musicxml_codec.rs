@@ -41,7 +41,7 @@ fn attr(
         let attribute = attribute.map_err(|error| xml_error(&error))?;
         if local_name(attribute.key.as_ref()) == key {
             return attribute
-                .decode_and_unescape_value(decoder)
+                .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
                 .map(|value| Some(value.into_owned()))
                 .map_err(|error| xml_error(&error));
         }
@@ -689,7 +689,7 @@ pub fn parse_structural_musicxml(
                 text.clear();
             }
             Event::Text(value) => {
-                text.push_str(&value.xml_content().map_err(|error| xml_error(&error))?);
+                text.push_str(&value.xml10_content().map_err(|error| xml_error(&error))?);
             }
             Event::CData(value) => {
                 text.push_str(&value.decode().map_err(|error| xml_error(&error))?);
