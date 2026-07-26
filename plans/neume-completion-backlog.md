@@ -686,7 +686,7 @@ Completion:
   parallel dependency graph.
 - Both security and license policy checks pass without advisory suppressions.
 
-### [ ] HARD-002: Add fuzz targets
+### [x] HARD-002: Add fuzz targets
 
 Priority: P2.
 
@@ -694,6 +694,16 @@ Work:
 
 - Fuzz native and foreign parsers, mini-notation, strict Panproto decoders,
   project loading, MIDI/MusicXML import, and untrusted extension manifests.
+
+Completion:
+
+- An isolated `cargo-fuzz` workspace defines six focused targets for native
+  and mini source, grammar-backed foreign source, MusicXML, SMF, Scala,
+  strict structural Panproto values, project JSON, and extension manifests.
+- Representative seed corpora exercise valid inputs alongside mutation of
+  every untrusted boundary.
+- Every fuzz binary compiles together under the workspace's Rust 1.94
+  contract with `cargo check --manifest-path fuzz/Cargo.toml --bins`.
 
 ### [ ] HARD-003: Add sanitizer and Miri coverage
 
