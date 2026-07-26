@@ -33,12 +33,12 @@ use neume_tui::structure_view::StructurePane;
 use neume_tui::{App, Focus};
 
 const PACKAGES: [&str; 6] = [
-    "neume.tonal",
-    "neume.satb",
-    "neume.serial",
-    "neume.spectral",
-    "neume.modal",
-    "neume.cyclic",
+    "org.neume.tonal.western",
+    "org.neume.traditions.counterpoint",
+    "org.neume.theory.pitch_class_set_serial",
+    "org.neume.ratio_spectral",
+    "org.neume.theory.directional_modal",
+    "org.neume.structure.cyclic_interlocking",
 ];
 
 struct InspectionFixture {
