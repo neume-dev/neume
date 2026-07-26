@@ -4,4 +4,8 @@
 **/.eslintrc.json
 **/node_modules/**
 **/*.map
+src/**
+test/**
+scripts/**
+server/README.md
 .git/**

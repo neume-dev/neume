@@ -28,6 +28,17 @@ cargo run -p neume-lsp
 An editor client should launch the binary and communicate using JSON-RPC
 messages framed with `Content-Length` headers.
 
+Query the binary identity without opening a protocol session:
+
+```console
+neume-lsp --version
+```
+
+The platform-specific VS Code extension bundles the server and launches it
+over standard input and standard output. `neume.server.path` is an explicit
+development override. It does not change package ownership: package completion
+and help still come from the server's immutable application registry.
+
 ## Scope
 
 The current server owns open Neume documents in one process. It does not index

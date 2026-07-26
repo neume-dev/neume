@@ -8,6 +8,7 @@ Cargo.lock.*
 /book/book/
 /editors/vscode/dist/
 /editors/vscode/node_modules/
+/editors/vscode/server/
 /notes/
 .claude/
 /examples/work

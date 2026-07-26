@@ -1,64 +1,130 @@
-# neume for VSCode
+# Neume for VS Code
 
-Language support and colour theme for the neume DSL (`.neu`).
+Neume for VS Code provides compiler-backed language support for `.neu` source
+files. Each platform-specific VSIX contains the matching `neume-lsp` binary,
+so the extension and compiler services are installed as one versioned unit.
 
-## What it provides
+No Neume release has been published yet. The checked-in release workflow builds
+and tests the artifacts described here for the first tagged prerelease.
 
-- **Syntax highlighting** for every construct described in
-  `crates/neume-grammar/queries/highlights.scm`: directives,
-  declarations, expressions, operators, pitch atoms, mini-notation,
-  comments, numbers.
-- **Language configuration**: line / block comments, bracket
-  matching, auto-closing pairs, simple indentation rules for `do`
-  / `end` blocks.
-- **`neume Dark` colour theme** matching the TUI palette
-  (`crates/neume-tui/src/theme.rs`). Voice = blue, section /
-  cue / loop = green, transform = orange, kernel = purple, bus / device
-  = cyan, directive / pitch atom = yellow / lavender.
+## Language features
 
-## Install (from source)
+The extension starts one language client for Neume documents and delegates
+source meaning to `neume-lsp`. The server uses the same grammar, typed
+elaborator, canonical formatter, stable source identities, and immutable
+package registry as the command line application.
 
-```bash
-cd editors/vscode
-npm install -g @vscode/vsce
-vsce package
-code --install-extension neume-0.1.0.vsix
+Available features include:
+
+- syntax and typed package diagnostics;
+- hover information with inferred types and stable core identities;
+- package-aware and local completion;
+- go to definition, references, and document-wide rename;
+- canonical whole-document formatting;
+- semantic tokens; and
+- package contract help through `Neume: Show Package Help`.
+
+The extension also includes the Neume language configuration, TextMate syntax
+grammar, and the `neume Dark` colour theme.
+
+## Install a packaged VSIX
+
+Choose the VSIX matching the editor host:
+
+| Host | VSIX suffix |
+| --- | --- |
+| Linux x86-64 | `linux-x64` |
+| macOS Intel | `darwin-x64` |
+| macOS Apple silicon | `darwin-arm64` |
+| Windows x86-64 | `win32-x64` |
+
+Install an artifact from the matching prerelease:
+
+```console
+code --install-extension neume-0.1.0-darwin-arm64.vsix
 ```
 
-Then open any `.neu` file. The status bar should read **neume**.
-Pick **neume Dark** under `View > Command Palette > Preferences:
-Color Theme` for the palette to take effect.
+Alternatively, run `Extensions: Install from VSIX...` from the Command Palette.
+Reload VS Code, open a `.neu` file, and check for the `Neume` status item.
 
-## Token scope reference
+## Build and install from a checkout
 
-| TextMate scope | Used for | Theme colour |
-|---|---|---|
-| `comment.line.number-sign.neu` | `# line comment` | `#7a8290` (fg_dim) |
-| `comment.block.neu` | `/* block comment */` | `#7a8290` (fg_dim) |
-| `storage.modifier.directive.neu` | `@bpm`, `@key`, `@bars`, etc. | `#e0d97a` (accent_clock) |
-| `keyword.declaration.*.neu` | `bus`, `voice`, `section`, `loop`, `let`, `transform`, `improv`, `module`, ... | `#f7768e` (accent_motif) |
-| `entity.name.type.bus.neu` | bus identifiers | `#7dcfff` (accent_device) |
-| `entity.name.voice.neu` | voice identifiers | `#7aa2f7` (accent_voice) |
-| `entity.name.section.neu` | section / loop / cue names | `#9ece6a` (accent_section) |
-| `entity.name.transform.neu` | transform names | `#e0af68` (accent_transform) |
-| `entity.name.kernel.neu` | improv kernel names | `#bb9af7` (accent_kernel) |
-| `entity.name.module.neu` | module names | `#7dcfff` (accent_device) |
-| `keyword.control.neu` | `if`, `then`, `match`, `do`, `automate`, etc. | `#f7768e` (accent_motif) |
-| `support.type.neu` | `lfo`, `env`, `cc`, `osc`, `cv`, etc. | `#7dcfff` (accent_device) |
-| `keyword.operator.composition.neu` | `|>`, `>>`, `||` | `#e0af68` (accent_transform) |
-| `constant.other.pitch.neu` | `c4`, `a#3`, `db5` | `#bb9af7` (accent_kernel) |
-| `constant.other.symbol.neu` | `:linear`, `:tag` | `#e0d97a` (accent_clock) |
-| `string.quoted.double.mini.neu` | mini-notation `"bd ~ bd ~"` | `#9ece6a` (accent_section) |
-| `constant.numeric.*.neu` | integers, floats, fractions | `#e0d97a` (accent_clock) |
+Use Rust 1.94 or newer, Node.js 22, and npm:
 
-## Limitations
+```console
+cargo build --release --locked -p neume-lsp
+mkdir -p editors/vscode/server
+cp target/release/neume-lsp editors/vscode/server/neume-lsp
+cd editors/vscode
+npm ci
+npm test
+npm run package -- --target darwin-arm64 --out dist/neume-0.1.0-darwin-arm64.vsix
+code --install-extension dist/neume-0.1.0-darwin-arm64.vsix
+```
 
-- The TextMate grammar is regex-based, so context-sensitive cases
-  (an identifier that is sometimes a voice name and sometimes a
-  bus name depending on position) are coloured by the surrounding
-  keyword. The TUI uses tree-sitter for the same job and is
-  authoritative when the regex grammar is ambiguous.
-- Tree-sitter language servers (rust-analyzer-style hover /
-  go-to-definition) are not yet shipped; a future release will
-  pair this extension with a language server that walks the AST
-  via `crates/neume-dsl`.
+On Windows, copy `target\release\neume-lsp.exe` to
+`editors\vscode\server\neume-lsp.exe` and use the `win32-x64` target. Select
+the target suffix for the machine running VS Code, even when the source tree is
+shared with another machine.
+
+The package command refuses to construct a VSIX when the native server is
+missing or is not executable. Tests cover platform resolution and configured
+path expansion before packaging.
+
+## Commands
+
+Open the Command Palette and run:
+
+- `Neume: Restart Language Server` after investigating a server failure;
+- `Neume: Show Language Server Output` for startup and protocol logs; or
+- `Neume: Show Package Help` to inspect validated package contracts from the
+  server's application registry.
+
+The package-help view is server data rendered as JSON. The extension does not
+carry a second package list.
+
+## Settings
+
+`neume.server.path`
+
+: Overrides the bundled `neume-lsp` executable. Absolute paths, paths relative
+  to the first active workspace, `${workspaceFolder}`, and `~` are supported.
+  Leave this empty for normal packaged use.
+
+`neume.server.arguments`
+
+: Adds command-line arguments when launching the server.
+
+`neume.server.environment`
+
+: Adds environment variables to the server process.
+
+`neume.trace.server`
+
+: Selects `off`, `messages`, or `verbose` protocol tracing.
+
+Changing a server setting restarts the client in order. Startup errors appear
+as a notification and in the Neume output channel.
+
+## Upgrade
+
+Neume is fully prerelease and does not promise compatibility. Install the VSIX
+from the same release as the rest of the Neume tools:
+
+```console
+code --install-extension neume-0.1.0-darwin-arm64.vsix --force
+```
+
+Do not retain a custom `neume.server.path` that points to an older checkout.
+Remove the override to use the binary bundled with the upgraded extension.
+
+## Syntax and theme scopes
+
+The TextMate grammar covers every construct represented by
+`crates/neume-grammar/queries/highlights.scm`, including directives,
+declarations, expressions, operators, pitch atoms, mini-notation, comments,
+and numbers. TextMate highlighting is lexical. Compiler-backed diagnostics and
+semantic tokens remain authoritative when a token's meaning depends on context.
+
+Select `neume Dark` through `Preferences: Color Theme` to use the palette
+shared with the terminal interface.
