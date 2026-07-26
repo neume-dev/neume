@@ -28,5 +28,4 @@ rand_chacha = { workspace = true }
 thiserror  = { workspace = true }
 
 [dev-dependencies]
-neume-harmony = { path = "../neume-harmony" }
 proptest = { workspace = true }

@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use neume_core::{HarmonicContext, RhythmicContext, Ticks};
-use neume_harmony::{HarmonicTimeline, parse_chord_symbol};
 use neume_solve::{
     AllDifferent, Assignment, ConstraintInstance, Dom, DomStore, Element, FieldKind,
     InDomainAtTick, LinearInterval, PatternTemplate, Propagator, ScoreCsp, Slot, SlotValue,
@@ -235,27 +234,21 @@ fn twelve_tone_carrier_prunes_a_fixed_pitch_class_from_every_peer() {
 #[test]
 fn propagator_soundness_harmonic_membership() {
     let original = DomStore::new(vec![Dom::from_values(48_u16..73)]);
-    let context = HarmonicTimeline::from_chords(
-        "c-major",
-        vec![parse_chord_symbol("Cmaj7").unwrap()],
-        Ticks::from(480),
-    )
-    .unwrap();
+    let context = PitchSet {
+        pcs: vec![0, 4, 7, 11],
+    };
     let membership = InDomainAtTick::new(VarId(0), Ticks::from(0), 4, 5, &context);
     assert_sound_pruning(&membership, &original);
 }
 
 #[test]
-fn real_harmonic_timeline_seeds_score_domains() {
-    let context = HarmonicTimeline::from_chords(
-        "changes",
-        vec![
-            parse_chord_symbol("Cmaj7").unwrap(),
-            parse_chord_symbol("Dm7").unwrap(),
+fn piecewise_harmonic_context_seeds_score_domains() {
+    let context = PiecewisePitchSet {
+        changes: vec![
+            (Ticks::from(0), 0, vec![0, 4, 7, 11]),
+            (Ticks::from(480), 2, vec![0, 2, 5, 9]),
         ],
-        Ticks::from(480),
-    )
-    .unwrap();
+    };
     let template = PatternTemplate::new(
         "timeline-seed",
         vec![VoiceTemplate::new(
@@ -354,6 +347,34 @@ impl HarmonicContext for PitchSet {
 
     fn root_at(&self, _tick: Ticks) -> u8 {
         self.pcs.first().copied().unwrap_or(0)
+    }
+}
+
+struct PiecewisePitchSet {
+    changes: Vec<(Ticks, u8, Vec<u8>)>,
+}
+
+impl PiecewisePitchSet {
+    fn change_at(&self, tick: Ticks) -> &(Ticks, u8, Vec<u8>) {
+        self.changes
+            .iter()
+            .rev()
+            .find(|(start, _, _)| *start <= tick)
+            .unwrap_or(&self.changes[0])
+    }
+}
+
+impl HarmonicContext for PiecewisePitchSet {
+    fn name(&self) -> &'static str {
+        "piecewise-pitch-set"
+    }
+
+    fn pitch_classes_at(&self, tick: Ticks) -> Vec<u8> {
+        self.change_at(tick).2.clone()
+    }
+
+    fn root_at(&self, tick: Ticks) -> u8 {
+        self.change_at(tick).1
     }
 }
 
