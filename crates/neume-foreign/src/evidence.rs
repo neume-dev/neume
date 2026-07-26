@@ -24,7 +24,7 @@ use crate::registry::Language;
 pub const PANPROTO_EVIDENCE_VERSION: &str = "0.65.0";
 
 /// Revision of the evidence schema and built-in corpus.
-pub const EVIDENCE_REVISION: u32 = 1;
+pub const EVIDENCE_REVISION: u32 = 2;
 
 /// The exact optic associated with an operational bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

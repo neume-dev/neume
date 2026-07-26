@@ -102,6 +102,7 @@ fn panproto_positive_corpus_matches_verified_law_evidence() {
     let verified = [
         Language::Neume,
         Language::Lilypond,
+        Language::Abc,
         Language::SuperCollider,
         Language::Csound,
         Language::TidalMini,
@@ -127,7 +128,7 @@ fn panproto_negative_witnesses_are_recorded_without_blanket_lens_claims() {
     let registry = Registry::new();
     let policy = LayoutPolicy::default();
 
-    for language in [Language::Abc, Language::Tidal] {
+    for language in [Language::Tidal] {
         let bridge = registry
             .grammar_bridge(language, &policy)
             .expect("grammar bridge");

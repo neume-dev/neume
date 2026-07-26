@@ -70,9 +70,9 @@ Cycle through the other five views. Tidal Cycles is the one to linger on: it sho
 `GetPut`, `PutGet`, and `PutPut` specify the desired view behavior
 [@foster2007combinators]. Neume records results for named corpora and does not
 turn them into an unrestricted guarantee. ABC's semantic view preserves the
-checked bus assignment through a complement even though the Panproto grammar
-layer retains a separate named counterexample. The reverse semantic projection
-reads that complement back into the neume `on BUS` syntax.
+checked bus assignment through a complement, and its canonical grammar section
+repairs Panproto's beam-boundary defect from the schema graph. The reverse
+semantic projection reads that complement back into the neume `on BUS` syntax.
 
 ## Ex-commands
 

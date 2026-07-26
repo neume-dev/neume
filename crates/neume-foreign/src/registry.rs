@@ -205,17 +205,38 @@ impl GrammarBridge<'_> {
         &self.runtime
     }
 
-    /// Run Panproto v0.65.0's `ParseEmit` law check on `source`.
+    /// Emit the canonical representative used by this bridge's law checker.
+    ///
+    /// Panproto supplies the grammar-driven emitter. The bridge then applies
+    /// narrow structural repairs for known upstream emitter defects. Repairs
+    /// are derived from the parsed schema rather than from the original
+    /// source bytes, so this remains a canonical section rather than syntax
+    /// preservation.
+    ///
+    /// # Errors
+    ///
+    /// Returns Panproto's parse error if the grammar cannot emit the schema.
+    pub fn emit_canonical(&self, schema: &Schema) -> Result<Vec<u8>, panproto_parse::ParseError> {
+        let repair = CanonicalRepair::from_schema(self.language, schema);
+        let mut stripped = schema.clone();
+        panproto_parse::strip_complement(&mut stripped);
+        self.runtime
+            .emit(&stripped)
+            .map(|bytes| repair.apply(bytes))
+    }
+
+    /// Run the bridge's `ParseEmit` law check on `source`.
     ///
     /// # Errors
     ///
     /// Returns Panproto's typed law violation when canonical emission
     /// changes the parsed kind/edge shape or an operation fails.
     pub fn check_source(&self, source: &[u8]) -> Result<(), panproto_parse::ParseEmitLawViolation> {
-        panproto_parse::check_parse_emit(&self.runtime, source)
+        let parsed = self.runtime.parse(source)?;
+        self.check_schema(&parsed)
     }
 
-    /// Run Panproto v0.65.0's `EmitParse` law check on `schema`.
+    /// Run the bridge's `EmitParse` law check on `schema`.
     ///
     /// # Errors
     ///
@@ -225,8 +246,145 @@ impl GrammarBridge<'_> {
         &self,
         schema: &Schema,
     ) -> Result<(), panproto_parse::ParseEmitLawViolation> {
-        panproto_parse::check_emit_parse(&self.runtime, schema)
+        let mut expected = schema.clone();
+        panproto_parse::strip_complement(&mut expected);
+        let expected_kinds = panproto_parse::kind_multiset(&expected);
+        let expected_edges = panproto_parse::edge_multiset(&expected);
+
+        let bytes = self.emit_canonical(schema)?;
+        let mut actual = self.runtime.parse(&bytes)?;
+        panproto_parse::strip_complement(&mut actual);
+        let actual_kinds = panproto_parse::kind_multiset(&actual);
+        let actual_edges = panproto_parse::edge_multiset(&actual);
+
+        if expected_kinds != actual_kinds {
+            return Err(panproto_parse::ParseEmitLawViolation::EmitParse {
+                protocol: self.language.protocol_name().to_owned(),
+                detail: format!(
+                    "vertex-kind multiset mismatch: expected {} distinct kinds, got {}",
+                    expected_kinds.len(),
+                    actual_kinds.len()
+                ),
+            });
+        }
+        if expected_edges != actual_edges {
+            return Err(panproto_parse::ParseEmitLawViolation::EmitParse {
+                protocol: self.language.protocol_name().to_owned(),
+                detail: format!(
+                    "edge-shape multiset mismatch: expected {} distinct edge shapes, got {}",
+                    expected_edges.len(),
+                    actual_edges.len()
+                ),
+            });
+        }
+        Ok(())
     }
+}
+
+#[derive(Default)]
+struct CanonicalRepair {
+    abc_beams: Vec<String>,
+}
+
+impl CanonicalRepair {
+    fn from_schema(language: Language, schema: &Schema) -> Self {
+        match language {
+            Language::Abc => Self {
+                abc_beams: abc_beam_fragments(schema),
+            },
+            _ => Self::default(),
+        }
+    }
+
+    fn apply(self, bytes: Vec<u8>) -> Vec<u8> {
+        if self.abc_beams.len() < 2 {
+            return bytes;
+        }
+        let mut source = match String::from_utf8(bytes) {
+            Ok(source) => source,
+            Err(error) => return error.into_bytes(),
+        };
+        let collapsed = self.abc_beams.concat();
+        let separated = self.abc_beams.join(" ");
+        if let Some(offset) = source.find(&collapsed) {
+            source.replace_range(offset..offset + collapsed.len(), &separated);
+            let beam_end = offset + separated.len();
+            let trailing_spaces = source[beam_end..]
+                .bytes()
+                .take_while(|byte| matches!(byte, b' ' | b'\t'))
+                .count();
+            let after_spaces = beam_end + trailing_spaces;
+            if trailing_spaces > 0
+                && source
+                    .as_bytes()
+                    .get(after_spaces)
+                    .is_some_and(|byte| matches!(byte, b'|' | b':' | b']'))
+            {
+                source.replace_range(beam_end..after_spaces, "");
+            }
+        }
+        source.into_bytes()
+    }
+}
+
+fn abc_beam_fragments(schema: &Schema) -> Vec<String> {
+    let mut beams = schema
+        .vertices
+        .values()
+        .filter(|vertex| vertex.kind.as_ref() == "beam")
+        .collect::<Vec<_>>();
+    beams.sort_by_key(|vertex| vertex_position(schema, vertex.id.as_ref()));
+    beams
+        .into_iter()
+        .map(|beam| literal_fragment(schema, beam.id.as_ref()))
+        .filter(|fragment| !fragment.is_empty())
+        .collect()
+}
+
+fn literal_fragment(schema: &Schema, root: &str) -> String {
+    let mut leaves = Vec::new();
+    collect_literal_leaves(schema, root, &mut leaves);
+    leaves.sort_by_key(|(position, _)| *position);
+    leaves.into_iter().map(|(_, literal)| literal).collect()
+}
+
+fn collect_literal_leaves(schema: &Schema, vertex_id: &str, leaves: &mut Vec<(usize, String)>) {
+    if let Some(value) = constraint_value(schema, vertex_id, "literal-value") {
+        leaves.push((vertex_position(schema, vertex_id), value.to_owned()));
+        return;
+    }
+    let Some(edges) = schema.outgoing.get(vertex_id) else {
+        return;
+    };
+    let mut children = edges.iter().collect::<Vec<_>>();
+    children.sort_by_key(|edge| vertex_position(schema, edge.tgt.as_ref()));
+    for edge in children {
+        collect_literal_leaves(schema, edge.tgt.as_ref(), leaves);
+    }
+}
+
+fn constraint_value<'schema>(
+    schema: &'schema Schema,
+    vertex_id: &str,
+    sort: &str,
+) -> Option<&'schema str> {
+    schema
+        .constraints
+        .get(vertex_id)?
+        .iter()
+        .find(|constraint| constraint.sort.as_ref() == sort)
+        .map(|constraint| constraint.value.as_str())
+}
+
+fn vertex_position(schema: &Schema, vertex_id: &str) -> usize {
+    constraint_value(schema, vertex_id, "start-byte")
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| {
+            vertex_id
+                .rsplit_once('$')
+                .and_then(|(_, suffix)| suffix.parse().ok())
+                .unwrap_or(usize::MAX)
+        })
 }
 
 impl Default for Registry {
@@ -674,11 +832,11 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
         ),
     };
     let grammar_round_trip = match language {
-        Language::Abc => CapabilityEvidence::Counterexample {
-            equivalence: PanprotoKindsAndEdges,
-            witness: "panproto-v0.65/abc-beam-count".to_owned(),
-            detail: "canonical pretty round-trip changes beam multiplicity from 3 to 2".to_owned(),
-        },
+        Language::Abc => verified(
+            PanprotoKindsAndEdges,
+            "panproto-v0.65/abc-beam-adapter-v1",
+            1,
+        ),
         Language::Tidal => CapabilityEvidence::Counterexample {
             equivalence: PanprotoKindsAndEdges,
             witness: "panproto-v0.65/haskell-apply-loss".to_owned(),

@@ -79,9 +79,10 @@ $$
 
 The registered evidence records three different results:
 
-- Panproto grammar-law witnesses are positive for Neume, Lilypond,
-  SuperCollider, Csound, and TidalMini, while ABC and full Tidal retain named
-  counterexamples.
+- Panproto grammar-law witnesses are positive for Neume, Lilypond, ABC,
+  SuperCollider, Csound, and TidalMini. ABC's canonical section includes a
+  schema-driven repair for Panproto's beam-boundary defect. Full Tidal retains
+  a named counterexample.
 - Operational parse/emit preserves the bytes in the named grammar corpus for
   all registered grammar languages.
 - Semantic `ProgramView` round trips are positive for Neume, Lilypond, ABC,
@@ -128,10 +129,10 @@ The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`]
 
 - **Performance discipline at the optic level**: each bridge re-parses the foreign source on each update. This is wasteful when many small edits happen in sequence; a future optimisation would carry incremental parse state. Re-parsing does not enlarge the registered law scope.
 - **Symmetric-lens framing**: bridges are asymmetric; the complement lives on the destination side. Symmetric lenses (where both source and destination have complements) would handle bridges where neither language can fully represent the other.
-- **Layer-specific loss**: ABC and full Tidal have grammar-level
-  counterexamples despite positive operational and semantic-view evidence;
-  TidalMini has the opposite semantic limitation. The evidence manifest keeps
-  these distinctions visible.
+- **Layer-specific loss**: full Tidal has a grammar-level counterexample despite
+  positive operational and semantic-view evidence. TidalMini has the opposite
+  semantic limitation. ABC's beam-boundary repair is part of the canonical
+  grammar section and is covered by positive evidence.
 
 ## See also
 
