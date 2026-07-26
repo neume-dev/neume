@@ -226,6 +226,14 @@ pub enum SpectralModelError {
     /// Retuning path did not begin at the realized sonority.
     #[error("retuning trajectory must begin at the realized sonority")]
     RetuningOriginMismatch,
+    /// Exact frequency and amplitude carriers had different cardinalities.
+    #[error("spectral ratio cardinality {ratios} differs from amplitude cardinality {amplitudes}")]
+    SpectralCardinality {
+        /// Number of exact frequency ratios.
+        ratios: usize,
+        /// Number of exact amplitude ratios.
+        amplitudes: usize,
+    },
     /// Reference MIDI note plus a ratio left the MIDI carrier.
     #[error("ratio {numerator}/{denominator} is outside MIDI at reference note {reference}")]
     ApproximationOutsideMidi {
@@ -267,12 +275,12 @@ fn is_prime(value: u64) -> bool {
     if value < 2 {
         return false;
     }
-    if value % 2 == 0 {
+    if value.is_multiple_of(2) {
         return value == 2;
     }
     let mut divisor = 3_u64;
     while divisor <= value / divisor {
-        if value % divisor == 0 {
+        if value.is_multiple_of(divisor) {
             return false;
         }
         divisor += 2;

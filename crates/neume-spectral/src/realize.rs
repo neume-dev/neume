@@ -192,6 +192,31 @@ impl SpectralRealizationPlan {
         })
     }
 
+    /// Construct from exact ratio and amplitude carriers.
+    ///
+    /// This package-boundary constructor preserves exact rational values when
+    /// a structural plan is decoded after elaboration.
+    pub fn from_exact_parts(
+        sonority: RatioSonority,
+        amplitudes: impl Into<Vec<TuningRatio>>,
+        reference_midi: u8,
+    ) -> Result<Self, SpectralModelError> {
+        let amplitudes = amplitudes.into();
+        if amplitudes.len() != sonority.len() {
+            return Err(SpectralModelError::SpectralCardinality {
+                ratios: sonority.len(),
+                amplitudes: amplitudes.len(),
+            });
+        }
+        Ok(Self {
+            sonority,
+            amplitudes,
+            reference_midi,
+            criterion: ApproximationCriterion::NearestTwelveEdoSemitone,
+            retuning: None,
+        })
+    }
+
     /// Add a continuous exact-ratio trajectory.
     pub fn with_retuning(
         mut self,
@@ -208,6 +233,24 @@ impl SpectralRealizationPlan {
     #[must_use]
     pub const fn sonority(&self) -> &RatioSonority {
         &self.sonority
+    }
+
+    /// Exact linear amplitudes in canonical sonority order.
+    #[must_use]
+    pub fn amplitudes(&self) -> &[TuningRatio] {
+        &self.amplitudes
+    }
+
+    /// MIDI reference used only by the named approximation bridge.
+    #[must_use]
+    pub const fn reference_midi(&self) -> u8 {
+        self.reference_midi
+    }
+
+    /// Explicit approximation criterion for limited targets.
+    #[must_use]
+    pub const fn approximation_criterion(&self) -> ApproximationCriterion {
+        self.criterion
     }
 
     /// Optional exact retuning path.

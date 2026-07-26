@@ -422,11 +422,11 @@ fn factor_ratio<const RANK: usize>(
     let mut denominator = ratio.denominator();
     let mut coordinates = [0_i64; RANK];
     for (index, prime) in basis.primes().iter().copied().enumerate() {
-        while numerator % prime == 0 {
+        while numerator.is_multiple_of(prime) {
             numerator /= prime;
             coordinates[index] += 1;
         }
-        while denominator % prime == 0 {
+        while denominator.is_multiple_of(prime) {
             denominator /= prime;
             coordinates[index] -= 1;
         }

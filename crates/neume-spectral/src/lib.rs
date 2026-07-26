@@ -9,14 +9,17 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod dsl;
 mod package;
 mod ratio;
 mod realize;
 mod spectrum;
 mod views;
 
+pub use dsl::{decode_spectral_realization_plan, encode_spectral_realization_plan};
 pub use package::{
-    SPECTRAL_PACKAGE_ID, SPECTRAL_PACKAGE_VERSION, SpectralPackageError, spectral_package_contract,
+    SPECTRAL_PACKAGE_ID, SPECTRAL_PACKAGE_VERSION, SPECTRAL_REALIZATION_PLAN_SORT,
+    SpectralPackageError, spectral_package_contract, spectral_package_definition,
 };
 pub use ratio::{LatticeSonority, PrimeBasis, RatioSonority, SpectralModelError};
 pub use realize::{

@@ -1,8 +1,15 @@
 //! Open package contract and research provenance.
 
 use neume_package::{
-    ComponentContract, ComponentKind, Documentation, ModelingLimit, ObjectSort, PackageContract,
-    PackageId, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
+    ComponentContract, ComponentKind, ComponentParameter, Documentation, ModelingLimit, ObjectSort,
+    PackageContract, PackageDefinition, PackageId, PackageVersion, ParameterValueKind, Provenance,
+    SourceReference, StableKey, Vocabulary,
+};
+
+use crate::dsl::{
+    ANALYZE_FREQUENCIES, CONSTRUCT_PARTIAL, CONSTRUCT_PLAN, CONSTRUCT_POINT, CONSTRUCT_RATIO,
+    CONSTRUCT_SONORITY, CONSTRUCT_SPECTRUM, CONSTRUCT_TRAJECTORY, REALIZE_EXACT, REALIZE_MIDI,
+    TRANSFORM_RETUNE, with_components,
 };
 
 /// Canonical ratio/spectral package id.
@@ -12,8 +19,13 @@ pub const SPECTRAL_PACKAGE_VERSION: PackageVersion = PackageVersion::new(1, 0, 0
 
 const SORT_LATTICE: &str = "neume.spectral.sort.free_abelian_lattice_sonority";
 const SORT_RATIO: &str = "neume.spectral.sort.ratio_sonority";
+const SORT_EXACT_RATIO: &str = "neume.spectral.sort.exact_ratio";
+const SORT_PARTIAL: &str = "neume.spectral.sort.partial";
 const SORT_SPECTRUM: &str = "neume.spectral.sort.partial_spectrum";
+const SORT_POINT: &str = "neume.spectral.sort.retuning_point";
 const SORT_TRAJECTORY: &str = "neume.spectral.sort.retuning_trajectory";
+/// Package sort containing a checked exact spectral realization plan.
+pub const SPECTRAL_REALIZATION_PLAN_SORT: &str = "neume.spectral.sort.realization_plan";
 const SORT_EXACT_RESULT: &str = "neume.spectral.sort.exact_ratio_realization";
 const SORT_MIDI_RESULT: &str = "neume.spectral.sort.midi_approximation";
 
@@ -23,6 +35,16 @@ pub enum SpectralPackageError {
     /// A built-in identity was malformed.
     #[error("invalid ratio/spectral package identity: {0}")]
     Identity(String),
+    /// A structural package value failed exact decoding.
+    #[error("invalid ratio/spectral package value: {0}")]
+    Wire(String),
+}
+
+/// Build the complete installable spectral package definition.
+pub fn spectral_package_definition() -> Result<PackageDefinition, SpectralPackageError> {
+    Ok(with_components(PackageDefinition::new(
+        spectral_package_contract()?,
+    )))
 }
 
 /// Build the public ratio/spectral package contract.
@@ -40,16 +62,32 @@ pub fn spectral_package_contract() -> Result<PackageContract, SpectralPackageErr
                 "A finite sonority of prime-exponent points in an existing free-abelian group.",
             ),
             (
+                SORT_EXACT_RATIO,
+                "One reduced positive rational frequency or linear amplitude value.",
+            ),
+            (
                 SORT_RATIO,
                 "A canonical finite set of exact positive frequency ratios.",
+            ),
+            (
+                SORT_PARTIAL,
+                "One indexed partial with exact frequency and amplitude ratios.",
             ),
             (
                 SORT_SPECTRUM,
                 "Explicitly indexed harmonic or inharmonic partials with exact amplitudes.",
             ),
             (
+                SORT_POINT,
+                "One tick-indexed exact sonority in a retuning process.",
+            ),
+            (
                 SORT_TRAJECTORY,
                 "A cardinality-stable sequence of exact ratio sonorities in continuous time.",
+            ),
+            (
+                SPECTRAL_REALIZATION_PLAN_SORT,
+                "An exact spectrum or sonority, reference pitch, approximation criterion, amplitudes, and optional retuning trajectory.",
             ),
             (
                 SORT_EXACT_RESULT,
@@ -71,46 +109,81 @@ pub fn spectral_package_contract() -> Result<PackageContract, SpectralPackageErr
     };
     contract.constructors.extend([
         component(
-            "neume.spectral.constructor.lattice_sonority",
+            CONSTRUCT_RATIO,
             ComponentKind::Constructor,
             None,
-            SORT_LATTICE,
-            "Construct a prime-basis sonority without quotienting or temperament.",
+            SORT_EXACT_RATIO,
+            "Construct one reduced exact positive ratio.",
         )?,
         component(
-            "neume.spectral.constructor.partial_spectrum",
+            CONSTRUCT_SONORITY,
+            ComponentKind::Constructor,
+            None,
+            SORT_RATIO,
+            "Construct a canonical exact ratio sonority.",
+        )?,
+        component(
+            CONSTRUCT_PARTIAL,
+            ComponentKind::Constructor,
+            Some(SORT_EXACT_RATIO),
+            SORT_PARTIAL,
+            "Construct one indexed partial with exact frequency and amplitude.",
+        )?,
+        component(
+            CONSTRUCT_SPECTRUM,
             ComponentKind::Constructor,
             None,
             SORT_SPECTRUM,
             "Construct indexed exact harmonic or inharmonic partial data.",
         )?,
+        component(
+            CONSTRUCT_POINT,
+            ComponentKind::Constructor,
+            None,
+            SORT_POINT,
+            "Construct one exact tick-indexed retuning point.",
+        )?,
+        component(
+            CONSTRUCT_TRAJECTORY,
+            ComponentKind::Constructor,
+            None,
+            SORT_TRAJECTORY,
+            "Construct a cardinality-stable exact retuning trajectory.",
+        )?,
+        component(
+            CONSTRUCT_PLAN,
+            ComponentKind::Constructor,
+            Some(SORT_SPECTRUM),
+            SPECTRAL_REALIZATION_PLAN_SORT,
+            "Construct an exact spectral realization plan from a spectrum or ratio sonority.",
+        )?,
     ]);
     contract.analyses.push(component(
-        "neume.spectral.analysis.partial_frequencies",
+        ANALYZE_FREQUENCIES,
         ComponentKind::Analysis,
         Some(SORT_SPECTRUM),
         SORT_RATIO,
         "Project partial frequency ratios while retaining the source spectrum.",
     )?);
     contract.typed_transforms.push(component(
-        "neume.spectral.transform.retune",
+        TRANSFORM_RETUNE,
         ComponentKind::TypedTransform,
-        Some(SORT_RATIO),
-        SORT_TRAJECTORY,
-        "Describe cardinality-stable exact per-entity retuning.",
+        Some(SPECTRAL_REALIZATION_PLAN_SORT),
+        SPECTRAL_REALIZATION_PLAN_SORT,
+        "Attach cardinality-stable exact per-entity retuning to a plan.",
     )?);
     contract.realizers.extend([
         component(
-            "neume.spectral.realizer.exact_ratio",
+            REALIZE_EXACT,
             ComponentKind::Realizer,
-            Some(SORT_RATIO),
+            Some(SPECTRAL_REALIZATION_PLAN_SORT),
             SORT_EXACT_RESULT,
             "Realize exact ratios when the selected instrument supports independent tuning.",
         )?,
         component(
-            "neume.spectral.realizer.midi_approximation",
+            REALIZE_MIDI,
             ComponentKind::Realizer,
-            Some(SORT_RATIO),
+            Some(SPECTRAL_REALIZATION_PLAN_SORT),
             SORT_MIDI_RESULT,
             "Apply the named nearest-12-EDO bridge and retain signed error evidence.",
         )?,
@@ -123,12 +196,12 @@ pub fn spectral_package_contract() -> Result<PackageContract, SpectralPackageErr
         sources: vec![
             SourceReference {
                 key: key("neume.spectral.source.grisey_2000")?,
-                citation: "Gérard Grisey, “Did You Say Spectral?”, translated by Joshua Fineberg, Contemporary Music Review 19/3 (2000), 1–3.".to_owned(),
+                citation: "Gérard Grisey, “Did You Say Spectral?”, translated by Joshua Fineberg, Contemporary Music Review 19/3 (2000), 1-3.".to_owned(),
                 locator: Some("https://doi.org/10.1080/07494460000640311".to_owned()),
             },
             SourceReference {
                 key: key("neume.spectral.source.sethares_1993")?,
-                citation: "William A. Sethares, “Local Consonance and the Relationship Between Timbre and Scale,” Journal of the Acoustical Society of America 94/3 (1993), 1218–1228.".to_owned(),
+                citation: "William A. Sethares, “Local Consonance and the Relationship Between Timbre and Scale,” Journal of the Acoustical Society of America 94/3 (1993), 1218-1228.".to_owned(),
                 locator: Some("https://doi.org/10.1121/1.408175".to_owned()),
             },
             SourceReference {
@@ -197,7 +270,60 @@ fn component(
     if let Some(input) = input {
         component = component.with_input_sort(key(input)?);
     }
+    component = component.with_parameters(component_parameters(name)?);
     Ok(component)
+}
+
+fn component_parameters(component: &str) -> Result<Vec<ComponentParameter>, SpectralPackageError> {
+    let required = |name: &str,
+                    value_kind: ParameterValueKind,
+                    summary: &str|
+     -> Result<ComponentParameter, SpectralPackageError> {
+        Ok(ComponentParameter::required(
+            key(name)?,
+            value_kind,
+            summary,
+        ))
+    };
+    match component {
+        CONSTRUCT_RATIO => Ok(vec![required(
+            "over",
+            ParameterValueKind::Integer,
+            "Positive denominator; the primary integer input is the numerator.",
+        )?]),
+        CONSTRUCT_PARTIAL => Ok(vec![
+            required(
+                "amplitude",
+                ParameterValueKind::Sort(key(SORT_EXACT_RATIO)?),
+                "Exact positive linear amplitude ratio.",
+            )?,
+            required(
+                "index",
+                ParameterValueKind::Integer,
+                "Positive stable partial index.",
+            )?,
+        ]),
+        CONSTRUCT_POINT => Ok(vec![required(
+            "tick",
+            ParameterValueKind::Integer,
+            "Absolute process tick for this exact sonority.",
+        )?]),
+        CONSTRUCT_PLAN => Ok(vec![required(
+            "reference_midi",
+            ParameterValueKind::Integer,
+            "MIDI reference used only by the named lossy approximation bridge.",
+        )?]),
+        TRANSFORM_RETUNE => Ok(vec![required(
+            "trajectory",
+            ParameterValueKind::Sort(key(SORT_TRAJECTORY)?),
+            "Exact cardinality-stable retuning trajectory beginning at the source sonority.",
+        )?]),
+        CONSTRUCT_SONORITY | CONSTRUCT_SPECTRUM | CONSTRUCT_TRAJECTORY | ANALYZE_FREQUENCIES
+        | REALIZE_EXACT | REALIZE_MIDI => Ok(Vec::new()),
+        _ => Err(SpectralPackageError::Identity(format!(
+            "completion metadata missing for `{component}`"
+        ))),
+    }
 }
 
 fn key(value: &str) -> Result<StableKey, SpectralPackageError> {
