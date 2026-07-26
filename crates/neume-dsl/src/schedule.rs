@@ -328,7 +328,6 @@ impl RhythmicContext for SolveRhythm {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveSolverDescriptor {
     template: PatternTemplate,
-    harmonic: HarmonicTimeline,
     all_different: Option<bool>,
     plan: neume_solve::SearchPlan,
     beat_ticks: Ticks,
@@ -352,7 +351,7 @@ impl LiveSolverDescriptor {
         let rhythm = Arc::new(SolveRhythm {
             beat_ticks: self.beat_ticks,
         });
-        let mut csp = ScoreCsp::from_template(&self.template, &self.harmonic, rhythm.as_ref())?;
+        let mut csp = ScoreCsp::from_template_domains(&self.template, rhythm.as_ref())?;
         if let Some(pitch_classes_12) = self.all_different {
             csp.post(ConstraintInstance::AllDifferent {
                 vars: (0..self.template.vars.len()).map(VarId).collect(),
@@ -553,32 +552,7 @@ fn eval_solve_expr(
     let rhythm = SolveRhythm {
         beat_ticks: env.beat_ticks(),
     };
-    let fallback = if env.harmonic_fields.is_empty() {
-        Some(
-            HarmonicTimeline::from_chords(
-                "solve-default",
-                vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
-                span.max(1),
-            )
-            .expect("positive solve span produces a valid timeline"),
-        )
-    } else {
-        None
-    };
-    let harmonic: &dyn HarmonicContext = match (fallback.as_ref(), env.harmonic_fields.len()) {
-        (Some(default), 0) => default,
-        (_, 1) => env
-            .harmonic_fields
-            .values()
-            .next()
-            .expect("length checked above"),
-        _ => {
-            return Err(ScheduleError::Solve {
-                detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
-            });
-        }
-    };
-    let mut csp = ScoreCsp::from_template(&template, harmonic, &rhythm).map_err(|error| {
+    let mut csp = ScoreCsp::from_template_domains(&template, &rhythm).map_err(|error| {
         ScheduleError::Solve {
             detail: error.to_string(),
         }
@@ -709,30 +683,10 @@ fn build_live_solver_descriptor(
         variables,
         duration_table,
     );
-    let harmonic = match env.harmonic_fields.len() {
-        0 => HarmonicTimeline::from_chords(
-            "solve-default",
-            vec![parse_chord_symbol("Cmaj7").expect("built-in chord is valid")],
-            span.max(1),
-        )
-        .expect("positive solve span produces a valid timeline"),
-        1 => env
-            .harmonic_fields
-            .values()
-            .next()
-            .expect("length checked above")
-            .clone(),
-        _ => {
-            return Err(ScheduleError::Solve {
-                detail: "multiple harmonic fields are in scope; solve requires one".to_owned(),
-            });
-        }
-    };
     let mut search_plan = solve_search_plan(plan, env)?;
     search_plan.seed = Some(seed);
     Ok(LiveSolverDescriptor {
         template,
-        harmonic,
         all_different: constraints
             .iter()
             .any(|constraint| constraint == "all_different")
@@ -6379,20 +6333,6 @@ mod tests {
             Err(ScheduleError::ConflictingTempoDirectives { voices })
                 if voices == "a=2, b=3"
         ));
-    }
-
-    #[test]
-    fn figure_resolves_cells_and_key_root_fallback_harmony() {
-        let source =
-            "@key 'C minor'\n@root 'C2'\nvoice bass on synth = \"\" |> figure(:walking_4)\n";
-        let rendered = schedule(&parse(source).unwrap()).unwrap();
-        let events = rendered.voices["bass"].events();
-        assert_eq!(events.len(), 4);
-        assert!(
-            events
-                .iter()
-                .all(|event| [0, 2, 3, 5, 7, 8, 10].contains(&(event.pitch() % 12)))
-        );
     }
 
     #[test]
