@@ -4,9 +4,9 @@ use neume_core::Pattern;
 use neume_dsl::{denote::denote, elaborate, parse, unparse};
 use neume_output::write_midi;
 
-use crate::{FixtureRow, Surface, row, supported};
+use crate::{ExecutedFixtureRow, ExecutionLedger, Surface, row, supported};
 
-pub(crate) fn satb_counterpoint() -> FixtureRow {
+pub(crate) fn satb_counterpoint() -> ExecutedFixtureRow {
     const SOURCE: &str = "\
 @bars 2
 use org.neume.traditions.counterpoint exposing [frame, ranges, anchor, satb_plan, transpose, satb]
@@ -16,27 +16,39 @@ plan = satb_plan([frame([0, 4, 7]), frame([0, 7, 11])], ranges=domains, anchors=
 realized = realize(plan, with=satb(), seed=17)
 voice ensemble on choir = realized
 ";
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("counterpoint source parses");
-    let expanded = elaborate(&program, root.packages()).expect("counterpoint source elaborates");
-    assert!(
-        expanded
-            .canonical()
-            .contains("neume.counterpoint.transform.transpose")
-    );
-    assert!(
-        !denote(&program)
-            .expect("counterpoint AST denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    let reparsed = parse(&formatted).expect("canonical counterpoint source reparses");
-    assert_eq!(formatted, unparse(&reparsed));
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("counterpoint source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("counterpoint source elaborates")
+    });
+    execution.probe(Surface::Transform, || {
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.counterpoint.transform.transpose")
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("counterpoint AST denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        let reparsed = parse(&formatted).expect("canonical counterpoint source reparses");
+        assert_eq!(formatted, unparse(&reparsed));
+    });
 
-    let schedule = root
-        .schedule(&program)
-        .expect("counterpoint plan realizes and schedules");
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("counterpoint plan realizes and schedules")
+    });
     let pattern = Pattern::from_events(
         schedule
             .voices
@@ -45,42 +57,48 @@ voice ensemble on choir = realized
         "cross-theory-satb",
     );
     assert_eq!(pattern.len(), 8);
-    let selected = schedule.materializations["realized"].segments()[0]
-        .plan()
-        .realization();
+    let selected = execution.probe(Surface::Realize, || {
+        schedule.materializations["realized"].segments()[0]
+            .plan()
+            .realization()
+    });
     let concrete_voice = selected
         .traces()
         .first()
         .expect("SATB result traces a concrete voice")
         .concrete_entity_id();
-    let inspection = neume_cli::inspect::render_provenance(
-        selected,
-        Some(concrete_voice),
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("retained SATB realization inspects");
-    for evidence in [
-        "package=org.neume.traditions.counterpoint@1.0.0",
-        "notes",
-        "tradition",
-        "correspondence=",
-    ] {
-        assert!(
-            inspection.contains(evidence),
-            "SATB inspection omitted `{evidence}`:\n{inspection}"
-        );
-    }
-    let directory = tempfile::tempdir().expect("temporary render directory");
-    write_midi(
-        &pattern,
-        directory.path().join("satb.mid"),
-        120.0,
-        480,
-        "cross-theory-satb",
-        &[],
-        None,
-    )
-    .expect("scheduled SATB MIDI serializes");
+    execution.probe(Surface::Inspect, || {
+        let inspection = neume_cli::inspect::render_provenance(
+            selected,
+            Some(concrete_voice),
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("retained SATB realization inspects");
+        for evidence in [
+            "package=org.neume.traditions.counterpoint@1.0.0",
+            "notes",
+            "tradition",
+            "correspondence=",
+        ] {
+            assert!(
+                inspection.contains(evidence),
+                "SATB inspection omitted `{evidence}`:\n{inspection}"
+            );
+        }
+    });
+    execution.probe(Surface::Render, || {
+        let directory = tempfile::tempdir().expect("temporary render directory");
+        write_midi(
+            &pattern,
+            directory.path().join("satb.mid"),
+            120.0,
+            480,
+            "cross-theory-satb",
+            &[],
+            None,
+        )
+        .expect("scheduled SATB MIDI serializes");
+    });
     let direct_runtime = satb_spectral_runtime::run_satb();
     assert_eq!(direct_runtime.rendered_events, 4);
     assert!(direct_runtime.inspection.contains("candidate"));
@@ -131,31 +149,44 @@ voice ensemble on choir = realized
             ),
         ],
     )
+    .with_execution(execution)
 }
 
-pub(crate) fn spectral_row() -> FixtureRow {
+pub(crate) fn spectral_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/spectral/inharmonic-breath.neu");
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("spectral source parses");
-    let expanded = elaborate(&program, root.packages()).expect("spectral source elaborates");
-    assert!(
-        expanded
-            .canonical()
-            .contains("neume.spectral.transform.with_retuning")
-    );
-    assert!(
-        !denote(&program)
-            .expect("spectral AST denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    let reparsed = parse(&formatted).expect("canonical spectral source reparses");
-    assert_eq!(formatted, unparse(&reparsed));
-    let schedule = root
-        .schedule(&program)
-        .expect("spectral plan realizes and schedules");
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("spectral source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("spectral source elaborates")
+    });
+    execution.probe(Surface::Transform, || {
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.spectral.transform.with_retuning")
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("spectral AST denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        let reparsed = parse(&formatted).expect("canonical spectral source reparses");
+        assert_eq!(formatted, unparse(&reparsed));
+    });
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("spectral plan realizes and schedules")
+    });
     let pattern = Pattern::from_events(
         schedule
             .voices
@@ -164,37 +195,43 @@ pub(crate) fn spectral_row() -> FixtureRow {
         "cross-theory-spectral",
     );
     assert_eq!(pattern.len(), 6);
-    let result = schedule.materializations["rendered"].segments()[0]
-        .plan()
-        .realization();
-    let inspection = neume_cli::inspect::render_provenance(
-        result,
-        None,
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("retained spectral realization inspects");
-    for evidence in [
-        "org.neume.ratio_spectral@1.0.0",
-        "frequency_ratio",
-        "signed_error_millicents",
-        "midi_12edo_approximation",
-    ] {
-        assert!(
-            inspection.contains(evidence),
-            "spectral inspection omitted `{evidence}`:\n{inspection}"
-        );
-    }
-    let directory = tempfile::tempdir().expect("temporary render directory");
-    write_midi(
-        &pattern,
-        directory.path().join("spectral.mid"),
-        60.0,
-        480,
-        "cross-theory-spectral",
-        &[],
-        None,
-    )
-    .expect("scheduled spectral MIDI serializes");
+    let result = execution.probe(Surface::Realize, || {
+        schedule.materializations["rendered"].segments()[0]
+            .plan()
+            .realization()
+    });
+    execution.probe(Surface::Inspect, || {
+        let inspection = neume_cli::inspect::render_provenance(
+            result,
+            None,
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("retained spectral realization inspects");
+        for evidence in [
+            "org.neume.ratio_spectral@1.0.0",
+            "frequency_ratio",
+            "signed_error_millicents",
+            "midi_12edo_approximation",
+        ] {
+            assert!(
+                inspection.contains(evidence),
+                "spectral inspection omitted `{evidence}`:\n{inspection}"
+            );
+        }
+    });
+    execution.probe(Surface::Render, || {
+        let directory = tempfile::tempdir().expect("temporary render directory");
+        write_midi(
+            &pattern,
+            directory.path().join("spectral.mid"),
+            60.0,
+            480,
+            "cross-theory-spectral",
+            &[],
+            None,
+        )
+        .expect("scheduled spectral MIDI serializes");
+    });
 
     row(
         "ratio_spectral",
@@ -242,6 +279,7 @@ pub(crate) fn spectral_row() -> FixtureRow {
             ),
         ],
     )
+    .with_execution(execution)
 }
 
 mod satb_spectral_runtime {

@@ -16,58 +16,74 @@ use neume_structure::{
     TheoryRef,
 };
 
-use crate::{FixtureRow, Surface, row, supported};
+use crate::{ExecutedFixtureRow, ExecutionLedger, Surface, row, supported};
 
-pub(crate) fn modal_row() -> FixtureRow {
+pub(crate) fn modal_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/directional-yaman/pedagogical-opening.neu");
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("directional modal source parses");
-    let expanded = elaborate(&program, root.packages()).expect("modal source elaborates");
-    assert!(
-        expanded
-            .canonical()
-            .contains("neume.modal.transform.target_fixed_midi")
-    );
-    assert!(
-        !denote(&program)
-            .expect("directional modal source denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    assert_eq!(
-        formatted,
-        unparse(&parse(&formatted).expect("canonical modal source reparses"))
-    );
-    let schedule = root
-        .schedule(&program)
-        .expect("directional modal plan realizes and schedules");
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("directional modal source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("modal source elaborates")
+    });
+    execution.probe(Surface::Transform, || {
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.modal.transform.target_fixed_midi")
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("directional modal source denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        assert_eq!(
+            formatted,
+            unparse(&parse(&formatted).expect("canonical modal source reparses"))
+        );
+    });
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("directional modal plan realizes and schedules")
+    });
     let pattern = schedule.voices["yaman_opening"].clone();
     assert_eq!(pattern.events().len(), 16);
-    let result = schedule.materializations["rendered"].segments()[0]
-        .plan()
-        .realization();
-    let realized_text = neume_cli::inspect::render_provenance(
-        result,
-        None,
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("retained modal realization inspects");
-    for evidence in [
-        "tradition.hindustani.yaman.pedagogical",
-        "approach.Ga.through.Re",
-        "descending",
-        "madhya.to.tara",
-        "cadence.n.R.S",
-        "discrete_positions",
-    ] {
-        assert!(
-            realized_text.contains(evidence),
-            "modal inspection omitted `{evidence}`:\n{realized_text}"
-        );
-    }
-    render_midi(&pattern, "modal");
+    let result = execution.probe(Surface::Realize, || {
+        schedule.materializations["rendered"].segments()[0]
+            .plan()
+            .realization()
+    });
+    execution.probe(Surface::Inspect, || {
+        let realized_text = neume_cli::inspect::render_provenance(
+            result,
+            None,
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("retained modal realization inspects");
+        for evidence in [
+            "tradition.hindustani.yaman.pedagogical",
+            "approach.Ga.through.Re",
+            "descending",
+            "madhya.to.tara",
+            "cadence.n.R.S",
+            "discrete_positions",
+        ] {
+            assert!(
+                realized_text.contains(evidence),
+                "modal inspection omitted `{evidence}`:\n{realized_text}"
+            );
+        }
+    });
+    execution.probe(Surface::Render, || render_midi(&pattern, "modal"));
 
     let framework = pedagogical_yaman().expect("Yaman framework builds");
     let route = pedagogical_yaman_opening().expect("Yaman opening builds");
@@ -158,63 +174,80 @@ pub(crate) fn modal_row() -> FixtureRow {
             ),
         ],
     )
+    .with_execution(execution)
 }
 
-pub(crate) fn cyclic_row() -> FixtureRow {
+pub(crate) fn cyclic_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/cyclic-interlocking/cycle-flower.neu");
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("cycle flower source parses");
-    let expanded = elaborate(&program, root.packages()).expect("cycle flower elaborates");
-    assert!(
-        expanded
-            .canonical()
-            .contains("neume.cyclic.constructor.pointed_cycle")
-    );
-    assert!(
-        !denote(&program)
-            .expect("cycle flower denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    assert_eq!(
-        formatted,
-        unparse(&parse(&formatted).expect("canonical cycle flower reparses"))
-    );
-    let schedule = root
-        .schedule(&program)
-        .expect("cycle flower realizes and schedules");
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("cycle flower source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("cycle flower elaborates")
+    });
+    execution.probe(Surface::Transform, || {
+        assert!(
+            expanded
+                .canonical()
+                .contains("neume.cyclic.constructor.pointed_cycle")
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("cycle flower denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        assert_eq!(
+            formatted,
+            unparse(&parse(&formatted).expect("canonical cycle flower reparses"))
+        );
+    });
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("cycle flower realizes and schedules")
+    });
     let scheduled = schedule.voices["cycle_flower"].clone();
     assert_eq!(scheduled.events().len(), 168);
-    let scheduled_result = schedule.materializations["rendered"].segments()[0]
-        .plan()
-        .realization();
+    let scheduled_result = execution.probe(Surface::Realize, || {
+        schedule.materializations["rendered"].segments()[0]
+            .plan()
+            .realization()
+    });
     let role_entity = scheduled_result
         .concrete()
         .entities()
         .find(|entity| entity.kind().as_str() == "neume.cyclic.complementary_role")
         .expect("cyclic result has a complementary role")
         .id();
-    let scheduled_inspection = neume_cli::inspect::render_provenance(
-        scheduled_result,
-        Some(role_entity),
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("scheduled cyclic provenance inspects");
-    for evidence in [
-        "bronze-flower-source",
-        "owned_phases",
-        "half-density",
-        "cycle_anchor",
-        "maximum_parts",
-    ] {
-        assert!(
-            scheduled_inspection.contains(evidence),
-            "cyclic inspection omitted `{evidence}`:\n{scheduled_inspection}"
-        );
-    }
-    render_midi(&scheduled, "cyclic-dsl");
+    execution.probe(Surface::Inspect, || {
+        let scheduled_inspection = neume_cli::inspect::render_provenance(
+            scheduled_result,
+            Some(role_entity),
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("scheduled cyclic provenance inspects");
+        for evidence in [
+            "bronze-flower-source",
+            "owned_phases",
+            "half-density",
+            "cycle_anchor",
+            "maximum_parts",
+        ] {
+            assert!(
+                scheduled_inspection.contains(evidence),
+                "cyclic inspection omitted `{evidence}`:\n{scheduled_inspection}"
+            );
+        }
+    });
+    execution.probe(Surface::Render, || render_midi(&scheduled, "cyclic-dsl"));
 
     let plan = cyclic_plan();
     let realized = realize(&plan, 0xC1C1_E123).expect("cyclic ensemble realizes");
@@ -287,6 +320,7 @@ pub(crate) fn cyclic_row() -> FixtureRow {
             ),
         ],
     )
+    .with_execution(execution)
 }
 
 fn modal_context() -> MusicalContext {

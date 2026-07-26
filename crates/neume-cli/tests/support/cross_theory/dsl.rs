@@ -12,11 +12,11 @@ use neume_serial::{
 };
 use neume_tonal::tonal_package_definition;
 
-use crate::{FixtureRow, Surface, row, supported};
+use crate::{ExecutedFixtureRow, ExecutionLedger, Surface, row, supported};
 
 use super::echo_runtime;
 
-pub(crate) fn tonal_keyboard() -> FixtureRow {
+pub(crate) fn tonal_keyboard() -> ExecutedFixtureRow {
     const SOURCE: &str = "\
 @bars 2
 use org.neume.tonal.western exposing [chord_symbol, plr, keyboard_voicing_plan]
@@ -24,47 +24,63 @@ bus synth : synth 'default'
 plan = keyboard_voicing_plan([chord_symbol('C'), chord_symbol('C') |> plr(generator=:parallel, spelling=:flats)], texture=:shell, low=40, high=76, voices=3, doubling=:none, maximum_candidates=16)
 voice pads on synth = plan
 ";
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("tonal source parses");
-    let expanded = elaborate(&program, root.packages()).expect("tonal source elaborates");
-    assert!(expanded.canonical().contains("neume.tonal.transform.plr"));
-    let schema = denote(&program).expect("tonal AST denotes");
-    assert!(!schema.vertices.is_empty());
-    let formatted = unparse(&program);
-    let reparsed = parse(&formatted).expect("canonical tonal source reparses");
-    assert_eq!(formatted, unparse(&reparsed));
-    let schedule = root
-        .schedule(&program)
-        .expect("tonal plan realizes and schedules");
-    let selected = schedule.materializations["plan"].segments()[0]
-        .plan()
-        .realization();
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("tonal source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("tonal source elaborates")
+    });
+    execution.probe(Surface::Transform, || {
+        assert!(expanded.canonical().contains("neume.tonal.transform.plr"));
+    });
+    execution.probe(Surface::Denote, || {
+        let schema = denote(&program).expect("tonal AST denotes");
+        assert!(!schema.vertices.is_empty());
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        let reparsed = parse(&formatted).expect("canonical tonal source reparses");
+        assert_eq!(formatted, unparse(&reparsed));
+    });
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("tonal plan realizes and schedules")
+    });
+    let selected = execution.probe(Surface::Realize, || {
+        schedule.materializations["plan"].segments()[0]
+            .plan()
+            .realization()
+    });
     let keyboard_note = selected
         .traces()
         .first()
         .expect("tonal result traces a concrete keyboard note")
         .concrete_entity_id();
-    let inspection = neume_cli::inspect::render_provenance(
-        selected,
-        Some(keyboard_note),
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("retained tonal realization inspects");
-    for evidence in [
-        "package=org.neume.tonal.western@1.0.0",
-        "source_sonority",
-        "soft_policies",
-        "neume.tonal.keyboard.policy.voice_leading",
-        "neume.tonal.realize.keyboard",
-        "correspondence=",
-        "chord",
-        "notes",
-    ] {
-        assert!(
-            inspection.contains(evidence),
-            "tonal inspection omitted `{evidence}`:\n{inspection}"
-        );
-    }
+    execution.probe(Surface::Inspect, || {
+        let inspection = neume_cli::inspect::render_provenance(
+            selected,
+            Some(keyboard_note),
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("retained tonal realization inspects");
+        for evidence in [
+            "package=org.neume.tonal.western@1.0.0",
+            "source_sonority",
+            "soft_policies",
+            "neume.tonal.keyboard.policy.voice_leading",
+            "neume.tonal.realize.keyboard",
+            "correspondence=",
+            "chord",
+            "notes",
+        ] {
+            assert!(
+                inspection.contains(evidence),
+                "tonal inspection omitted `{evidence}`:\n{inspection}"
+            );
+        }
+    });
     let pattern = Pattern::from_events(
         schedule
             .voices
@@ -73,7 +89,7 @@ voice pads on synth = plan
         "cross-theory-tonal",
     );
     assert!(!pattern.is_empty());
-    render_midi(&pattern, "tonal");
+    execution.probe(Surface::Render, || render_midi(&pattern, "tonal"));
 
     row(
         "tonal_keyboard",
@@ -121,9 +137,10 @@ voice pads on synth = plan
             ),
         ],
     )
+    .with_execution(execution)
 }
 
-pub(crate) fn serial_row() -> FixtureRow {
+pub(crate) fn serial_row() -> ExecutedFixtureRow {
     const SOURCE: &str = "\
 @bars 2
 use org.neume.theory.pitch_class_set_serial exposing [ordered_series, series_retrograde, register_path, event_rhythm, realization_plan, ordered_midi]
@@ -136,9 +153,14 @@ plan = realization_plan(row, source=source, form=:retrograde, parameter=0, parti
 realized = realize(plan, with=ordered_midi(), seed=23)
 voice line on keys = realized
 ";
+    let mut execution = ExecutionLedger::default();
     let root = neume_cli::composition::standard().expect("bundled composition root builds");
-    let program = parse(SOURCE).expect("serial source parses");
-    let expanded = elaborate(&program, root.packages()).expect("serial source elaborates");
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("serial source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, root.packages()).expect("serial source elaborates")
+    });
     let encoded = expanded
         .definitions
         .iter()
@@ -148,26 +170,33 @@ voice line on keys = realized
                 .flatten()
         })
         .expect("serial transform evaluates structurally");
-    assert_eq!(
-        decode_ordered_series_value(encoded)
-            .expect("ordered series decodes")
-            .pitch_classes(),
-        &[2, 4, 1, 0]
-    );
-    assert!(
-        !denote(&program)
-            .expect("serial program denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    assert_eq!(
-        formatted,
-        unparse(&parse(&formatted).expect("serial source reparses"))
-    );
-    let schedule = root
-        .schedule(&program)
-        .expect("explicit serial plan realizes and schedules");
+    execution.probe(Surface::Transform, || {
+        assert_eq!(
+            decode_ordered_series_value(encoded)
+                .expect("ordered series decodes")
+                .pitch_classes(),
+            &[2, 4, 1, 0]
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("serial program denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        assert_eq!(
+            formatted,
+            unparse(&parse(&formatted).expect("serial source reparses"))
+        );
+    });
+    let schedule = execution.probe(Surface::Schedule, || {
+        root.schedule(&program)
+            .expect("explicit serial plan realizes and schedules")
+    });
     let pattern = schedule.voices["line"].clone();
     assert_eq!(
         pattern
@@ -177,35 +206,39 @@ voice line on keys = realized
             .collect::<Vec<_>>(),
         [2, 4, 1, 0]
     );
-    let result = schedule.materializations["realized"].segments()[0]
-        .plan()
-        .realization();
+    let result = execution.probe(Surface::Realize, || {
+        schedule.materializations["realized"].segments()[0]
+            .plan()
+            .realization()
+    });
     let concrete = result
         .traces()
         .first()
         .expect("serial result traces an ordered event")
         .concrete_entity_id();
-    let inspection = neume_cli::inspect::render_provenance(
-        result,
-        Some(concrete),
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("retained serial result inspects");
-    for evidence in [
-        "package=org.neume.theory.pitch_class_set_serial@1.0.0",
-        "source_row",
-        "realized_row",
-        "row_form",
-        "partitions",
-        "ordered_position",
-        "correspondence=",
-    ] {
-        assert!(
-            inspection.contains(evidence),
-            "serial inspection omitted `{evidence}`:\n{inspection}"
-        );
-    }
-    render_midi(&pattern, "serial");
+    execution.probe(Surface::Inspect, || {
+        let inspection = neume_cli::inspect::render_provenance(
+            result,
+            Some(concrete),
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("retained serial result inspects");
+        for evidence in [
+            "package=org.neume.theory.pitch_class_set_serial@1.0.0",
+            "source_row",
+            "realized_row",
+            "row_form",
+            "partitions",
+            "ordered_position",
+            "correspondence=",
+        ] {
+            assert!(
+                inspection.contains(evidence),
+                "serial inspection omitted `{evidence}`:\n{inspection}"
+            );
+        }
+    });
+    execution.probe(Surface::Render, || render_midi(&pattern, "serial"));
 
     let contract = serial_package_contract().expect("serial contract builds");
     assert!(
@@ -287,56 +320,76 @@ wrong = row |> tonal.plr(generator=:parallel, spelling=:flats)
             ),
         ],
     )
+    .with_execution(execution)
 }
 
-pub(crate) fn external_echo() -> FixtureRow {
+pub(crate) fn external_echo() -> ExecutedFixtureRow {
     const SOURCE: &str = "\
 use org.example.echo exposing [construct, reverse]
 bus echo : synth 'default'
 call = construct('call answer return') |> reverse()
 voice response on echo = call
 ";
+    let mut execution = ExecutionLedger::default();
     let mut registry =
         PackageRegistry::new(RegistryId::new("test.cross-theory.echo").expect("valid id"));
     let snapshot = registry
         .register(external_echo_package::definition())
         .expect("downstream package registers");
-    let program = parse(SOURCE).expect("external package source parses");
-    let expanded = elaborate(&program, &snapshot).expect("external package source elaborates");
+    let program = execution.probe(Surface::Parse, || {
+        parse(SOURCE).expect("external package source parses")
+    });
+    let expanded = execution.probe(Surface::Elaborate, || {
+        elaborate(&program, &snapshot).expect("external package source elaborates")
+    });
     let transformed = expanded.definitions[0]
         .1
         .value
         .clone()
         .expect("external transform evaluates structurally");
-    assert_eq!(
-        transformed,
-        PackageValue::List(vec![
-            PackageValue::Text("return".to_owned()),
-            PackageValue::Text("answer".to_owned()),
-            PackageValue::Text("call".to_owned()),
-        ])
-    );
-    assert!(
-        !denote(&program)
-            .expect("echo source denotes")
-            .vertices
-            .is_empty()
-    );
-    let formatted = unparse(&program);
-    assert_eq!(
-        formatted,
-        unparse(&parse(&formatted).expect("external source reparses"))
-    );
-    let scheduled = echo_runtime::schedule(&program, &snapshot);
+    execution.probe(Surface::Transform, || {
+        assert_eq!(
+            transformed,
+            PackageValue::List(vec![
+                PackageValue::Text("return".to_owned()),
+                PackageValue::Text("answer".to_owned()),
+                PackageValue::Text("call".to_owned()),
+            ])
+        );
+    });
+    execution.probe(Surface::Denote, || {
+        assert!(
+            !denote(&program)
+                .expect("echo source denotes")
+                .vertices
+                .is_empty()
+        );
+    });
+    let formatted = execution.probe(Surface::Unparse, || unparse(&program));
+    execution.probe(Surface::Reparse, || {
+        assert_eq!(
+            formatted,
+            unparse(&parse(&formatted).expect("external source reparses"))
+        );
+    });
+    let scheduled = execution.probe(Surface::Schedule, || {
+        echo_runtime::schedule(&program, &snapshot)
+    });
     assert_eq!(scheduled.pattern.len(), 3);
-    let inspection = neume_cli::inspect::render_provenance(
-        &scheduled.realization,
-        None,
-        neume_cli::inspect::InspectDetail::Expanded,
-    )
-    .expect("downstream realization provenance inspects");
-    assert!(inspection.contains("fixture.echo"));
-    render_midi(&scheduled.pattern, "echo");
+    execution.probe(Surface::Realize, || {
+        assert!(!scheduled.realization.traces().is_empty());
+        assert!(scheduled.realization.concrete().entities().count() > 0);
+    });
+    execution.probe(Surface::Inspect, || {
+        let inspection = neume_cli::inspect::render_provenance(
+            &scheduled.realization,
+            None,
+            neume_cli::inspect::InspectDetail::Expanded,
+        )
+        .expect("downstream realization provenance inspects");
+        assert!(inspection.contains("fixture.echo"));
+    });
+    execution.probe(Surface::Render, || render_midi(&scheduled.pattern, "echo"));
 
     row(
         "external_echo",
@@ -384,6 +437,7 @@ voice response on echo = call
             ),
         ],
     )
+    .with_execution(execution)
 }
 
 fn render_midi(pattern: &Pattern<neume_core::MidiEvent>, stem: &str) {
