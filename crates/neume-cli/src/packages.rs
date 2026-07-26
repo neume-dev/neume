@@ -108,7 +108,7 @@ pub fn run_into<W: std::io::Write>(args: &PackagesArgs, out: &mut W) -> Result<(
             let packages = projection
                 .packages
                 .iter()
-                .filter(|package| is_active(&active, &package.id))
+                .filter(|package| is_active(active.as_ref(), &package.id))
                 .collect::<Vec<_>>();
             if args.json {
                 let values = packages
@@ -147,7 +147,7 @@ pub fn run_into<W: std::io::Write>(args: &PackagesArgs, out: &mut W) -> Result<(
             }
         }
         PackagesAction::Show { package } => {
-            require_active(&active, package)?;
+            require_active(active.as_ref(), package)?;
             let id = PackageId::new(package.clone())
                 .map_err(|error| CliError::Usage(format!("invalid package id: {error}")))?;
             let contract = snapshot
@@ -165,12 +165,12 @@ pub fn run_into<W: std::io::Write>(args: &PackagesArgs, out: &mut W) -> Result<(
         }
         PackagesAction::Components { package, kind } => {
             if let Some(package) = package {
-                require_active(&active, package)?;
+                require_active(active.as_ref(), package)?;
             }
             let kind = kind.map(ComponentKind::from);
             let mut rows = Vec::new();
             for package_projection in &projection.packages {
-                if !is_active(&active, &package_projection.id)
+                if !is_active(active.as_ref(), &package_projection.id)
                     || package
                         .as_ref()
                         .is_some_and(|selected| selected != &package_projection.id)
@@ -229,13 +229,11 @@ fn active_package_ids(source_path: Option<&Path>) -> Result<Option<BTreeSet<Stri
     ))
 }
 
-fn is_active(active: &Option<BTreeSet<String>>, package: &str) -> bool {
-    active
-        .as_ref()
-        .is_none_or(|active| active.contains(package))
+fn is_active(active: Option<&BTreeSet<String>>, package: &str) -> bool {
+    active.is_none_or(|active| active.contains(package))
 }
 
-fn require_active(active: &Option<BTreeSet<String>>, package: &str) -> Result<(), CliError> {
+fn require_active(active: Option<&BTreeSet<String>>, package: &str) -> Result<(), CliError> {
     if is_active(active, package) {
         Ok(())
     } else {
@@ -276,7 +274,7 @@ fn contract_value(contract: &PackageContract) -> Value {
             "model": dependency.model.as_str(),
             "provider": dependency.provider.package.as_str(),
             "version": dependency.provider.version.to_string(),
-            "required_capabilities": dependency.required_capabilities.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
+            "required_capabilities": dependency.required_capabilities.iter().map(neume_package::StableKey::as_str).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "object_sorts": contract.vocabulary.object_sorts.iter().map(|sort| json!({
             "key": sort.key.as_str(),
@@ -314,10 +312,10 @@ fn component_value(package: &str, component: &ComponentContract) -> Value {
         "package": package,
         "key": component.key.as_str(),
         "kind": component.kind.as_str(),
-        "input_sort": component.input_sort.as_ref().map(|sort| sort.as_str()),
-        "output_sort": component.output_sort.as_ref().map(|sort| sort.as_str()),
-        "requires": component.requires.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
-        "provides": component.provides.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
+        "input_sort": component.input_sort.as_ref().map(neume_package::StableKey::as_str),
+        "output_sort": component.output_sort.as_ref().map(neume_package::StableKey::as_str),
+        "requires": component.requires.iter().map(neume_package::StableKey::as_str).collect::<Vec<_>>(),
+        "provides": component.provides.iter().map(neume_package::StableKey::as_str).collect::<Vec<_>>(),
         "summary": component.summary,
         "applicability": component.applicability,
         "remediation": component.remediation,

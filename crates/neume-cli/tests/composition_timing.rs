@@ -78,8 +78,10 @@ fn microhouse_local_fades_act_at_each_harmonic_voice_entry() {
             .events()
             .iter()
             .find(|event| event.start_tick() >= entry_tick)
-            .map(neume_core::MidiEvent::start_tick)
-            .unwrap_or_else(|| panic!("{voice} has no entry notes"));
+            .map_or_else(
+                || panic!("{voice} has no entry notes"),
+                neume_core::MidiEvent::start_tick,
+            );
         let entry_velocities = rendered.voices[voice]
             .events()
             .iter()

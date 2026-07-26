@@ -101,7 +101,7 @@ fn run_analyze(
             .map(|s| s.end_bar)
             .max()
             .unwrap_or(0);
-        (bars as f64 * 4.0 * 60.0 / bpm) as f32 + 1.0
+        (f64::from(bars) * 4.0 * 60.0 / bpm) as f32 + 1.0
     } else {
         32.0
     };

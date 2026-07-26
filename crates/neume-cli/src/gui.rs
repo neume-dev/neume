@@ -9,7 +9,7 @@
 //! / runtime setup, and returns the worker's result when the worker
 //! function exits.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -40,7 +40,7 @@ pub fn run(args: &GuiArgs) -> Result<(), CliError> {
     run_main_thread(move |handle| worker(handle, &file, &track))
 }
 
-fn worker(handle: WindowManagerHandle, file: &PathBuf, track: &str) -> Result<(), CliError> {
+fn worker(handle: WindowManagerHandle, file: &Path, track: &str) -> Result<(), CliError> {
     let program = crate::source::load_program(file)?.program;
     let session_name = file
         .file_stem()

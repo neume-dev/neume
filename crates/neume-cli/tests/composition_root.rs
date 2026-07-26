@@ -59,7 +59,7 @@ fn walking_bass_uses_the_package_figuration_boundary() {
     assert_eq!(
         bass.events()
             .iter()
-            .map(|event| event.start_tick())
+            .map(neume_core::MidiEvent::start_tick)
             .collect::<Vec<_>>(),
         [
             0, 480, 960, 1_440, 1_920, 2_400, 2_880, 3_360, 3_840, 4_320, 4_800, 5_280
@@ -68,7 +68,7 @@ fn walking_bass_uses_the_package_figuration_boundary() {
     assert_eq!(
         bass.events()
             .iter()
-            .map(|event| event.velocity())
+            .map(neume_core::MidiEvent::velocity)
             .collect::<Vec<_>>(),
         [104, 92, 92, 64, 104, 92, 92, 64, 104, 92, 92, 64]
     );

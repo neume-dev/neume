@@ -372,7 +372,7 @@ fn run_diff(args: &HistoryDiffArgs) -> Result<(), CliError> {
             e.src.as_str(),
             e.tgt.as_str(),
             e.kind.as_str(),
-            label_suffix(&e.name)
+            label_suffix(e.name.as_ref())
         );
     }
     for e in &d.removed_edges {
@@ -381,7 +381,7 @@ fn run_diff(args: &HistoryDiffArgs) -> Result<(), CliError> {
             e.src.as_str(),
             e.tgt.as_str(),
             e.kind.as_str(),
-            label_suffix(&e.name)
+            label_suffix(e.name.as_ref())
         );
     }
     for (vid, cd) in &d.modified_constraints {
@@ -401,7 +401,7 @@ fn run_diff(args: &HistoryDiffArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-fn label_suffix(name: &Option<panproto_gat::Name>) -> String {
+fn label_suffix(name: Option<&panproto_gat::Name>) -> String {
     match name {
         Some(n) => format!(":{}", n.as_str()),
         None => String::new(),
@@ -508,6 +508,7 @@ fn resolve_rev(h: &History, rev: Option<&str>) -> Result<Revision, CliError> {
         .ok_or_else(|| CliError::Output("history has no revisions".to_owned()))
 }
 
+#[allow(clippy::needless_pass_by_value)]
 fn history_err(e: neume_history::HistoryError) -> CliError {
     CliError::Output(e.to_string())
 }

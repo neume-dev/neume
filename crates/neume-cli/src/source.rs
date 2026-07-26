@@ -53,7 +53,7 @@ pub fn read_and_parse(path: &Path) -> Result<Loaded, CliError> {
 pub fn load_program(path: &Path) -> Result<Loaded, CliError> {
     let loaded = read_and_parse(path)?;
     let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let program = resolve_program(loaded.program, base)?;
+    let program = resolve_program(&loaded.program, base)?;
     Ok(Loaded { program, ..loaded })
 }
 
@@ -61,10 +61,10 @@ pub fn load_program(path: &Path) -> Result<Loaded, CliError> {
 /// (the importing file's parent directory), mapping a resolver
 /// failure to a typed `CliError::ImportResolution`.
 pub fn resolve_program(
-    program: neume_dsl::Program,
+    program: &neume_dsl::Program,
     base: &Path,
 ) -> Result<neume_dsl::Program, CliError> {
-    Ok(neume_dsl::resolver::resolve_imports(&program, base)?)
+    Ok(neume_dsl::resolver::resolve_imports(program, base)?)
 }
 
 /// Parse an in-memory source string (for stdin / synthetic input).

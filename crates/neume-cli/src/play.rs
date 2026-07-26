@@ -1010,8 +1010,10 @@ mod tests {
     #[test]
     fn offline_scene_mode_is_launched_at_tick_zero() {
         let mut session = session_with_scenes(&["default"]);
-        let mut options = RuntimeOptions::default();
-        options.auto_start_arrangement = false;
+        let mut options = RuntimeOptions {
+            auto_start_arrangement: false,
+            ..RuntimeOptions::default()
+        };
         prepare_offline_launch(
             &mut session,
             &mut options,

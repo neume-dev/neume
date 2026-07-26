@@ -109,7 +109,7 @@ Pythagorean heptatonic
         let table = parse_scl(PYTHAGOREAN, "pythagorean_scl").unwrap();
         assert_eq!(table.name, "pythagorean_scl");
         assert_eq!(table.cents.len(), 7);
-        assert_eq!(table.cents[0], 0.0);
+        assert!(table.cents[0].abs() < f64::EPSILON);
         assert!((table.cents[4] - 701.955).abs() < 0.001);
         assert!((table.period_cents - 1200.0).abs() < 0.001);
     }
@@ -120,7 +120,7 @@ Pythagorean heptatonic
         let table = parse_scl(source, "commented").unwrap();
         assert_eq!(table.name, "commented");
         assert_eq!(table.cents, vec![0.0, 700.0]);
-        assert_eq!(table.period_cents, 1200.0);
+        assert!((table.period_cents - 1200.0).abs() < f64::EPSILON);
     }
 
     #[test]

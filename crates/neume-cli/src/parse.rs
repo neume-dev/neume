@@ -106,8 +106,7 @@ fn write_summary(out: &mut String, prog: &neume_dsl::Program, sched: Option<&neu
             Stmt::ModuleDecl { .. } => modules += 1,
             Stmt::ImportDecl { .. } => imports += 1,
             Stmt::ExportDecl { .. } => exports += 1,
-            Stmt::BusDecl { .. } => buses += 1,
-            Stmt::InstrumentDecl { .. } => buses += 1,
+            Stmt::BusDecl { .. } | Stmt::InstrumentDecl { .. } => buses += 1,
             Stmt::VoiceDecl { .. } => voices += 1,
             Stmt::InlineVoiceDecl { .. } => {
                 buses += 1;

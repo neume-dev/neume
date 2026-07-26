@@ -397,7 +397,7 @@ fn build_schedule(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let prog = crate::source::resolve_program(prog, &base)?;
+    let prog = crate::source::resolve_program(&prog, &base)?;
     let traced = crate::source::render_schedule_traced(&prog, source, &args.input)?;
     let sched = traced.schedule;
     let bpm = args.bpm.unwrap_or(sched.bpm);

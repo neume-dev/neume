@@ -359,7 +359,7 @@ impl TonalPositionHarmony<'_> {
 }
 
 impl HarmonicContext for TonalPositionHarmony<'_> {
-    fn name(&self) -> &str {
+    fn name(&self) -> &'static str {
         "tonal-figuration-position"
     }
 
