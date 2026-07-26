@@ -364,6 +364,7 @@ impl RecipeBridge {
     /// Returns an error for mismatched intermediate carriers or a composed
     /// law counterexample.
     pub fn compose(&self, name: impl Into<String>, next: &Self) -> Result<Self, BridgeError> {
+        let name = name.into();
         let next_source_carrier = next.src.carrier();
         if self.tgt.name() != next.src.name()
             || self
@@ -398,6 +399,17 @@ impl RecipeBridge {
                 .get(&right_state)
                 .map_err(|error| error.to_string())
         });
+        let mut composed_view_carrier = Vec::new();
+        for source in self.src.carrier() {
+            let view = get(&source).map_err(|detail| BridgeError::Evaluation {
+                bridge: name.clone(),
+                operation: "composed get",
+                detail,
+            })?;
+            if !composed_view_carrier.contains(&view) {
+                composed_view_carrier.push(view);
+            }
+        }
 
         let complement_left = Arc::clone(&left);
         let complement_right = Arc::clone(&right);
@@ -442,7 +454,7 @@ impl RecipeBridge {
             name,
             Arc::clone(&self.src),
             Arc::clone(&next.tgt),
-            next.view_carrier.clone(),
+            composed_view_carrier,
             get,
             put,
             complement,
