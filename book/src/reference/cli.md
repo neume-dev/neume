@@ -20,6 +20,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `meta` | Print the program's tempo automation map. |
 | `genres` | List or print named genres from the registry. |
 | `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
+| `packages` | Discover installed structural packages, contracts, and components; optionally filter by an active composition. |
 | `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
 | `transforms` | Enumerate the typed one-way pattern-transform registry. |
 | `history` | Inspect and edit a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `blame-bar`, `branch`, `merge`, `bisect`, `merge-base`, `is-ancestor`, `olog`. |
@@ -30,10 +31,6 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `gui` | Open the native plugin GUI for one track of a `.neu` session. |
 | `completions` | Generate a completion script for Bash, Zsh, Fish, PowerShell, or Elvish. |
 | `man` | Generate troff manual pages for the complete command tree. |
-
-The old flat forms `plugin-list`, `plugin-params`, `save-project`,
-`load-project`, and `diff-project` remain accepted as hidden compatibility
-aliases for scripts.
 
 Running `neume` without a subcommand prints a short orientation screen and
 exits successfully. Every top-level command’s `--help` includes concrete
@@ -93,6 +90,29 @@ neume expand examples/book/balinese/01-polos-sangsih.neu
 ```
 
 `expand` is an inspection tool, not the preferred authoring surface.
+
+### `neume packages`
+
+Queries the immutable package registry used by the application:
+
+| Form | Output |
+| --- | --- |
+| `packages list` | exact installed package IDs, versions, summaries |
+| `packages show PACKAGE` | complete sorts, components, sources, documentation, and modeling limits |
+| `packages components` | every public component, with owning package and kind |
+| `packages components --kind KIND` | constructors, notation, typed transforms, analyses, constraints, policies, realizers, or diagnostics |
+| `packages components --package PACKAGE` | components supplied by one package |
+
+Add `--json` for machine-readable output. Add `--source FILE` before the
+action to restrict results to packages actually imported by that composition:
+
+```text
+neume packages --source song.neu list
+neume packages --source song.neu components --kind typed-transform
+```
+
+The command reads `PackageContract` and `RegistrySnapshot`; it does not
+maintain a second CLI-only inventory.
 
 ### `neume inspect [--detail concise|expanded] VIEW FILE`
 
@@ -214,7 +234,7 @@ The transform registry is a separate top-level command, `neume transforms list`,
 
 ### `neume project save FILE --output PROJECT.json`
 
-Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), writes it to `PROJECT.json`. The `--output` flag also accepts `-o` and the compatibility alias `--out`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
+Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), and writes it to `PROJECT.json`. The `--output` flag also accepts `-o`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
 
 ### `neume project load PROJECT.json`
 
@@ -244,9 +264,9 @@ under a `man1` directory.
 
 ## Machine-readable output
 
-The following `--json` schemas are stable for automation. Existing fields keep
-their meanings and future compatible revisions may add fields, but do not
-remove or rename them.
+The following `--json` shapes are available for automation. Neume is
+prerelease: these are current reference shapes, not backward-compatibility
+promises, and clean architectural changes may replace them.
 
 `neume genres list --json`, `neume recipes -a AXIS list --json`, and
 `neume transforms list --json` emit sorted arrays of strings:
