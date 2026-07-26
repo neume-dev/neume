@@ -1,0 +1,26 @@
+[package]
+name = "neume-modal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Directional modal and melodic framework packages for neume."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-package = { path = "../neume-package" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
+neume-realize = { path = "../neume-realize" }
+neume-structure = { path = "../neume-structure" }
+neume-transform = { path = "../neume-transform" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+

@@ -28,6 +28,7 @@ members = [
     "crates/neume-package",
     "crates/neume-panproto",
     "crates/neume-live",
+    "crates/neume-modal",
     "crates/neume-output",
     "crates/neume-py",
     "crates/neume-rt",
@@ -113,6 +114,7 @@ numpy      = "0.27"
 pyo3       = "0.27"
 num-rational = { version = "=0.4.2", default-features = false, features = ["std"] }
 neume-serial = { path = "crates/neume-serial" }
+neume-modal = { path = "crates/neume-modal" }
 
 # parsing / IO
 tree-sitter = "0.26"

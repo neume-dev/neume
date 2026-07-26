@@ -92,7 +92,7 @@ pub use crate::punctuate::{
     Punctuate, StrokeBinding, StrokeHit, realize_punctuation, rotate_strokes,
 };
 pub use crate::quantize::{
-    ModalDirection, ModeWalk, Quantize, mode_walk, quantize, traverse_pitch,
+    ModalDirection, ModalFrameView, ModeWalk, Quantize, mode_walk, quantize, traverse_pitch,
 };
 pub use crate::random_walk::{RandomWalkPoint, random_walk};
 pub use crate::series::{Row, SeriesTransform, realize_degree_series};
