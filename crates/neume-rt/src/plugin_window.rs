@@ -527,7 +527,7 @@ mod tests {
         for expected in ids {
             match rx.try_recv().expect("request lands") {
                 WindowRequest::OpenForHost { id, .. } => {
-                    assert_eq!(id, expected, "request order broken: expected {expected:?}")
+                    assert_eq!(id, expected, "request order broken: expected {expected:?}");
                 }
                 other => panic!("unexpected request: {other:?}"),
             }

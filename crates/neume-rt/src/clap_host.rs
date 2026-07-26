@@ -1750,7 +1750,7 @@ mod tests {
         let entry_ptr = host
             .entry
             .as_ref()
-            .map(|e| std::ptr::from_ref(e))
+            .map(std::ptr::from_ref)
             .expect("open caches the loaded entry");
         for cycle in 0..8 {
             host.activate(48_000.0, 64).unwrap();
@@ -1765,7 +1765,7 @@ mod tests {
                 "cycle {cycle}: cached entry must survive deactivate"
             );
             assert_eq!(
-                host.entry.as_ref().map(|e| std::ptr::from_ref(e)),
+                host.entry.as_ref().map(std::ptr::from_ref),
                 Some(entry_ptr),
                 "cycle {cycle}: cached entry slot must not be replaced"
             );

@@ -326,7 +326,7 @@ mod tests {
         transport.set_tick(960);
         let pulse = PulseClock::new(transport);
         pulse.set_authority(ClockAuthority::MidiClock);
-        assert_eq!(pulse.sample().beat, 2.0);
+        assert!((pulse.sample().beat - 2.0).abs() <= f64::EPSILON);
     }
 
     #[test]

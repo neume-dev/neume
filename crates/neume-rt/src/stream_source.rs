@@ -390,8 +390,7 @@ mod tests {
         let markov_kernel = StochKernel::new(
             carrier
                 .iter()
-                .cloned()
-                .map(|state| (vec![state.clone()], walk_kernel.apply(&state).clone()))
+                .map(|state| (vec![state.clone()], walk_kernel.apply(state).clone()))
                 .collect::<BTreeMap<_, _>>(),
             walk_kernel.apply(&OrderedPitch(0)).clone(),
         );

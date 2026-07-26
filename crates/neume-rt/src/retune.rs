@@ -183,7 +183,9 @@ pub fn try_retune(
         let nearest_unclamped = midi_float.round();
         let nearest = nearest_unclamped.clamp(0.0, 127.0);
         let residual = midi_float - nearest;
-        if nearest_unclamped != nearest || residual.abs() > f64::from(pool.bend_range_semitones) {
+        if !(0.0..=127.0).contains(&nearest_unclamped)
+            || residual.abs() > f64::from(pool.bend_range_semitones)
+        {
             return Err(RetuneError::PitchOutOfRange {
                 degree: event.degree(),
                 midi_note: midi_float,
