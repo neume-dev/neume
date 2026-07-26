@@ -400,7 +400,7 @@ Acceptance:
 - Positive and deliberately broken finite models prove the checker.
 - PLR can embed as an invertible submodel.
 
-### [-] CAT-002 — Add projection-functor theory
+### [x] CAT-002 — Add projection-functor theory
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
@@ -416,7 +416,7 @@ Acceptance:
   transformation fails a named equation.
 - Carrier scope is printed in failures and documentation.
 
-### [-] CAT-003 — Add weighted-path algebra
+### [x] CAT-003 — Add weighted-path algebra
 
 Priority: P0.
 Depends on: CAT-001.
@@ -434,7 +434,7 @@ Acceptance:
 - Associativity, identity, deterministic ordering, and tie behavior are tested.
 - Infinity/unreachable has explicit semantics.
 
-### [-] CAT-004 — Add generalized correspondence composition
+### [x] CAT-004 — Add generalized correspondence composition
 
 Priority: P0.
 Depends on: CAT-001, STR-003.
@@ -452,7 +452,7 @@ Acceptance:
   voices all use the same correspondence interface.
 - Finite exhaustive law checks cover a bounded carrier.
 
-### [-] CAT-005 — Specify admissible realization lifts
+### [x] CAT-005 — Specify admissible realization lifts
 
 Priority: P0.
 Depends on: CAT-002, CAT-004.
@@ -472,7 +472,7 @@ Acceptance:
   chosen-lift property.
 - Optimization remains a separate layer.
 
-### [-] CAT-006 — Define monoidal/operadic realization laws
+### [x] CAT-006 — Define monoidal/operadic realization laws
 
 Priority: P1.
 Depends on: CAT-001, STR-004.
@@ -1417,7 +1417,7 @@ Acceptance:
 
 ## Epic DOC — Diátaxis documentation
 
-### [ ] DOC-001 — Add architecture explanations
+### [x] DOC-001 — Add architecture explanations
 
 Priority: P1.
 Depends on: ARC-005, STR-006, CAT-007.
