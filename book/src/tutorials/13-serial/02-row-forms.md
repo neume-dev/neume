@@ -99,8 +99,8 @@ appear as isolated twelve-note blocks.
 
 Change one checked package operation in a local copy:
 
-```neume,ignore
-alternate = source |> series_multiply(parameter=7) |> series_invert(parameter=2)
+```neume
+{{#include ../../../../examples/book/serial/ordered-crossing-lines.neu:serial_experiment}}
 ```
 
 Then try multiplier 6 and observe that elaboration fails before any musical

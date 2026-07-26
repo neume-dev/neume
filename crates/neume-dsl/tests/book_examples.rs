@@ -1,14 +1,17 @@
-//! Executable contract for the mdBook's canonical Neume programs.
+//! Source contract for the mdBook's canonical Neume programs.
 //!
 //! New tutorials keep complete programs under `examples/book/` and include
 //! them into Markdown with mdBook's `{{#include ...}}` directive. This test
-//! makes the documentation and executable source one artifact: every program
-//! must be referenced, parse, schedule, and survive parse/unparse round-trip.
+//! makes the documentation and source one artifact: every program must be
+//! referenced, parse, and survive parse/unparse round-trip. The CLI integration
+//! suite executes the same programs through the production package composition
+//! root, since this package-independent crate cannot install application
+//! packages itself.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use neume_dsl::{parse, schedule, unparse};
+use neume_dsl::{parse, unparse};
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -70,7 +73,7 @@ fn include_path(line: &str) -> Option<&str> {
 }
 
 #[test]
-fn every_canonical_book_example_is_included_and_executable() {
+fn every_canonical_book_example_is_included_and_round_trips() {
     let root = workspace_root();
     let examples_root = root.join("examples/book");
     let mut examples = Vec::new();
@@ -160,11 +163,6 @@ fn every_canonical_book_example_is_included_and_executable() {
             .unwrap_or_else(|error| panic!("read {}: {error}", example.display()));
         let result = parse(&source)
             .map_err(|error| format!("parse: {error}"))
-            .and_then(|program| {
-                schedule(&program)
-                    .map(|_| program)
-                    .map_err(|error| format!("schedule: {error}"))
-            })
             .and_then(|program| {
                 let rendered = unparse(&program);
                 parse(&rendered)

@@ -25,6 +25,10 @@ multiplied = source |> series_multiply(parameter=5)
 returning = source |> series_retrograde()
 # ANCHOR_END: serial_forms
 
+# ANCHOR: serial_experiment
+alternate = source |> series_multiply(parameter=7) |> series_invert(parameter=2)
+# ANCHOR_END: serial_experiment
+
 # ANCHOR: serial_relations
 z15 = pitch_class_set([0, 1, 4, 6])
 z29 = pitch_class_set([0, 1, 3, 7])

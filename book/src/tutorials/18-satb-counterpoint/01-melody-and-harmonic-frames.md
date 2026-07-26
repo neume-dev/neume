@@ -47,7 +47,7 @@ motion, rhythm, dynamics, and target sound, not from an exotic chord label.
 `satb_plan` verifies every authored anchor against the frame. For example,
 this invalid fragment is rejected during elaboration:
 
-```neume,ignore
+```text
 bad = satb_plan([frame([0, 4, 7])], ranges=domains, anchors=[anchor(:soprano, 0, 74)], rules=:chorale)
 ```
 
