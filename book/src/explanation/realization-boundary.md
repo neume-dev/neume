@@ -1,109 +1,124 @@
 # Realization: feasibility, preference, and materialization
 
 Realization is the explicit boundary between abstract musical structure and a
-concrete expression of it. It is not scheduling, rendering, analysis, or model
+concrete expression of it. It is not analysis, scheduling, rendering, or model
 validation.
 
-The current `neume-realize` crate implements request, policy, correspondence,
-derivation, result, rejection, and structural-diff carriers. It does **not**
-yet generate candidates, evaluate transforms, choose an optimum, or
-materialize scheduled events.
-
-## In plain terms
-
-“Voice this progression for four-note keyboard texture” contains several
-different questions:
-
-1. What concrete voicings are candidates?
-2. Which candidates are impossible?
-3. Among possible candidates, which are preferable?
-4. How do choices across the whole progression interact?
-5. Which concrete voice came from which abstract entity?
-6. How do the chosen entities become timed backend events?
-
-Collapsing these into one function makes it easy to treat an impossibility as
-a high cost, optimize each moment greedily, or lose provenance at the final
-event list. Neume gives each stage its own carrier.
-
-## The boundary
+`neume-realize` now implements the complete generic bounded path:
 
 ```mermaid
 flowchart LR
-    A["Prescriptive analysis"] --> Q["Realization request"]
+    A["Prescriptive analysis"] --> Q["Immutable realization request"]
     T["Typed transform"] --> Q
+    C["Instrument and ensemble capabilities"] --> Q
     H["Hard constraints"] --> Q
-    P["Soft policy and tie breaks"] --> Q
-    S["Seed path and provenance"] --> Q
-    Q --> G["Candidate generation (pending)"]
-    G --> F["Feasibility filter (pending)"]
-    F --> O["Global selection (pending)"]
-    O --> R["Validated realization result"]
-    R --> M["Materialization (pending generalized path)"]
-    M --> E["Patterns and events"]
+    P["Soft policy, seed, and anchors"] --> Q
+    Q --> G["Registered bounded candidate generators"]
+    G --> F["Hard feasibility"]
+    F --> O["Exact global path optimization"]
+    O --> S["Selected candidates and search evidence"]
+    S --> R["Fully traced realization results"]
+    R --> M["Registered materializer"]
+    M --> E["One provenance-complete event/control plan"]
 ```
 
-The current implementation has the boxes for the request and validated result.
-The three search boxes and the generalized materializer remain integration
-work.
+Packages still have to supply the musical vocabulary, candidates, predicates,
+costs, and materializer for their models. The generic engine does not pretend
+that one Western voicing policy, tuning, or instrument layout is universal.
+
+## Separate the questions
+
+“Voice this progression for this ensemble” contains several different
+questions:
+
+1. What concrete structures are candidates?
+2. Which candidates are impossible?
+3. Among possible candidates, which are preferable?
+4. How do choices across the whole progression interact?
+5. Which concrete entity came from which abstract entity?
+6. How do the chosen entities become timed backend events and controls?
+
+Collapsing these into one callback makes it easy to disguise impossibility as
+a large cost, optimize each moment greedily, or lose provenance at the final
+event list. Neume gives each stage its own validated carrier.
 
 ## A request is a reproducible specification
 
-`RealizationRequest` contains:
+`RealizationRequest` pairs a selected `AnalysisRealizationRequest` with a
+`RealizationRequestSpec`. The specification contains:
 
-- an `AnalysisRealizationRequest`;
+- the explicit abstract `MusicalDiagram`;
+- the target model;
+- named ensemble and instrument capabilities;
 - a typed `TransformTerm`;
-- a `RealizationPolicy`;
-- a hierarchical deterministic seed path; and
+- separate hard constraints and soft policy terms;
+- a hierarchical deterministic seed path;
+- stable identity anchors; and
 - structural provenance.
 
-Its stable identity is derived from those fields. Changing a hard constraint,
-soft weight, transform subtree, or seed path produces a semantic change rather
-than an invisible runtime option.
+Construction checks that the analysis refers to the abstract diagram and that
+anchors name real abstract entities. The request identity is derived from all
+semantic fields. Changing material, target, capabilities, transform, policy,
+seed, or anchors therefore changes the request rather than an invisible
+runtime option.
 
-`structural_diff` reports those edits at their own level. It distinguishes,
-for example, adding a hard constraint from changing a soft-policy weight.
+`structural_diff` reports these edits at their own level. Constructing a
+request records intent; it does not perform search.
 
-The request is immutable evidence of intent. Constructing it does not perform
-search.
+## Candidate generation is bounded and registered
+
+A `CandidateGenerator` receives the complete request, its progression
+position, and the preceding generated layer. It returns:
+
+- concrete `MusicalDiagram` candidates;
+- an abstract-to-concrete `CorrespondenceRecord` for each candidate;
+- concrete role/resource assignments;
+- instrument demands;
+- explicit cardinality events;
+- candidate diagnostic evidence; and
+- concrete-to-concrete correspondences for adjacent layers.
+
+`CandidateGeneratorRegistry` resolves generators by stable name and enforces
+each declared finite bound. Generation is deterministic under the request's
+seed path. A bounded generator can be exhaustive for its declared carrier, but
+the engine does not infer that it enumerates every musically possible
+realization.
 
 ## Hard constraints are not large penalties
 
-`HardConstraint` is a mandatory predicate description. A violated hard
-constraint produces `ConstraintViolation` evidence and makes the candidate
-unreachable.
+Hard evaluators and soft evaluators live in different registries.
 
-Examples of hard constraints might include:
+A hard failure produces `ConstraintViolation` evidence and removes the
+candidate before scoring. Built-in capability checks reject, among other
+things:
 
-- an instrument cannot produce a pitch;
-- a bend exceeds the selected target's capability;
-- required entities cannot be assigned;
-- a package-defined directional movement is invalid; or
-- a structural relation would be broken.
+- a sounding coordinate outside the named instrument range;
+- an unsupported physical position or fingering coordinate;
+- unavailable continuous or per-entity tuning control;
+- excess polyphony or divisi;
+- an unsupported discrete/continuous output mode; and
+- failure to preserve a required identity anchor.
 
-The core carrier does not implement those package predicates. It records their
-stable kinds and typed parameters so a registered realizer can evaluate them.
+`RuleSetConstraintAdapter` reuses the existing `neume-constraint::RuleSet`
+abstraction through an explicit structural projection. The admissible-lift
+adapter likewise reuses the category-level lift boundary. Neither path creates
+a parallel anonymous predicate system.
 
-A `RejectedCandidate` carries all recorded violations plus deterministic
-tie-break diagnostics. It does not carry a finite soft cost pretending that
-the candidate could still win.
+A `RejectedCandidate` carries the exact rule/entity violations. It never
+stores a finite penalty suggesting that an impossible candidate could still
+win.
 
-## Soft policy ranks only feasible candidates
+## Soft policy ranks feasible paths
 
-`SoftPolicyTerm` has:
+`SoftPolicyTerm` has a stable package-defined kind, an exact non-negative
+rational weight, and typed parameters. `SoftPolicyRegistry` evaluates only
+feasible candidates and transitions. Named costs retain their unweighted
+quantity, weight, and exact weighted value.
 
-- a stable package-defined kind;
-- an exact non-negative rational weight; and
-- typed parameters.
-
-`RealizationPolicy` stores hard constraints and soft terms separately. It
-canonicalizes them, rejects duplicate keys, and may declare an explicit order
-for deterministic equal-cost tie breaking.
-
-`ExactCost` is always finite. Infeasibility is represented outside it.
-Consequently:
+Thus:
 
 \[
-\text{feasible candidate} \longrightarrow \text{finite soft cost},
+\text{feasible candidate} \longrightarrow \text{finite exact soft cost},
 \]
 
 while
@@ -112,120 +127,135 @@ while
 \text{hard violation} \longrightarrow \text{unreachable}.
 \]
 
-This separation is implemented and tested. The actual evaluation of a
-package's policy terms is pending.
+Deterministic equal-cost ordering uses declared policy tie values and the
+request seed. It is evidence, not hidden iteration order.
 
-## Weighted paths explain global choice
+## Global choice is exact within the finite graph
 
-The weighted-path algebra in `neume-cat` represents unreachable paths
-separately from reachable paths with exact vector costs. Sequential composition
-adds costs. Alternative selection uses a declared deterministic ordering.
+`RealizationEngine::realize` runs dynamic programming across all feasible
+candidate layers. It caches exact transition costs and compares complete
+paths, so a locally cheap choice cannot force an expensive continuation
+without that future cost being counted.
 
-That algebra is suitable for global realization because a locally cheapest
-candidate may force an expensive or impossible continuation. A path search can
-compare complete compatible sequences rather than greedily committing at each
-region.
+The tests compare the selected path with exhaustive brute force on small
+fixtures and include a case where greedy selection loses. They also cover
+ties, unreachable states, anchors, entries, exits, splits, merges, omissions,
+doublings, tonal material, ratio-labelled material, and non-pitched material.
 
-The stronger algebraic claims are conditional:
+“Exact” has a precise scope: the selected path is globally optimal in the
+finite candidate graph supplied by the registered generators and evaluators.
+It is not a proof that those generators model every choice a composer could
+have made.
 
-- the base structure supplies the documented monoid behavior;
-- an ordering policy may claim distributivity only when it is translation
-  invariant and passes the relevant checks; and
-- an algebraic path model does not itself provide a musical candidate graph.
+`RealizationSearchResult` retains:
 
-The generalized candidate generator and global optimizer are not yet wired
-into `neume-realize`. This chapter describes the boundary they must satisfy,
-not a completed end-to-end solver.
+- selected candidates in progression order;
+- chosen concrete transition correspondences;
+- exact local and global named costs;
+- the selected-path derivation;
+- all hard-rejected candidates;
+- generation, feasibility, transition-cache, and domination counts; and
+- deterministic tie-break diagnostics.
 
-## Projection and admissible lifts
+## Correspondence preserves identity through cardinality change
 
-`neume-cat` separates projection from construction.
+A candidate correspondence is a labelled finite relation rather than a zip of
+two equal-length lists. It can therefore represent:
 
-A `ProjectionFunctor` maps concrete objects and morphisms back to their
-abstract counterparts and checks endpoint, identity, and composition
-preservation over supplied carriers.
+- one-to-one continuation;
+- one-to-many split or doubling;
+- many-to-one merge;
+- a target entry with no predecessor;
+- a source exit or omission with no successor.
 
-An `AdmissibleLiftSystem` then asks whether a concrete morphism over an
-abstract one is allowed and can return a chosen lift. A chosen lift is not
-called cocartesian unless the requested factorization existence and uniqueness
-properties are also checked.
+Stable anchors require a particular abstract/concrete branch. Instrument
+demands and assignments name concrete entity IDs rather than positions in a
+flattened event list.
 
-`RealizationLiftBackend` is currently a marker over that admissible-lift
-interface. It constrains future search backends to use the shared abstraction
-instead of inventing an unrelated callback path. No production candidate
-generator is implied by the marker.
+For one selected position, `RealizationSearchResult::finalize` constructs the
+fully validated `RealizationResult` accepted by materializers. It creates a
+stable transform trace and derivation node, derives one entity trace from the
+selected correspondence for every concrete entity, retains assignments and
+tie evidence, and re-runs the result's referential-integrity checks.
 
-## A result is evidence, not only output
+## Live realization shares the existing anytime substrate
 
-`RealizationResult` contains:
+`neume-solve` owns the generic `AnytimeControl`/`AnytimeWorker` publication
+substrate: immutable `ArcSwap` state, monotone freeze and observation atomics,
+and a worker command channel. Both the legacy finite-domain anytime solver and
+generalized realization use this same abstraction.
 
-- the concrete `MusicalDiagram`;
-- a `CorrespondenceRecord`;
-- an acyclic derivation graph;
-- one origin trace for each concrete entity;
-- concrete assignments;
-- exact finite soft cost;
-- equal-cost tie-break diagnostics; and
-- structural provenance.
+`LiveRealizer` runs exact bounded realization only on its worker. The audio
+side performs bounded atomic observation and an immutable `Arc` load; it does
+not resolve packages, decode schemas, generate candidates, evaluate policies,
+or search.
 
-Construction validates cross-links:
+As playback commits a prefix, the worker:
 
-- the correspondence names the supplied abstract and concrete diagrams;
-- derivation inputs exist and are acyclic;
-- every concrete entity has exactly one origin trace;
-- traces name the result's correspondence and a matching transform step;
-- abstract trace sources exist and are represented by branches; and
-- assignments refer to concrete entities.
+1. records the selected and entity identities behind the freeze boundary;
+2. slides its finite window forward;
+3. searches only the next bounded future horizon; and
+4. rejects edits or seeks that cross the committed prefix.
 
-These checks prove that supplied result evidence is internally coherent. They
-do not prove that the result is globally optimal, that candidate enumeration
-was complete, or that the package's musical policy is appropriate.
+Future edits can change an incumbent without changing committed identities.
+The tests exercise multiple positions, a future-only replacement, two window
+slides, stable committed IDs, and worker-only cost evaluation.
 
-## Materialization is the only event boundary
+## Materialization is the only backend-event boundary
 
-The intended final step turns a realized diagram into finite patterns,
-automation, routing, and scheduled backend events. It must preserve:
+A registered `Materializer<E>` accepts a validated `RealizationResult` and
+returns a draft containing:
 
-- abstract, concrete, transform-step, correspondence, and derivation identity;
-- temporal or cyclic support;
-- deterministic assignment choices; and
-- target capability decisions.
+- one generic `Pattern<E>`;
+- zero or more exact continuous/piecewise `ControlSignal` values; and
+- a structural provenance row for every event and control.
 
-The audio callback must receive bounded runtime data, not run package
-resolution, Panproto decoding, transform evaluation, solver search, or
-derivation construction.
+`MaterializationPlan::new` rejects missing, duplicate, out-of-range, or stale
+provenance. Each row retains:
 
-The existing workspace can schedule its legacy AST and patterns. The
-generalized realized-diagram materializer is pending. Describing the
-architectural boundary must not be mistaken for claiming that the new
-source-to-sound path already executes.
+- all abstract source entity IDs;
+- the concrete entity ID;
+- transform-step, correspondence, and derivation IDs;
+- request and result IDs;
+- materializer decisions; and
+- an exact materializer-supplied output fingerprint.
 
-## Current evidence and remaining work
+The fingerprint ensures that event payload changes cannot collide merely
+because their timing is equal.
 
-Implemented:
+Playback, offline rendering, export, and highlighting all borrow the same
+immutable plan through `MaterializationUse`; they do not independently
+reconstruct events and risk identity drift.
 
-- exact quantities and costs;
-- separate hard constraints and soft policy terms;
-- canonical policy construction and deterministic tie-break declarations;
-- rejected-candidate evidence;
-- realization requests with stable identity and localized diffs;
-- correspondence, derivation, trace, assignment, and result validation;
-- strict Panproto schemas and round-trip codecs for policies, rejected
-  candidates, requests, correspondences, derivations, traces, assignments,
-  and full results;
-- finite projection, lift, preservation, correspondence, and weighted-path
-  abstractions in `neume-cat`; and
-- positive and deliberate-negative tests for those carriers.
+## What the implementation proves—and what it does not
 
-Pending:
+Implemented and tested:
 
-- package constraint and policy evaluators;
-- candidate generation;
-- complete/global search;
-- transform evaluation;
-- production realization backends;
-- generalized DSL elaboration; and
-- realized-diagram materialization into the runtime.
+- complete immutable request and result carriers;
+- strict instrument/ensemble feasibility;
+- bounded registered candidate generation;
+- separate hard and soft registries;
+- exact finite global path optimization with a brute-force oracle;
+- correspondence-aware changing cardinality and anchors;
+- deterministic selected-path, rejection, cost, and search evidence;
+- shared-substrate live publication with a stable committed prefix;
+- selected-candidate finalization into traced results;
+- provenance-complete event/control materialization; and
+- strict Panproto schemas and round trips for requests, policies,
+  correspondences, derivations, traces, rejections, and finalized results.
+
+Still package/language integration work:
+
+- tradition packages must register real musical constructors, transforms,
+  generators, constraints, policies, and materializers;
+- the replacement DSL must elaborate its high-level source into these generic
+  requests;
+- the scheduler must consume only finalized materialization plans; and
+- repository examples must be converted away from legacy direct scheduling.
+
+The generic boundary is complete enough to support those integrations. It is
+not yet a claim that the new `.neu` source-to-sound path is fully wired for
+every package.
 
 ## See also
 

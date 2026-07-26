@@ -728,7 +728,7 @@ Acceptance:
   impossible realizations before rendering.
 - No universal type assumes a keyboard layout.
 
-### [ ] RZN-007 — Add anytime/live-horizon realization
+### [x] RZN-007 — Add anytime/live-horizon realization
 
 Priority: P3.
 Depends on: RZN-004, RZN-006.
@@ -744,7 +744,7 @@ Acceptance:
 - The audio callback never searches.
 - Prefix identity remains stable as future results improve.
 
-### [ ] RZN-008 — Materialize realized diagrams into patterns
+### [x] RZN-008 — Materialize realized diagrams into patterns
 
 Priority: P1.
 Depends on: RZN-001 through RZN-006, CAT-006.
