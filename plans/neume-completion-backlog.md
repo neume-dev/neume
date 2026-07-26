@@ -552,7 +552,7 @@ Completion:
 - Focused optic and score I/O tests cover typed-view equivalence and
   round-trip behavior.
 
-### [ ] FGN-005: Add incremental foreign editing
+### [x] FGN-005: Add incremental foreign editing
 
 Priority: P2.
 
@@ -565,6 +565,17 @@ Acceptance:
 
 - A benchmark demonstrates bounded improvement on repeated local edits.
 - The optimization does not enlarge any optic-law claim.
+
+Completion:
+
+- Foreign edit sessions retain grammar state and reuse only unchanged,
+  schema-derived local span projections, with deterministic reuse counters and
+  a structural full-rebuild fallback.
+- The TUI routes keystrokes through the retained session and preserves the
+  existing evidence claim unchanged.
+- The benchmark completes 128 local updates with zero full rebuilds and 1,408
+  reused event projections; its debug baseline measured 282.0 ms for full
+  rebuilds and 18.3 ms for retained incremental updates.
 
 ## Epic UX: Composer-facing completion
 
