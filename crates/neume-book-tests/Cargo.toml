@@ -36,6 +36,7 @@ neume-spectral = { path = "../neume-spectral" }
 neume-stoch = { path = "../neume-stoch" }
 neume-structure = { path = "../neume-structure" }
 neume-synth = { path = "../neume-synth" }
+neume-tonal = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }
 
 [dev-dependencies]

@@ -197,7 +197,7 @@ fn cyclic_shift(
 /// Single-role extraction transform.
 ///
 /// The scheduler resolves the active named scheme and expands a call to
-/// `role(:name)` into `(name, phases, rule, parameter)`. Keeping resolution
+/// `role(:name)` into `(name, phases, rule)`. Keeping resolution
 /// upstream avoids a `neume-transform -> neume-genres` dependency cycle.
 pub struct Role;
 
@@ -212,14 +212,17 @@ impl PatternTransform for Role {
         args: &[PatternTransformArg],
         ctx: &PatternTransformContext,
     ) -> Result<(Pattern<MidiEvent>, Ticks), PatternTransformError> {
+        if args.len() != 3 {
+            return Err(bad_arg(
+                args.len(),
+                "expected exactly role(name, phases, rule)",
+            ));
+        }
         let name = symbol(args.first())
             .ok_or_else(|| bad_arg(0, "expected a role name symbol"))?
             .to_owned();
         let phases = parse_phases(args.get(1), ctx.cycle.pulse_count())?;
-        let rule = parse_rule(
-            args.get(2).ok_or_else(|| bad_arg(2, "missing role rule"))?,
-            args.get(3).and_then(signed),
-        )?;
+        let rule = parse_rule(args.get(2).ok_or_else(|| bad_arg(2, "missing role rule"))?)?;
         let scheme = RoleScheme {
             cycle: ctx.cycle.clone(),
             roles: vec![RoleSpec { name, phases, rule }],
@@ -232,12 +235,15 @@ impl PatternTransform for Role {
     }
 }
 
-fn parse_rule(
-    argument: &PatternTransformArg,
-    legacy_parameter: Option<i32>,
-) -> Result<RoleRule, PatternTransformError> {
+fn parse_rule(argument: &PatternTransformArg) -> Result<RoleRule, PatternTransformError> {
     if let Some(tag) = symbol(Some(argument)) {
-        return parse_tagged_rule(tag, legacy_parameter.unwrap_or_default());
+        return match tag {
+            "complement" => Ok(RoleRule::ComplementPhases),
+            _ => Err(bad_arg(
+                2,
+                format!("rule `{tag}` requires its parameters in a tuple"),
+            )),
+        };
     }
     let PatternTransformArg::Tuple(fields) = argument else {
         return Err(bad_arg(2, "expected a role rule symbol or tuple"));
@@ -265,28 +271,10 @@ fn parse_rule(
                 .ok_or_else(|| bad_arg(2, "answer rule needs a non-negative delay"))?;
             Ok(RoleRule::Answer {
                 delay_phases,
-                transform: Box::new(parse_rule(&fields[2], None)?),
+                transform: Box::new(parse_rule(&fields[2])?),
             })
         }
         _ => Err(bad_arg(2, format!("malformed role rule `{tag}`"))),
-    }
-}
-
-fn parse_tagged_rule(tag: &str, parameter: i32) -> Result<RoleRule, PatternTransformError> {
-    match tag {
-        "complement" => Ok(RoleRule::ComplementPhases),
-        "offset" => Ok(RoleRule::OffsetCopy {
-            phase_offset: i64::from(parameter),
-        }),
-        "neighbor" => Ok(RoleRule::NeighborPitch {
-            degree_steps: parameter,
-        }),
-        "answer" => Ok(RoleRule::Answer {
-            delay_phases: u32::try_from(parameter)
-                .map_err(|_| bad_arg(3, "answer delay must be non-negative"))?,
-            transform: Box::new(RoleRule::NeighborPitch { degree_steps: 0 }),
-        }),
-        other => Err(bad_arg(2, format!("unknown role rule `{other}`"))),
     }
 }
 
@@ -502,6 +490,35 @@ mod tests {
                 .events()
                 .iter()
                 .any(|event| event.start_tick() == 240 && event.pitch() == 67)
+        );
+    }
+
+    #[test]
+    fn registered_role_rejects_detached_rule_parameter() {
+        let cycle = cycle();
+        let ctx = PatternTransformContext {
+            span: cycle.cycle_ticks(),
+            cycle,
+            ppq: PPQ as u32,
+            channel: 0,
+            voice_name: "answer".to_owned(),
+            seed_path: SeedPath::root(0),
+            seed_occurrence: 0,
+            seed_override: None,
+        };
+        let args = [
+            PatternTransformArg::Symbol("answer".to_owned()),
+            PatternTransformArg::List(vec![]),
+            PatternTransformArg::Symbol("answer".to_owned()),
+            PatternTransformArg::UInt(2),
+        ];
+        let error = crate::default_registry()
+            .apply("role", &sparse_figure(), &args, &ctx)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("exactly role(name, phases, rule)")
         );
     }
 }

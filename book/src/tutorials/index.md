@@ -22,6 +22,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 75 min | [Compose a spectral process with exact ratios](./14-spectral/index.md) | A continuously morphing harmonic-to-inharmonic sound object, exact WAV render, and documented 12-EDO approximation |
 | 85 min | [Compose a directional Yaman listening study](./15-directional-yaman/index.md) | Pole-led phrase movements, register-aware direction, structural diagnostics, and an exact 22-EDO audio target |
 | 95 min | [Compose *Bronze Flower*, a cyclic interlocking ensemble](./16-cyclic-interlocking/index.md) | Pointed cycle hierarchy, a density arc, complementary roles, global realization, and metallic paired synthesis |
+| 95 min | [Compose *Afterglow*, a globally voiced jazz-keyboard study](./17-tonal-jazz-keyboard/index.md) | A typed harmonic form, global drop-2 keyboard search, chord-relative walking bass, swung ensemble target, and critical listening |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six
@@ -53,6 +54,11 @@ Choose *Bronze Flower* to compose an ensemble through cyclic hierarchy rather
 than by copying bars. It builds a twelve-cycle density arc, globally realizes
 complementary attack roles and punctuation, then adds an explicit electronic
 pelog and paired-synthesis target without claiming to simulate a gamelan.
+
+Choose *Afterglow* to explore Western tonal harmony without collapsing chord
+symbols into fixed MIDI stacks. It carries one original twenty-four-bar form
+through a global keyboard-voicing search, registry-backed bass figuration, and
+an explicitly limited electronic jazz target.
 
 ## Setup
 

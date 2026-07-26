@@ -71,6 +71,11 @@
     - [Shape a density arc with complete cycles](tutorials/16-cyclic-interlocking/02-hierarchy-and-density.md)
     - [Split roles and realize the whole ensemble](tutorials/16-cyclic-interlocking/03-roles-and-realization.md)
     - [Render with metallic paired synthesis](tutorials/16-cyclic-interlocking/04-render-and-listen.md)
+- [Compose Afterglow, a globally voiced jazz-keyboard study](tutorials/17-tonal-jazz-keyboard/index.md)
+    - [Author the twenty-four-bar harmonic route](tutorials/17-tonal-jazz-keyboard/01-chords-and-form.md)
+    - [Select one globally coherent keyboard path](tutorials/17-tonal-jazz-keyboard/02-global-voicing.md)
+    - [Turn harmony into bass, comping, melody, and groove](tutorials/17-tonal-jazz-keyboard/03-figuration-and-groove.md)
+    - [Render, inspect, and listen critically](tutorials/17-tonal-jazz-keyboard/04-render-and-listen.md)
 
 # How-to guides
 

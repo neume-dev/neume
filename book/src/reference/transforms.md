@@ -81,12 +81,15 @@ Generate explicit cycle-punctuation strokes. `strokes` contains
 `(:stroke, pitch, channel)` tuples. Package or genre lookup expands named
 punctuation into these generic arguments before registry dispatch.
 
-### `role(name, phases, rule, [parameter])`
+### `role(name, phases, rule)`
 
 Select or derive one interlocking ensemble role over the active cycle.
 Supported rules are complement phases, cyclic offset, scale-neighbor motion,
-and delayed answers. A selected package expands its named role scheme into
-the explicit phase/rule arguments.
+and delayed answers. Parameterized rules are tuples such as
+`(:offset, 1)`, `(:neighbor, -2)`, and
+`(:answer, 2, (:neighbor, 7))`; `:complement` is the only parameter-free
+rule. A selected package expands its named role scheme into the explicit
+phase/rule arguments.
 
 ### `euclid(k, n, [rotation = 0], [note = 60], [velocity = 96])`
 
