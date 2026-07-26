@@ -1,7 +1,7 @@
 //! Tests for the neume-foreign bridge architecture, exercising real
 //! grammar-driven parsing of each bundled music DSL.
 //!
-//! The grammars come from the upstream panproto GitHub repo (tag v0.47.3
+//! The grammars come from the upstream panproto GitHub repo (tag v0.65.0
 //! via Cargo git dep), which bundles the actual tree-sitter binaries for
 //! Lilypond, ABC, SuperCollider, Csound, and Tidal-mini.
 

@@ -8,6 +8,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 
 | Subcommand | Role |
 | --- | --- |
+| `check` | Schedule a `.neu` file and check its voices against a named multi-voice rule set. |
 | `parse` | Parse a `.neu` file and report whether the source is well-formed. |
 | `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
 | `fmt` | Emit canonical ergonomic source; `--write` updates the file in place. |
@@ -24,11 +25,13 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
 | `transforms` | Enumerate the typed one-way pattern-transform registry. |
 | `history` | Inspect and edit a panproto-vcs-backed composition history: `log`, `concepts`, `diff`, `blame`, `blame-bar`, `branch`, `merge`, `bisect`, `merge-base`, `is-ancestor`, `olog`. |
+| `inspect` | Inspect validated diagrams, analyses, candidates, selected paths, costs, and realization provenance. |
 | `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / transforms): emit DOT or list concept names. |
 | `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
 | `plugin` | Inspect plugin bundles: `list`, `params`. |
 | `project` | Manage `.neume-project` snapshots: `save`, `load`, `diff`. |
 | `gui` | Open the native plugin GUI for one track of a `.neu` session. |
+| `replay` | Replay a recorded performance log and write a deterministic MIDI rendering. |
 | `completions` | Generate a completion script for Bash, Zsh, Fish, PowerShell, or Elvish. |
 | `man` | Generate troff manual pages for the complete command tree. |
 
@@ -48,6 +51,20 @@ stdout or in their requested destination file; progress never does.
 ### `neume parse FILE`
 
 Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. A parse failure exits 5; a schedule failure prints its diagnostic and exits 8. Both write the structural counts to stdout and the diagnostic to stderr. Useful for syntax / sanity checks in an editor's lint pipeline.
+
+### `neume check FILE [--rules NAME]`
+
+Schedules every voice, resolves the named rule set from the registry, and
+prints stable, tick-ordered multi-voice diagnostics. The default rule set is
+`fux_species`; the other bundled names are `chorale_voice_leading` and
+`interlock`, and an unknown name reports the current registry contents. A
+clean result exits zero. Detected violations are printed with voice names,
+rule index, tick, and typed violation kind, then the command exits one.
+
+```text
+neume check examples/parallel_fifths.neu
+neume check chorale.neu --rules chorale_voice_leading
+```
 
 ### `neume fmt FILE [--write]`
 
@@ -150,10 +167,9 @@ identities and principal decisions.
 
 Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--output PATH`, `--seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
 
-The `--output` (`-o`) flag writes a 16-bit
-stereo 48 kHz WAV instead of opening a device. Combined with `--seconds`
-With `--seconds`, this is the offline-render path used
-by `meter --analyze` internally. On an interactive terminal the render reports
+The `--output` (`-o`) flag writes a 16-bit stereo 48 kHz WAV instead of
+opening a device. With `--seconds`, this is the offline-render path used by
+`meter --analyze` internally. On an interactive terminal the render reports
 progress in place on stderr; `--quiet` suppresses it and `--verbose` emits
 periodic newline-delimited updates.
 
@@ -243,6 +259,17 @@ Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr i
 ### `neume project diff FROM.json TO.json`
 
 Prints a structural diff: which bus levels changed, which plugin params, which mixer settings. Output is human-readable; for machine consumption read the two project files directly.
+
+### `neume replay PERF --source FILE -o OUT.mid`
+
+Loads a strict-versioned `.neume-perf` log, replays its timestamped commands
+against the original `.neu` source, writes the deterministic MIDI result, and
+prints the applied-command transcript. Missing or incompatible performance
+data fails explicitly; replay does not guess at an older log shape.
+
+```text
+neume replay set.neume-perf --source song.neu -o replay.mid
+```
 
 ### `neume plugin <list|params>`
 

@@ -121,7 +121,7 @@ The principal semantic boundaries follow this direction:
 | `neume-package` | The external package contract and explicit registry. |
 | `neume-tonal`, `neume-serial`, `neume-spectral`, `neume-modal`, `neume-cyclic` | Bundled opt-in musical models and composer-facing ergonomics. |
 | `neume-dsl` | Parsing, resolution, type checking, expansion, formatting, and semantic compilation against an injected registry. |
-| `neume-panproto` | Every semantic bridge into Panproto schemas, theories, models, migrations, and protocol values. |
+| `neume-panproto` | The generalized structural bridge into Panproto for identities, contexts, diagrams, regions, analyses, typed transforms, realization evidence, and package contracts. Purpose-specific core schemas, denotation, history, foreign-language, effect, and olog integrations remain in their owning crates. |
 | Package-owned view modules plus `neume-foreign` | Bidirectional structural and notation views with explicit complements. |
 | `neume-output` | One-way concrete file exports. |
 

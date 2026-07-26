@@ -310,8 +310,16 @@ correspondence, derivation node, request, and result.
 
 ## Panproto schemas
 
-`neume-panproto` owns all Panproto dependencies. Structural and runtime crates
-do not depend on Panproto.
+`neume-panproto` owns the generalized structural codecs listed below: it is the
+single interchange boundary for identities, contexts, diagrams, regions,
+analyses, typed transforms, realization evidence, and package contracts.
+That responsibility does not make it the workspace's only Panproto consumer.
+For example, `neume-core` declares schemas and migrations for concrete event
+and timeline carriers, `neume-dsl` denotes programs, and the history, foreign
+language, effect, and olog subsystems use their purpose-specific Panproto
+interfaces. These are control-side boundaries; native semantic and
+materialized values remain the runtime representation, and no Panproto work
+runs in the audio callback.
 
 | Family | Protocol/schema constructors | Native coverage |
 | --- | --- | --- |
