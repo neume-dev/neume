@@ -36,7 +36,7 @@
 #                   neume counterpart)
 #
 # Plug-in class IDs (TUIDs) below were captured via
-#   neume plugin-list /Library/Audio/Plug-Ins/VST3/<name>.vst3
+#   neume plugin list /Library/Audio/Plug-Ins/VST3/<name>.vst3
 # on this user's installation.
 # =============================================================
 

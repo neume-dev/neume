@@ -18,8 +18,8 @@ bus dr : clap '/Library/Audio/Plug-Ins/CLAP/DrumMachine.clap' plugin 'com.foo.Dr
 ## List installed plugins
 
 ```text
-cargo run --release -p neume-cli -- plugin-list /Library/Audio/Plug-Ins/VST3/Prophet5.vst3
-cargo run --release -p neume-cli -- plugin-list /Library/Audio/Plug-Ins/CLAP/DrumMachine.clap
+cargo run --release -p neume-cli -- plugin list /Library/Audio/Plug-Ins/VST3/Prophet5.vst3
+cargo run --release -p neume-cli -- plugin list /Library/Audio/Plug-Ins/CLAP/DrumMachine.clap
 ```
 
 Prints the plugin classes inside each bundle.
@@ -27,7 +27,7 @@ Prints the plugin classes inside each bundle.
 ## List a plugin's parameters
 
 ```text
-cargo run --release -p neume-cli -- plugin-params /path/to/Plugin.vst3 --plugin 'PluginClassId'
+cargo run --release -p neume-cli -- plugin params /path/to/Plugin.vst3 'PluginClassId'
 ```
 
 Prints every parameter the plugin exposes, with index, name, default value, and value range.
@@ -42,7 +42,9 @@ param prophet.'Resonance' = 0.6
 param prophet.'Filter Env' = 0.4
 ```
 
-The quoted parameter name uses the plugin's reported name (run `plugin-params` to see them). The right-hand side is either a constant or a modulator (`lfo`, `env`, `cc`, `automate`, ...).
+The quoted parameter name uses the plugin's reported name (run `plugin params`
+to see them). The right-hand side is either a constant or a modulator (`lfo`,
+`env`, `cc`, `automate`, ...).
 
 ## Open the plugin's native GUI
 

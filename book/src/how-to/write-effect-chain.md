@@ -44,7 +44,10 @@ param room.'Dry/Wet' = lfo(rate=0.061, depth=0.08, center=0.32)
 param slap.'Feedback' = lfo(rate=0.031, depth=0.18, center=0.42)
 ```
 
-The right-hand side is a modulator (`lfo`, `env`, `cc`, `automate`, `arc`). The parameter name uses the effect's exposed name (run `plugin-params` for plugins; for built-in DSP effects, see the parameter table in [Reference: DSP effects](../reference/dsp-effects.md)).
+The right-hand side is a modulator (`lfo`, `env`, `cc`, `automate`, `arc`). The
+parameter name uses the effect's exposed name (run `plugin params` for
+plugins; for built-in DSP effects, see the parameter table in
+[Reference: DSP effects](../reference/dsp-effects.md)).
 
 ## Sidechain pump trick
 

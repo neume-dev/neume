@@ -20,15 +20,17 @@ It does **not** capture the transport position (playhead / current bar), any plu
 ## Writing a project
 
 ```text
-neume save-project FILE.neu --out PROJECT.json
+neume project save FILE.neu --output PROJECT.json
 ```
 
-Boots a fresh runtime against `FILE.neu`, captures the default state, writes it to `PROJECT.json`. `--out` is long-only (there is no `-o` short form); when omitted the file is written to `<source>.neume-project` next to the source.
+Boots a fresh runtime against `FILE.neu`, captures the default state, and
+writes it to `PROJECT.json`. `--output` also accepts `-o`; when omitted the
+file is written to `<source>.neume-project` next to the source.
 
 ## Reading a project
 
 ```text
-neume load-project PROJECT.json
+neume project load PROJECT.json
 ```
 
 Locates `PROJECT.json`'s referenced `.neu` source, boots a runtime against it, and applies the project's overrides through [`Project::apply_with_source`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs). The convenience [`Project::apply`] wraps `apply_with_source` using the project's own recorded SHA.
@@ -142,7 +144,7 @@ The click synth lives on the audio thread outside the session, so this is read b
 ## Diffing two projects
 
 ```text
-neume diff-project BEFORE.json AFTER.json
+neume project diff BEFORE.json AFTER.json
 ```
 
 Prints a human-readable diff: which transport, meter, click, synth-program, group, and per-track fields changed. The implementation is at [`crates/neume-cli/src/diff_project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/diff_project.rs).
@@ -173,16 +175,17 @@ pub enum ApplyDiagnostic {
 The expected workflow:
 
 1. Save the `.neu` file.
-2. `neume save-project FILE.neu --out set1.json`.
+2. `neume project save FILE.neu --output set1.json`.
 3. Perform / iterate on the `.neu` file.
-4. `neume save-project FILE.neu --out set2.json`.
-5. `neume diff-project set1.json set2.json` to see what changed.
+4. `neume project save FILE.neu --output set2.json`.
+5. `neume project diff set1.json set2.json` to see what changed.
 6. Commit both projects and the `.neu` file together in version control.
 
 When loading a project against a modified `.neu` source, the SHA mismatch warning prompts you to either update the project (re-save) or roll back the source.
 
 ## See also
 
-- [Reference: CLI](./cli.md) for the `save-project`, `load-project`, `diff-project` subcommands.
+- [Reference: CLI](./cli.md) for the `project save`, `project load`, and
+  `project diff` subcommands.
 - [How-to: save and load a runtime project](../how-to/save-load-project.md).
 - Implementation: [`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).

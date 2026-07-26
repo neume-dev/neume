@@ -5,7 +5,7 @@ A `.neu` file is the composition; a `.neume-project` JSON snapshot is one *perfo
 ## Save the current state
 
 ```text
-cargo run --release -p neume-cli -- save-project FILE.neu --out /tmp/state.json
+cargo run --release -p neume-cli -- project save FILE.neu --output /tmp/state.json
 ```
 
 Boots a fresh runtime against `FILE.neu`, captures the default state, writes it to `state.json`.
@@ -15,7 +15,7 @@ In the TUI: `:save-project /tmp/state.json` captures the *current* runtime state
 ## Load a project
 
 ```text
-cargo run --release -p neume-cli -- load-project /tmp/state.json
+cargo run --release -p neume-cli -- project load /tmp/state.json
 ```
 
 Locates the `.neu` source referenced by the project, boots a runtime against it, applies the snapshot's overrides. SHA mismatches are logged but do not abort.
@@ -25,7 +25,7 @@ In the TUI: `:load-project /tmp/state.json`. The runtime applies the snapshot's 
 ## Diff two snapshots
 
 ```text
-cargo run --release -p neume-cli -- diff-project /tmp/state_before.json /tmp/state_after.json
+cargo run --release -p neume-cli -- project diff /tmp/state_before.json /tmp/state_after.json
 ```
 
 Prints a human-readable diff: which bus levels changed, which plugin parameters, which send routes. Useful for reviewing what changed during a live set.
@@ -45,4 +45,4 @@ The full schema is documented in [Reference: project file](../reference/project-
 ## See also
 
 - [Reference: project file](../reference/project-format.md)
-- [Reference: CLI (`save-project`, `load-project`, `diff-project`)](../reference/cli.md)
+- [Reference: CLI (`project save`, `project load`, `project diff`)](../reference/cli.md)

@@ -13,8 +13,8 @@
 # - bass:    bass patch, slow deep cutoff LFO, opening envelope mod for movement.
 #
 # The Prophet 5 V VST3 class id below was captured from the bundle on
-# disk via `neume plugin-list`; parameter names came from
-# `neume plugin-params`. The full parameter fixture is checked in at
+# disk via `neume plugin list`; parameter names came from
+# `neume plugin params`. The full parameter fixture is checked in at
 # `examples/integrations/vst3/prophet5-fugue/parameters.txt`.
 
 bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-lead-core.vstpreset'
