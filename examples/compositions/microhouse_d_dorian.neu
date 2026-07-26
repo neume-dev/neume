@@ -384,12 +384,15 @@ param sub.'mod_to_cutoff'   = 0.0
 # Sidechain ducking. LFO center/depth are normalized to the target
 # parameter's range; synth gain spans 0.0..1.5. These normalized
 # values therefore realize direct gain ranges of sub 0.56..0.92,
-# pad 0.45..0.65, stab 0.84..1.00, and air 0.46..0.54. Writing
-# those direct values here would overdrive every harmonic bus.
+# pad 0.14..0.22, stab 0.21..0.29, and air 0.14..0.18. The three
+# chordal layers are intentionally about 10 dB below their former
+# source gains: a full offline render showed that their polyphonic
+# synth output, especially the FM stab, dominated the master even
+# behind low group faders.
 param sub.gain         = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
-param pad.gain         = lfo(rate=2.033, depth=0.066667, center=0.366667, shape=saw)
-param stab.gain        = lfo(rate=2.033, depth=0.053333, center=0.613333, shape=saw)
-param air.gain         = lfo(rate=2.033, depth=0.026667, center=0.333333, shape=saw)
+param pad.gain         = lfo(rate=2.033, depth=0.026667, center=0.120000, shape=saw)
+param stab.gain        = lfo(rate=2.033, depth=0.026667, center=0.166667, shape=saw)
+param air.gain         = lfo(rate=2.033, depth=0.013333, center=0.106667, shape=saw)
 
 param room.'Dry/Wet'   = lfo(rate=0.061, depth=0.08, center=0.32)
 param slap.'Feedback'  = lfo(rate=0.031, depth=0.18, center=0.42)

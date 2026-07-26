@@ -169,9 +169,9 @@ The bundled file implements this with a saw LFO on each non-kick voice's gain:
 
 ```neume
 param sub.gain         = lfo(rate=2.033, depth=0.120000, center=0.493333, shape=saw)
-param pad.gain         = lfo(rate=2.033, depth=0.066667, center=0.366667, shape=saw)
-param stab.gain        = lfo(rate=2.033, depth=0.053333, center=0.613333, shape=saw)
-param air.gain         = lfo(rate=2.033, depth=0.026667, center=0.333333, shape=saw)
+param pad.gain         = lfo(rate=2.033, depth=0.026667, center=0.120000, shape=saw)
+param stab.gain        = lfo(rate=2.033, depth=0.026667, center=0.166667, shape=saw)
+param air.gain         = lfo(rate=2.033, depth=0.013333, center=0.106667, shape=saw)
 ```
 
 Read this carefully. The rate is 2.033 Hz, equal to $122 / 60 \approx 2.033$ Hz, so the LFO completes one cycle per beat. The shape is *saw*: a fast drop at the start of each cycle then a linear ramp back up. That gives the *fast-attack, slow-release* envelope curve sidechain compressors produce.
@@ -187,11 +187,19 @@ The four mappings therefore realize these direct ranges:
 | Voice | Direct gain range | Role |
 | --- | ---: | --- |
 | sub | 0.56..0.92 | deepest, most audible recovery |
-| pad | 0.45..0.65 | audible breath without a level surge |
-| stab | 0.84..1.00 | shallow movement on a sparse voice |
-| air | 0.46..0.54 | nearly static atmosphere |
+| pad | 0.14..0.22 | restrained bed with a slow, narrow recovery |
+| stab | 0.21..0.29 | audible attack without dominating the groove |
+| air | 0.14..0.18 | nearly static high atmosphere |
 
-This conversion is not cosmetic. Writing `center=0.55, depth=0.10` on a `0.0..1.5` gain parameter produces `0.675..0.975`, not `0.45..0.65`; the pad's chord retriggers and velocity contour then turn the top of every recovery into a level spike. Keep the normalized values above unless the parameter runtime or the synth gain range changes.
+This conversion is not cosmetic. Writing `center=0.55, depth=0.10` on a
+`0.0..1.5` gain parameter produces `0.675..0.975`, not `0.45..0.65`. More
+importantly, a synth's gain value is not a loudness target: a polyphonic pad or
+an FM patch can sum far above a monophonic source at the same gain. A complete
+offline render found the stab peaking above 0 dBTP in isolation and all three
+harmonic layers much too close to the master loudness. The values above lower
+their source gains by roughly 10 dB while retaining the beat-synchronous
+recovery shape. Re-run `meter --analyze` after changing voicing count, patch,
+or gain range.
 
 The kick has no gain LFO because it is the timing reference. During the two breakdowns the kick rests while the sub, pad, and air keep their saw envelopes moving. The continuous bass supplies real syncopated motion underneath that remembered quarter-note pump; the kick's return at bars 56 and 104 locks back onto a groove that never stopped.
 
