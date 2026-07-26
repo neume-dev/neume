@@ -308,6 +308,19 @@ signals, and one `OutputProvenance` record per materialized output. Output
 provenance points back to abstract entities, concrete entity, transform step,
 correspondence, derivation node, request, and result.
 
+`materialization_plan_schema` declares the strict, ordered, recursive, nominal
+Panproto carrier. `MaterializationPlanCodec<E>` stores the complete selected
+`RealizationResult`, concrete event payloads, controls, output fingerprints,
+and provenance. Decoding revalidates all evidence and derives the plan
+identity again without invoking candidate generation, search, or a
+materializer. `decode_shared` returns a `SharedMaterializationPlan<E>`, whose
+usage handles all point to the same immutable plan for playback, offline
+rendering, export, highlighting, and history.
+
+Plan identity includes canonical bytes for every concrete event payload as
+well as the materializer-supplied output fingerprint. An event payload change
+therefore changes identity even when its start and duration do not.
+
 ## Panproto schemas
 
 `neume-panproto` owns the generalized structural codecs listed below: it is the
@@ -336,6 +349,11 @@ Each family exports `encode_*`, `decode_*`, and `validate_*_schema`
 functions. `StructuralRoundTripHarness` inventories all eight families and
 rejects unknown or malformed schema shapes. Extensions are preserved only
 where the family's declared unknown-extension behavior permits them.
+
+Two ownership-specific carriers sit beside that generalized harness.
+`neume-dsl` owns `elaborated_program_schema` and
+`ElaboratedProgramCodec`; `neume-realize` owns
+`materialization_plan_schema` and `MaterializationPlanCodec<E>`.
 
 ## DSL type forms
 

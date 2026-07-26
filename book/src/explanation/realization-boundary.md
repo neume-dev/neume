@@ -220,11 +220,20 @@ provenance. Each row retains:
 - materializer decisions; and
 - an exact materializer-supplied output fingerprint.
 
-The fingerprint ensures that event payload changes cannot collide merely
-because their timing is equal.
+Plan identity includes both the complete canonical event payload and the
+materializer fingerprint. Event payload changes therefore cannot collide
+merely because their timing is equal, even if a faulty materializer reuses a
+fingerprint.
 
-Playback, offline rendering, export, and highlighting all borrow the same
-immutable plan through `MaterializationUse`; they do not independently
+`MaterializationPlanCodec<E>` encodes the selected result, event pattern,
+controls, output fingerprints, and provenance under the strict
+`materialization_plan_schema`. Decode validates the event sort, realization
+evidence, complete output coverage, and content-derived plan identity. It
+does not invoke search or a materializer.
+
+`decode_shared` wraps the decoded plan in one reference-counted handle.
+Playback, offline rendering, export, highlighting, and history all clone that
+same handle through `MaterializationUse`; they do not independently
 reconstruct events and risk identity drift.
 
 ## What the implementation proves and what it does not

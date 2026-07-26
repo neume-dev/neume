@@ -250,6 +250,9 @@ pub fn materialization_plan_schema() -> Result<Schema, SchemaError> {
         .vertex("extension_sequence", "sequence", None)?
         .vertex("text", "scalar", None)?
         .vertex("integer", "scalar", None)?
+        .vertex("count", "scalar", None)?
+        .vertex("boolean", "scalar", None)?
+        .vertex("ratio", "scalar", None)?
         .vertex("identity", "scalar", None)?
         .edge("materialization_plan", "text", "field", Some("protocol"))?
         .edge(
@@ -299,6 +302,13 @@ pub fn materialization_plan_schema() -> Result<Schema, SchemaError> {
             "output_reference",
             "field",
             Some("output"),
+        )?
+        .edge("output_reference", "integer", "field", Some("event_index"))?
+        .edge(
+            "output_reference",
+            "integer",
+            "field",
+            Some("control_index"),
         )?
         .edge(
             "output_provenance",
@@ -365,6 +375,12 @@ pub fn materialization_plan_schema() -> Result<Schema, SchemaError> {
             "field",
             Some("record"),
         )?
+        .edge("extension_value", "boolean", "field", Some("boolean"))?
+        .edge("extension_value", "integer", "field", Some("integer"))?
+        .edge("extension_value", "count", "field", Some("count"))?
+        .edge("extension_value", "ratio", "field", Some("ratio"))?
+        .edge("extension_value", "text", "field", Some("text"))?
+        .edge("extension_value", "text", "field", Some("symbol"))?
         .edge(
             "extension_value",
             "extension_sequence",

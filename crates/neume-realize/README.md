@@ -19,6 +19,10 @@ abstract sources.
 - Global path optimization and live-horizon replacement.
 - One-to-one, one-to-many, many-to-one, and partial correspondences.
 - Complete derivation and output provenance.
+- Strict Panproto schema and verified native persistence for event-bearing
+  materialization plans.
+- Shared decoded plans for playback, rendering, export, highlighting, and
+  history.
 
 ## Use
 

@@ -309,7 +309,7 @@ Acceptance:
 - Package selection, inferred sorts, qualified components, contexts, and
   source-to-core identities survive.
 
-### [ ] WIRE-002: Add event-bearing materialization-plan persistence
+### [x] WIRE-002: Add event-bearing materialization-plan persistence
 
 Priority: P1.
 Depends on: WIRE-001.

@@ -3667,6 +3667,26 @@ mod tests {
                     .as_ref()
                     .is_some_and(|name| name.as_ref() == "record")
         }));
+        for variant in ["event_index", "control_index"] {
+            assert!(schema.edges.keys().any(|edge| {
+                edge.src.as_ref() == "output_reference"
+                    && edge
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| name.as_ref() == variant)
+            }));
+        }
+        for variant in [
+            "boolean", "integer", "count", "ratio", "text", "symbol", "sequence", "record",
+        ] {
+            assert!(schema.edges.keys().any(|edge| {
+                edge.src.as_ref() == "extension_value"
+                    && edge
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| name.as_ref() == variant)
+            }));
+        }
     }
 
     #[test]

@@ -210,8 +210,10 @@ That establishes fidelity for covered carriers. It does not establish:
 Coverage is machine-readable through `structural_coverage_inventory`.
 The current transform and realization families contain no
 `NotYetBridged` entries. Package and registry projections are also bridged.
-The complete elaborated DSL program and event-bearing materialization plan are
-not represented as monolithic generalized wire carriers.
+The complete elaborated DSL program and event-bearing materialization plan use
+purpose-specific strict Panproto schemas and native codecs in `neume-dsl` and
+`neume-realize`. They remain outside the generalized structural harness, so
+their local round-trip and tamper tests are the relevant evidence.
 
 ## Optimization claims
 

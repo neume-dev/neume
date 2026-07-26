@@ -94,12 +94,15 @@ The current transform and realization families have no
 `NotYetBridged` entries: each listed carrier is round-tripped or intentionally
 represented as a checked leaf of an enclosing codec.
 
-Not currently covered by the generalized harness:
+Owned outside the generalized harness:
 
-- the complete elaborated DSL program as one monolithic wire carrier; and
-- event-bearing materialization plans.
+- `neume-dsl::ElaboratedProgramCodec`, checked by
+  `elaborated_program_schema`; and
+- `neume_realize::MaterializationPlanCodec<E>`, checked by
+  `materialization_plan_schema`.
 
-Those are pending rather than implicitly encoded as strings.
+These purpose-specific codecs retain their native typed carriers and verify
+content-derived identity. They are not implicitly encoded as strings.
 
 ## Strict round trip
 
