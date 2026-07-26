@@ -16,10 +16,11 @@ use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
     AnalysisProvenance, AnalysisSpec, AnalysisStatus, CapabilityName, CycleContext,
     DeterministicSeedPath, EnsembleCapabilities, Entity, EntityId, EntityKey, EntityKind,
-    ExtensionField, ExtensionKey, ExtensionPayload, ExtensionValue, FieldRequirement,
-    FiniteInterval, InstrumentCapabilities, InstrumentDemand, ModelContextRequirements, ModelRef,
-    MusicalContext, MusicalDiagram, MusicalRegion, OutputCapability, PackageRef, ProvenanceSource,
-    RealizationKind, RegionSupport, SourceReference, TemporalContext, TemporalMode, TheoryRef,
+    ExtensionField, ExtensionKey, ExtensionPayload, ExtensionText, ExtensionValue,
+    FieldRequirement, FiniteInterval, InstrumentCapabilities, InstrumentDemand,
+    ModelContextRequirements, ModelRef, MusicalContext, MusicalDiagram, MusicalRegion,
+    OutputCapability, PackageRef, ProvenanceSource, RealizationKind, RegionSupport,
+    SourceReference, TemporalContext, TemporalMode, TheoryRef,
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -215,8 +216,11 @@ pub fn realize_in_context(
 struct CyclicCandidateGenerator {
     name: CandidateGeneratorName,
     context: MusicalContext,
-    roles: Vec<String>,
-    boundaries: Vec<String>,
+    roles: Vec<(String, Vec<u32>)>,
+    boundaries: Vec<(String, u32, u8)>,
+    source_identity: String,
+    cycle_anchor: u32,
+    density_arc: Vec<String>,
     source_entity: EntityId,
     boundary_entity: EntityId,
     total_cycles: u32,
@@ -235,12 +239,28 @@ impl CyclicCandidateGenerator {
             roles: plan
                 .roles()
                 .iter()
-                .map(|role| role.name().to_owned())
+                .map(|role| (role.name().to_owned(), role.phases().to_vec()))
                 .collect(),
             boundaries: plan
                 .boundary()
                 .iter()
-                .map(|stroke| stroke.role().to_owned())
+                .map(|stroke| (stroke.role().to_owned(), stroke.phase(), stroke.level()))
+                .collect(),
+            source_identity: plan.source_cycle().name.clone(),
+            cycle_anchor: plan.cycle().anchor(),
+            density_arc: plan
+                .form()
+                .ordered_sections()
+                .iter()
+                .map(|section| {
+                    format!(
+                        "{}:{}:{}/{}",
+                        section.name(),
+                        section.density().name(),
+                        section.density().numerator(),
+                        section.density().denominator()
+                    )
+                })
                 .collect(),
             source_entity,
             boundary_entity,
@@ -269,7 +289,7 @@ impl CandidateGenerator for CyclicCandidateGenerator {
         let mut boundary_entities = Vec::with_capacity(self.boundaries.len());
         let mut assignments = Vec::with_capacity(self.roles.len() + self.boundaries.len());
 
-        for (index, _) in self.roles.iter().enumerate() {
+        for (index, (role, phases)) in self.roles.iter().enumerate() {
             let entity = Entity::new(
                 &self.context,
                 EntityKey::new(format!("cyclic.realized.role.{index}"))?,
@@ -279,6 +299,24 @@ impl CandidateGenerator for CyclicCandidateGenerator {
                     count_field(
                         "total_cycles",
                         usize::try_from(self.total_cycles).expect("u32 cycle count fits usize"),
+                    ),
+                    text_field("role", role),
+                    text_field("source_identity", &self.source_identity),
+                    count_field(
+                        "cycle_anchor",
+                        usize::try_from(self.cycle_anchor).expect("u32 anchor fits usize"),
+                    ),
+                    sequence_count_field("owned_phases", phases),
+                    sequence_text_field("density_arc", &self.density_arc),
+                    count_field(
+                        "maximum_parts",
+                        usize::try_from(
+                            self.context
+                                .ensemble()
+                                .max_simultaneous_entities()
+                                .unwrap_or(0),
+                        )
+                        .expect("u32 capacity fits usize"),
                     ),
                 ]),
             );
@@ -293,12 +331,36 @@ impl CandidateGenerator for CyclicCandidateGenerator {
                 payload([count_field("role_index", index)]),
             ));
         }
-        for (index, _) in self.boundaries.iter().enumerate() {
+        for (index, (role, phase, level)) in self.boundaries.iter().enumerate() {
             let entity = Entity::new(
                 &self.context,
                 EntityKey::new(format!("cyclic.realized.boundary.{index}"))?,
                 EntityKind::new("neume.cyclic.boundary_role")?,
-                payload([count_field("boundary_index", index)]),
+                payload([
+                    count_field("boundary_index", index),
+                    text_field("role", role),
+                    text_field("source_identity", &self.source_identity),
+                    count_field(
+                        "phase",
+                        usize::try_from(*phase).expect("u32 phase fits usize"),
+                    ),
+                    count_field("level", usize::from(*level)),
+                    count_field(
+                        "cycle_anchor",
+                        usize::try_from(self.cycle_anchor).expect("u32 anchor fits usize"),
+                    ),
+                    sequence_text_field("density_arc", &self.density_arc),
+                    count_field(
+                        "maximum_parts",
+                        usize::try_from(
+                            self.context
+                                .ensemble()
+                                .max_simultaneous_entities()
+                                .unwrap_or(0),
+                        )
+                        .expect("u32 capacity fits usize"),
+                    ),
+                ]),
             );
             let id = entity.id();
             builder
@@ -543,6 +605,44 @@ fn count_field(name: &str, value: usize) -> ExtensionField {
     ExtensionField::new(
         ExtensionKey::new(name).expect("built-in cyclic key is valid"),
         ExtensionValue::Count(u64::try_from(value).expect("usize count fits u64")),
+    )
+}
+
+fn text_field(name: &str, value: &str) -> ExtensionField {
+    ExtensionField::new(
+        ExtensionKey::new(name).expect("built-in cyclic key is valid"),
+        ExtensionValue::Text(
+            ExtensionText::new(value).expect("checked cyclic names form valid evidence"),
+        ),
+    )
+}
+
+fn sequence_count_field(name: &str, values: &[u32]) -> ExtensionField {
+    ExtensionField::new(
+        ExtensionKey::new(name).expect("built-in cyclic key is valid"),
+        ExtensionValue::Sequence(
+            values
+                .iter()
+                .map(|value| ExtensionValue::Count(u64::from(*value)))
+                .collect(),
+        ),
+    )
+}
+
+fn sequence_text_field(name: &str, values: &[String]) -> ExtensionField {
+    ExtensionField::new(
+        ExtensionKey::new(name).expect("built-in cyclic key is valid"),
+        ExtensionValue::Sequence(
+            values
+                .iter()
+                .map(|value| {
+                    ExtensionValue::Text(
+                        ExtensionText::new(value)
+                            .expect("checked cyclic density forms valid evidence"),
+                    )
+                })
+                .collect(),
+        ),
     )
 }
 

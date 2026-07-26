@@ -16,7 +16,7 @@ use neume_structure::{
     TheoryRef,
 };
 
-use crate::{FixtureRow, Surface, row, supported, unsupported};
+use crate::{FixtureRow, Surface, row, supported};
 
 pub(crate) fn modal_row() -> FixtureRow {
     const SOURCE: &str =
@@ -161,6 +161,61 @@ pub(crate) fn modal_row() -> FixtureRow {
 }
 
 pub(crate) fn cyclic_row() -> FixtureRow {
+    const SOURCE: &str =
+        include_str!("../../../../../examples/book/cyclic-interlocking/cycle-flower.neu");
+    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let program = parse(SOURCE).expect("cycle flower source parses");
+    let expanded = elaborate(&program, root.packages()).expect("cycle flower elaborates");
+    assert!(
+        expanded
+            .canonical()
+            .contains("neume.cyclic.constructor.pointed_cycle")
+    );
+    assert!(
+        !denote(&program)
+            .expect("cycle flower denotes")
+            .vertices
+            .is_empty()
+    );
+    let formatted = unparse(&program);
+    assert_eq!(
+        formatted,
+        unparse(&parse(&formatted).expect("canonical cycle flower reparses"))
+    );
+    let schedule = root
+        .schedule(&program)
+        .expect("cycle flower realizes and schedules");
+    let scheduled = schedule.voices["cycle_flower"].clone();
+    assert_eq!(scheduled.events().len(), 168);
+    let scheduled_result = schedule.materializations["rendered"].segments()[0]
+        .plan()
+        .realization();
+    let role_entity = scheduled_result
+        .concrete()
+        .entities()
+        .find(|entity| entity.kind().as_str() == "neume.cyclic.complementary_role")
+        .expect("cyclic result has a complementary role")
+        .id();
+    let scheduled_inspection = neume_cli::inspect::render_provenance(
+        scheduled_result,
+        Some(role_entity),
+        neume_cli::inspect::InspectDetail::Expanded,
+    )
+    .expect("scheduled cyclic provenance inspects");
+    for evidence in [
+        "bronze-flower-source",
+        "owned_phases",
+        "half-density",
+        "cycle_anchor",
+        "maximum_parts",
+    ] {
+        assert!(
+            scheduled_inspection.contains(evidence),
+            "cyclic inspection omitted `{evidence}`:\n{scheduled_inspection}"
+        );
+    }
+    render_midi(&scheduled, "cyclic-dsl");
+
     let plan = cyclic_plan();
     let realized = realize(&plan, 0xC1C1_E123).expect("cyclic ensemble realizes");
     assert_eq!(realized.role_patterns().len(), 4);
@@ -190,13 +245,13 @@ pub(crate) fn cyclic_row() -> FixtureRow {
         "cyclic_interlocking",
         "Pointed cycle, hierarchical density, and complementary ensemble roles",
         [
-            unsupported(
+            supported(
                 Surface::Parse,
-                "neume-cyclic has no PackageDefinition notation or DSL syntax adapter",
+                "neume_dsl::parse accepts pointed cycles, density sections, roles, boundaries, capabilities, and realization",
             ),
-            unsupported(
+            supported(
                 Surface::Elaborate,
-                "the cyclic contract is descriptive and has no registered component implementations",
+                "the complete cyclic PackageDefinition resolves every structural constructor and global realizer",
             ),
             supported(
                 Surface::Denote,
@@ -210,17 +265,17 @@ pub(crate) fn cyclic_row() -> FixtureRow {
                 Surface::Realize,
                 "the public cyclic realizer globally selects all complementary and boundary roles",
             ),
-            unsupported(
+            supported(
                 Surface::Schedule,
-                "the cyclic package has no StructuralRealizationBoundary adapter for DSL voices",
+                "the installed cyclic StructuralRealizationBoundary feeds retained global materialization to the generic scheduler",
             ),
-            unsupported(
+            supported(
                 Surface::Unparse,
-                "without cyclic DSL notation there is no package source form to unparse",
+                "the cycle flower source unparses to canonical Neume",
             ),
-            unsupported(
+            supported(
                 Surface::Reparse,
-                "without cyclic DSL notation there is no canonical source form to reparse",
+                "canonical cycle flower source reparses and formats idempotently",
             ),
             supported(
                 Surface::Render,
@@ -228,7 +283,7 @@ pub(crate) fn cyclic_row() -> FixtureRow {
             ),
             supported(
                 Surface::Inspect,
-                "generic provenance inspection renders global correspondence evidence",
+                "retained provenance exposes source identity, phase ownership, density arc, boundary punctuation, capacity, trace, and correspondence",
             ),
         ],
     )

@@ -78,14 +78,6 @@ pub(crate) fn supported(surface: Surface, evidence: impl Into<String>) -> Cell {
     }
 }
 
-pub(crate) fn unsupported(surface: Surface, missing_seam: impl Into<String>) -> Cell {
-    Cell {
-        surface,
-        status: Status::Unsupported,
-        evidence: missing_seam.into(),
-    }
-}
-
 pub(crate) fn row(
     id: &str,
     classification: &str,
@@ -154,14 +146,6 @@ fn validate(matrix: &AcceptanceMatrix) {
             );
         }
     }
-    assert!(
-        matrix
-            .fixtures
-            .iter()
-            .flat_map(|fixture| &fixture.cells)
-            .any(|cell| cell.status == Status::Unsupported),
-        "the matrix must not fake universal support"
-    );
     for required in [
         "tonal_keyboard",
         "satb_counterpoint",

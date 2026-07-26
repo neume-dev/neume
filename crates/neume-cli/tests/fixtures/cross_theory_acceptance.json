@@ -299,13 +299,13 @@
       "cells": [
         {
           "surface": "parse",
-          "status": "unsupported",
-          "evidence": "neume-cyclic has no PackageDefinition notation or DSL syntax adapter"
+          "status": "supported",
+          "evidence": "neume_dsl::parse accepts pointed cycles, density sections, roles, boundaries, capabilities, and realization"
         },
         {
           "surface": "elaborate",
-          "status": "unsupported",
-          "evidence": "the cyclic contract is descriptive and has no registered component implementations"
+          "status": "supported",
+          "evidence": "the complete cyclic PackageDefinition resolves every structural constructor and global realizer"
         },
         {
           "surface": "denote",
@@ -324,18 +324,18 @@
         },
         {
           "surface": "schedule",
-          "status": "unsupported",
-          "evidence": "the cyclic package has no StructuralRealizationBoundary adapter for DSL voices"
+          "status": "supported",
+          "evidence": "the installed cyclic StructuralRealizationBoundary feeds retained global materialization to the generic scheduler"
         },
         {
           "surface": "unparse",
-          "status": "unsupported",
-          "evidence": "without cyclic DSL notation there is no package source form to unparse"
+          "status": "supported",
+          "evidence": "the cycle flower source unparses to canonical Neume"
         },
         {
           "surface": "reparse",
-          "status": "unsupported",
-          "evidence": "without cyclic DSL notation there is no canonical source form to reparse"
+          "status": "supported",
+          "evidence": "canonical cycle flower source reparses and formats idempotently"
         },
         {
           "surface": "render",
@@ -345,7 +345,7 @@
         {
           "surface": "inspect",
           "status": "supported",
-          "evidence": "generic provenance inspection renders global correspondence evidence"
+          "evidence": "retained provenance exposes source identity, phase ownership, density arc, boundary punctuation, capacity, trace, and correspondence"
         }
       ]
     },

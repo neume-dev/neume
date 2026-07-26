@@ -11,6 +11,11 @@ use std::sync::{Arc, OnceLock};
 
 use neume_core::ticks::{Meter, PPQ};
 use neume_core::{HarmonicContext, MidiEvent, Pattern, Ticks};
+use neume_cyclic::{
+    CYCLIC_PACKAGE_ID, CYCLIC_PACKAGE_VERSION, CYCLIC_PLAN_SORT, CyclicPackageError,
+    CyclicPackagePlan, cyclic_context_with_capacity, cyclic_package_definition,
+    decode_cyclic_package_plan, realize_in_context as realize_cyclic_in_context,
+};
 use neume_dsl::{
     CoreForm, DslType, ExpandedProgram, NamedMaterialization, NamedMaterializationSegment, Program,
     Schedule, ScheduleError, TracedSchedule, schedule_traced_with_realization,
@@ -52,7 +57,7 @@ use neume_stoch::SeedPath;
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
     AnalysisProvenance, AnalysisSpec, AnalysisStatus, CapabilityName, DeterministicSeedPath,
-    EnsembleCapabilities, Entity, EntityKey, EntityKind, ExtensionField, ExtensionKey,
+    EnsembleCapabilities, Entity, EntityId, EntityKey, EntityKind, ExtensionField, ExtensionKey,
     ExtensionPayload, ExtensionText, ExtensionValue, FiniteInterval, ModelContextRequirements,
     ModelRef, MusicalContext, MusicalDiagram, MusicalRegion, PackageRef, ProvenanceSource,
     RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
@@ -94,6 +99,9 @@ pub enum CompositionRootError {
     /// The bundled directional modal package could not be constructed.
     #[error("could not construct bundled directional modal package: {0}")]
     ModalPackage(#[from] ModalPackageError),
+    /// The bundled cyclic package could not be constructed.
+    #[error("could not construct bundled cyclic package: {0}")]
+    CyclicPackage(#[from] CyclicPackageError),
     /// A bundled package could not be registered atomically.
     #[error("could not register bundled package: {0}")]
     PackageRegistry(#[from] PackageRegistryError),
@@ -208,6 +216,8 @@ impl ApplicationCompositionRoot {
             [
                 BundledPackage::new(counterpoint_package_definition()?)
                     .with_realization(CounterpointRealizationBoundary),
+                BundledPackage::new(cyclic_package_definition()?)
+                    .with_realization(CyclicRealizationBoundary),
                 BundledPackage::new(modal_package_definition()?)
                     .with_realization(ModalRealizationBoundary),
                 BundledPackage::new(serial_package_definition()?)
@@ -378,6 +388,9 @@ struct SpectralRealizationBoundary;
 
 #[derive(Clone, Copy, Debug)]
 struct ModalRealizationBoundary;
+
+#[derive(Clone, Copy, Debug)]
+struct CyclicRealizationBoundary;
 
 impl neume_dsl::StructuralRealizationBoundary for CounterpointRealizationBoundary {
     fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
@@ -621,6 +634,261 @@ fn counterpoint_request(
 
 fn counterpoint_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
     format!("counterpoint plan `{binding}`: {error}").into_boxed_str()
+}
+
+impl neume_dsl::StructuralRealizationBoundary for CyclicRealizationBoundary {
+    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
+        let package = format!("{CYCLIC_PACKAGE_ID}@{CYCLIC_PACKAGE_VERSION}");
+        let mut materializations = Vec::new();
+        for (binding, expression) in &program.definitions {
+            let DslType::RealizationRequest { source, .. } = &expression.ty else {
+                continue;
+            };
+            let DslType::Domain {
+                package: source_package,
+                sort,
+            } = source.as_ref()
+            else {
+                continue;
+            };
+            if source_package != &package || sort != CYCLIC_PLAN_SORT {
+                continue;
+            }
+            let CoreForm::Realize { value, .. } = &expression.form else {
+                return Err(cyclic_boundary_error(
+                    binding,
+                    "cyclic realization request lost its source plan",
+                ));
+            };
+            let encoded = value.value.as_ref().ok_or_else(|| {
+                cyclic_boundary_error(binding, "cyclic realization plan is not structural")
+            })?;
+            let plan = decode_cyclic_package_plan(encoded)
+                .map_err(|error| cyclic_boundary_error(binding, error))?;
+            materializations.push(materialize_cyclic_plan(binding, &plan)?);
+        }
+        Ok(materializations)
+    }
+}
+
+#[derive(Clone)]
+struct CyclicOutput {
+    event: MidiEvent,
+    concrete: EntityId,
+    decisions: ExtensionPayload,
+}
+
+fn materialize_cyclic_plan(
+    binding: &str,
+    plan: &CyclicPackagePlan,
+) -> Result<NamedMaterialization, Box<str>> {
+    let seed = stable_binding_seed(binding).wrapping_add(7_007);
+    let context = cyclic_context_with_capacity(plan.ensemble(), seed, plan.maximum_parts())
+        .map_err(|error| cyclic_boundary_error(binding, error))?;
+    let realized = realize_cyclic_in_context(plan.ensemble(), context)
+        .map_err(|error| cyclic_boundary_error(binding, error))?;
+    let result = realized.structural();
+    let role_index =
+        ExtensionKey::new("role_index").map_err(|error| cyclic_boundary_error(binding, error))?;
+    let boundary_index = ExtensionKey::new("boundary_index")
+        .map_err(|error| cyclic_boundary_error(binding, error))?;
+    let concrete_for =
+        |kind: &str, index_key: &ExtensionKey, index: usize| -> Result<EntityId, Box<str>> {
+            result
+                .concrete()
+                .entities()
+                .find(|entity| {
+                    entity.kind().as_str() == kind
+                        && entity.payload().get(index_key)
+                            == Some(&ExtensionValue::Count(
+                                u64::try_from(index).unwrap_or(u64::MAX),
+                            ))
+                })
+                .map(Entity::id)
+                .ok_or_else(|| {
+                    cyclic_boundary_error(
+                        binding,
+                        format!("global result omitted concrete `{kind}` index {index}"),
+                    )
+                })
+        };
+    let mut outputs = Vec::new();
+    for (index, (name, pattern)) in realized.role_patterns().iter().enumerate() {
+        let role = &plan.ensemble().roles()[index];
+        let concrete = concrete_for("neume.cyclic.complementary_role", &role_index, index)?;
+        for event in pattern.events() {
+            outputs.push(CyclicOutput {
+                event: *event,
+                concrete,
+                decisions: cyclic_event_evidence(
+                    plan,
+                    event,
+                    "complementary_role",
+                    name,
+                    role.phases(),
+                    None,
+                )
+                .map_err(|error| cyclic_boundary_error(binding, error))?,
+            });
+        }
+    }
+    for (index, stroke) in plan.ensemble().boundary().iter().enumerate() {
+        let concrete = concrete_for("neume.cyclic.boundary_role", &boundary_index, index)?;
+        for event in
+            realized.punctuation().events().iter().filter(|event| {
+                event.pitch() == stroke.pitch() && event.channel() == stroke.channel()
+            })
+        {
+            outputs.push(CyclicOutput {
+                event: *event,
+                concrete,
+                decisions: cyclic_event_evidence(
+                    plan,
+                    event,
+                    "boundary_role",
+                    stroke.role(),
+                    &[stroke.phase()],
+                    Some(stroke.level()),
+                )
+                .map_err(|error| cyclic_boundary_error(binding, error))?,
+            });
+        }
+    }
+    outputs.sort_by_key(|output| output.event.start_tick());
+    let pattern = Pattern::from_events(
+        outputs.iter().map(|output| output.event),
+        format!("{binding}-cyclic-ensemble"),
+    );
+    let provenance = outputs
+        .iter()
+        .enumerate()
+        .map(|(position, output)| {
+            OutputProvenance::from_result(
+                result,
+                OutputReference::Event(position),
+                output.concrete,
+                ExtensionPayload::from_fields([
+                    ExtensionField::new(
+                        ExtensionKey::new("start")?,
+                        ExtensionValue::Integer(output.event.start_tick()),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("duration")?,
+                        ExtensionValue::Integer(output.event.duration_ticks()),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("pitch")?,
+                        ExtensionValue::Integer(i64::from(output.event.pitch())),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("velocity")?,
+                        ExtensionValue::Integer(i64::from(output.event.velocity())),
+                    ),
+                    ExtensionField::new(
+                        ExtensionKey::new("channel")?,
+                        ExtensionValue::Integer(i64::from(output.event.channel())),
+                    ),
+                ])?,
+                output.decisions.clone(),
+            )
+            .map_err(Into::into)
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()
+        .map_err(|error| cyclic_boundary_error(binding, error))?;
+    let materialization = MaterializationPlan::new(
+        result,
+        MaterializationDraft {
+            pattern,
+            controls: Vec::new(),
+            provenance,
+        },
+    )
+    .map_err(|error| cyclic_boundary_error(binding, error))?;
+    Ok(NamedMaterialization::new(binding, materialization))
+}
+
+fn cyclic_event_evidence(
+    plan: &CyclicPackagePlan,
+    event: &MidiEvent,
+    output_kind: &str,
+    role: &str,
+    owned_phases: &[u32],
+    boundary_level: Option<u8>,
+) -> Result<ExtensionPayload, Box<dyn std::error::Error>> {
+    let ensemble = plan.ensemble();
+    let phase = ensemble.cycle().phase_of(event.start_tick());
+    let cycle = u32::try_from(
+        event
+            .start_tick()
+            .div_euclid(ensemble.cycle().cycle_ticks()),
+    )?;
+    let mut cursor = 0_u32;
+    let density = ensemble
+        .form()
+        .ordered_sections()
+        .into_iter()
+        .find(|section| {
+            let start = cursor;
+            cursor = cursor.saturating_add(section.cycles());
+            start <= cycle && cycle < cursor
+        })
+        .map(neume_cyclic::CycleSection::density)
+        .ok_or("cyclic output lies outside hierarchy")?;
+    Ok(ExtensionPayload::from_fields([
+        ExtensionField::new(
+            ExtensionKey::new("source_identity")?,
+            ExtensionValue::Text(ExtensionText::new(&ensemble.source_cycle().name)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("output_kind")?,
+            ExtensionValue::Symbol(ExtensionKey::new(output_kind)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("role")?,
+            ExtensionValue::Text(ExtensionText::new(role)?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("owned_phases")?,
+            ExtensionValue::Sequence(
+                owned_phases
+                    .iter()
+                    .map(|phase| ExtensionValue::Count(u64::from(*phase)))
+                    .collect(),
+            ),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("phase")?,
+            ExtensionValue::Count(u64::from(phase)),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("cycle_anchor")?,
+            ExtensionValue::Count(u64::from(ensemble.cycle().anchor())),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("density")?,
+            ExtensionValue::Text(ExtensionText::new(density.name())?),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("density_numerator")?,
+            ExtensionValue::Count(u64::from(density.numerator())),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("density_denominator")?,
+            ExtensionValue::Count(u64::from(density.denominator())),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("boundary_level")?,
+            ExtensionValue::Count(u64::from(boundary_level.unwrap_or(0))),
+        ),
+        ExtensionField::new(
+            ExtensionKey::new("maximum_parts")?,
+            ExtensionValue::Count(u64::from(plan.maximum_parts())),
+        ),
+    ])?)
+}
+
+fn cyclic_boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
+    format!("cyclic realization plan `{binding}`: {error}").into_boxed_str()
 }
 
 impl neume_dsl::StructuralRealizationBoundary for ModalRealizationBoundary {

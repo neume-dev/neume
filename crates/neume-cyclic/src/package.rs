@@ -611,7 +611,7 @@ impl ComponentImplementation for CyclicComponent {
 }
 
 fn construct_plan(request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
-    let cycle = decode_cycle(parameter(request, "cycle")?)?;
+    let cycle = decode_cycle(parameter(request, "cycle_form")?)?;
     let form = decode_hierarchy(parameter(request, "hierarchy")?)?;
     let role_tree = decode_role_tree(parameter(request, "role_tree")?)?;
     let roles = list(parameter(request, "roles")?, "roles")?
@@ -751,7 +751,7 @@ fn component_parameters(name: &str) -> Result<Vec<ComponentParameter>, CyclicPac
                 "Ensemble capabilities.",
             )?,
             required(
-                "cycle",
+                "cycle_form",
                 ParameterValueKind::Sort(key(SORT_CYCLE)?),
                 "Pointed cycle.",
             )?,
@@ -1229,7 +1229,7 @@ fn validate_parameters(
         CyclicComponent::Plan => &[
             "boundary",
             "capabilities",
-            "cycle",
+            "cycle_form",
             "hierarchy",
             "role_tree",
             "roles",

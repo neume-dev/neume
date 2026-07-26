@@ -1,0 +1,43 @@
+# Cycle Flower
+#
+# A twelve-cycle density arc distributes one authored source cycle across two
+# complementary roles and two boundary roles. All cycle and role structure
+# remains available after the global realization.
+
+@bpm 96
+@meter 4/4
+@bars 12
+
+use org.neume.structure.cyclic_interlocking exposing [pointed_cycle, density_level, cycle_section, cycle_hierarchy, role_tree, complementary_role, boundary_stroke, boundary_plan, source_event, ensemble_capabilities, ensemble_plan, ensemble]
+
+bus bronze @ ch=1 : synth 'fm_bell'
+
+# ANCHOR: cyclic_cycle
+pointed = pointed_cycle([8, 8], anchor=0, labels=[:anchor, :stressed], pulse_ticks=120)
+source = [source_event(69, channel=0, duration_ticks=92, phase=0, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=1, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=2, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=3, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=4, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=5, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=6, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=7, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=8, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=9, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=10, pulse_ticks=120, velocity=96), source_event(76, channel=0, duration_ticks=92, phase=11, pulse_ticks=120, velocity=96), source_event(74, channel=0, duration_ticks=92, phase=12, pulse_ticks=120, velocity=96), source_event(73, channel=0, duration_ticks=92, phase=13, pulse_ticks=120, velocity=96), source_event(71, channel=0, duration_ticks=92, phase=14, pulse_ticks=120, velocity=96), source_event(70, channel=0, duration_ticks=92, phase=15, pulse_ticks=120, velocity=96)]
+# ANCHOR_END: cyclic_cycle
+
+# ANCHOR: cyclic_hierarchy
+half = density_level(1, name='half-density', over=2)
+full = density_level(1, name='full-density', over=1)
+emergence = cycle_section(half, cycles=3, name='emergence')
+flower = cycle_section(full, cycles=6, name='full-interlock')
+release = cycle_section(half, cycles=3, name='release')
+form = cycle_hierarchy([emergence, flower, release], label='bronze-flower')
+# ANCHOR_END: cyclic_hierarchy
+
+# ANCHOR: cyclic_roles
+role_scheme = role_tree(['polos', 'sangsih'], name='kotekan')
+polos = complementary_role([0, 2, 4, 6, 8, 10, 12, 14], channel=0, name='polos', velocity_denominator=10, velocity_numerator=9)
+sangsih = complementary_role([1, 3, 5, 7, 9, 11, 13, 15], channel=2, name='sangsih', velocity_denominator=1, velocity_numerator=1)
+cycle_gong = boundary_stroke(0, channel=4, level=2, pitch=62, role='cycle-gong', velocity=112)
+midpoint = boundary_stroke(8, channel=5, level=1, pitch=66, role='midpoint-marker', velocity=78)
+punctuation = boundary_plan([cycle_gong, midpoint])
+capacity = ensemble_capabilities(4)
+# ANCHOR_END: cyclic_roles
+
+# ANCHOR: cyclic_realization
+plan = ensemble_plan(source, boundary=punctuation, capabilities=capacity, cycle_form=pointed, hierarchy=form, role_tree=role_scheme, roles=[polos, sangsih], source_name='bronze-flower-source')
+rendered = realize(plan, with=ensemble(), seed=3017)
+voice cycle_flower on bronze = rendered
+# ANCHOR_END: cyclic_realization
