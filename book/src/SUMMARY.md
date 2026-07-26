@@ -66,6 +66,11 @@
     - [Shape six phrase movements](tutorials/15-directional-yaman/02-route-and-gesture.md)
     - [Project and diagnose without flattening](tutorials/15-directional-yaman/03-structure-and-diagnostics.md)
     - [Render and hear the complete route](tutorials/15-directional-yaman/04-render-and-listen.md)
+- [Compose Bronze Flower, a cyclic interlocking ensemble](tutorials/16-cyclic-interlocking/index.md)
+    - [Point a sixteen-pulse melodic cycle](tutorials/16-cyclic-interlocking/01-pointed-cycle.md)
+    - [Shape a density arc with complete cycles](tutorials/16-cyclic-interlocking/02-hierarchy-and-density.md)
+    - [Split roles and realize the whole ensemble](tutorials/16-cyclic-interlocking/03-roles-and-realization.md)
+    - [Render with metallic paired synthesis](tutorials/16-cyclic-interlocking/04-render-and-listen.md)
 
 # How-to guides
 

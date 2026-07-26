@@ -17,6 +17,7 @@ workspace = true
 hound = { workspace = true }
 neume-cat = { path = "../neume-cat" }
 neume-core = { path = "../neume-core" }
+neume-cyclic = { path = "../neume-cyclic" }
 neume-devices = { path = "../neume-devices" }
 neume-dsl = { path = "../neume-dsl" }
 neume-effect = { path = "../neume-effect" }
@@ -33,6 +34,7 @@ neume-serial = { path = "../neume-serial" }
 neume-spectral = { path = "../neume-spectral" }
 neume-stoch = { path = "../neume-stoch" }
 neume-structure = { path = "../neume-structure" }
+neume-synth = { path = "../neume-synth" }
 neume-transform = { path = "../neume-transform" }
 
 [dev-dependencies]
