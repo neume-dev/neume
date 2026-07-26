@@ -12,5 +12,6 @@ pub mod group;
 pub mod improv;
 pub mod midi;
 pub mod midi_clock;
+pub mod olog;
 pub mod plugin;
 pub mod registry;

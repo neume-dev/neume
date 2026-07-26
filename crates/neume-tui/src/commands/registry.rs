@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::anyhow;
 
 use crate::app::App;
-use crate::commands::{composition, genres, group, improv, midi, midi_clock, plugin};
+use crate::commands::{composition, genres, group, improv, midi, midi_clock, olog, plugin};
 
 /// Context passed to every command handler.
 pub struct CommandContext<'a> {
@@ -47,6 +47,7 @@ impl CommandRegistry {
         improv::install(&mut r);
         midi::install(&mut r);
         midi_clock::install(&mut r);
+        olog::install(&mut r);
         plugin::install(&mut r);
         r
     }

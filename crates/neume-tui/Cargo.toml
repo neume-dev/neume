@@ -27,8 +27,11 @@ neume-dsp    = { path = "../neume-dsp" }
 neume-genres = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
 neume-live   = { path = "../neume-live" }
+neume-olog   = { path = "../neume-olog" }
 neume-output  = { path = "../neume-output" }
+neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
+neume-structure = { path = "../neume-structure" }
 neume-foreign = { path = "../neume-foreign" }
 neume-grammar = { path = "../neume-grammar" }
 neume-rt      = { path = "../neume-rt" }

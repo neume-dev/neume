@@ -156,6 +156,9 @@ fn stmt_decoration(stmt: &Stmt) -> (&'static str, Role) {
         Stmt::LoopDecl { .. } => ("⟳", Role::Section),
         Stmt::HarmonyDecl { .. } => ("♭", Role::Transform),
         Stmt::TransformDecl { .. } => ("~", Role::Transform),
+        Stmt::UseDecl(_) | Stmt::TypeSignatureDecl { .. } | Stmt::ValueDecl { .. } => {
+            ("λ", Role::Kernel)
+        }
         Stmt::ImprovDecl { .. } => ("λ", Role::Kernel),
         Stmt::BusDecl { .. }
         | Stmt::InstrumentDecl { .. }
@@ -200,6 +203,37 @@ fn stmt_label(stmt: &Stmt) -> String {
         }
         Stmt::TransformDecl { name, .. } => format!("transform {name}"),
         Stmt::LetDecl { name, .. } => format!("let {name}"),
+        Stmt::UseDecl(package_use) => {
+            let package = package_use.package.join(".");
+            let alias = if package_use.alias.is_empty() {
+                String::new()
+            } else {
+                format!(" as {}", package_use.alias)
+            };
+            let exposing = if package_use.exposing.is_empty() {
+                String::new()
+            } else {
+                format!(" exposing [{}]", package_use.exposing.join(", "))
+            };
+            format!("use {package}{alias}{exposing}")
+        }
+        Stmt::TypeSignatureDecl {
+            name, annotation, ..
+        } => format!("type {name} : {}", annotation.path.join(".")),
+        Stmt::ValueDecl { name, params, .. } => {
+            if params.is_empty() {
+                format!("value {name}")
+            } else {
+                format!(
+                    "value {name}({})",
+                    params
+                        .iter()
+                        .map(|param| param.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
         Stmt::ImportDecl { source, .. } => format!("import {source}"),
         Stmt::ExportDecl { names, .. } => format!("export {}", names.join(", ")),
         Stmt::ModuleDecl { name, .. } => format!("module {name}"),

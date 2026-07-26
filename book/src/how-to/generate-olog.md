@@ -51,6 +51,24 @@ neume olog query package \
   --operation neume.tonal.keyboard.realize
 ```
 
+## Query from the TUI
+
+The composition-mode command bar opens the same generalized projection and
+identity queries in a scrollable popup:
+
+```text
+:olog concepts
+:olog path realization-to-provenance
+:olog realizes realization.json entity1:SOURCE_ID
+:olog introduced-by realization.json entity1:CONCRETE_ID
+:olog competing-analyses tonal-overlay.json set-overlay.json
+:olog doubling request.json realization.json entity1:SOURCE_ID
+:olog package realization.json neume.tonal.keyboard.realize
+```
+
+Press `Esc` to close the popup. The TUI and CLI both delegate traversal to
+`neume-olog`; they do not maintain separate musical-query implementations.
+
 ## Program olog (via history)
 
 The history subcommand exposes per-revision ologs:

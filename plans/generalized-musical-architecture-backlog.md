@@ -1213,7 +1213,7 @@ Acceptance:
 - Independent abstract-structure and realization-policy edits merge cleanly.
 - Conflicting edits report semantic node identities.
 
-### [ ] VIEW-006 — Extend the olog projection and queries
+### [x] VIEW-006 — Extend the olog projection and queries
 
 Priority: P2.
 Depends on: STR-007.
@@ -1241,7 +1241,8 @@ Progress:
   in the architecture plan.
 - The CLI exposes both generalized schema paths and every concrete instance
   query over canonical JSON carriers.
-- The TUI surface remains.
+- The TUI exposes the same generalized and concrete queries through a
+  scrollable `:olog` popup while delegating traversal to `neume-olog`.
 
 ## Epic UX — Composer-facing tools
 

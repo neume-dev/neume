@@ -77,6 +77,9 @@ identity-preserving instance queries consume canonical structural carriers:
 The doubling query deliberately does not invent a more specific causal term
 than the evidence records. Package-defined branch or derivation payloads may
 name the decisive term; the generic layer returns those payloads intact.
+Both `neume olog query ...` and the TUI's `:olog ...` command delegate to these
+same functions, so interactive and batch inspection cannot disagree about
+correspondence or provenance traversal.
 
 ## Olog operations
 

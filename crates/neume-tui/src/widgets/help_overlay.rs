@@ -282,6 +282,11 @@ fn composition(t: &crate::theme::Theme) -> Vec<Line<'static>> {
             "evaluate persistently; music becomes a live clip",
             t,
         ),
+        kv(
+            ":olog concepts / :olog path QUERY",
+            "inspect generalized structure and named relationships",
+            t,
+        ),
     ]
 }
 
