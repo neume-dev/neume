@@ -376,8 +376,12 @@ pub struct ExpandedProgram {
 }
 
 impl ExpandedProgram {
-    /// Stable, implementation-independent expansion used by `expand`, tests,
-    /// and the secondary view of diagnostics.
+    /// Stable, implementation-independent semantic expansion.
+    ///
+    /// Source coordinates are intentionally excluded: formatting may move an
+    /// expression without changing the elaborated term or its identity. Use
+    /// [`Self::annotated`] when a presentation-oriented source-to-core map is
+    /// required alongside this canonical form.
     #[must_use]
     pub fn canonical(&self) -> String {
         let mut lines = Vec::new();
@@ -390,6 +394,21 @@ impl ExpandedProgram {
                 expression.ty,
                 expression.canonical()
             ));
+        }
+        lines.join("\n")
+    }
+
+    /// Semantic expansion annotated with the current source-to-core map.
+    ///
+    /// Unlike [`Self::canonical`], this diagnostic view is expected to change
+    /// when formatting moves source ranges. Core IDs remain stable and keep
+    /// those presentation coordinates connected to the same semantic terms.
+    #[must_use]
+    pub fn annotated(&self) -> String {
+        let mut lines = Vec::new();
+        let canonical = self.canonical();
+        if !canonical.is_empty() {
+            lines.push(canonical);
         }
         let mut identities = self.identities.iter().collect::<Vec<_>>();
         identities.sort_by(|left, right| {
@@ -2097,7 +2116,7 @@ pub fn compile(
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn expand(source: &str, registry: &RegistrySnapshot) -> Result<String, Vec<CompileDiagnostic>> {
-    compile(source, registry).map(|program| program.canonical())
+    compile(source, registry).map(|program| program.annotated())
 }
 
 fn resolved_component(
@@ -2950,6 +2969,16 @@ changes= [chord(root=:c),tonal.chord(root=:d)]
         assert_eq!(formatted, formatted_twice);
         let first = compile(source, &registry).unwrap();
         let second = compile(&formatted, &registry).unwrap();
+        assert_eq!(
+            first.canonical(),
+            second.canonical(),
+            "semantic canonical form must ignore presentation coordinates"
+        );
+        assert_ne!(
+            first.annotated(),
+            second.annotated(),
+            "annotated expansion must retain the current source coordinates"
+        );
         assert_eq!(
             first
                 .definitions
