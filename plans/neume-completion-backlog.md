@@ -1034,7 +1034,7 @@ Evidence:
   paths, Cargo package names in documented commands, local README links, and
   stale numeric architecture claims.
 
-### [ ] DOC-104: Update tutorials after activation
+### [x] DOC-104: Update tutorials after activation
 
 Priority: P1.
 Depends on: ACT-008, GEST-001 through GEST-004.
@@ -1044,6 +1044,21 @@ Work:
 - Rewrite SATB, serial, spectral, modal, cyclic, Maqam, Javanese, and continuous
   gesture tutorials around the completed language surfaces.
 - Keep all code executable and all listening artifacts opt-in.
+
+Completion:
+
+- The tutorial map names the public activation path and focused executable
+  contract for SATB, serial, spectral, directional modal, cyclic, Maqam,
+  Javanese, and continuous-pitch studies.
+- The Diataxis sections now include a task guide for verifying activation, an
+  exact seven-fixture and ten-surface reference, and an explanation of why
+  activation is an end-to-end evidence claim.
+- A documentation inventory derives fixture names, surface names, and the
+  70-supported-cell claim from the executable matrix.
+- `mdbook test`, `mdbook build`, all focused and remaining
+  `neume-book-tests`, the cross-theory acceptance gate, and strict
+  `neume-book-tests` clippy pass. Listening artifact writers remain ignored
+  unless explicitly requested.
 
 ### [x] DOC-105: Add installation and release documentation
 
