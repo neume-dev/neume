@@ -31,7 +31,7 @@ The data types that compose into music: events, patterns, voices, sections, comp
 | [`neume-harmony`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-harmony) | Existing chordal objects and progression grammars being split between generalized structure and tonal packages. |
 | [`neume-hierarchy`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-hierarchy) | The free hierarchy `FreeHierarchy<E>`, plus analytical reductions (GTTM time-span, GTTM prolongational, Schenkerian prolongation, Narmour implication-realisation, nested-cyclic). |
 | [`neume-ornament`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ornament) | Tuning-aware ornament gestures being split between generic transforms and package vocabulary. |
-| [`neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog) | Spivak ologs as panproto Schemas: union, slice, rename, intersect, reverse, transitive closure, DOT rendering. |
+| [`neume-olog`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog) | Spivak ologs as Panproto schemas: generalized architecture projection and named paths, union, slice, rename, intersect, reverse, transitive closure, and DOT rendering. |
 | [`neume-panproto`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-panproto) | Central structural-schema and strict identity-preserving wire boundary into Panproto; current codecs cover identities, contexts, diagrams, regions, analyses, typed transforms, and realization evidence. |
 
 ## Surface language

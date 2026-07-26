@@ -6,7 +6,6 @@ use neume_cat::registration::{
     ValueCodecDeclaration, ValueCodecError, certify_model,
 };
 use neume_core::{IdentityDomain, SemanticId};
-use neume_olog::Olog;
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
     ModelDependency, ObjectSort, PackageContract, PackageDefinition, PackageDependency, PackageId,
@@ -310,7 +309,7 @@ fn malformed_stale_and_unknown_values_are_rejected() {
 }
 
 #[test]
-fn exact_schema_rejects_mutation_and_projects_to_traversable_olog() {
+fn exact_schema_rejects_mutation() {
     let schema = package_schema().expect("schema builds");
     validate_package_schema(&schema).expect("canonical schema validates");
 
@@ -321,30 +320,6 @@ fn exact_schema_rejects_mutation_and_projects_to_traversable_olog() {
         Err(PackageBridgeError::MalformedSchema(_))
     ));
 
-    // Olog::from_schema is intentionally only a generic presentation-graph
-    // view. It adds no categorical laws, equations, or composition claims.
     assert!(schema.constraints.is_empty());
     assert!(schema.hyper_edges.is_empty());
-    let olog = Olog::from_schema(schema);
-    let rooted = olog
-        .rooted_at("registry_projection")
-        .expect("registry concept exists");
-    for concept in [
-        "registry_projection",
-        "package_projection",
-        "component_projection",
-        "model_dependency_projection",
-        "model_projection",
-        "model_evidence_fingerprint",
-    ] {
-        assert!(
-            rooted.contains_concept(concept),
-            "`{concept}` is reachable from the registry projection"
-        );
-    }
-    assert!(
-        rooted
-            .relations()
-            .all(|(edge, _)| matches!(edge.kind.as_str(), "prop" | "type" | "item"))
-    );
 }

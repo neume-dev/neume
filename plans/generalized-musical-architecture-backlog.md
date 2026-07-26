@@ -1228,6 +1228,16 @@ Acceptance:
 
 - Queries listed in the architecture plan have executable tests.
 
+Progress:
+
+- The canonical identity, context, diagram, region, analysis, transform,
+  realization, and package schemas now form one conflict-safe architecture
+  projection.
+- Named schema paths cover context/model, analysis/provenance,
+  transform/package, realization/correspondence, realization/provenance, and
+  registry/package relationships.
+- Concrete score queries and their CLI/TUI surfaces remain.
+
 ## Epic UX — Composer-facing tools
 
 ### [x] UX-001 — Add structure and derivation inspection commands

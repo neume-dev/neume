@@ -26,5 +26,4 @@ panproto-schema = { workspace = true }
 thiserror       = { workspace = true }
 
 [dev-dependencies]
-neume-olog = { path = "../neume-olog" }
 serde_json = { workspace = true }

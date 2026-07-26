@@ -29,6 +29,12 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-olog/0.1.0")]
 
+mod architecture;
+
+pub use architecture::{
+    ArchitectureOlogError, ArchitectureQuery, architecture_olog, architecture_query_path,
+};
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use panproto_gat::{Name, Theory};

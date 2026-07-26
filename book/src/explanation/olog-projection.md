@@ -39,6 +39,34 @@ In neume, the concepts and relations come from the program schema:
 
 The conversion is `Olog::from_schema(schema) -> Olog`, in [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs).
 
+## The generalized architecture projection
+
+`architecture_olog()` builds one presentation from Neume's canonical
+Panproto schemas for identity, context, diagrams, regions, analyses,
+transforms, realizations, and packages. This is the schema-level map behind
+cross-cutting questions: it shows, for example, the path from a realization
+result to its correspondence and provenance, and from a registry projection
+to an installed package projection.
+
+The union is deliberately structural:
+
+- a concept with the same name and kind in two schemas is shared;
+- a coincident name with a different kind is qualified by its schema family;
+- no coercion is invented to make two unlike carriers appear equivalent;
+- no edge is added merely because two record payloads happen to have similar
+  fields.
+
+That qualification rule matters for names such as `identity`. In one schema
+it may be the canonical identity carrier, while another schema may use the
+same spelling for a differently kinded local record. Treating those as one
+object would silently assert a false model relationship. The qualified local
+name retains both abstractions and makes the disagreement visible.
+
+`architecture_query_path` executes named schema-path queries. These paths are
+relationship templates, not answers about a particular score. Instance
+queries additionally need a concrete diagram, analysis overlay,
+correspondence, realization result, or package registry.
+
 ## Olog operations
 
 The neume-olog crate exposes a small algebra over ologs:
@@ -48,6 +76,8 @@ The neume-olog crate exposes a small algebra over ologs:
 | `Olog::empty()` | The trivial olog (no concepts, no arrows). |
 | `Olog::from_theory(theory)` | Build an olog from a panproto Theory's sorts and operations. |
 | `Olog::from_schema(schema)` | Build an olog from a panproto Schema (the program-level projection). |
+| `architecture_olog()` | Unite all generalized architecture schemas without coercing kind conflicts. |
+| `architecture_query_path(olog, query)` | Execute a named architecture relationship query. |
 | `Olog::union(a, b)` | Coproduct: disjoint union of concepts and arrows. |
 | `Olog::rename(o, f)` | Apply a renaming function to concept names; functoriality is enforced. |
 | `Olog::intersect(a, b)` | Categorical intersection: concepts that exist in both. |
@@ -99,6 +129,7 @@ The olog projection is the *answer key* to "what is in this program?". Three use
 | Concept | Source |
 | --- | --- |
 | `Olog`, `OlogError` | [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs) |
+| `architecture_olog`, `ArchitectureQuery` | [`crates/neume-olog/src/architecture.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/architecture.rs) |
 | `from_theory`, `from_schema` | same file |
 | `union`, `intersect`, `rooted_at`, `reverse`, `transitive_closure` | same file |
 | `to_dot` | same file |
