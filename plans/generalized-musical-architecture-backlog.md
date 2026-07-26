@@ -608,6 +608,13 @@ Acceptance:
 - `inspect` can explain an output entity back to source and transform steps.
 - Equivalent renderings with different derivations remain distinguishable.
 
+Progress:
+
+- Runtime and persisted explanations now have concise and expanded modes,
+  entity-to-trace indexing, explicit source-context identity, and
+  tamper-evident Panproto round trips.
+- The remaining work is the `neume inspect` presentation tracked by UX-001.
+
 ### [-] TRN-006 — Register generic transformation families
 
 Priority: P1.

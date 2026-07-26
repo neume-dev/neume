@@ -1871,6 +1871,7 @@ impl EntityAssignment {
 pub struct RealizationResult {
     id: RealizationId,
     request_id: RealizationId,
+    context_id: neume_structure::ContextId,
     concrete: MusicalDiagram,
     correspondence: CorrespondenceRecord,
     derivation: Vec<DerivationStep>,
@@ -1885,6 +1886,7 @@ pub struct RealizationResult {
 struct ResultWire {
     id: RealizationId,
     request_id: RealizationId,
+    context_id: neume_structure::ContextId,
     concrete: MusicalDiagram,
     correspondence: CorrespondenceRecord,
     derivation: Vec<DerivationStep>,
@@ -1930,6 +1932,7 @@ impl RealizationResult {
         )?;
         let id = derive_result_id(
             request.id,
+            abstract_diagram.scope().context_id(),
             concrete.id(),
             correspondence.id,
             &derivation,
@@ -1942,6 +1945,7 @@ impl RealizationResult {
         Ok(Self {
             id,
             request_id: request.id,
+            context_id: abstract_diagram.scope().context_id(),
             concrete,
             correspondence,
             derivation,
@@ -1963,6 +1967,7 @@ impl RealizationResult {
     pub fn from_stored_parts(
         stored_id: RealizationId,
         request_id: RealizationId,
+        context_id: neume_structure::ContextId,
         concrete: MusicalDiagram,
         correspondence: CorrespondenceRecord,
         derivation: impl Into<Vec<DerivationStep>>,
@@ -1981,6 +1986,7 @@ impl RealizationResult {
         let tie_break_diagnostics = tie_break_diagnostics.into();
         validate_serialized_result(
             request_id,
+            context_id,
             &concrete,
             &correspondence,
             &derivation,
@@ -1989,6 +1995,7 @@ impl RealizationResult {
         )?;
         let id = derive_result_id(
             request_id,
+            context_id,
             concrete.id(),
             correspondence.id,
             &derivation,
@@ -2004,6 +2011,7 @@ impl RealizationResult {
         Ok(Self {
             id,
             request_id,
+            context_id,
             concrete,
             correspondence,
             derivation,
@@ -2025,6 +2033,12 @@ impl RealizationResult {
     #[must_use]
     pub const fn request_id(&self) -> RealizationId {
         self.request_id
+    }
+
+    /// Return the explicit source musical context used by the transform.
+    #[must_use]
+    pub const fn context_id(&self) -> neume_structure::ContextId {
+        self.context_id
     }
 
     /// Return concrete diagram.
@@ -2087,6 +2101,7 @@ impl From<RealizationResult> for ResultWire {
         Self {
             id: value.id,
             request_id: value.request_id,
+            context_id: value.context_id,
             concrete: value.concrete,
             correspondence: value.correspondence,
             derivation: value.derivation,
@@ -2111,6 +2126,7 @@ impl TryFrom<ResultWire> for RealizationResult {
         let assignments = canonical_assignments(value.assignments)?;
         validate_serialized_result(
             value.request_id,
+            value.context_id,
             &value.concrete,
             &value.correspondence,
             &derivation,
@@ -2119,6 +2135,7 @@ impl TryFrom<ResultWire> for RealizationResult {
         )?;
         let id = derive_result_id(
             value.request_id,
+            value.context_id,
             value.concrete.id(),
             value.correspondence.id,
             &derivation,
@@ -2134,6 +2151,7 @@ impl TryFrom<ResultWire> for RealizationResult {
         Ok(Self {
             id,
             request_id: value.request_id,
+            context_id: value.context_id,
             concrete: value.concrete,
             correspondence: value.correspondence,
             derivation,
@@ -2148,6 +2166,7 @@ impl TryFrom<ResultWire> for RealizationResult {
 
 fn validate_serialized_result(
     request_id: RealizationId,
+    context_id: neume_structure::ContextId,
     concrete: &MusicalDiagram,
     correspondence: &CorrespondenceRecord,
     derivation: &[DerivationStep],
@@ -2161,6 +2180,9 @@ fn validate_serialized_result(
     for step in derivation {
         if step.request_id != request_id {
             return Err(RealizationError::TraceRequestMismatch);
+        }
+        if step.trace.context_id() != context_id {
+            return Err(RealizationError::TraceContextMismatch);
         }
         if let Some(id) = step.inputs.iter().find(|id| !nodes.contains_key(id)) {
             return Err(RealizationError::MissingDerivationNode { id: *id });
@@ -2289,6 +2311,9 @@ fn validate_result_evidence(
         if step.request_id != request.id {
             return Err(RealizationError::TraceRequestMismatch);
         }
+        if step.trace.context_id() != abstract_diagram.scope().context_id() {
+            return Err(RealizationError::TraceContextMismatch);
+        }
         if let Some(id) = step.inputs.iter().find(|id| !nodes.contains_key(id)) {
             return Err(RealizationError::MissingDerivationNode { id: *id });
         }
@@ -2405,6 +2430,7 @@ fn ensure_acyclic_derivation(
 #[allow(clippy::too_many_arguments)]
 fn derive_result_id(
     request: RealizationId,
+    context_id: neume_structure::ContextId,
     concrete: DiagramId,
     correspondence: CorrespondenceId,
     derivation: &[DerivationStep],
@@ -2415,6 +2441,7 @@ fn derive_result_id(
     provenance: &StructuralProvenance,
 ) -> RealizationId {
     let mut canonical = CanonicalBytes::new();
+    canonical.push_id("context", context_id.semantic_id());
     canonical.push_id("concrete", concrete.semantic_id());
     canonical.push_id("correspondence", correspondence.semantic_id());
     for step in derivation {
@@ -2757,6 +2784,9 @@ pub enum RealizationError {
     /// Trace belonged to another request.
     #[error("transform trace belongs to another realization request")]
     TraceRequestMismatch,
+    /// Trace recorded a different musical context.
+    #[error("transform trace belongs to another musical context")]
+    TraceContextMismatch,
     /// Correspondence connected different diagrams.
     #[error("correspondence does not connect the supplied abstract and concrete diagrams")]
     CorrespondenceDiagramMismatch,
@@ -2978,8 +3008,8 @@ mod tests {
     use neume_cat::correspondence::{Witness, WitnessAlgebra, WitnessSet};
     use neume_structure::{
         Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod,
-        AnalysisOverlay, AnalysisProvenance, AnalysisSpec, AnalysisStatus, Entity, EntityKey,
-        EntityKind, ExtensionField, ExtensionKey, ExtensionValue, FiniteInterval,
+        AnalysisOverlay, AnalysisProvenance, AnalysisSpec, AnalysisStatus, ContextId, Entity,
+        EntityKey, EntityKind, ExtensionField, ExtensionKey, ExtensionValue, FiniteInterval,
         ModelContextRequirements, ModelRef, MusicalContext, MusicalRegion, RealizationKind,
         RegionSupport, SourceReference, TemporalContext, TheoryRef,
     };
@@ -3138,6 +3168,7 @@ mod tests {
         .unwrap();
         let trace_step = TransformTraceStep::new(
             request.id(),
+            context.id(),
             request.transform().clone(),
             [abstract_id],
             [concrete_id],
@@ -3437,6 +3468,7 @@ mod tests {
         .unwrap();
         let trace_step = TransformTraceStep::new(
             request.id(),
+            context.id(),
             request.transform().clone(),
             [abstract_id],
             [concrete_id],
@@ -3492,6 +3524,15 @@ mod tests {
             result
         );
         assert_eq!(result.tie_break_diagnostics().len(), 1);
+
+        let mut mismatched_context = serde_json::to_value(&result).unwrap();
+        mismatched_context["context_id"] =
+            serde_json::to_value(ContextId::from_parent(context.id(), &CanonicalBytes::new()))
+                .unwrap();
+        assert!(matches!(
+            serde_json::from_value::<RealizationResult>(mismatched_context),
+            Err(error) if error.to_string().contains("another musical context")
+        ));
     }
 
     #[test]

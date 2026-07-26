@@ -7,10 +7,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod explain;
 mod family;
 mod optic;
 mod runtime;
 
+pub use explain::{
+    EntityTransformExplanation, TransformExplanation, TransformExplanationDetail,
+    TransformExplanationError, TransformTraceIndex, explain_evaluation_output,
+};
 pub use family::{GenericTransformFamily, generic_primitive_declaration};
 pub use optic::{
     FocusDeclaration, FocusLawViolation, FocusRegistry, FocusRegistryError, StructuralOptic,
@@ -27,8 +32,8 @@ use neume_cat::registration::{RegistryReadyModel, StableKey};
 use neume_core::{CanonicalBytes, IdentityDomain, SemanticId};
 use neume_stoch::{SeedLabel, SeedPath};
 use neume_structure::{
-    EntityId, ExtensionPayload, FieldRequirement, ModelContextRequirements, ModelId, ModelRef,
-    MusicalContext, PackageRef, RealizationId, TheoryId, TransformStepId,
+    ContextId, EntityId, ExtensionPayload, FieldRequirement, ModelContextRequirements, ModelId,
+    ModelRef, MusicalContext, PackageRef, RealizationId, TheoryId, TransformStepId,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -1121,6 +1126,7 @@ impl TryFrom<TransformTermWire> for TransformTerm {
 pub struct TransformTraceStep {
     id: TransformStepId,
     request_id: RealizationId,
+    context_id: ContextId,
     term: TransformTerm,
     input_entities: Vec<EntityId>,
     output_entities: Vec<EntityId>,
@@ -1132,6 +1138,7 @@ pub struct TransformTraceStep {
 struct TransformTraceStepWire {
     id: TransformStepId,
     request_id: RealizationId,
+    context_id: ContextId,
     term: TransformTerm,
     input_entities: Vec<EntityId>,
     output_entities: Vec<EntityId>,
@@ -1143,6 +1150,7 @@ impl TransformTraceStep {
     /// Construct a canonical trace step.
     pub fn new(
         request_id: RealizationId,
+        context_id: ContextId,
         term: TransformTerm,
         input_entities: impl IntoIterator<Item = EntityId>,
         output_entities: impl IntoIterator<Item = EntityId>,
@@ -1153,6 +1161,7 @@ impl TransformTraceStep {
         let output_entities = canonical_entities(output_entities)?;
         let id = derive_trace_id(
             request_id,
+            context_id,
             &term,
             &input_entities,
             &output_entities,
@@ -1162,6 +1171,7 @@ impl TransformTraceStep {
         Ok(Self {
             id,
             request_id,
+            context_id,
             term,
             input_entities,
             output_entities,
@@ -1180,6 +1190,12 @@ impl TransformTraceStep {
     #[must_use]
     pub const fn request_id(&self) -> RealizationId {
         self.request_id
+    }
+
+    /// Return the explicit musical context used for evaluation.
+    #[must_use]
+    pub const fn context_id(&self) -> ContextId {
+        self.context_id
     }
 
     /// Return term.
@@ -1218,6 +1234,7 @@ impl From<TransformTraceStep> for TransformTraceStepWire {
         Self {
             id: value.id,
             request_id: value.request_id,
+            context_id: value.context_id,
             term: value.term,
             input_entities: value.input_entities,
             output_entities: value.output_entities,
@@ -1234,6 +1251,7 @@ impl TryFrom<TransformTraceStepWire> for TransformTraceStep {
         let id = value.id;
         let step = Self::new(
             value.request_id,
+            value.context_id,
             value.term,
             value.input_entities,
             value.output_entities,
@@ -1570,6 +1588,7 @@ fn canonical_entities(
 
 fn derive_trace_id(
     request_id: RealizationId,
+    context_id: ContextId,
     term: &TransformTerm,
     inputs: &[EntityId],
     outputs: &[EntityId],
@@ -1578,6 +1597,7 @@ fn derive_trace_id(
 ) -> TransformStepId {
     let mut canonical = CanonicalBytes::new();
     canonical.push_id("request", request_id.semantic_id());
+    canonical.push_id("context", context_id.semantic_id());
     canonical.push_bytes("term", &canonical_term(term));
     for input in inputs {
         canonical.push_id("input", input.semantic_id());
@@ -2020,6 +2040,7 @@ mod tests {
         let output = EntityId::from_canonical_slice(b"output");
         let trace = TransformTraceStep::new(
             request,
+            ContextId::from_canonical_slice(b"context"),
             primitive("a", "b", "voice"),
             [input],
             [output],

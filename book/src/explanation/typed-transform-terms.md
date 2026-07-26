@@ -177,13 +177,44 @@ that work to realization. It links:
 
 - the term;
 - input and output entity identities;
-- context and realization identities where applicable; and
+- the exact source musical-context identity;
+- the realization-request identity; and
 - package-defined evidence.
+
+The context is not inferred from the concrete result. It participates in the
+trace identity and in the realization-result identity. Deserialization rejects
+a trace whose context differs from the source diagram, even when every entity
+and operation is otherwise unchanged. This matters because the same structural
+term may mean something different under another tuning, temporal model,
+ensemble, seed root, or theory model.
 
 The realization result requires persisted traces for its concrete entities
 and checks that they agree with the derivation and correspondence. Finalizing
 a selected realization performs that validation; a runtime evaluation path
 does not silently claim to be the final entity trace.
+
+## Explanations are views of retained evidence
+
+`explain_evaluation_output` explains one result directly after typed
+evaluation. Its concise mode lists the executed primitive, focus,
+substitution, and iteration operations. Expanded mode also shows evaluation
+classes, exact optimization scores, seed paths, and package evidence fields.
+
+Persisted results use `TransformTraceIndex`. The index maps each concrete
+output entity to every trace step that produced it, rejects duplicate trace
+identities, and reports an unknown entity explicitly. `explain_entity` then
+returns either:
+
+- a concise derivation summary and owning package; or
+- an expanded account containing trace, request, and context identities,
+  source and target entities, the typed signature, effect profile, context
+  requirements, complete term structure, and evidence-field names.
+
+The explanation is deliberately derived from immutable trace carriers rather
+than recomputing a likely story. Two outputs that happen to render alike remain
+distinguishable when their operations, packages, contexts, or evidence differ.
+The command-line `inspect` presentation is a consumer of this API; it does not
+own a second explanation model.
 
 ## Transform terms are not effect terms
 
@@ -246,7 +277,9 @@ Implemented now:
 - direct and free-effect-handler execution through one registry;
 - stable generic-family declarations; and
 - adapters reusing suitable existing pattern operations;
-- trace-step carriers; and
+- context-bound, tamper-evident trace and realization carriers;
+- concise and expanded explanations for evaluated and persisted results;
+- entity-to-trace indexing with explicit lookup diagnostics;
 - strict Panproto schemas and round-trip codecs for transform declarations,
   expressions, terms, and traces; and
 - structural diffs through realization requests.
@@ -256,9 +289,8 @@ Pending:
 - concrete lawful optics for each structural focus family;
 - remaining carrier-specific generic-family adapters;
 - package primitive registration for every package slice;
-- source-language elaboration into these terms;
 - scheduler consumption of typed operations rather than legacy text dispatch;
-- concise/expanded user-facing derivation explanations; and
+- command-line presentation of the explanation API; and
 - end-to-end execution from a term to realized and materialized output.
 
 ## See also

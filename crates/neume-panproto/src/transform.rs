@@ -2,7 +2,7 @@
 
 use neume_cat::registration::StableKey;
 use neume_stoch::{SeedLabel, SeedPath};
-use neume_structure::{EntityId, ModelId, ModelRef, TheoryId};
+use neume_structure::{ContextId, EntityId, ModelId, ModelRef, TheoryId};
 use neume_transform::{
     CategoryArrowDeclaration, FocusLawCertificate, FocusName, FocusRegistration,
     IterationDeclaration, IterationLawName, StochasticBinding, TransformClass, TransformExpression,
@@ -104,6 +104,7 @@ const VERTICES: &[(&str, &str)] = &[
     ("transform_trace_step.id", "identity"),
     ("identity", "identity"),
     ("transform_trace_step.request_id", "identity"),
+    ("transform_trace_step.context_id", "identity"),
     ("transform_trace_step.term", "record"),
     ("transform_trace_step.input_entities", "list"),
     ("transform_trace_step.output_entities", "list"),
@@ -467,6 +468,12 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "transform_trace_step",
+        "transform_trace_step.context_id",
+        "prop",
+        "context_id",
+    ),
+    (
+        "transform_trace_step",
         "transform_trace_step.term",
         "prop",
         "term",
@@ -757,6 +764,7 @@ pub fn encode_transform_trace_step(
     Ok(record([
         ("id", encode_identity(trace.id())),
         ("request_id", encode_identity(trace.request_id())),
+        ("context_id", encode_identity(trace.context_id())),
         ("term", encode_transform_term(trace.term())?),
         (
             "input_entities",
@@ -1291,6 +1299,7 @@ fn trace_value(
         &[
             "id",
             "request_id",
+            "context_id",
             "term",
             "input_entities",
             "output_entities",
@@ -1304,6 +1313,7 @@ fn trace_value(
         "transform trace",
         TransformTraceStep::new(
             decode_identity_value(field(value, "request_id")?)?,
+            decode_identity_value::<ContextId>(field(value, "context_id")?)?,
             term_value(field(value, "term")?, models)?,
             identity_list(field(value, "input_entities")?, "trace inputs")?,
             identity_list(field(value, "output_entities")?, "trace outputs")?,
@@ -1550,6 +1560,7 @@ mod tests {
             neume_structure::RealizationId::from_parent(context.id(), &CanonicalBytes::new());
         let trace = TransformTraceStep::new(
             request,
+            context.id(),
             primitive(&models[0]),
             [EntityId::from_canonical_slice(b"input")],
             [EntityId::from_canonical_slice(b"output")],
@@ -1570,6 +1581,19 @@ mod tests {
         );
         assert!(matches!(
             codec.decode_trace(&tampered),
+            Err(TransformBridgeError::IdentityMismatch("transform trace"))
+        ));
+
+        let mut tampered_context = encode_transform_trace_step(&trace).unwrap();
+        let ModelValue::Map(fields) = &mut tampered_context else {
+            unreachable!()
+        };
+        fields.insert(
+            "context_id".to_owned(),
+            encode_identity(ContextId::from_parent(context.id(), &CanonicalBytes::new())),
+        );
+        assert!(matches!(
+            codec.decode_trace(&tampered_context),
             Err(TransformBridgeError::IdentityMismatch("transform trace"))
         ));
     }

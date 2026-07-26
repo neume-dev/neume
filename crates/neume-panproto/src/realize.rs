@@ -139,6 +139,7 @@ const VERTICES: &[(&str, &str)] = &[
     ("realization_result", "record"),
     ("realization_result.id", "identity"),
     ("realization_result.request_id", "identity"),
+    ("realization_result.context_id", "identity"),
     ("realization_result.concrete", "record"),
     ("realization_result.correspondence", "record"),
     ("realization_result.derivation", "list"),
@@ -567,6 +568,12 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "realization_result",
+        "realization_result.context_id",
+        "prop",
+        "context_id",
+    ),
+    (
+        "realization_result",
         "realization_result.concrete",
         "prop",
         "concrete",
@@ -963,6 +970,7 @@ impl<'a> RealizationCodec<'a> {
             &[
                 "id",
                 "request_id",
+                "context_id",
                 "concrete",
                 "correspondence",
                 "derivation",
@@ -1004,6 +1012,7 @@ impl<'a> RealizationCodec<'a> {
             RealizationResult::from_stored_parts(
                 decode_identity_value(field(value, "id")?)?,
                 decode_identity_value(field(value, "request_id")?)?,
+                decode_identity_value(field(value, "context_id")?)?,
                 concrete,
                 correspondence,
                 derivation,
@@ -1028,6 +1037,7 @@ impl<'a> RealizationCodec<'a> {
         Ok(record([
             ("id", encode_identity(value.id())),
             ("request_id", encode_identity(value.request_id())),
+            ("context_id", encode_identity(value.context_id())),
             ("concrete", encode_musical_diagram(value.concrete())),
             (
                 "correspondence",
@@ -1977,12 +1987,13 @@ fn value_error<T>(message: String) -> Result<T, RealizeBridgeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use neume_core::CanonicalBytes;
     use neume_realize::{ConstraintViolation, RejectedCandidate, TieBreakDiagnostic};
     use neume_structure::{
         Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod,
-        AnalysisProvenance, AnalysisSpec, AnalysisStatus, DeterministicSeedPath, Entity, EntityKey,
-        EntityKind, ExtensionPayload, FiniteInterval, ModelContextRequirements, ModelRef,
-        MusicalContext, MusicalRegion, PackageRef, ProvenanceSource, RealizationKind,
+        AnalysisProvenance, AnalysisSpec, AnalysisStatus, ContextId, DeterministicSeedPath, Entity,
+        EntityKey, EntityKind, ExtensionPayload, FiniteInterval, ModelContextRequirements,
+        ModelRef, MusicalContext, MusicalRegion, PackageRef, ProvenanceSource, RealizationKind,
         RegionSupport, SourceReference, TemporalContext, TheoryRef,
     };
     use neume_transform::{TransformSort, TransformSortName, TransformSortRef, TransformTerm};
@@ -2264,6 +2275,7 @@ mod tests {
         .unwrap();
         let trace_step = neume_transform::TransformTraceStep::new(
             request.id(),
+            context.id(),
             request.transform().clone(),
             [abstract_id],
             [concrete_id],
@@ -2319,5 +2331,21 @@ mod tests {
             encode_identity(RealizationId::from_canonical_slice(b"wrong-request")),
         );
         assert!(codec.decode_result(&tampered_result).is_err());
+
+        let mut tampered_context = codec.encode_result(&result).unwrap();
+        let ModelValue::Map(fields) = &mut tampered_context else {
+            unreachable!()
+        };
+        fields.insert(
+            "context_id".to_owned(),
+            encode_identity(ContextId::from_parent(context.id(), &CanonicalBytes::new())),
+        );
+        assert!(matches!(
+            codec.decode_result(&tampered_context),
+            Err(RealizeBridgeError::InvalidCarrier {
+                kind: "realization result",
+                ..
+            })
+        ));
     }
 }

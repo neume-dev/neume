@@ -1178,6 +1178,7 @@ impl RealizationSearchResult {
         let candidate = &selected.candidate;
         let trace_step = TransformTraceStep::new(
             request.id(),
+            request.abstract_material().scope().context_id(),
             request.transform().clone(),
             request
                 .abstract_material()
