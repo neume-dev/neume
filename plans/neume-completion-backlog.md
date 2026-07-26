@@ -351,7 +351,7 @@ Completion:
 
 ## Epic GEST: Musical gesture and tradition packages
 
-### [ ] GEST-001: Add continuous pitch gestures
+### [x] GEST-001: Add continuous pitch gestures
 
 Priority: P1.
 
@@ -367,6 +367,17 @@ Acceptance:
 - A complete continuous-glide fixture remains continuous on capable targets.
 - Channel allocation and bend range are validated.
 - Ordinary MIDI fallback is explicit and inspectable.
+
+Completion:
+
+- `PitchGesture` carries validated complete curves, stable identities,
+  sampling policy, range policy, target capability requirements, and
+  inspectable realization evidence.
+- Ornament, built-in synth, ordinary MIDI, and MPE paths consume the same
+  gesture intent. MIDI requires explicit shared-channel acknowledgement and
+  emits bend-range setup, while MPE validates per-note channel allocation.
+- A generic two-bar glide fixture, tutorial, reference page, and executable
+  book tests cover the complete workflow without Telluric material.
 
 ### [x] GEST-002: Register Maqsum and reusable iqa punctuation
 
