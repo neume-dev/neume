@@ -61,6 +61,11 @@
     - [Shape a process as an exact trajectory](tutorials/14-spectral/02-retuning-trajectory.md)
     - [Select a target by capability](tutorials/14-spectral/03-target-realization.md)
     - [Render and hear the complete study](tutorials/14-spectral/04-render-and-listen.md)
+- [Compose a directional Yaman listening study](tutorials/15-directional-yaman/index.md)
+    - [Inspect the directional framework](tutorials/15-directional-yaman/01-framework-not-scale.md)
+    - [Shape six phrase movements](tutorials/15-directional-yaman/02-route-and-gesture.md)
+    - [Project and diagnose without flattening](tutorials/15-directional-yaman/03-structure-and-diagnostics.md)
+    - [Render and hear the complete route](tutorials/15-directional-yaman/04-render-and-listen.md)
 
 # How-to guides
 

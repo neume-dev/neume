@@ -22,6 +22,7 @@ neume-dsl = { path = "../neume-dsl" }
 neume-effect = { path = "../neume-effect" }
 neume-genres = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
+neume-modal = { path = "../neume-modal" }
 neume-olog = { path = "../neume-olog" }
 neume-output = { path = "../neume-output" }
 neume-package = { path = "../neume-package" }

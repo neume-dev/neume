@@ -20,6 +20,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 60 min | [Compose a fugue and shape its MIDI events](./12-fugue-midi-effects/index.md) | A three-voice A-minor fugue and an audible comparison of pitch, velocity, timing, and note-insertion transforms |
 | 75 min | [Compose with ordered series and pitch-class sets](./13-serial/index.md) | A post-tonal row workshop, relational analysis, and contrapuntal MIDI listening study |
 | 75 min | [Compose a spectral process with exact ratios](./14-spectral/index.md) | A continuously morphing harmonic-to-inharmonic sound object, exact WAV render, and documented 12-EDO approximation |
+| 85 min | [Compose a directional Yaman listening study](./15-directional-yaman/index.md) | Pole-led phrase movements, register-aware direction, structural diagnostics, and an exact 22-EDO audio target |
 
 A typical path is "first sound" then "first track" to get oriented. Choose
 microhouse for one long production walkthrough, or choose one of the six
@@ -41,6 +42,11 @@ Choose the spectral tutorial when frequency relationships, partial amplitudes,
 and gradual transformation are the material. It distinguishes measured or
 authored spectra from ratio lattices, then lets instrument capabilities choose
 an exact retuning target or an explicitly documented fixed-MIDI approximation.
+
+Choose the directional Yaman tutorial to work above pitch collections. It keeps
+pole establishment, characteristic approach, dwell, register expansion,
+return, and cadence as structural movements, then renders a deliberately
+bounded listening study while documenting what the model cannot authenticate.
 
 ## Setup
 
