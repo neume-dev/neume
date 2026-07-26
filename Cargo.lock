@@ -1708,6 +1708,7 @@ dependencies = [
  "neume-core",
  "panproto-gat",
  "proptest",
+ "serde",
 ]
 
 [[package]]
@@ -1925,6 +1926,7 @@ dependencies = [
  "neume-effect",
  "neume-grammar",
  "neume-output",
+ "neume-recipe",
  "neume-structure",
  "neume-synth",
  "neume-tonal",
@@ -2033,12 +2035,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-lsp"
+version = "0.1.0"
+dependencies = [
+ "neume-cli",
+ "neume-dsl",
+ "neume-grammar",
+ "neume-package",
+ "serde",
+ "serde_json",
+ "tree-sitter",
+]
+
+[[package]]
 name = "neume-modal"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
+ "neume-core",
+ "neume-ornament",
+ "neume-package",
  "neume-pattern-transform",
  "neume-structure",
+ "neume-synth",
  "serde",
  "thiserror 2.0.18",
 ]
@@ -2086,6 +2105,7 @@ name = "neume-package"
 version = "0.1.0"
 dependencies = [
  "neume-cat",
+ "serde",
 ]
 
 [[package]]
@@ -2146,6 +2166,7 @@ dependencies = [
  "neume-solve",
  "neume-structure",
  "neume-transform",
+ "panproto-schema",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
