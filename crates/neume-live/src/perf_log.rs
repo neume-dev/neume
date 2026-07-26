@@ -1071,4 +1071,42 @@ mod tests {
         assert!(!callback.contains("perf_log"));
         assert!(!callback.contains("PerformanceLog"));
     }
+
+    #[test]
+    fn runtime_audio_callback_has_no_search_schema_or_materialization_path() {
+        let source = include_str!("runtime.rs");
+        let callback = source
+            .split_once("fn audio_tick(")
+            .and_then(|(_, tail)| tail.split_once("fn apply_command_with_recording"))
+            .map(|(body, _)| body)
+            .expect("audio callback is present");
+        for forbidden in [
+            "panproto",
+            "check_model",
+            "parse(",
+            "RealizationEngine",
+            ".realize(",
+            ".materialize(",
+            "CandidateGenerator",
+            "AnytimeSolver",
+        ] {
+            assert!(
+                !callback.contains(forbidden),
+                "audio callback contains forbidden control-plane operation `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn device_callback_uses_nonblocking_single_owner_world_token() {
+        let source = include_str!("runtime.rs");
+        let callback = source
+            .split_once("fn make_block_fn(")
+            .and_then(|(_, tail)| tail.split_once("fn apply_due_schedule_swaps"))
+            .map(|(body, _)| body)
+            .expect("device callback wrapper is present");
+        assert!(callback.contains("world.try_lock()"));
+        assert!(!callback.contains("world.lock()"));
+        assert!(callback.contains("out.fill(0.0)"));
+    }
 }

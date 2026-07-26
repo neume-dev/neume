@@ -832,8 +832,8 @@ impl Metrics {
 
 /// All mutable per-block state owned by the audio thread.
 ///
-/// Bundled into one struct so it can live behind an `Arc<Mutex<...>>`
-/// shared between the LiveRuntime and the cpal callback closure.
+/// Bundled into one struct so it can move through a capacity-one ownership
+/// token shared between the `LiveRuntime` and the cpal callback closure.
 /// Sharing (rather than capturing by move) lets us tear down the old
 /// AudioSink and start a new one on a different cpal device while
 /// preserving the synth, session, launcher, and recorder state
@@ -922,6 +922,88 @@ struct AudioWorld {
     /// / COM release and large sample-buffer frees never run in the cpal
     /// callback.
     deferred_teardown: Vec<SessionTeardown>,
+}
+
+/// Single-owner audio state exchanged through a bounded non-blocking token.
+///
+/// The callback never waits: if control code briefly owns the token, that
+/// block is rendered as silence. The capacity-one channel makes ownership
+/// exclusive without a callback-owned mutex.
+struct AudioWorldCell {
+    sender: crossbeam_channel::Sender<AudioWorld>,
+    receiver: crossbeam_channel::Receiver<AudioWorld>,
+}
+
+impl AudioWorldCell {
+    fn new(world: AudioWorld) -> Self {
+        let (sender, receiver) = crossbeam_channel::bounded(1);
+        sender
+            .try_send(world)
+            .expect("new audio-world token channel has capacity");
+        Self { sender, receiver }
+    }
+
+    fn try_lock(&self) -> Result<AudioWorldGuard<'_>, crossbeam_channel::TryRecvError> {
+        self.receiver.try_recv().map(|world| AudioWorldGuard {
+            cell: self,
+            world: Some(world),
+        })
+    }
+
+    fn lock(&self) -> Result<AudioWorldGuard<'_>, AudioWorldAcquireError<'_>> {
+        self.receiver
+            .recv()
+            .map(|world| AudioWorldGuard {
+                cell: self,
+                world: Some(world),
+            })
+            .map_err(|_| AudioWorldAcquireError(self))
+    }
+}
+
+struct AudioWorldAcquireError<'a>(&'a AudioWorldCell);
+
+impl std::fmt::Debug for AudioWorldAcquireError<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("audio world channel disconnected")
+    }
+}
+
+impl<'a> AudioWorldAcquireError<'a> {
+    fn into_inner(self) -> AudioWorldGuard<'a> {
+        match self.0.lock() {
+            Ok(guard) => guard,
+            Err(error) => error.into_inner(),
+        }
+    }
+}
+
+struct AudioWorldGuard<'a> {
+    cell: &'a AudioWorldCell,
+    world: Option<AudioWorld>,
+}
+
+impl std::ops::Deref for AudioWorldGuard<'_> {
+    type Target = AudioWorld;
+
+    fn deref(&self) -> &Self::Target {
+        self.world.as_ref().expect("audio-world guard owns token")
+    }
+}
+
+impl std::ops::DerefMut for AudioWorldGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.world.as_mut().expect("audio-world guard owns token")
+    }
+}
+
+impl Drop for AudioWorldGuard<'_> {
+    fn drop(&mut self) {
+        self.cell
+            .sender
+            .try_send(self.world.take().expect("audio-world guard owns token"))
+            .expect("audio-world token channel is empty while guard exists");
+    }
 }
 
 struct PendingScheduleSwap {
@@ -1187,7 +1269,7 @@ struct AudioDeps {
     /// `on_attach` callback (which runs on the main thread) can call
     /// `host.open_gui(parent)` against the plugin host without
     /// re-entering the audio thread.
-    world: Option<Arc<Mutex<AudioWorld>>>,
+    world: Option<Arc<AudioWorldCell>>,
     /// Lock-free-published view of the read-mostly plugin state. The
     /// audio thread `store`s a fresh snapshot here when the plugin set
     /// changes; control-side readers `load` it instead of locking
@@ -1254,7 +1336,7 @@ pub struct LiveRuntime {
     /// [`Self::with_world`], and computing command inverses in
     /// [`Self::push_command_undoable`], but never across an arbitrary
     /// caller closure or a slow plugin introspection call.
-    world: Arc<Mutex<AudioWorld>>,
+    world: Arc<AudioWorldCell>,
     /// Lock-free-published mirror of the read-mostly plugin state.
     /// Control-side getters (`plugin_params`, `plugin_info`, the GUI /
     /// mapping / range queries) `load` this instead of locking
@@ -1626,7 +1708,7 @@ impl LiveRuntime {
                 })
         });
 
-        let world = Arc::new(Mutex::new(AudioWorld {
+        let world = Arc::new(AudioWorldCell::new(AudioWorld {
             synth_opt: None,
             out_buf: Vec::new(),
             dispatch_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
@@ -3727,13 +3809,13 @@ fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames
         neume_rt::pump_master_block(&mut state.scheduler, &state.sink, start, frames, transport);
 }
 
-fn make_block_fn(world: Arc<Mutex<AudioWorld>>, deps: AudioDeps) -> BlockFn {
+fn make_block_fn(world: Arc<AudioWorldCell>, deps: AudioDeps) -> BlockFn {
     Box::new(move |out: &mut [f32], window: BlockWindow| {
-        let mut guard = match world.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        audio_tick(&mut guard, &deps, out, window);
+        if let Ok(mut guard) = world.try_lock() {
+            audio_tick(&mut guard, &deps, out, window);
+        } else {
+            out.fill(0.0);
+        }
     })
 }
 
@@ -8180,7 +8262,7 @@ mod tests {
         let opened = Arc::new(AtomicBool::new(false));
         let (release_tx, release_rx) = bounded::<()>(1);
 
-        let world = Arc::new(Mutex::new({
+        let world = Arc::new(AudioWorldCell::new({
             let mut w = empty_world();
             w.mixdown_sample_rate = 0.0;
             w.plugins.instruments[0] = Some(Box::new(SleepingGuiHost {
@@ -8734,7 +8816,7 @@ mod tests {
     /// dispatcher posted.
     fn deps_with_window_handle(
         window_handle: Option<neume_rt::WindowManagerHandle>,
-        world: Option<Arc<Mutex<AudioWorld>>>,
+        world: Option<Arc<AudioWorldCell>>,
     ) -> AudioDeps {
         let (cmd_tx, cmd_rx) = bounded::<Command>(8);
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
@@ -8809,7 +8891,7 @@ mod tests {
         // "opens an empty NSWindow, reports `host has no GUI yet`").
         let (tx, rx) = bounded::<WindowRequest>(4);
         let handle = neume_rt::WindowManagerHandle::for_sender(tx);
-        let world = Arc::new(Mutex::new({
+        let world = Arc::new(AudioWorldCell::new({
             let mut w = empty_world();
             w.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
             w
@@ -8847,7 +8929,10 @@ mod tests {
         let mut world = empty_world();
         let (tx, _rx) = bounded::<WindowRequest>(4);
         let handle = neume_rt::WindowManagerHandle::for_sender(tx);
-        let deps = deps_with_window_handle(Some(handle), Some(Arc::new(Mutex::new(empty_world()))));
+        let deps = deps_with_window_handle(
+            Some(handle),
+            Some(Arc::new(AudioWorldCell::new(empty_world()))),
+        );
         dispatch_open_plugin_gui(0, &mut world, &deps);
         assert!(world.plugin_gui_windows.is_empty());
     }

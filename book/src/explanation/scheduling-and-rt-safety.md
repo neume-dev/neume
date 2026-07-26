@@ -7,7 +7,7 @@ The audio thread is a hard-real-time context. A glitch at 48 kHz is a deadline m
 Three rules govern the audio thread:
 
 1. **Bounded work per callback.** The audio callback always returns in (small constant + linear-in-buffer-size) time. No parsing, no plugin loading, no file I/O runs on the audio thread.
-2. **The control side never stalls the audio thread.** The audio thread locks the shared [`AudioWorld`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs) mutex once per block for the whole render. The control (UI / CLI) side may take that same lock only for a handful of brief, bounded operations (device swaps, monitor-tap installs, the count-in read, computing command inverses), each holding it for a small fixed copy or swap. It never runs an arbitrary caller closure and never performs a slow plugin introspection call while holding the lock.
+2. **The control side never stalls the audio thread.** Mutable [`AudioWorld`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs) state is a single-owner token in a capacity-one channel. The device callback only tries to acquire it: if control code briefly owns the token, that block is silence rather than a wait.
 3. **UI-polled state is read lock-free.** The read-mostly plugin state the UI polls every frame (parameters, GUI-open flags, MIDI mappings) is published through an [`arc_swap::ArcSwap`] `WorldSnapshot`, so those reads never contend for the world lock. Commands from the UI travel the other way through a non-blocking channel that the audio thread drains at the top of each block.
 
 Everything else (parsing, scheduling, plugin loading, file I/O, GUI updates) lives off the audio thread and feeds it through these seams.
@@ -20,7 +20,7 @@ When the program changes (the source is reparsed), a new schedule is built off t
 
 ## The audio callback
 
-The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure locks the shared `AudioWorld` and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs):
+The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure non-blockingly takes the single-owner `AudioWorld` token and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs). If the token is temporarily on the control side, it fills the block with silence:
 
 ```rust,ignore
 fn audio_tick(
@@ -36,7 +36,7 @@ The driver advances the transport before the call, so `window.start_tick` / `win
 Inside `audio_tick`, the flow is:
 
 1. **Drain commands**: `cmd_rx.try_recv()` is polled non-blocking until empty, applying each UI command (fader moves, mutes, plugin-parameter sets) to `world` before rendering.
-2. **Pump the schedule**: `Engine::pump_block_window(start, end, block_size)` ([`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs)) locks the engine's scheduler mutex, calls `scheduler.dispatch(start, end, block_size, transport)` to select every event whose start tick falls in `[start, end)`, and returns the dispatched batch as a `Vec<DispatchedEvent>`. Selection is a binary-search per voice plus a linear walk.
+2. **Pump the schedule**: `Engine::pump_block_window_into(start, end, block_size, scratch)` ([`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs)) drains a bounded channel into the audio-owned fixed-capacity scheduler and writes due events into caller-owned scratch. Overload increments a drop counter instead of growing storage.
 3. **Dispatch events**: each dispatched event is delivered to its bus's host. For built-in synth voices, the event becomes a note-on in the synth's per-channel queue. For plugins, the event becomes a `PluginEvent` in the plugin's `pre_block` queue. For external MIDI, the event becomes a MIDI byte in the midir output buffer.
 4. **Render audio**: each bus's host renders into its per-bus buffer. For the built-in synth this is a per-voice DSP pass (oscillator, envelope, filter, voice mix). For plugins, this is `process(in_buf, out_buf, n_frames)`. For external MIDI, no audio is produced; the events flow to the port.
 5. **Mix**: the mix-down sums the per-bus buffers with their respective `gain`, `pan`, mute / solo state into the master.
@@ -95,6 +95,7 @@ The audio thread's behaviour is verified by:
 1. **Property tests** in [`crates/neume-live/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live/tests) that compare offline renders against expected event traces.
 2. **Golden WAVs** in [`crates/neume-live/tests/golden_wav.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/tests/golden_wav.rs) that bit-compare the render of a fixed `.neu` file against a checked-in reference.
 3. **Manual latency / jitter measurement** through the `meter --realtime` mode, which streams sub-100 ms meter reports to stderr; consistent timings indicate a stable audio thread.
+4. **Source-boundary regression tests** reject callback references to parsing, Panproto schema checking, realization search, materialization, blocking world acquisition, or performance logging.
 
 ## See also
 

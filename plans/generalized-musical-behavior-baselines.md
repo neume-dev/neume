@@ -84,6 +84,29 @@ Future work may add a statistically useful schedule-latency benchmark. Until
 that exists, a millisecond claim for schedule construction would be invented
 rather than a baseline.
 
+### Generalized realization performance fixtures
+
+TEST-006 uses deterministic work budgets in ordinary CI; it does not confuse
+shared-runner wall time with a real-time guarantee. The representative exact
+realization fixture has two positions, two candidates per position, and four
+explicit transitions. It must generate four candidates, evaluate four
+transitions, and reproduce the brute-force optimum. The live fixture has three
+positions and a two-position future horizon. One prefix commit must slide the
+window, one future edit must cause one bounded rebuild, committed result IDs
+must remain unchanged, and a second commit must slide to the final one-position
+window. An observation beyond that published extent is clamped.
+
+The materialization fixture produces one generic event and one continuous
+control signal with two points. Exactly one provenance row per output is
+required. Repeating exact search, finalization, and materialization must retain
+the same result, derivation, trace, and plan IDs.
+
+Package/theory resolution benchmarks use registry entry counts rather than
+elapsed milliseconds: resolution is an off-thread ordered-map lookup, and
+duplicate or missing entries must fail without fallback discovery. Candidate
+limits are supplied by each registered generator; the fixture limit is eight
+and the engine rejects a layer that exceeds its declared bound.
+
 ## Audio-callback budget
 
 The physical completion deadline for a callback is:
