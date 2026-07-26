@@ -1,6 +1,13 @@
 # Foreign-language bridges
 
-Six foreign DSLs are bridged: Lilypond, ABC notation, SuperCollider, Csound, Tidal Cycles (full Haskell-host form), and TidalMini (mini-notation only). Each is a bidirectional lens between the parsed neume AST and the parsed foreign AST, implemented in [`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
+Six foreign DSLs are bridged: Lilypond, ABC notation, SuperCollider, Csound,
+Tidal Cycles (full Haskell-host form), and TidalMini (mini-notation only).
+Each grammar runtime is bound to an exact Panproto optic descriptor, while its
+grammar-law, source-syntax, and semantic-view evidence is reported
+independently. ABC and full Tidal retain grammar-level counterexamples;
+TidalMini retains a semantic metadata/multi-voice counterexample. The
+implementations live in
+[`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
 
 The bridges respect three hard invariants (R1, R2, R3) stated in the source's module documentation at [`crates/neume-foreign/src/views/mod.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/mod.rs):
 
@@ -8,7 +15,10 @@ The bridges respect three hard invariants (R1, R2, R3) stated in the source's mo
 2. **Never assemble foreign source by string concatenation.** Foreign emission builds a `SchemaBuilder` and runs it through `pretty_with_protocol`.
 3. **The single allowed exception is encoding into `literal-value` constraints.** Helpers that build a literal-value string (e.g. Haskell-quoting `"foo"`) are encoding into the schema, not parsing a foreign source.
 
-These rules mean every translation between languages is law-checked: `parse(emit(pv)) ≡ pv` for every lossless pair, modulo the declared complement of each lens.
+These rules constrain every translation implementation. Separately, the
+evidence registry reports the exact corpus, equivalence, and positive or
+negative result for each capability; it does not infer a blanket lossless
+claim from these engineering rules.
 
 ## Surface
 

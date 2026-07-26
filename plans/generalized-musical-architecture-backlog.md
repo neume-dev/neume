@@ -507,7 +507,7 @@ Acceptance:
 - Infinite/sample-based models advertise incomplete verification clearly.
 - A test-only external model registers without central scheduler changes.
 
-### [-] CAT-008 — Audit categorical claims workspace-wide
+### [x] CAT-008 — Audit categorical claims workspace-wide
 
 Priority: P2.
 Depends on: CAT-007.
@@ -940,7 +940,7 @@ Acceptance:
 
 ## Epic PKG — Model and tradition packages
 
-### [ ] PKG-001 — Define the package contract and registry
+### [x] PKG-001 — Define the package contract and registry
 
 Priority: P0.
 Depends on: CAT-007, TRN-001, RZN-001, DSL-004.
@@ -958,7 +958,7 @@ Acceptance:
 - Package registration performs law and capability validation off the audio
   thread.
 
-### [ ] PKG-002 — Prove external extensibility
+### [-] PKG-002 — Prove external extensibility
 
 Priority: P1.
 Depends on: PKG-001.

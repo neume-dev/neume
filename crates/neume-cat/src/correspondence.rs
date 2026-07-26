@@ -209,6 +209,214 @@ pub trait CorrespondenceAlgebra: Clone + Send + Sync + 'static {
     }
 }
 
+/// Idempotent-semiring law checked for a correspondence label algebra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CorrespondenceAlgebraLaw {
+    /// A bounded check needs at least one caller-supplied label.
+    NonEmptyCarrier,
+    /// `is_zero` agrees exactly with equality to [`CorrespondenceAlgebra::zero`].
+    ZeroRecognition,
+    /// Alternative composition has a left zero identity.
+    AlternativeLeftIdentity,
+    /// Alternative composition has a right zero identity.
+    AlternativeRightIdentity,
+    /// Alternative composition is associative.
+    AlternativeAssociativity,
+    /// Alternative composition is commutative.
+    AlternativeCommutativity,
+    /// Alternative composition is idempotent.
+    AlternativeIdempotence,
+    /// Sequential composition has a left one identity.
+    SequentialLeftIdentity,
+    /// Sequential composition has a right one identity.
+    SequentialRightIdentity,
+    /// Sequential composition is associative.
+    SequentialAssociativity,
+    /// Zero annihilates sequential composition on the left.
+    SequentialLeftAnnihilation,
+    /// Zero annihilates sequential composition on the right.
+    SequentialRightAnnihilation,
+    /// Sequential composition distributes over alternatives on the left.
+    LeftDistributivity,
+    /// Sequential composition distributes over alternatives on the right.
+    RightDistributivity,
+}
+
+impl CorrespondenceAlgebraLaw {
+    /// Stable registration-facing law name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::NonEmptyCarrier => "correspondence_non_empty_carrier",
+            Self::ZeroRecognition => "correspondence_zero_recognition",
+            Self::AlternativeLeftIdentity => "correspondence_alternative_left_identity",
+            Self::AlternativeRightIdentity => "correspondence_alternative_right_identity",
+            Self::AlternativeAssociativity => "correspondence_alternative_associativity",
+            Self::AlternativeCommutativity => "correspondence_alternative_commutativity",
+            Self::AlternativeIdempotence => "correspondence_alternative_idempotence",
+            Self::SequentialLeftIdentity => "correspondence_sequential_left_identity",
+            Self::SequentialRightIdentity => "correspondence_sequential_right_identity",
+            Self::SequentialAssociativity => "correspondence_sequential_associativity",
+            Self::SequentialLeftAnnihilation => "correspondence_sequential_left_annihilation",
+            Self::SequentialRightAnnihilation => "correspondence_sequential_right_annihilation",
+            Self::LeftDistributivity => "correspondence_left_distributivity",
+            Self::RightDistributivity => "correspondence_right_distributivity",
+        }
+    }
+}
+
+/// One reproducible bounded correspondence-algebra law violation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorrespondenceAlgebraViolation {
+    /// Violated named law.
+    pub law: CorrespondenceAlgebraLaw,
+    /// Indices into the checked carrier, in variable order.
+    pub assignment: Vec<usize>,
+    /// Exact failed comparison.
+    pub detail: String,
+}
+
+/// Exhaustively check the idempotent-semiring laws used by sparse
+/// correspondence composition.
+///
+/// The checker adds `zero` and `one` to the caller's samples, then checks every
+/// unary, binary, and ternary assignment from that bounded carrier. Derived
+/// values need not occur in the input slice. An empty violation list is a
+/// global proof only when the supplied samples exhaust the claimed finite
+/// label carrier.
+#[must_use]
+pub fn check_correspondence_algebra_laws<A>(
+    algebra: &A,
+    samples: &[A::Label],
+) -> Vec<CorrespondenceAlgebraViolation>
+where
+    A: CorrespondenceAlgebra,
+{
+    let mut violations = Vec::new();
+    if samples.is_empty() {
+        violations.push(CorrespondenceAlgebraViolation {
+            law: CorrespondenceAlgebraLaw::NonEmptyCarrier,
+            assignment: Vec::new(),
+            detail: "no caller-supplied correspondence labels".to_owned(),
+        });
+        return violations;
+    }
+
+    let zero = algebra.zero();
+    let one = algebra.one();
+    let mut carrier = samples.to_vec();
+    if !carrier.contains(&zero) {
+        carrier.push(zero.clone());
+    }
+    if !carrier.contains(&one) {
+        carrier.push(one.clone());
+    }
+    for (x_index, x) in carrier.iter().enumerate() {
+        if algebra.is_zero(x) != (*x == zero) {
+            violations.push(CorrespondenceAlgebraViolation {
+                law: CorrespondenceAlgebraLaw::ZeroRecognition,
+                assignment: vec![x_index],
+                detail: format!(
+                    "is_zero({x:?})={} but equality to zero is {}",
+                    algebra.is_zero(x),
+                    *x == zero
+                ),
+            });
+        }
+    }
+
+    let mut record = |law, assignment, left: &A::Label, right: &A::Label| {
+        if left != right {
+            violations.push(CorrespondenceAlgebraViolation {
+                law,
+                assignment,
+                detail: format!("{left:?} != {right:?}"),
+            });
+        }
+    };
+
+    for (x_index, x) in carrier.iter().enumerate() {
+        record(
+            CorrespondenceAlgebraLaw::AlternativeLeftIdentity,
+            vec![x_index],
+            &algebra.alternative(&zero, x),
+            x,
+        );
+        record(
+            CorrespondenceAlgebraLaw::AlternativeRightIdentity,
+            vec![x_index],
+            &algebra.alternative(x, &zero),
+            x,
+        );
+        record(
+            CorrespondenceAlgebraLaw::AlternativeIdempotence,
+            vec![x_index],
+            &algebra.alternative(x, x),
+            x,
+        );
+        record(
+            CorrespondenceAlgebraLaw::SequentialLeftIdentity,
+            vec![x_index],
+            &algebra.sequential(&one, x),
+            x,
+        );
+        record(
+            CorrespondenceAlgebraLaw::SequentialRightIdentity,
+            vec![x_index],
+            &algebra.sequential(x, &one),
+            x,
+        );
+        record(
+            CorrespondenceAlgebraLaw::SequentialLeftAnnihilation,
+            vec![x_index],
+            &algebra.sequential(&zero, x),
+            &zero,
+        );
+        record(
+            CorrespondenceAlgebraLaw::SequentialRightAnnihilation,
+            vec![x_index],
+            &algebra.sequential(x, &zero),
+            &zero,
+        );
+
+        for (y_index, y) in carrier.iter().enumerate() {
+            record(
+                CorrespondenceAlgebraLaw::AlternativeCommutativity,
+                vec![x_index, y_index],
+                &algebra.alternative(x, y),
+                &algebra.alternative(y, x),
+            );
+            for (z_index, z) in carrier.iter().enumerate() {
+                record(
+                    CorrespondenceAlgebraLaw::AlternativeAssociativity,
+                    vec![x_index, y_index, z_index],
+                    &algebra.alternative(&algebra.alternative(x, y), z),
+                    &algebra.alternative(x, &algebra.alternative(y, z)),
+                );
+                record(
+                    CorrespondenceAlgebraLaw::SequentialAssociativity,
+                    vec![x_index, y_index, z_index],
+                    &algebra.sequential(&algebra.sequential(x, y), z),
+                    &algebra.sequential(x, &algebra.sequential(y, z)),
+                );
+                record(
+                    CorrespondenceAlgebraLaw::LeftDistributivity,
+                    vec![x_index, y_index, z_index],
+                    &algebra.sequential(x, &algebra.alternative(y, z)),
+                    &algebra.alternative(&algebra.sequential(x, y), &algebra.sequential(x, z)),
+                );
+                record(
+                    CorrespondenceAlgebraLaw::RightDistributivity,
+                    vec![x_index, y_index, z_index],
+                    &algebra.sequential(&algebra.alternative(x, y), z),
+                    &algebra.alternative(&algebra.sequential(x, z), &algebra.sequential(y, z)),
+                );
+            }
+        }
+    }
+    violations
+}
+
 /// Free deterministic witness-set algebra derived from two monoids.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct WitnessAlgebra<D, C>(PhantomData<fn() -> (D, C)>);

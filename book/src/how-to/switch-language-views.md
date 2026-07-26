@@ -14,10 +14,17 @@ The picker lists seven views: Native (.neu), Lilypond, ABC notation, SuperCollid
 
 Selecting a non-native view re-renders the source pane in that language. The buffer is now editable as that language's source. Save with **Alt-s** (or `:save`); the inverse lens folds your edit back into the canonical neume schema.
 
-The lens laws guarantee:
+For capabilities with positive registered evidence on the checked corpus, the
+round-trip laws establish:
 
-- Switching to a view and back to Native preserves the schema (modulo declared complement).
-- Edits in the foreign view that introduce constructs without a neume equivalent are stored in the complement and re-emitted when you switch views again.
+- Switching to a view and back to Native preserves the checked schema modulo
+  its declared complement.
+- Checked edits that introduce supported complement data are re-emitted when
+  you switch views again.
+
+This is scoped evidence, not a promise over every grammar input. The registry
+records grammar counterexamples for ABC and full Tidal and a semantic-view
+counterexample for multi-voice TidalMini.
 
 ## Watch the playback highlight
 
@@ -27,7 +34,9 @@ While the transport is running, the source pane lights up the firing voices and 
 
 TidalMini is documented as lossy: it shows only one voice's mini-string. Switching to TidalMini and back loses every other voice and the bpm. A warning banner appears in the TUI when you switch to TidalMini on a multi-voice program.
 
-The remaining foreign views (Lilypond, ABC, SuperCollider, Csound, Tidal Cycles) are lossless: the round-trip is identity modulo the lens's declared complement.
+The other foreign views pass the named semantic-`ProgramView` corpus. ABC and
+full Tidal still retain separate grammar-level counterexamples, so the UI does
+not turn semantic success into an unrestricted grammar-law claim.
 
 ## See also
 

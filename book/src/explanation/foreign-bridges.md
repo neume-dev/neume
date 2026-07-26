@@ -1,12 +1,18 @@
 # Foreign-language bridges as lenses
 
-A *foreign-language bridge* in neume is a `panproto_lens::Lens` between two schemas: the neume program schema and a foreign-language program schema (Lilypond, ABC, SuperCollider, Csound, Tidal Cycles, Tidal mini-notation). The lens laws guarantee bidirectional information preservation. This chapter explains the design choice and the law-checking discipline.
+A grammar-backed foreign-language bridge in neume resolves an exact Panproto
+`Protolens` descriptor between two schemas. Registered evidence says precisely
+which grammar, syntax, and semantic-view round trips passed and which have a
+counterexample; it does not promise unrestricted bidirectional preservation.
 
 ## In plain terms
 
 When you switch the TUI to Lilypond view and then edit a note, the engine does not translate your edit textually. It parses your edit through Lilypond's real grammar, transforms the result through the inverse lens back into the neume schema, and stores the updated schema. The next render rebuilds Lilypond text from the schema; if you switch back to neume view, the canonical `.neu` source reflects the edit.
 
-The lens laws (GetPut, PutGet, PutPut from @foster2007combinators) make this round-trip well-defined. Without them, the foreign-view edit could silently corrupt the program; with them, the corruption is provably absent (modulo declared *complement* slots).
+GetPut, PutGet, and PutPut from @foster2007combinators specify the desired
+round trip. Neume checks them at Panproto's optic boundary over named corpora
+and records negative witnesses rather than turning finite evidence into a
+global proof.
 
 ## The lens model
 
@@ -24,7 +30,10 @@ satisfying:
 
 GetPut says re-emitting the foreign source from the projection of a neume program does not change the neume program. PutGet says projecting back after a foreign edit recovers the edit. PutPut says two foreign edits compose like one.
 
-In neume, $A$ is `ProgramView` (the canonical hub form: bpm, voices, complement) and $B$ is each foreign language's `ProgramView`-projection. The lens is implemented per-language in [`crates/neume-foreign/src/views/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign/src/views).
+In the semantic-view layer, $A$ is `ProgramView` (the canonical hub form:
+bpm, voices, complement) and $B$ is each foreign language's projection.
+Grammar optics and semantic-view functions are distinct evidence layers; a
+positive result at one does not imply the other.
 
 ## The complement
 
@@ -62,11 +71,25 @@ The grammar-driven implementation walks the parsed AST and finds *every note dur
 
 Equivalently: text substitution is a partial function that breaks on any input outside its assumptions; AST traversal is a total function over the grammar's language.
 
-## Bidirectionality and the lens algebra
+## Bidirectionality and scoped optic evidence
 
-Lenses compose. If $\ell_1 : A \leftrightarrow B$ and $\ell_2 : B \leftrightarrow C$ are lenses satisfying GetPut / PutGet / PutPut, then their composition $\ell_2 \circ \ell_1 : A \leftrightarrow C$ also satisfies them. This is the *lens category* result from @foster2007combinators.
+Lawful lenses compose. If $\ell_1 : A \leftrightarrow B$ and
+$\ell_2 : B \leftrightarrow C$ satisfy GetPut, PutGet, and PutPut on compatible
+domains, their composition does too. This is the lens-category result from
+@foster2007combinators.
 
-For neume: the chain *neume schema $\to$ ProgramView $\to$ Lilypond ProgramView $\to$ Lilypond text $\to$ parsed Lilypond AST $\to$ Lilypond ProgramView $\to$ ProgramView $\to$ neume schema* is a composition of lenses. The whole chain satisfies the lens laws because each link does. The view-laws property tests verify this empirically on randomised inputs.
+For neume, that theorem applies only where every link has compatible positive
+evidence. The registry separately reports:
+
+- positive Panproto grammar witnesses for Neume, Lilypond, SuperCollider,
+  Csound, and TidalMini;
+- named Panproto grammar counterexamples for ABC and full Tidal;
+- exact operational source-byte preservation on the registered corpus; and
+- semantic `ProgramView` equivalence for every listed language except
+  TidalMini, which retains a metadata/multi-voice counterexample.
+
+The registry rejects absent or stale evidence. These bounded results justify
+the supported paths without claiming that every grammar input is lawful.
 
 ## Tidal mini-notation as a documented lossy projection
 
@@ -74,7 +97,9 @@ The TidalMini view is *not* a complete lens. The grammar has no comment carrier;
 
 This is documented behaviour. The view-laws test set excludes TidalMini from the `parse(emit(pv)) == pv` claim and verifies only the *single-voice* identity (a one-voice ProgramView round-trips through TidalMini exactly). For multi-voice ProgramViews, the dropped voices are reported through a `TruncationDiagnostic`.
 
-In categorical terms: the TidalMini lens is a *partial* projection rather than a full lens. The TUI surfaces this distinction by showing a warning banner when you switch to TidalMini view on a multi-voice program.
+TidalMini is therefore a documented lossy semantic projection, not a complete
+lens on multi-voice `ProgramView`. The TUI surfaces this distinction with a
+warning banner.
 
 ## Implementation map
 

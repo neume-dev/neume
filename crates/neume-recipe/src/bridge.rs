@@ -20,9 +20,10 @@
 //! Every bridge ships with [`RecipeBridge::check_round_trip`], which
 //! enumerates the source carrier and certifies that every non-complement
 //! element round-trips exactly. This is the bridge analogue of the
-//! `panproto_lens::check_laws` GetPut/PutGet check; the complement is the
-//! categorical *complement* in the Foster-Pierce lens sense: the
-//! information dropped by `forward` and restored by `backward`.
+//! `panproto_lens::check_laws` GetPut/PutGet check. Here “complement” means an
+//! explicit exceptional subset of the source carrier. It is not the state
+//! complement of an asymmetric lens, because this API has no
+//! `put : Source × View -> Source` operation.
 
 use std::sync::Arc;
 

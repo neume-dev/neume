@@ -2,7 +2,15 @@
 
 Time budget: about thirty minutes.
 
-Neume composes inside its own language, but it can show the same composition through six other lenses: Lilypond (concert score), ABC notation (folk score), SuperCollider (synthesis language), Csound (older synthesis language), Tidal Cycles (live-coding pattern language), and TidalMini (just the mini-notation slice of Tidal). Each lens is bidirectional: you can edit the foreign view and the changes flow back into the neume schema. The lens laws guarantee round-trips do not lose information except where a language is fundamentally lossy (TidalMini cannot carry voice / bus / bpm metadata, for example).
+Neume composes inside its own language, but it can show the same composition
+through six foreign views: Lilypond (concert score), ABC notation (folk
+score), SuperCollider (synthesis language), Csound (older synthesis language),
+Tidal Cycles (live-coding pattern language), and TidalMini (the mini-notation
+slice of Tidal). You can edit these views and project supported edits back into
+the neume schema. Each runtime resolves exact Panproto optic evidence, but
+Neume keeps grammar, byte-syntax, and semantic-view results separate: ABC and
+full Tidal have named grammar counterexamples, while TidalMini cannot preserve
+multi-voice, bus, and BPM semantic metadata.
 
 This tutorial walks through every view with a tiny worked example you can run.
 

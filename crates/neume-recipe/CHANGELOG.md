@@ -29,7 +29,7 @@
 
 ### Added
 
-- `bridge::RecipeBridge` — a typed cross-recipe translation pair `(forward, backward)` between two `Arc<dyn DynGis>` domains, with an explicit *complement* (source elements on which the round-trip is not faithful, in the Foster-Pierce lens sense).
+- `bridge::RecipeBridge` — a typed cross-recipe translation pair `(forward, backward)` between two `Arc<dyn DynGis>` domains, with an explicit exceptional source set on which the round trip is not faithful. This carrier is not itself an asymmetric state-based lens.
 - `bridge::check_round_trip` (forward → backward = id off-complement) and `bridge::check_dual_round_trip` (backward → forward = id on the forward-image).
 - Four bundled bridges:
   - `twelve_to_twenty_four_edo`: **exact** (empty complement) via `x ↦ 2x mod 24`. Both round-trip laws hold universally on the 12-element source carrier.

@@ -2,9 +2,10 @@
 
 use neume_cat::Category;
 use neume_cat::correspondence::{
-    Branch, CorrespondenceError, DecorationSequence, EntitySet, FiniteCategoryLaw,
-    FiniteCorrespondenceCategory, WeightedCorrespondenceAlgebra, Witness, WitnessAlgebra,
-    WitnessSet, check_finite_category_laws,
+    Branch, CorrespondenceAlgebra, CorrespondenceAlgebraLaw, CorrespondenceError,
+    DecorationSequence, EntitySet, FiniteCategoryLaw, FiniteCorrespondenceCategory,
+    WeightedCorrespondenceAlgebra, Witness, WitnessAlgebra, WitnessSet,
+    check_correspondence_algebra_laws, check_finite_category_laws,
 };
 use neume_cat::instances::weighted_path::{
     CostVector, LexicographicPolicy, PathAlgebra, PathWeight, TieBreakKey,
@@ -35,6 +36,64 @@ fn label(mark: Mark, cost: [u64; 2]) -> Label {
         DecorationSequence::new(vec![mark]),
         CostVector::new(cost),
     ))
+}
+
+#[test]
+fn witness_label_algebra_passes_every_bounded_semiring_law() {
+    let algebra = Algebra::new();
+    let samples = [
+        algebra.zero(),
+        algebra.one(),
+        label(Mark::Hold, [0, 0]),
+        label(Mark::Divide, [1, 2]),
+        label(Mark::Resolve, [3, 1]),
+    ];
+    let violations = check_correspondence_algebra_laws(&algebra, &samples);
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+#[derive(Clone)]
+struct ExclusiveAlternative;
+
+impl CorrespondenceAlgebra for ExclusiveAlternative {
+    type Label = bool;
+
+    fn zero(&self) -> Self::Label {
+        false
+    }
+
+    fn one(&self) -> Self::Label {
+        true
+    }
+
+    fn sequential(&self, earlier: &Self::Label, later: &Self::Label) -> Self::Label {
+        *earlier && *later
+    }
+
+    fn alternative(&self, left: &Self::Label, right: &Self::Label) -> Self::Label {
+        *left ^ *right
+    }
+}
+
+#[test]
+fn algebra_checker_retains_an_exact_idempotence_counterexample() {
+    let violations = check_correspondence_algebra_laws(&ExclusiveAlternative, &[false, true]);
+    let witness = violations
+        .iter()
+        .find(|violation| violation.law == CorrespondenceAlgebraLaw::AlternativeIdempotence)
+        .expect("exclusive alternative is not idempotent");
+    assert_eq!(witness.assignment, [1]);
+    assert_eq!(
+        CorrespondenceAlgebraLaw::AlternativeIdempotence.name(),
+        "correspondence_alternative_idempotence"
+    );
+}
+
+#[test]
+fn algebra_checker_rejects_vacuous_evidence() {
+    let violations = check_correspondence_algebra_laws(&ExclusiveAlternative, &[]);
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].law, CorrespondenceAlgebraLaw::NonEmptyCarrier);
 }
 
 #[test]

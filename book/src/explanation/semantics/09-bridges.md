@@ -1,6 +1,9 @@
 # Cross-language bridges
 
-A bridge between neume and a foreign DSL (Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini) is a `panproto-lens::Lens` between two parsed schemas. The view layer's translation is the lens applied to a `ProgramView` value.
+A grammar-backed bridge between neume and a foreign DSL resolves an exact
+Panproto `Protolens` descriptor between parsed schemas. The runtime keeps
+grammar, source-syntax, and semantic-`ProgramView` evidence separate because
+success at one layer does not imply success at the others.
 
 ## Surface
 
@@ -29,15 +32,20 @@ The `complement` is the lens's side-channel: information the foreign language ca
 
 ## Semantic domain
 
-Let $\mathbf{Sch}_{\mathrm{neume}}$ be the category of neume program schemas; let $\mathbf{Sch}_X$ be the category of $X$-language schemas (one for each $X \in \{\mathrm{lily}, \mathrm{abc}, \mathrm{sc}, \mathrm{csound}, \mathrm{tidal}, \mathrm{tidalmini}\}$).
+Let $\mathsf{Sch}_{\mathrm{neume}}$ be the carrier of neume program schemas
+and $\mathsf{Sch}_X$ the carrier of schemas for language $X$. This notation
+does not assert that the runtime has registered complete categories of every
+such schema.
 
 A bridge is a lens with complement:
 
 $$
-\mathsf{Bridge}_X : \mathbf{Sch}_{\mathrm{neume}} \times \mathsf{Complement}_X \leftrightarrow \mathbf{Sch}_X \times \mathsf{Complement}_X.
+\mathsf{Bridge}_X : \mathsf{Sch}_{\mathrm{neume}} \times \mathsf{Complement}_X \leftrightarrow \mathsf{Sch}_X \times \mathsf{Complement}_X.
 $$
 
-The lens laws hold over the product type: $\mathsf{get}$ and $\mathsf{put}$ preserve the complement.
+Where the registered evidence reports a positive law result, the lens laws
+hold over the named checked corpus and equivalence relation. The certificate
+does not quantify over every possible source accepted by the grammar.
 
 ## Interpretation
 
@@ -69,19 +77,32 @@ $$
 \end{aligned}
 $$
 
-The proptest harness at [`crates/neume-foreign/src/views/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/laws.rs) verifies these on randomised `ProgramView` inputs for each $X \in \{\mathrm{lily}, \mathrm{abc}, \mathrm{sc}, \mathrm{csound}, \mathrm{tidal}\}$.
+The registered evidence records three different results:
 
-`TidalMini` is the documented lossy projection: the laws hold only for *single-voice* `ProgramView`s, since the grammar has no comment carrier to round-trip multiple voices.
+- Panproto grammar-law witnesses are positive for Neume, Lilypond,
+  SuperCollider, Csound, and TidalMini, while ABC and full Tidal retain named
+  counterexamples.
+- Operational parse/emit preserves the bytes in the named grammar corpus for
+  all registered grammar languages.
+- Semantic `ProgramView` round trips are positive for Neume, Lilypond, ABC,
+  SuperCollider, Csound, and full Tidal. TidalMini retains a named
+  metadata/multi-voice counterexample.
 
-## Lens composition
+These results are deliberately not collapsed into a blanket “all bridges are
+lossless lenses” statement.
 
-The category $\mathbf{Sch}_{\mathrm{lang}}$ of all language schemas has each pair of languages connected by a bridge lens. Going from language $X$ to language $Y$ composes through neume:
+## Composing supported bridge paths
+
+Going from language $X$ to language $Y$ composes operationally through neume:
 
 $$
 \mathsf{Bridge}_{X \to Y} = \mathsf{Bridge}_Y \circ \mathsf{Bridge}_X^{-1}.
 $$
 
-Because lens composition is associative and lawful, the round-trip $X \to Y \to X$ is the identity on the subset of $\mathbf{Sch}_X$ that bridges through neume without information loss.
+For a path whose individual capabilities all carry positive evidence under a
+compatible equivalence, composition inherits the corresponding law on that
+checked domain. A path containing a recorded counterexample is not promoted
+to a lawful lens by routing it through neume.
 
 ## The bridge invariants (R1, R2, R3)
 
@@ -95,15 +116,22 @@ These are not formal axioms; they are engineering discipline. Violating them wou
 
 ## Soundness
 
-The bridges are implemented as functions over `panproto-schema::Schema` values (built by `SchemaBuilder`); the schema is then emitted through `panproto-parse::pretty_with_protocol` against the foreign grammar. The proptest law harness uses fixture `ProgramView`s; the lens-law tests on random inputs verify the rounded-tripping property.
+The bridges operate on `panproto-schema::Schema` values and emit through
+`panproto-parse::pretty_with_protocol`. `Registry` rejects absent, stale, or
+mismatched optic/capability evidence before exposing an operational grammar
+bridge. The evidence names its corpus, case count or counterexample, and exact
+equivalence relation.
 
 The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs) runs every (lossless-pair) round-trip on the bundled example fixtures.
 
 ## What is intentionally not modelled
 
-- **Performance discipline at the lens level**: each bridge re-parses the foreign source on each `put` call. This is wasteful when many small edits happen in sequence; a future optimisation would carry incremental parse state. The current implementation re-parses; the lens laws still hold.
+- **Performance discipline at the optic level**: each bridge re-parses the foreign source on each update. This is wasteful when many small edits happen in sequence; a future optimisation would carry incremental parse state. Re-parsing does not enlarge the registered law scope.
 - **Symmetric-lens framing**: bridges are asymmetric; the complement lives on the destination side. Symmetric lenses (where both source and destination have complements) would handle bridges where neither language can fully represent the other.
-- **Lossy bridges that aren't documented as lossy**: every bridge currently claims either "fully lossless" or "documented lossy projection" (TidalMini). A bridge that is *partially* lossy (loses some information through some operations) would need richer law statements.
+- **Layer-specific loss**: ABC and full Tidal have grammar-level
+  counterexamples despite positive operational and semantic-view evidence;
+  TidalMini has the opposite semantic limitation. The evidence manifest keeps
+  these distinctions visible.
 
 ## See also
 

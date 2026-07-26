@@ -18,20 +18,22 @@ Symbols, judgement forms, and categorical conventions used across every chapter 
 | $\mathsf{Ctx}$ | Typing contexts (name $\to$ Type). |
 | $\mathsf{Theta}$ ($\Theta$) | Theory contexts (axis $\to$ recipe binding). |
 
-We always write syntactic categories with `\mathsf` and categorical objects (the targets of interpretations) with `\mathbf`.
+We write syntactic categories with `\mathsf`. Bold symbols name semantic
+carriers or mathematical categories; the table states which is which so the
+typography is not mistaken for an implementation claim.
 
-## Categorical objects
+## Semantic carriers and categorical notation
 
-| Symbol | Category |
+| Symbol | Meaning |
 | --- | --- |
 | $\mathbf{Set}$ | The category of sets. |
-| $\mathbf{Sch}$ | The category of panproto schemas: objects are `Schema` values; morphisms are panproto-mig migrations. |
-| $\mathbf{CwF}$ | Categories with families (Dybjer's setting for dependent types), the target of theory interpretation. |
-| $\mathbf{Lens}$ | The category of asymmetric lenses (Foster et al.'s monoidal category). |
-| $\mathbf{Pat}$ | The category of patterns and pattern transformations. |
-| $\mathbf{Genre}$ | The category of genres; morphisms are refinement arrows. |
-| $\mathbf{Bundle}$ | The intended category of recipe bundles. The current section/merge algebra does not yet establish this category or a fibration over $\mathbf{Genre}$. |
-| $\mathbf{Tick}$ | The free monoid on $\mathbb{Z}$ representing tick offsets. |
+| $\mathbf{Sch}$ | Panproto schemas and the migrations that the pinned Panproto implementation can compose. A particular schema value is not itself a proof of a category. |
+| $\mathbf{CwF}$ | The mathematical category-with-families setting used to explain dependent interpretation; Neume does not claim a complete CwF implementation. |
+| $\mathbf{Lens}$ | The mathematical category of lawful asymmetric lenses. A bridge belongs here only within the scope of its registered law evidence. |
+| $\mathsf{Pat}$ | The carrier of finite patterns. Its checked sequential and parallel operations are described below; no pattern category is assumed. |
+| $\mathsf{Genre}$ | The carrier of genre records. Current composition is a policy-indexed merge algebra, not a category of refinement arrows. |
+| $\mathsf{Bundle}$ | The carrier of recipe bundles. The current section/merge algebra does not establish a category or a fibration over genres. |
+| $\mathsf{Tick}$ | The additive monoid of integer tick offsets. |
 
 ## Judgement forms
 
@@ -115,7 +117,7 @@ $$
 where
 
 - $\mathsf{Pitch} = \{0, 1, \ldots, 127\}$.
-- $\mathsf{Vel} = \{0, 1, \ldots, 127\}$.
+- $\mathsf{Vel} = \{1, 2, \ldots, 127\}$ for validated note-on events.
 - $\mathsf{Channel} = \{0, 1, \ldots, 15\}$.
 
 A pattern is a finite list:

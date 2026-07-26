@@ -85,7 +85,9 @@ $$
 \llbracket p_1 \mathsf{>>} p_2 \rrbracket = (\mathrm{events}_1 \cup \mathrm{shift}(\mathrm{events}_2, \mathrm{span}_1),\ \mathrm{span}_1 + \mathrm{span}_2).
 $$
 
-This is associative with identity $\mathsf{empty} = ([], 0)$. $(\mathbf{Pat}, \cdot, \mathsf{empty})$ is a monoid.
+This is associative with identity $\mathsf{empty} = ([], 0)$.
+$(\mathsf{Pat}, \cdot, \mathsf{empty})$ is a monoid over the declared finite
+pattern carrier.
 
 ## Parallel stack
 
@@ -95,7 +97,10 @@ $$
 \llbracket p_1 \mathsf{||} p_2 \rrbracket = (\mathrm{events}_1 \cup \mathrm{events}_2,\ \max(\mathrm{span}_1, \mathrm{span}_2)).
 $$
 
-Associative, commutative, with identity $\mathsf{empty}$ for unequal spans (when both spans are zero). $(\mathbf{Pat}, \otimes, \mathsf{empty})$ is a commutative monoid.
+After canonical event ordering, this operation is associative and commutative,
+with $\mathsf{empty}$ as its identity.
+$(\mathsf{Pat}, \otimes, \mathsf{empty})$ is therefore a commutative monoid
+under that equality.
 
 ## The interchange law
 
@@ -107,7 +112,11 @@ $$
 
 This holds modulo span-padding: when $\mathrm{span}(a) = \mathrm{span}(b)$ and $\mathrm{span}(c) = \mathrm{span}(d)$. When spans differ, the schedule pass pads the shorter side with empty span; the interchange holds for the padded version.
 
-The interchange together with associativity gives $\mathbf{Pat}$ the structure of a *monoidal category* (with patterns as objects and the trivial morphism class).
+This conditional interchange relates two monoid operations. It does not by
+itself make patterns a monoidal category: the implementation has not supplied
+a category whose morphism composition is one of these pattern-building
+operations. Neume therefore claims two checked pattern algebras plus the
+equal-span/padded interchange property, not a categorical structure.
 
 ## Soundness
 

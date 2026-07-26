@@ -67,7 +67,12 @@ The bridge is a `panproto-lens::Lens` between the parsed neume AST and the parse
 
 Cycle through the other five views. Tidal Cycles is the one to linger on: it shows the same drums as `p "kick" $ s "36 36 36 36" # bus "kick_bus"` lines, and the per-event highlight strudel-style paints the bd / sn / cp tokens directly. The mapping is what @roos2023strudel describes for live coding workflows; the bridge implementation is at [`crates/neume-foreign/src/views/tidal_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/tidal_view.rs). Switch back to Native to recover your `.neu`.
 
-The lens laws (`GetPut`, `PutGet`, `PutPut`) ensure switching back and forth never loses information [@foster2007combinators]. If you switch to ABC notation, ABC has no concept of a voice's bus assignment, so the bus information rides through ABC as a complement (a side-channel attached to the lens); the reverse lens reads the complement back into the neume `on BUS` syntax.
+`GetPut`, `PutGet`, and `PutPut` specify the desired view behavior
+[@foster2007combinators]. Neume records results for named corpora and does not
+turn them into an unrestricted guarantee. ABC's semantic view preserves the
+checked bus assignment through a complement even though the Panproto grammar
+layer retains a separate named counterexample. The reverse semantic projection
+reads that complement back into the neume `on BUS` syntax.
 
 ## Ex-commands
 
