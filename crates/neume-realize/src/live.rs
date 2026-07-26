@@ -1,12 +1,10 @@
 //! Bounded background realization with immutable snapshots and monotone freeze.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use neume_solve::{AnytimeControl, AnytimeWorker, anytime_control};
 use neume_structure::{DiagramId, EntityId, RealizationId};
 
 use crate::{RealizationEngine, RealizationRequest, RealizationSearchResult};
@@ -28,6 +26,7 @@ pub struct CommittedSelection {
 #[derive(Clone, Debug, Default)]
 pub struct LiveRealizationSnapshot {
     revision: u64,
+    window_start: usize,
     frozen_prefix: usize,
     committed: Vec<CommittedSelection>,
     incumbent: Option<Arc<RealizationSearchResult>>,
@@ -40,6 +39,12 @@ impl LiveRealizationSnapshot {
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Return the absolute request position represented by selection zero.
+    #[must_use]
+    pub const fn window_start(&self) -> usize {
+        self.window_start
     }
 
     /// Return the worker-published monotone prefix length.
@@ -158,32 +163,19 @@ impl LiveRealizer {
     /// Panics only if the operating system cannot create the worker thread.
     #[must_use]
     pub fn spawn(self) -> LiveRealizationHandle {
-        let state = Arc::new(ArcSwap::from_pointee(LiveRealizationSnapshot::default()));
-        let frozen_prefix = Arc::new(AtomicUsize::new(0));
-        let observed_position = Arc::new(AtomicUsize::new(0));
-        let (commands, receiver) = unbounded();
-        let worker_state = Arc::clone(&state);
-        let worker_frozen = Arc::clone(&frozen_prefix);
+        let (control, worker) = anytime_control(LiveRealizationSnapshot::default(), 0);
         thread::Builder::new()
             .name("neume-realization-worker".to_owned())
-            .spawn(move || run_worker(self, &receiver, &worker_state, &worker_frozen))
+            .spawn(move || run_worker(self, &worker))
             .expect("operating system rejected realization worker thread");
-        LiveRealizationHandle {
-            state,
-            frozen_prefix,
-            observed_position,
-            commands,
-        }
+        LiveRealizationHandle { control }
     }
 }
 
 /// Cloneable non-blocking observation and control handle.
 #[derive(Clone)]
 pub struct LiveRealizationHandle {
-    state: Arc<ArcSwap<LiveRealizationSnapshot>>,
-    frozen_prefix: Arc<AtomicUsize>,
-    observed_position: Arc<AtomicUsize>,
-    commands: Sender<WorkerCommand>,
+    control: AnytimeControl<LiveRealizationSnapshot, WorkerCommand>,
 }
 
 impl LiveRealizationHandle {
@@ -193,7 +185,7 @@ impl LiveRealizationHandle {
     /// receive, mutex acquisition, or user callback.
     #[must_use]
     pub fn snapshot(&self) -> Arc<LiveRealizationSnapshot> {
-        self.state.load_full()
+        self.control.snapshot()
     }
 
     /// Audio-side observation that monotonically commits `commit_through`.
@@ -201,17 +193,14 @@ impl LiveRealizationHandle {
     /// The method is bounded to two atomics and one immutable `Arc` load.
     #[must_use]
     pub fn observe_audio(&self, commit_through: usize) -> Arc<LiveRealizationSnapshot> {
-        self.frozen_prefix
-            .fetch_max(commit_through, Ordering::AcqRel);
-        self.observed_position
-            .fetch_max(commit_through, Ordering::Release);
-        self.state.load_full()
+        let position = position_to_i64(commit_through);
+        self.control.observe(position, position)
     }
 
     /// Return the immediate monotone freeze boundary.
     #[must_use]
     pub fn frozen_prefix(&self) -> usize {
-        self.frozen_prefix.load(Ordering::Acquire)
+        position_from_i64(self.control.frozen())
     }
 
     /// Replace only an unfrozen future suffix.
@@ -233,7 +222,7 @@ impl LiveRealizationHandle {
                 frozen_prefix,
             });
         }
-        self.commands
+        self.control
             .send(WorkerCommand::ReplaceFuture {
                 from_position,
                 replacement,
@@ -255,17 +244,15 @@ impl LiveRealizationHandle {
                 frozen_prefix,
             });
         }
-        self.observed_position
-            .fetch_max(requested, Ordering::Release);
+        let position = position_to_i64(requested);
+        let _ = self.control.observe(self.control.frozen(), position);
         Ok(())
     }
 }
 
 fn run_worker(
     problem: LiveRealizer,
-    commands: &Receiver<WorkerCommand>,
-    state: &Arc<ArcSwap<LiveRealizationSnapshot>>,
-    frozen_prefix: &Arc<AtomicUsize>,
+    worker: &AnytimeWorker<LiveRealizationSnapshot, WorkerCommand>,
 ) {
     let LiveRealizer {
         engine,
@@ -274,26 +261,27 @@ fn run_worker(
     } = problem;
     let mut revision = 0_u64;
     let mut worker_searches = 0_u64;
+    let mut window_start = 0_usize;
     publish_search(
         &engine,
         &requests,
         maximum_horizon,
         revision,
         &mut worker_searches,
-        state,
-        frozen_prefix,
+        window_start,
+        worker,
     );
 
     loop {
-        match commands.recv_timeout(WORKER_IDLE_WAIT) {
+        match worker.recv_timeout(WORKER_IDLE_WAIT) {
             Ok(WorkerCommand::ReplaceFuture {
                 from_position,
                 replacement,
             }) => {
-                let frozen = frozen_prefix.load(Ordering::Acquire);
+                let frozen = position_from_i64(worker.frozen());
                 if from_position < frozen {
                     publish_error(
-                        state,
+                        worker,
                         &LiveRealizationError::EditBehindFreeze {
                             requested: from_position,
                             frozen_prefix: frozen,
@@ -304,7 +292,7 @@ fn run_worker(
                 requests.truncate(from_position);
                 requests.extend(replacement);
                 if requests.is_empty() {
-                    publish_error(state, &LiveRealizationError::EmptyRequests);
+                    publish_error(worker, &LiveRealizationError::EmptyRequests);
                     continue;
                 }
                 revision = revision.saturating_add(1);
@@ -314,12 +302,29 @@ fn run_worker(
                     maximum_horizon,
                     revision,
                     &mut worker_searches,
-                    state,
-                    frozen_prefix,
+                    window_start,
+                    worker,
                 );
             }
-            Err(RecvTimeoutError::Timeout) => refresh_freeze(state, frozen_prefix),
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(error) if error.is_timeout() => {
+                let frozen = position_from_i64(worker.frozen()).min(requests.len());
+                if frozen > window_start {
+                    commit_and_slide(worker, frozen);
+                    window_start = frozen;
+                    if window_start < requests.len() {
+                        publish_search(
+                            &engine,
+                            &requests,
+                            maximum_horizon,
+                            revision,
+                            &mut worker_searches,
+                            window_start,
+                            worker,
+                        );
+                    }
+                }
+            }
+            Err(_) => break,
         }
     }
 }
@@ -331,36 +336,42 @@ fn publish_search(
     maximum_horizon: usize,
     revision: u64,
     worker_searches: &mut u64,
-    state: &Arc<ArcSwap<LiveRealizationSnapshot>>,
-    frozen_prefix: &Arc<AtomicUsize>,
+    window_start: usize,
+    worker: &AnytimeWorker<LiveRealizationSnapshot, WorkerCommand>,
 ) {
     *worker_searches = worker_searches.saturating_add(1);
-    let horizon = requests.len().min(maximum_horizon);
-    match engine.realize(&requests[..horizon]) {
+    let window_end = window_start
+        .saturating_add(maximum_horizon)
+        .min(requests.len());
+    match engine.realize(&requests[window_start..window_end]) {
         Ok(result) => {
             let result = Arc::new(result);
-            let frozen = frozen_prefix
-                .load(Ordering::Acquire)
-                .min(result.selected().len());
-            let current = state.load();
-            if let Some(position) = unstable_prefix(current.incumbent(), &result, frozen) {
+            let frozen = position_from_i64(worker.frozen()).min(window_end);
+            let current = worker.snapshot();
+            let stable_in_window = frozen.saturating_sub(window_start);
+            if current.window_start == window_start
+                && let Some(position) =
+                    unstable_prefix(current.incumbent(), &result, stable_in_window)
+            {
                 publish_error(
-                    state,
-                    &LiveRealizationError::CommittedIdentityChanged { position },
+                    worker,
+                    &LiveRealizationError::CommittedIdentityChanged {
+                        position: window_start + position,
+                    },
                 );
                 return;
             }
-            let committed = committed_prefix(&result, frozen);
-            state.store(Arc::new(LiveRealizationSnapshot {
+            worker.publish(Arc::new(LiveRealizationSnapshot {
                 revision,
+                window_start,
                 frozen_prefix: frozen,
-                committed,
+                committed: current.committed.clone(),
                 incumbent: Some(result),
                 last_error: None,
                 worker_searches: *worker_searches,
             }));
         }
-        Err(error) => publish_error(state, &LiveRealizationError::Search(error.to_string())),
+        Err(error) => publish_error(worker, &LiveRealizationError::Search(error.to_string())),
     }
 }
 
@@ -389,11 +400,11 @@ fn unstable_prefix(
     })
 }
 
-fn committed_prefix(result: &RealizationSearchResult, frozen: usize) -> Vec<CommittedSelection> {
+fn committed_prefix(result: &RealizationSearchResult, count: usize) -> Vec<CommittedSelection> {
     result
         .selected()
         .iter()
-        .take(frozen)
+        .take(count)
         .map(|selected| CommittedSelection {
             result_id: selected.id(),
             diagram_id: selected.candidate().concrete().id(),
@@ -407,31 +418,36 @@ fn committed_prefix(result: &RealizationSearchResult, frozen: usize) -> Vec<Comm
         .collect()
 }
 
-fn refresh_freeze(state: &Arc<ArcSwap<LiveRealizationSnapshot>>, frozen_prefix: &Arc<AtomicUsize>) {
-    let current = state.load();
-    let Some(incumbent) = current.incumbent.clone() else {
-        return;
-    };
-    let frozen = frozen_prefix
-        .load(Ordering::Acquire)
-        .min(incumbent.selected().len());
-    if frozen == current.frozen_prefix {
-        return;
-    }
-    state.store(Arc::new(LiveRealizationSnapshot {
-        revision: current.revision,
-        frozen_prefix: frozen,
-        committed: committed_prefix(&incumbent, frozen),
-        incumbent: Some(incumbent),
-        last_error: current.last_error.clone(),
-        worker_searches: current.worker_searches,
-    }));
+fn commit_and_slide(worker: &AnytimeWorker<LiveRealizationSnapshot, WorkerCommand>, frozen: usize) {
+    worker.update(|current| {
+        let Some(incumbent) = current.incumbent.clone() else {
+            return Arc::clone(current);
+        };
+        let count = frozen
+            .saturating_sub(current.window_start)
+            .min(incumbent.selected().len());
+        let mut next = (**current).clone();
+        next.frozen_prefix = frozen;
+        next.committed.extend(committed_prefix(&incumbent, count));
+        Arc::new(next)
+    });
 }
 
-fn publish_error(state: &Arc<ArcSwap<LiveRealizationSnapshot>>, error: &LiveRealizationError) {
-    state.rcu(|current| {
+fn publish_error(
+    worker: &AnytimeWorker<LiveRealizationSnapshot, WorkerCommand>,
+    error: &LiveRealizationError,
+) {
+    worker.update(|current| {
         let mut next = (**current).clone();
         next.last_error = Some(error.clone());
         Arc::new(next)
     });
+}
+
+fn position_to_i64(position: usize) -> i64 {
+    i64::try_from(position).unwrap_or(i64::MAX)
+}
+
+fn position_from_i64(position: i64) -> usize {
+    usize::try_from(position.max(0)).unwrap_or(usize::MAX)
 }

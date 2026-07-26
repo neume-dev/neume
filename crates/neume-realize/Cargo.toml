@@ -14,11 +14,10 @@ publish = false
 workspace = true
 
 [dependencies]
-arc-swap = { workspace = true }
-crossbeam-channel = { workspace = true }
 neume-cat = { path = "../neume-cat" }
 neume-constraint = { path = "../neume-constraint" }
 neume-core = { path = "../neume-core" }
+neume-solve = { path = "../neume-solve" }
 neume-structure = { path = "../neume-structure" }
 neume-transform = { path = "../neume-transform" }
 serde = { workspace = true }

@@ -2926,6 +2926,20 @@ pub enum RealizationError {
         /// Concrete target diagram.
         target_diagram: DiagramId,
     },
+    /// A requested selected position does not exist.
+    #[error("realization search has no selected position {position}")]
+    MissingSelectedPosition {
+        /// Missing zero-based position.
+        position: usize,
+    },
+    /// A selected candidate was finalized with a different request.
+    #[error("selected request {selected} does not match supplied request {supplied}")]
+    SelectedRequestMismatch {
+        /// Request recorded by search.
+        selected: RealizationId,
+        /// Request supplied for finalization.
+        supplied: RealizationId,
+    },
     /// Every partial path became unreachable at a position.
     #[error("no globally reachable candidate at progression position {position}")]
     NoReachableCandidate {

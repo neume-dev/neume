@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
-use crossbeam_channel::{Receiver, Sender, TryRecvError, unbounded};
+use crossbeam_channel::TryRecvError;
 use neume_core::{MidiEvent, Pattern, QueryPattern, RhythmicContext, Ticks, TimePattern};
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
@@ -24,6 +24,7 @@ use crate::plan::{Explore, SearchPlan, ValOrder, VarOrder};
 use crate::propagate::{
     AllDifferent, Element, LinearInterval, PropOutcome, Propagator, TableWindow, propagate_fixpoint,
 };
+use crate::{AnytimeControl, AnytimeWorker, anytime_control};
 
 const NODES_PER_SLICE: usize = 256;
 const IDLE_WAIT: Duration = Duration::from_millis(2);
@@ -230,11 +231,8 @@ impl AnytimeSolver {
     /// Start the bounded worker thread.
     #[must_use]
     pub fn spawn(self) -> AnytimeHandle {
-        let state = Arc::new(ArcSwap::from_pointee(PublishedState::default()));
-        let frozen = Arc::new(AtomicI64::new(Ticks::MIN));
-        let observed = Arc::new(AtomicI64::new(Ticks::MIN));
+        let (control, worker) = anytime_control(PublishedState::default(), Ticks::MIN);
         let error = Arc::new(Mutex::new(None));
-        let (commands, receiver) = unbounded();
         let variable_ticks = variable_ticks(self.csp.template());
         let max_event_extent = self
             .csp
@@ -247,30 +245,16 @@ impl AnytimeSolver {
             .max(0);
         let grid_step = grid_step(self.csp.template());
 
-        let worker_state = Arc::clone(&state);
-        let worker_frozen = Arc::clone(&frozen);
-        let worker_observed = Arc::clone(&observed);
         let worker_error = Arc::clone(&error);
         thread::Builder::new()
             .name("neume-anytime-solver".into())
             .spawn(move || {
-                run_worker(
-                    self,
-                    &receiver,
-                    &worker_state,
-                    &worker_frozen,
-                    &worker_observed,
-                    &variable_ticks,
-                    &worker_error,
-                );
+                run_worker(self, &worker, &variable_ticks, &worker_error);
             })
             .expect("operating system rejected anytime solver thread");
 
         AnytimeHandle {
-            state,
-            frozen,
-            observed,
-            commands,
+            control,
             error,
             max_event_extent,
             grid_step,
@@ -281,10 +265,7 @@ impl AnytimeSolver {
 /// Cloneable control and observation surface for an anytime worker.
 #[derive(Clone)]
 pub struct AnytimeHandle {
-    state: Arc<ArcSwap<PublishedState>>,
-    frozen: Arc<AtomicI64>,
-    observed: Arc<AtomicI64>,
-    commands: Sender<WorkerCommand>,
+    control: AnytimeControl<PublishedState, WorkerCommand>,
     error: Arc<Mutex<Option<AnytimeError>>>,
     max_event_extent: Ticks,
     grid_step: Ticks,
@@ -294,13 +275,13 @@ impl AnytimeHandle {
     /// Current complete incumbent, if search has published one.
     #[must_use]
     pub fn incumbent(&self) -> Option<Arc<PublishedIncumbent>> {
-        self.state.load().incumbent.clone()
+        self.control.snapshot().incumbent.clone()
     }
 
     /// Monotone committed prefix boundary.
     #[must_use]
     pub fn frozen_up_to(&self) -> Ticks {
-        self.frozen.load(Ordering::Acquire)
+        self.control.frozen()
     }
 
     /// Most recent asynchronous edit error.
@@ -314,7 +295,7 @@ impl AnytimeHandle {
 
     /// Apply an edit as soon as the worker observes it.
     pub fn edit(&self, edit: Edit) -> Result<(), AnytimeError> {
-        let fire_at = self.observed.load(Ordering::Acquire);
+        let fire_at = self.control.observed();
         self.edit_at(fire_at, edit)
     }
 
@@ -324,7 +305,7 @@ impl AnytimeHandle {
     /// new revision has been published. This keeps the boundary sound even
     /// when the worker needs several node slices to find that result.
     pub fn edit_at(&self, fire_at: Ticks, edit: Edit) -> Result<(), AnytimeError> {
-        self.state.rcu(|current| {
+        self.control.update(|current| {
             let mut next = (**current).clone();
             next.muted_from = Some(
                 next.muted_from
@@ -332,7 +313,7 @@ impl AnytimeHandle {
             );
             Arc::new(next)
         });
-        self.commands
+        self.control
             .send(WorkerCommand::Edit { fire_at, edit })
             .map_err(|_| AnytimeError::WorkerStopped)
     }
@@ -350,16 +331,11 @@ impl AnytimeHandle {
                 max_event_extent: self.max_event_extent,
             });
         }
-        let state = Arc::clone(&self.state);
-        let frozen = Arc::clone(&self.frozen);
-        let observed = Arc::clone(&self.observed);
+        let control = self.control.clone();
         Ok(QueryPattern::from_query(
             move |span| {
                 let freeze_to = span.start.saturating_add(commit_horizon).max(span.end);
-                frozen.fetch_max(freeze_to, Ordering::AcqRel);
-                observed.fetch_max(span.start, Ordering::Release);
-
-                let snapshot = state.load();
+                let snapshot = control.observe(freeze_to, span.start);
                 if snapshot
                     .muted_from
                     .is_some_and(|fire_at| span.start >= fire_at)
@@ -402,13 +378,14 @@ impl AnytimeHandle {
 
 fn run_worker(
     solver: AnytimeSolver,
-    receiver: &Receiver<WorkerCommand>,
-    state: &Arc<ArcSwap<PublishedState>>,
-    frozen: &Arc<AtomicI64>,
-    observed: &Arc<AtomicI64>,
+    worker: &AnytimeWorker<PublishedState, WorkerCommand>,
     variable_ticks: &[(VarId, Ticks)],
     error: &Arc<Mutex<Option<AnytimeError>>>,
 ) {
+    let receiver = worker.receiver();
+    let state = worker.state_storage();
+    let frozen = worker.frozen_storage();
+    let observed = worker.observed_storage();
     let AnytimeSolver {
         csp,
         plan,
@@ -1046,16 +1023,11 @@ mod tests {
     #[test]
     fn silence_precedes_first_incumbent_and_query_progresses() {
         let csp = problem();
-        let state = Arc::new(ArcSwap::from_pointee(PublishedState::default()));
-        let frozen = Arc::new(AtomicI64::new(Ticks::MIN));
-        let observed = Arc::new(AtomicI64::new(Ticks::MIN));
-        let (commands, receiver) = unbounded();
+        let (control, worker) = anytime_control(PublishedState::default(), Ticks::MIN);
+        let state = Arc::clone(worker.state_storage());
         let ticks = variable_ticks(csp.template());
         let handle = AnytimeHandle {
-            state: Arc::clone(&state),
-            frozen: Arc::clone(&frozen),
-            observed: Arc::clone(&observed),
-            commands,
+            control,
             error: Arc::new(Mutex::new(None)),
             max_event_extent: QUARTER,
             grid_step: QUARTER,
@@ -1070,7 +1042,7 @@ mod tests {
             "audio query must not clone or republish solver state"
         );
         assert!(
-            matches!(receiver.try_recv(), Err(TryRecvError::Empty)),
+            matches!(worker.try_recv(), Err(TryRecvError::Empty)),
             "audio query must not signal through the control channel"
         );
 
@@ -1096,7 +1068,12 @@ mod tests {
             state.load().frozen_values.is_empty(),
             "audio query leaves frozen-value capture to the worker"
         );
-        reconcile_observation(&state, &frozen, &observed, &ticks);
+        reconcile_observation(
+            &state,
+            worker.frozen_storage(),
+            worker.observed_storage(),
+            &ticks,
+        );
         assert_eq!(state.load().frozen_values.get(&VarId(0)), Some(&60));
     }
 

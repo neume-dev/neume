@@ -14,13 +14,14 @@ use neume_structure::{
     ExtensionPayload, ExtensionText, ExtensionValue, InstrumentDemand, MusicalDiagram,
     RealizationId,
 };
+use neume_transform::TransformTraceStep;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CandidateGeneratorName, CardinalityEvent, CardinalityOperation, ConstraintViolation,
-    CorrespondenceRecord, EntityAssignment, ExactCost, ExactQuantity, HardConstraint,
-    HardConstraintKind, RealizationError, RealizationRequest, RejectedCandidate, SoftPolicyKind,
-    SoftPolicyTerm, TieBreakDiagnostic,
+    CandidateGeneratorName, CardinalityEvent, CardinalityOperation, ConcreteEntityTrace,
+    ConstraintViolation, CorrespondenceRecord, DerivationStep, EntityAssignment, ExactCost,
+    ExactQuantity, HardConstraint, HardConstraintKind, RealizationError, RealizationRequest,
+    RealizationResult, RejectedCandidate, SoftPolicyKind, SoftPolicyTerm, TieBreakDiagnostic,
 };
 
 /// One structural attribution of an existing category-level lift witness.
@@ -1144,6 +1145,91 @@ impl RealizationSearchResult {
     #[must_use]
     pub fn tie_break_diagnostics(&self) -> &[TieBreakDiagnostic] {
         &self.tie_break_diagnostics
+    }
+
+    /// Finalize one selected candidate into the fully traced structural result
+    /// accepted by registered materializers.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `position` is absent, `request` is not the
+    /// selected request, or generated evidence cannot satisfy the complete
+    /// [`RealizationResult`] invariants.
+    pub fn finalize(
+        &self,
+        position: usize,
+        request: &RealizationRequest,
+    ) -> Result<RealizationResult, RealizationError> {
+        let selected = self
+            .selected
+            .get(position)
+            .ok_or(RealizationError::MissingSelectedPosition { position })?;
+        if selected.request_id != request.id() {
+            return Err(RealizationError::SelectedRequestMismatch {
+                selected: selected.request_id,
+                supplied: request.id(),
+            });
+        }
+        let candidate = &selected.candidate;
+        let trace_step = TransformTraceStep::new(
+            request.id(),
+            request.transform().clone(),
+            request
+                .abstract_material()
+                .entities()
+                .map(neume_structure::Entity::id),
+            candidate
+                .concrete
+                .entities()
+                .map(neume_structure::Entity::id),
+            request.provenance().package().clone(),
+            candidate.description.clone(),
+        )
+        .map_err(|error| RealizationError::InvalidDiagnosticPayload(error.to_string()))?;
+        let derivation = DerivationStep::new(
+            request.id(),
+            Vec::new(),
+            trace_step.clone(),
+            candidate.description.clone(),
+            request.provenance().clone(),
+        )?;
+        let traces = candidate
+            .concrete
+            .entities()
+            .map(|entity| {
+                ConcreteEntityTrace::new(
+                    entity.id(),
+                    candidate
+                        .correspondence
+                        .branches()
+                        .iter()
+                        .filter(|branch| branch.target() == entity.id())
+                        .map(crate::CorrespondenceBranch::source)
+                        .collect::<Vec<_>>(),
+                    candidate.correspondence.id(),
+                    derivation.id(),
+                    trace_step.id(),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let cost = selected
+            .local_costs
+            .iter()
+            .try_fold(ExactCost::zero(), |total, named| {
+                total.checked_add(named.weighted())
+            })?;
+        RealizationResult::new(
+            request,
+            request.abstract_material(),
+            candidate.concrete.clone(),
+            candidate.correspondence.clone(),
+            [derivation],
+            traces,
+            candidate.assignments.clone(),
+            cost,
+            self.tie_break_diagnostics.clone(),
+            request.provenance().clone(),
+        )
     }
 }
 

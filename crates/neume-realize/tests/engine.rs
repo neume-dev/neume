@@ -7,23 +7,25 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use neume_realize::{
-    BoundedCandidateGenerator, CandidateGeneratorName, CandidateGeneratorRegistry,
-    CandidateTransition, CardinalityEvent, CardinalityOperation, ConstraintPatternProjection,
-    ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord, ExactCost, ExactQuantity,
-    GeneratedCandidate, GeneratedLayer, HardConstraint, HardConstraintEvaluator,
-    HardConstraintKind, HardConstraintRegistry, LiveRealizationError, LiveRealizer,
-    ProjectedConstraintPatterns, RealizationAnchor, RealizationEngine, RealizationPolicy,
-    RealizationRequest, RealizationRequestSpec, RuleSetConstraintAdapter, SoftPolicyEvaluator,
+    BoundedCandidateGenerator, CandidateGenerator, CandidateGeneratorName,
+    CandidateGeneratorRegistry, CandidateTransition, CardinalityEvent, CardinalityOperation,
+    ConstraintPatternProjection, ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord,
+    ExactCost, ExactQuantity, GeneratedCandidate, GeneratedLayer, HardConstraint,
+    HardConstraintEvaluator, HardConstraintKind, HardConstraintRegistry, LiveRealizationError,
+    LiveRealizer, MaterializationDraft, MaterializationError, MaterializationRegistry,
+    Materializer, MaterializerName, OutputProvenance, OutputReference, ProjectedConstraintPatterns,
+    RealizationAnchor, RealizationEngine, RealizationPolicy, RealizationRequest,
+    RealizationRequestSpec, RealizationResult, RuleSetConstraintAdapter, SoftPolicyEvaluator,
     SoftPolicyKind, SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
     AnalysisProvenance, AnalysisSpec, AnalysisStatus, CapabilityCoordinate, CapabilityName,
     CapabilityRange, DeterministicSeedPath, EnsembleCapabilities, Entity, EntityId, EntityKey,
-    EntityKind, ExtensionPayload, FiniteInterval, InstrumentCapabilities, InstrumentDemand,
-    ModelContextRequirements, ModelRef, MusicalContext, MusicalDiagram, MusicalRegion,
-    OutputCapability, PackageRef, ProvenanceSource, RealizationKind, RegionSupport,
-    SourceReference, TemporalContext, TheoryRef, TuningControl,
+    EntityKind, ExtensionField, ExtensionKey, ExtensionPayload, ExtensionValue, FiniteInterval,
+    InstrumentCapabilities, InstrumentDemand, ModelContextRequirements, ModelRef, MusicalContext,
+    MusicalDiagram, MusicalRegion, OutputCapability, PackageRef, ProvenanceSource, RealizationId,
+    RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef, TuningControl,
 };
 use neume_transform::{
     TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
@@ -263,6 +265,122 @@ struct MatrixCosts {
 struct RecordingCosts {
     evaluations: Arc<AtomicUsize>,
     threads: Arc<Mutex<BTreeSet<String>>>,
+}
+
+struct DynamicGenerator {
+    layers: BTreeMap<RealizationId, Vec<GeneratedCandidate>>,
+    name: CandidateGeneratorName,
+}
+
+impl CandidateGenerator for DynamicGenerator {
+    fn name(&self) -> &CandidateGeneratorName {
+        &self.name
+    }
+
+    fn maximum_candidates(&self) -> usize {
+        8
+    }
+
+    fn generate(
+        &self,
+        request: &RealizationRequest,
+        _position: usize,
+        preceding: &[GeneratedCandidate],
+    ) -> Result<GeneratedLayer, neume_realize::RealizationError> {
+        let candidates = self.layers[&request.id()].clone();
+        let mut transitions = Vec::new();
+        for source in preceding {
+            for target in &candidates {
+                let source_id = source.concrete().entities().next().unwrap().id();
+                let target_id = target.concrete().entities().next().unwrap().id();
+                transitions.push(CandidateTransition::new(
+                    source.concrete(),
+                    target.concrete(),
+                    correspondence(
+                        source.concrete(),
+                        target.concrete(),
+                        &[(source_id, target_id)],
+                        "dynamic-transition",
+                    ),
+                    Vec::new(),
+                )?);
+            }
+        }
+        GeneratedLayer::new(candidates, transitions)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct FixtureBackendEvent {
+    start: i64,
+    duration: i64,
+    value: i64,
+}
+
+impl neume_core::Event for FixtureBackendEvent {
+    fn start_tick(&self) -> i64 {
+        self.start
+    }
+
+    fn duration_ticks(&self) -> i64 {
+        self.duration
+    }
+
+    fn shift(&self, ticks: i64) -> Self {
+        Self {
+            start: self.start.saturating_add(ticks).max(0),
+            ..self.clone()
+        }
+    }
+
+    fn with_timing(&self, start_tick: i64, duration_ticks: i64) -> Self {
+        Self {
+            start: start_tick.max(0),
+            duration: duration_ticks.max(0),
+            ..self.clone()
+        }
+    }
+
+    fn event_sort_name() -> &'static str {
+        "fixture.backend"
+    }
+}
+
+struct SearchMaterializer(MaterializerName);
+
+impl Materializer<FixtureBackendEvent> for SearchMaterializer {
+    fn name(&self) -> &MaterializerName {
+        &self.0
+    }
+
+    fn materialize(
+        &self,
+        result: &RealizationResult,
+    ) -> Result<MaterializationDraft<FixtureBackendEvent>, MaterializationError> {
+        let fingerprint = ExtensionPayload::from_fields([ExtensionField::new(
+            ExtensionKey::new("value").unwrap(),
+            ExtensionValue::Integer(7),
+        )])
+        .unwrap();
+        Ok(MaterializationDraft {
+            pattern: neume_core::Pattern::from_events(
+                [FixtureBackendEvent {
+                    start: 0,
+                    duration: 480,
+                    value: 7,
+                }],
+                "search",
+            ),
+            controls: Vec::new(),
+            provenance: vec![OutputProvenance::from_result(
+                result,
+                OutputReference::Event(0),
+                result.traces()[0].concrete_entity_id(),
+                fingerprint,
+                ExtensionPayload::new(),
+            )?],
+        })
+    }
 }
 
 impl SoftPolicyEvaluator for RecordingCosts {
@@ -506,6 +624,33 @@ fn exact_dp_matches_brute_force_and_beats_greedy() {
         result.selected()[0].candidate().concrete().id(),
         candidate_a.concrete().id(),
         "a greedy first-layer choice would choose A and pay 100"
+    );
+    let finalized = result.finalize(0, &request_0).unwrap();
+    let finalized_again = result.finalize(0, &request_0).unwrap();
+    assert_eq!(finalized.id(), finalized_again.id());
+    assert_eq!(
+        finalized.derivation()[0].id(),
+        finalized_again.derivation()[0].id()
+    );
+    assert_eq!(
+        finalized.traces()[0].derivation_node_id(),
+        finalized.derivation()[0].id()
+    );
+    let materializer_name = MaterializerName::new("fixture.search").unwrap();
+    let mut materializers = MaterializationRegistry::new();
+    materializers
+        .register(SearchMaterializer(materializer_name.clone()))
+        .unwrap();
+    let plan = materializers
+        .materialize(&materializer_name, &finalized)
+        .unwrap();
+    assert_eq!(plan.realization_result_id(), finalized.id());
+    assert_eq!(
+        materializers
+            .materialize(&materializer_name, &finalized_again)
+            .unwrap()
+            .id(),
+        plan.id()
     );
     assert_eq!(
         result,
@@ -878,37 +1023,46 @@ fn existing_constraint_rule_sets_are_usable_through_the_typed_adapter() {
 fn live_realizer_searches_only_on_worker_and_freezes_identity() {
     let abstract_context = context("fixture.live", "fixture.live.abstract", 30);
     let target_context = context("fixture.live", "fixture.live.target", 31);
-    let (abstract_material, abstract_ids) = diagram(&abstract_context, "abstract", 1);
-    let request = request(
-        &abstract_context,
-        &target_context,
-        &abstract_material,
-        abstract_ids[0],
-        vec![hard_term()],
-        vec![soft_term()],
-        32,
-    );
-    let (concrete, concrete_ids) = diagram(&target_context, "concrete", 1);
-    let generated = candidate(
-        &request,
-        &concrete,
-        &[(abstract_ids[0], concrete_ids[0])],
-        Vec::new(),
-    );
-    let layer = GeneratedLayer::new(vec![generated], Vec::new()).unwrap();
+    let mut requests = Vec::new();
+    let mut generated = BTreeMap::new();
+    for (index, label) in ["zero", "one", "two", "one-edited", "two-edited"]
+        .into_iter()
+        .enumerate()
+    {
+        let (abstract_material, abstract_ids) =
+            diagram(&abstract_context, &format!("abstract.{label}"), 1);
+        let request = request(
+            &abstract_context,
+            &target_context,
+            &abstract_material,
+            abstract_ids[0],
+            vec![hard_term()],
+            vec![soft_term()],
+            32 + u64::try_from(index).unwrap(),
+        );
+        let (concrete, concrete_ids) = diagram(&target_context, &format!("concrete.{label}"), 1);
+        generated.insert(
+            request.id(),
+            vec![candidate(
+                &request,
+                &concrete,
+                &[(abstract_ids[0], concrete_ids[0])],
+                Vec::new(),
+            )],
+        );
+        requests.push(request);
+    }
+    let initial_requests = requests[..3].to_vec();
+    let edited_future = requests[3..].to_vec();
 
     let evaluations = Arc::new(AtomicUsize::new(0));
     let threads = Arc::new(Mutex::new(BTreeSet::new()));
     let mut generators = CandidateGeneratorRegistry::new();
     generators
-        .register(
-            BoundedCandidateGenerator::new(
-                CandidateGeneratorName::new("fixture.generator").unwrap(),
-                1,
-                vec![layer],
-            )
-            .unwrap(),
-        )
+        .register(DynamicGenerator {
+            layers: generated,
+            name: CandidateGeneratorName::new("fixture.generator").unwrap(),
+        })
         .unwrap();
     let mut hard = HardConstraintRegistry::new();
     hard.register(
@@ -927,8 +1081,8 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
     .unwrap();
     let handle = LiveRealizer::new(
         RealizationEngine::new(generators, hard, soft),
-        vec![request.clone()],
-        1,
+        initial_requests,
+        2,
     )
     .unwrap()
     .spawn();
@@ -943,6 +1097,9 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
         thread::sleep(Duration::from_millis(2));
     };
     assert_eq!(initial.worker_searches(), 1);
+    assert_eq!(initial.window_start(), 0);
+    assert_eq!(initial.incumbent().unwrap().selected().len(), 2);
+    let committed_id = initial.incumbent().unwrap().selected()[0].id();
     assert_eq!(
         *threads.lock().unwrap(),
         BTreeSet::from(["neume-realization-worker".to_owned()])
@@ -961,7 +1118,7 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
     let deadline = Instant::now() + Duration::from_secs(2);
     let frozen = loop {
         let snapshot = handle.snapshot();
-        if snapshot.frozen_prefix() == 1 {
+        if snapshot.frozen_prefix() == 1 && snapshot.window_start() == 1 {
             break snapshot;
         }
         assert!(
@@ -971,22 +1128,51 @@ fn live_realizer_searches_only_on_worker_and_freezes_identity() {
         thread::sleep(Duration::from_millis(2));
     };
     assert_eq!(frozen.committed().len(), 1);
-    assert_eq!(
-        frozen.committed()[0].result_id,
+    assert_eq!(frozen.committed()[0].result_id, committed_id);
+    assert_eq!(frozen.incumbent().unwrap().selected().len(), 2);
+
+    handle.replace_future(1, edited_future).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let edited = loop {
+        let snapshot = handle.snapshot();
+        if snapshot.revision() == 1 {
+            break snapshot;
+        }
+        assert!(Instant::now() < deadline, "future edit was not realized");
+        thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(edited.window_start(), 1);
+    assert_eq!(edited.committed()[0].result_id, committed_id);
+    assert_ne!(
+        edited.incumbent().unwrap().selected()[0].id(),
         frozen.incumbent().unwrap().selected()[0].id()
     );
+
+    let _ = handle.observe_audio(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let slid_again = loop {
+        let snapshot = handle.snapshot();
+        if snapshot.window_start() == 2 {
+            break snapshot;
+        }
+        assert!(Instant::now() < deadline, "future horizon did not slide");
+        thread::sleep(Duration::from_millis(2));
+    };
+    assert_eq!(slid_again.committed().len(), 2);
+    assert_eq!(slid_again.committed()[0].result_id, committed_id);
+    assert_eq!(slid_again.incumbent().unwrap().selected().len(), 1);
     assert!(matches!(
-        handle.replace_future(0, vec![request]),
+        handle.replace_future(0, vec![requests[0].clone()]),
         Err(LiveRealizationError::EditBehindFreeze {
             requested: 0,
-            frozen_prefix: 1
+            frozen_prefix: 2
         })
     ));
     assert!(matches!(
         handle.seek(0),
         Err(LiveRealizationError::RewindBehindFreeze {
             requested: 0,
-            frozen_prefix: 1
+            frozen_prefix: 2
         })
     ));
 }

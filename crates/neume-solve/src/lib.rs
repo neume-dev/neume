@@ -11,6 +11,7 @@
 #![warn(missing_docs)]
 
 mod anytime;
+mod anytime_control;
 mod csp;
 mod domain;
 mod interface;
@@ -27,6 +28,7 @@ pub use anytime::{
     AnytimeError, AnytimeHandle, AnytimeObjective, AnytimeSolver, ConstraintId, Edit,
     PublishedIncumbent,
 };
+pub use anytime_control::{AnytimeControl, AnytimeWorker, anytime_control};
 pub use csp::{Assignment, ConstraintInstance, PostError, ScoreCsp, SolutionIter, VarMeta};
 pub use domain::{Dom, DomStore, Trail, TrailEntry, TrailMark, VarId};
 pub use interface::{
