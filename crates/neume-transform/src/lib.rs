@@ -8,9 +8,17 @@
 #![warn(missing_docs)]
 
 mod optic;
+mod runtime;
 
 pub use optic::{
     FocusDeclaration, FocusLawViolation, FocusRegistry, FocusRegistryError, StructuralOptic,
+};
+pub use runtime::{
+    EvaluatedTransform, PrimitiveAlternative, PrimitiveEvaluationContext, StructuralTransformHost,
+    TransformDatum, TransformEffectHandler, TransformEvaluation, TransformEvaluationError,
+    TransformExecutionEnvironment, TransformExecutionMode, TransformExecutionStep,
+    TransformPrimitive, TransformPrimitiveDeclaration, TransformRegistry, TransformStepKind,
+    TransformValue, typed_transform_effect_term,
 };
 
 use neume_cat::registration::{RegistryReadyModel, StableKey};

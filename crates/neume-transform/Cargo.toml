@@ -16,9 +16,12 @@ workspace = true
 [dependencies]
 neume-cat = { path = "../neume-cat" }
 neume-core = { path = "../neume-core" }
+neume-effect = { path = "../neume-effect" }
 neume-stoch = { path = "../neume-stoch" }
 neume-structure = { path = "../neume-structure" }
+panproto-gat = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
