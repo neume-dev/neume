@@ -329,8 +329,9 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
     match cmd {
         Command::Play => CommandClass::Visibility(VisibilityCommand::Play),
         Command::Stop => CommandClass::Visibility(VisibilityCommand::Stop),
-        Command::Rewind => CommandClass::Visibility(VisibilityCommand::Rewind),
-        Command::SeekToBar { .. } => CommandClass::Visibility(VisibilityCommand::Rewind),
+        Command::Rewind | Command::SeekToBar { .. } => {
+            CommandClass::Visibility(VisibilityCommand::Rewind)
+        }
         Command::SetBpm(bpm) => CommandClass::Visibility(VisibilityCommand::SetBpm(*bpm)),
         Command::SetMeter(beats_per_bar, beat_unit) => {
             CommandClass::Visibility(VisibilityCommand::SetMeter {

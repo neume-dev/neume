@@ -362,7 +362,7 @@ fn snapshot_transform_chain_two_transforms() {
     app.load_buffer("scratch", source).unwrap();
     deterministic_scrub(&mut app);
     let s = render_to_string(120, 3, |f| {
-        widgets::transform_chain::draw(f, f.area(), &app)
+        widgets::transform_chain::draw(f, f.area(), &app);
     });
     assert_snapshot("transform_chain_two_transforms", &s);
 }

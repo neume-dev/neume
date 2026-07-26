@@ -223,6 +223,9 @@ fn count_in_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(),
     Ok(())
 }
 
+// Command callbacks share one fallible signature so the registry can dispatch
+// them uniformly, even when a particular callback cannot fail locally.
+#[allow(clippy::unnecessary_wraps)]
 fn panic_command(ctx: &mut CommandContext<'_>, _args: &[String]) -> Result<(), anyhow::Error> {
     ctx.app
         .push_command(crate::bridge::live::Command::MidiPanic);
@@ -368,13 +371,12 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
     let ppq = kw.ppq.unwrap_or(sched.ppq);
     let title = kw.title.unwrap_or_else(|| ctx.app.label_for_status());
     match fmt {
-        "midi" => match kw.voice.as_deref() {
-            Some(v) => {
+        "midi" => {
+            if let Some(v) = kw.voice.as_deref() {
                 let (name, pat) = pick_pattern(sched, Some(v))?;
                 let controls = build_controls(sched, name, pat, bpm, ppq, pat.duration_ticks());
                 write_midi(pat, &path, bpm, ppq, name, &controls, None)?;
-            }
-            None => {
+            } else {
                 let voices: Vec<(&str, &Pattern<MidiEvent>)> =
                     sched.voices.iter().map(|(k, v)| (k.as_str(), v)).collect();
                 let controls_owned: Vec<Vec<ControlPattern>> = voices
@@ -395,7 +397,7 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
                 };
                 write_multi_voice_midi(&voices, &path, bpm, ppq, &controls_per_voice, &meta, None)?;
             }
-        },
+        }
         "lilypond" => {
             // Grammar-driven AST emission via panproto-parse.
             // bpm / ppq / staff_name / title metadata are not currently

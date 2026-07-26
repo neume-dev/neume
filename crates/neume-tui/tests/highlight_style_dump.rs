@@ -22,7 +22,7 @@ fn dump_distinct_foregrounds() {
     term.draw(|f| source_pane::draw(f, f.area(), &mut app))
         .unwrap();
     let buf = term.backend().buffer().clone();
-    let mut colors: std::collections::BTreeSet<String> = Default::default();
+    let mut colors = std::collections::BTreeSet::<String>::default();
     for y in 0..buf.area.height {
         for x in 0..buf.area.width {
             let cell = buf.cell((x, y)).unwrap();

@@ -187,9 +187,8 @@ fn capture_to_style_exact(name: &str, theme: &Theme) -> Option<Style> {
             .add_modifier(Modifier::ITALIC),
         "keyword" => theme.style(Role::Motif).add_modifier(Modifier::BOLD),
         "string" => theme.style(Role::Section).add_modifier(Modifier::ITALIC),
-        "number" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
+        "number" | "attribute" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
         "operator" | "punctuation" => theme.style(Role::ForegroundDim),
-        "attribute" => theme.style(Role::Clock).add_modifier(Modifier::BOLD),
         "function" => theme.style(Role::Voice).add_modifier(Modifier::BOLD),
         "type" => theme
             .style(Role::Device)
@@ -235,7 +234,7 @@ voice kick on drums = \"bd ~ bd ~\"\n\
 section 'A' bars 0..4 voices [kick]\n";
         let lines: Vec<String> = src.lines().map(str::to_owned).collect();
         let highlighted = highlight_source(&lines, &theme());
-        let mut styles: std::collections::BTreeSet<String> = Default::default();
+        let mut styles = std::collections::BTreeSet::<String>::default();
         for line in &highlighted {
             for span in &line.spans {
                 styles.insert(format!("{:?}", span.style));

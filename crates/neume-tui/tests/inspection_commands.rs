@@ -1,6 +1,8 @@
 //! `:schedule`, `:denote`, `:theory`, `:eval` — assertions about
 //! the structured output (popup or message) each command produces.
 
+use std::fmt::Write as _;
+
 #[path = "e2e_harness.rs"]
 mod harness;
 
@@ -33,20 +35,14 @@ fn schedule_command_populates_output() {
 fn schedule_command_mentions_voice_name_in_output() {
     let mut h = fresh_with_program();
     h.run_command("schedule");
-    let combined = h.app_mut().snapshot.popup.clone().unwrap_or_default()
-        + &h.app_mut()
-            .snapshot
-            .messages
-            .iter()
-            .map(|m| {
-                // SnapshotMessage / status-bar message has a `text`
-                // or similar field. Concatenate via Debug as a
-                // type-agnostic fallback.
-                format!("{m:?}")
-            })
-            .collect::<String>();
+    let app = h.app_mut();
+    let mut combined = app.snapshot.popup.clone().unwrap_or_default();
+    // SnapshotMessage / status-bar message has a `text` or similar
+    // field. Append its Debug representation as a type-agnostic
+    // fallback.
+    write!(&mut combined, "{:?}", app.snapshot.messages).expect("writing to a String cannot fail");
     assert!(
-        combined.contains("v") || combined.contains("voice") || combined.contains("60"),
+        combined.contains('v') || combined.contains("voice") || combined.contains("60"),
         "expected voice metadata in schedule output; got: {combined}"
     );
 }

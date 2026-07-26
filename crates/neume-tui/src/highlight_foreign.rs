@@ -606,7 +606,7 @@ fn highlight_line(
 
         if let Some(m) = ident_re().find(rest) {
             let text = m.as_str();
-            let tok = if spec.keywords.iter().any(|kw| *kw == text) {
+            let tok = if spec.keywords.contains(&text) {
                 Token::Keyword
             } else {
                 Token::Identifier

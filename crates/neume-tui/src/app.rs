@@ -405,7 +405,7 @@ impl App {
             project_hash: None,
             project_drift: false,
             voice_spans: Vec::new(),
-            voice_event_spans: Default::default(),
+            voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans::default(),
             last_drift_check: Instant::now(),
             scope: Scope::new(),
             show_scope: false,
@@ -2025,13 +2025,7 @@ impl App {
         from: crate::language_view::LanguageView,
         to: crate::language_view::LanguageView,
     ) -> bool {
-        let current: String = self
-            .source
-            .lines()
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\n");
+        let current = self.source.lines().to_vec().join("\n");
         match neume_foreign::views::translate(from, to, &current) {
             Ok(translated) => {
                 let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
@@ -2228,7 +2222,7 @@ impl App {
             (KeyCode::Down | KeyCode::Char('j'), _) => picker.cursor_down(),
             (KeyCode::Up | KeyCode::Char('k'), _) => picker.cursor_up(),
             (KeyCode::Char(' '), _) | (KeyCode::Right, _) | (KeyCode::Left, _) => {
-                picker.toggle_under_cursor()
+                picker.toggle_under_cursor();
             }
             (KeyCode::Char('/'), _) => picker.filtering = true,
             _ => {}
@@ -2290,12 +2284,11 @@ impl App {
         if self.command_history.is_empty() {
             return;
         }
-        let next = match self.command_history_index {
-            Some(index) => index.saturating_sub(1),
-            None => {
-                self.command_history_draft.clone_from(&self.command_text);
-                self.command_history.len() - 1
-            }
+        let next = if let Some(index) = self.command_history_index {
+            index.saturating_sub(1)
+        } else {
+            self.command_history_draft.clone_from(&self.command_text);
+            self.command_history.len() - 1
         };
         self.command_history_index = Some(next);
         self.command_text.clone_from(&self.command_history[next]);

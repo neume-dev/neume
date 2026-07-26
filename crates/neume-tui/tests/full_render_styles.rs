@@ -35,7 +35,7 @@ fn full_render_produces_varied_source_pane_styles() {
     let mut term = Terminal::new(backend).unwrap();
     app.render(&mut term).expect("render");
     let buf = term.backend().buffer().clone();
-    let mut fgs: std::collections::BTreeSet<String> = Default::default();
+    let mut fgs = std::collections::BTreeSet::<String>::default();
     for y in 0..buf.area.height {
         for x in 0..buf.area.width {
             let cell = buf.cell((x, y)).unwrap();

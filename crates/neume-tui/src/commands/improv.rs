@@ -341,16 +341,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "save-snapshot",
-        &[],
-        Arc::new(|ctx, args| save_snapshot(ctx, args)),
-    );
-    r.register(
-        "load-snapshot",
-        &[],
-        Arc::new(|ctx, args| load_snapshot(ctx, args)),
-    );
+    r.register("save-snapshot", &[], Arc::new(save_snapshot));
+    r.register("load-snapshot", &[], Arc::new(load_snapshot));
     r.register("audio-device", &["dev"], Arc::new(audio_device));
     r.register("synth-program", &["prog"], Arc::new(synth_program));
     r.register("cue", &[], Arc::new(fire_cue));

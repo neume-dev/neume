@@ -115,9 +115,8 @@ fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) 
     // Style for active rows: tint the background to the theme's
     // Playing role. Foreground stays whatever the syntax highlighter
     // assigned per span.
-    let playing_bg = match theme.style(Role::Playing).bg {
-        Some(bg) => bg,
-        None => return,
+    let Some(playing_bg) = theme.style(Role::Playing).bg else {
+        return;
     };
     // Map source-byte ranges to (zero-based) line indices.
     let source = app.source.lines();
@@ -133,7 +132,7 @@ fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) 
         let start = line_starts.get(idx).copied().unwrap_or(cursor);
         let end = line_starts.get(idx + 1).copied().unwrap_or(cursor);
         if line_overlaps_any(start, end, &active) {
-            for span in line.spans.iter_mut() {
+            for span in &mut line.spans {
                 span.style = span.style.bg(playing_bg);
             }
             // If the line was empty (no spans, e.g. trailing blank),

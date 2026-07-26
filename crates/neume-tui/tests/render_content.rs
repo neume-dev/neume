@@ -60,7 +60,7 @@ fn command_bar_prompt_shows_colon() {
     h.press(&k(KeyCode::Char(':')));
     let buf = render(&mut h);
     // The command-bar prompt starts with `:` (anchor character).
-    assert!(buf.contains(":"));
+    assert!(buf.contains(':'));
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn empty_app_render_includes_status_bar() {
     let mut h = E2eApp::new(140, 40);
     let buf = render(&mut h);
     // Some indicator of "no source" or "scratch" or empty.
-    assert!(buf.len() > 0);
+    assert!(!buf.is_empty());
 }
 
 #[test]
