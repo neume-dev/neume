@@ -531,7 +531,7 @@ mod tests {
     struct Chromatic;
 
     impl HarmonicContext for Chromatic {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "chromatic"
         }
 
@@ -547,7 +547,7 @@ mod tests {
     struct FlatRhythm;
 
     impl RhythmicContext for FlatRhythm {
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "flat"
         }
 
@@ -664,7 +664,7 @@ mod tests {
         };
         let result = optimize_score_csp(&csp, &spec, &ObjectiveAnalysisConfig::default()).unwrap();
         assert_eq!(result.optimality, Optimality::Proved);
-        assert_eq!(result.value, 0.0);
+        assert!(result.value.abs() < f64::EPSILON);
         assert!(result.assignment[&VarId(0)] < result.assignment[&VarId(1)]);
     }
 }

@@ -2879,20 +2879,20 @@ fn walk_solver(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         "interlock_pairs_first" => VarOrder::InterlockPairsFirst,
         _ => return Err(unknown("solver variable order", var_node)),
     };
-    let val_node = child_field(node, "val_order")?;
-    let val_raw = text(val_node, source)?;
-    let val_order = match val_raw {
+    let value_order_node = child_field(node, "val_order")?;
+    let value_order_raw = text(value_order_node, source)?;
+    let value_order = match value_order_raw {
         "lex" => ValOrder::Lex,
         "weighted_random" => ValOrder::WeightedRandom,
         raw if raw.starts_with("nearest(") => {
-            let anchor = child_field(val_node, "anchor")?;
+            let anchor = child_field(value_order_node, "anchor")?;
             let anchor_text = text(anchor, source)?;
             ValOrder::NearestTo(anchor_text.parse::<u16>().map_or_else(
                 |_| AnchorRef::Voice(anchor_text.to_owned()),
                 AnchorRef::Pitch,
             ))
         }
-        _ => return Err(unknown("solver value order", val_node)),
+        _ => return Err(unknown("solver value order", value_order_node)),
     };
     let explore_node = child_field(node, "explore")?;
     let explore_raw = text(explore_node, source)?;
@@ -2918,7 +2918,7 @@ fn walk_solver(node: Node<'_>, source: &[u8]) -> Result<Stmt, WalkError> {
         name,
         plan: SearchPlan {
             var_order,
-            val_order,
+            val_order: value_order,
             explore,
             seed,
         },

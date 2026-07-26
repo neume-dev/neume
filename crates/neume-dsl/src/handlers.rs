@@ -120,7 +120,7 @@ impl<'a> DslSchedHandler<'a> {
     }
 }
 
-impl<'a> Handler for DslSchedHandler<'a> {
+impl Handler for DslSchedHandler<'_> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Sched {
             return Err(HandlerError::unhandled(effect));
@@ -264,7 +264,7 @@ impl<'a> DslBridgeHandler<'a> {
     }
 }
 
-impl<'a> Handler for DslBridgeHandler<'a> {
+impl Handler for DslBridgeHandler<'_> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Bridge {
             return Err(HandlerError::unhandled(effect));
@@ -381,7 +381,7 @@ impl<'a> DslKernelHandler<'a> {
     }
 }
 
-impl<'a> Handler for DslKernelHandler<'a> {
+impl Handler for DslKernelHandler<'_> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Kernel {
             return Err(HandlerError::unhandled(effect));
@@ -520,7 +520,7 @@ impl<'a> DslSchemaHandler<'a> {
     }
 }
 
-impl<'a> Handler for DslSchemaHandler<'a> {
+impl Handler for DslSchemaHandler<'_> {
     fn handle(&mut self, effect: &Effect) -> Result<ModelValue, HandlerError> {
         if effect.family != EffectFamily::Schema {
             return Err(HandlerError::unhandled(effect));

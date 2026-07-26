@@ -40,6 +40,9 @@ use rand_chacha::ChaCha8Rng;
 use crate::ast::{DoStmt, Expr, HandlerClause, KwArg, MatchPattern};
 use crate::unparse::unparse_expr;
 
+const TEMPER_BETA_SCALE: u64 = 1_000_000;
+const WEIGHT_GRID: f64 = (1_u64 << 32) as f64;
+
 /// Runtime value the evaluator produces.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -833,11 +836,13 @@ fn eval_distribution_call(
                 .as_number()
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .ok_or_else(|| type_error(func, "non-negative finite exponent", beta_expr))?;
-            const BETA_SCALE: u64 = 1_000_000;
-            if beta > u64::MAX as f64 / BETA_SCALE as f64 {
+            if beta > u64::MAX as f64 / TEMPER_BETA_SCALE as f64 {
                 return Err(type_error(func, "representable exponent", beta_expr));
             }
-            let ratio = Ratio::new((beta * BETA_SCALE as f64).round() as u64, BETA_SCALE);
+            let ratio = Ratio::new(
+                (beta * TEMPER_BETA_SCALE as f64).round() as u64,
+                TEMPER_BETA_SCALE,
+            );
             dist.temper(ratio)
                 .map(Value::Dist)
                 .map_err(|error| distribution_error(func, error))
@@ -936,14 +941,13 @@ fn quantize_weights(weights: &[f64], op: &str) -> Result<Vec<u64>, EvalError> {
             }
         });
     }
-    const GRID: f64 = (1_u64 << 32) as f64;
     Ok(weights
         .iter()
         .map(|weight| {
             if *weight == 0.0 {
                 0
             } else {
-                ((*weight / total) * GRID).round().max(1.0) as u64
+                ((*weight / total) * WEIGHT_GRID).round().max(1.0) as u64
             }
         })
         .collect())

@@ -242,7 +242,7 @@ fn eval(
             }
             eval(&h.body, &mut local, kernel)
         }
-        Expr::Branch { tag: _, body } => eval(body, env, kernel),
+        Expr::Branch { tag: _, body } | Expr::Seed { body, .. } => eval(body, env, kernel),
         Expr::Commit { tag } => Err(KernelError::UnmatchedCommit {
             kernel: kernel.name.clone(),
             tag: tag.clone(),
@@ -311,7 +311,6 @@ fn eval(
             denominator,
         } => Ok(Value::Number(*numerator as f64 / *denominator as f64)),
         Expr::QualifiedIdent { parts, .. } => Ok(Value::Ident(parts.join("."))),
-        Expr::Seed { body, .. } => eval(body, env, kernel),
         // Forms we honestly do not interpret yet. They are reported
         // explicitly so the caller knows what was missed instead of
         // silently producing a stub value.
@@ -432,7 +431,7 @@ fn check_expr(
         Expr::Commit { tag } => {
             if !branch_stack.iter().any(|t| t == tag) {
                 return Err(ScheduleError::TheoryCheckFailed {
-                    message: format!("kernel `{kernel}`: commit `:{tag}` has no enclosing branch",),
+                    message: format!("kernel `{kernel}`: commit `:{tag}` has no enclosing branch"),
                 });
             }
             Ok(())

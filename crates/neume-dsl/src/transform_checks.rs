@@ -72,7 +72,7 @@ fn check_long_form(
                 return Err(ScheduleError::InvalidTransformDeclaration {
                     name: name.to_string(),
                     check: "complement_disjointness",
-                    message: format!("complement field `{c}` also appears on the rhs",),
+                    message: format!("complement field `{c}` also appears on the rhs"),
                 });
             }
         }

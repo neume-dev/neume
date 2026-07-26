@@ -1111,14 +1111,13 @@ impl<'registry> Compiler<'registry> {
                                 .collect::<Vec<_>>()
                                 .join(",")
                         );
-                    return Err(self
-                        .domain_error(
-                            "dsl.package-constructor-rejected",
-                            span,
-                            &component,
-                            &error.to_string(),
-                        )
-                        .with_expanded_core(expanded));
+                    return Err(Self::domain_error(
+                        "dsl.package-constructor-rejected",
+                        span,
+                        &component,
+                        &error.to_string(),
+                    )
+                    .with_expanded_core(expanded));
                 }
             }
         } else {
@@ -1812,7 +1811,6 @@ impl<'registry> Compiler<'registry> {
     }
 
     fn domain_error(
-        &self,
         code: &str,
         span: Span,
         component: &ResolvedComponent,

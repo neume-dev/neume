@@ -818,21 +818,21 @@ mod tests {
     #[test]
     fn four_token_sequence_lays_out_at_quarter_intervals() {
         let p = parse_mini("bd ~ bd cp", &MiniOptions::default()).unwrap();
-        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 960, 1440]);
     }
 
     #[test]
     fn group_subdivides_parent_slot_equally() {
         let p = parse_mini("bd [bd cp] sn", &MiniOptions::default()).unwrap();
-        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 640, 960, 1280]);
     }
 
     #[test]
     fn star_repeat_squeezes_into_slot() {
         let p = parse_mini("bd*4", &MiniOptions::default()).unwrap();
-        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 480, 960, 1440]);
     }
 
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn valid_mini_still_schedules_unchanged() {
         let p = parse_mini("bd ~ bd cp", &MiniOptions::default()).unwrap();
-        let starts: Vec<i64> = p.events().iter().map(|e| e.start_tick()).collect();
+        let starts: Vec<i64> = p.events().iter().map(MidiEvent::start_tick).collect();
         assert_eq!(starts, vec![0, 960, 1440]);
     }
 
