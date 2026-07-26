@@ -4,7 +4,8 @@ Six foreign DSLs are bridged: Lilypond, ABC notation, SuperCollider, Csound,
 Tidal Cycles (full Haskell-host form), and TidalMini (mini-notation only).
 Each grammar runtime is bound to an exact Panproto optic descriptor, while its
 grammar-law, source-syntax, and semantic-view evidence is reported
-independently. ABC and full Tidal retain grammar-level counterexamples;
+independently. Every grammar passes its named corpus. ABC and full Tidal use
+schema-driven canonical repairs for beam boundaries and Haskell applications.
 TidalMini retains a semantic metadata/multi-voice counterexample. The
 implementations live in
 [`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
@@ -12,8 +13,14 @@ implementations live in
 The bridges respect three hard invariants (R1, R2, R3) stated in the source's module documentation at [`crates/neume-foreign/src/views/mod.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/mod.rs):
 
 1. **Never pattern-match on foreign source text.** Foreign source is parsed through `Registry::parse` into a `panproto_schema::Schema`; classification, navigation, and extraction all walk that schema.
-2. **Never assemble foreign source by string concatenation.** Foreign emission builds a `SchemaBuilder` and runs it through `pretty_with_protocol`.
-3. **The single allowed exception is encoding into `literal-value` constraints.** Helpers that build a literal-value string (e.g. Haskell-quoting `"foo"`) are encoding into the schema, not parsing a foreign source.
+2. **Build semantic foreign source through schemas.** Foreign view emission
+   builds a `SchemaBuilder` and runs it through `pretty_with_protocol`.
+   Canonical grammar adapters may repair a known emitter defect only from
+   schema structure, then must reparse and pass exact kind and edge multiset
+   checks.
+3. **Treat `literal-value` construction as encoding.** Helpers that build a
+   literal-value string, such as Haskell quoting `"foo"`, encode into the
+   schema rather than parse foreign source.
 
 These rules constrain every translation implementation. Separately, the
 evidence registry reports the exact corpus, equivalence, and positive or

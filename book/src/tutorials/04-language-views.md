@@ -8,10 +8,10 @@ score), SuperCollider (synthesis language), Csound (older synthesis language),
 Tidal Cycles (live-coding pattern language), and TidalMini (the mini-notation
 slice of Tidal). You can edit these views and project supported edits back into
 the neume schema. Each runtime resolves exact Panproto optic evidence, but
-Neume keeps grammar, byte-syntax, and semantic-view results separate. ABC's
-checked canonical section repairs Panproto's beam-boundary defect, full Tidal
-has a named grammar counterexample, and TidalMini cannot preserve multi-voice,
-bus, and BPM semantic metadata.
+Neume keeps grammar, byte-syntax, and semantic-view results separate. ABC and
+full Tidal have checked schema-driven repairs for Panproto's beam-boundary and
+Haskell-application defects. TidalMini cannot preserve multi-voice, bus, and
+BPM semantic metadata.
 
 This tutorial walks through every view with a tiny worked example you can run.
 

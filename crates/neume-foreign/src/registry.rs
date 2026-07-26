@@ -284,6 +284,12 @@ impl GrammarBridge<'_> {
 #[derive(Default)]
 struct CanonicalRepair {
     abc_beams: Vec<String>,
+    haskell_applications: Vec<ApplicationRepair>,
+}
+
+struct ApplicationRepair {
+    function: String,
+    argument_anchor: String,
 }
 
 impl CanonicalRepair {
@@ -291,36 +297,58 @@ impl CanonicalRepair {
         match language {
             Language::Abc => Self {
                 abc_beams: abc_beam_fragments(schema),
+                ..Self::default()
+            },
+            Language::Tidal => Self {
+                haskell_applications: haskell_application_repairs(schema),
+                ..Self::default()
             },
             _ => Self::default(),
         }
     }
 
     fn apply(self, bytes: Vec<u8>) -> Vec<u8> {
-        if self.abc_beams.len() < 2 {
+        if self.abc_beams.len() < 2 && self.haskell_applications.is_empty() {
             return bytes;
         }
         let mut source = match String::from_utf8(bytes) {
             Ok(source) => source,
             Err(error) => return error.into_bytes(),
         };
-        let collapsed = self.abc_beams.concat();
-        let separated = self.abc_beams.join(" ");
-        if let Some(offset) = source.find(&collapsed) {
-            source.replace_range(offset..offset + collapsed.len(), &separated);
-            let beam_end = offset + separated.len();
-            let trailing_spaces = source[beam_end..]
-                .bytes()
-                .take_while(|byte| matches!(byte, b' ' | b'\t'))
-                .count();
-            let after_spaces = beam_end + trailing_spaces;
-            if trailing_spaces > 0
-                && source
-                    .as_bytes()
-                    .get(after_spaces)
-                    .is_some_and(|byte| matches!(byte, b'|' | b':' | b']'))
-            {
-                source.replace_range(beam_end..after_spaces, "");
+        if self.abc_beams.len() >= 2 {
+            let collapsed = self.abc_beams.concat();
+            let separated = self.abc_beams.join(" ");
+            if let Some(offset) = source.find(&collapsed) {
+                source.replace_range(offset..offset + collapsed.len(), &separated);
+                let beam_end = offset + separated.len();
+                let trailing_spaces = source[beam_end..]
+                    .bytes()
+                    .take_while(|byte| matches!(byte, b' ' | b'\t'))
+                    .count();
+                let after_spaces = beam_end + trailing_spaces;
+                if trailing_spaces > 0
+                    && source
+                        .as_bytes()
+                        .get(after_spaces)
+                        .is_some_and(|byte| matches!(byte, b'|' | b':' | b']'))
+                {
+                    source.replace_range(beam_end..after_spaces, "");
+                }
+            }
+        }
+        let mut search_start = 0;
+        for application in self.haskell_applications {
+            let Some(relative) = source[search_start..].find(&application.argument_anchor) else {
+                continue;
+            };
+            let offset = search_start + relative;
+            let prefix = &source[..offset];
+            if prefix.split_whitespace().next_back() == Some(application.function.as_str()) {
+                search_start = offset + application.argument_anchor.len();
+            } else {
+                let insertion = format!("{} ", application.function);
+                source.insert_str(offset, &insertion);
+                search_start = offset + insertion.len() + application.argument_anchor.len();
             }
         }
         source.into_bytes()
@@ -339,6 +367,36 @@ fn abc_beam_fragments(schema: &Schema) -> Vec<String> {
         .map(|beam| literal_fragment(schema, beam.id.as_ref()))
         .filter(|fragment| !fragment.is_empty())
         .collect()
+}
+
+fn haskell_application_repairs(schema: &Schema) -> Vec<ApplicationRepair> {
+    let mut applications = schema
+        .vertices
+        .values()
+        .filter(|vertex| vertex.kind.as_ref() == "apply")
+        .collect::<Vec<_>>();
+    applications.sort_by_key(|vertex| vertex_position(schema, vertex.id.as_ref()));
+    applications
+        .into_iter()
+        .filter_map(|application| {
+            let edges = schema.outgoing.get(application.id.as_ref())?;
+            let function = edges.iter().find(|edge| edge.kind.as_ref() == "function")?;
+            let argument = edges.iter().find(|edge| edge.kind.as_ref() == "argument")?;
+            let function = constraint_value(schema, function.tgt.as_ref(), "literal-value")?;
+            let argument_anchor = first_literal(schema, argument.tgt.as_ref())?;
+            Some(ApplicationRepair {
+                function: function.to_owned(),
+                argument_anchor,
+            })
+        })
+        .collect()
+}
+
+fn first_literal(schema: &Schema, root: &str) -> Option<String> {
+    let mut leaves = Vec::new();
+    collect_literal_leaves(schema, root, &mut leaves);
+    leaves.sort_by_key(|(position, _)| *position);
+    leaves.into_iter().next().map(|(_, literal)| literal)
 }
 
 fn literal_fragment(schema: &Schema, root: &str) -> String {
@@ -837,11 +895,11 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
             "panproto-v0.65/abc-beam-adapter-v1",
             1,
         ),
-        Language::Tidal => CapabilityEvidence::Counterexample {
-            equivalence: PanprotoKindsAndEdges,
-            witness: "panproto-v0.65/haskell-apply-loss".to_owned(),
-            detail: "canonical pretty round-trip drops two apply vertices".to_owned(),
-        },
+        Language::Tidal => verified(
+            PanprotoKindsAndEdges,
+            "panproto-v0.65/haskell-apply-adapter-v1",
+            1,
+        ),
         Language::MusicXml | Language::Smf | Language::Scl => {
             unsupported("dedicated structural decoder/encoder has no Panproto ParseEmitLens")
         }

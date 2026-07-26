@@ -22,10 +22,11 @@ round-trip laws establish:
 - Checked edits that introduce supported complement data are re-emitted when
   you switch views again.
 
-This is scoped evidence, not a promise over every grammar input. The registry
-records a grammar counterexample for full Tidal and a semantic-view
-counterexample for multi-voice TidalMini. ABC's checked canonical section
-repairs Panproto's beam-boundary defect from the parsed schema.
+This is scoped evidence, not a promise over every grammar input. Every
+registered grammar passes its named corpus. The ABC and full Tidal canonical
+sections repair Panproto's beam-boundary and Haskell-application defects from
+the parsed schema. The registry records a semantic-view counterexample for
+multi-voice TidalMini.
 
 ## Watch the playback highlight
 
@@ -35,9 +36,9 @@ While the transport is running, the source pane lights up the firing voices and 
 
 TidalMini is documented as lossy: it shows only one voice's mini-string. Switching to TidalMini and back loses every other voice and the bpm. A warning banner appears in the TUI when you switch to TidalMini on a multi-voice program.
 
-The other foreign views pass the named semantic-`ProgramView` corpus. Full
-Tidal still retains a separate grammar-level counterexample, so the UI does not
-turn semantic success into an unrestricted grammar-law claim.
+The other foreign views pass the named semantic-`ProgramView` corpus. The UI
+does not turn those scoped corpus results into an unrestricted grammar-law
+claim.
 
 ## See also
 

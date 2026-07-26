@@ -106,6 +106,7 @@ fn panproto_positive_corpus_matches_verified_law_evidence() {
         Language::SuperCollider,
         Language::Csound,
         Language::TidalMini,
+        Language::Tidal,
     ];
 
     for language in verified {
@@ -119,26 +120,6 @@ fn panproto_positive_corpus_matches_verified_law_evidence() {
         assert!(matches!(
             &bridge.evidence().capabilities.grammar_round_trip,
             CapabilityEvidence::Verified { .. }
-        ));
-    }
-}
-
-#[test]
-fn panproto_negative_witnesses_are_recorded_without_blanket_lens_claims() {
-    let registry = Registry::new();
-    let policy = LayoutPolicy::default();
-
-    for language in [Language::Tidal] {
-        let bridge = registry
-            .grammar_bridge(language, &policy)
-            .expect("grammar bridge");
-        assert!(
-            bridge.check_source(source_for(language)).is_err(),
-            "{language:?} deliberate counterexample unexpectedly passed"
-        );
-        assert!(matches!(
-            &bridge.evidence().capabilities.grammar_round_trip,
-            CapabilityEvidence::Counterexample { .. }
         ));
     }
 }

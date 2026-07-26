@@ -81,9 +81,9 @@ domains, their composition does too. This is the lens-category result from
 For neume, that theorem applies only where every link has compatible positive
 evidence. The registry separately reports:
 
-- positive Panproto grammar witnesses for Neume, Lilypond, SuperCollider,
-  Csound, and TidalMini;
-- named Panproto grammar counterexamples for ABC and full Tidal;
+- positive Panproto grammar witnesses for every registered grammar, including
+  schema-driven canonical repairs for ABC beam boundaries and full Tidal
+  Haskell applications;
 - exact operational source-byte preservation on the registered corpus; and
 - semantic `ProgramView` equivalence for every listed language except
   TidalMini, which retains a metadata/multi-voice counterexample.

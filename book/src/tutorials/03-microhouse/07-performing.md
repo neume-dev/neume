@@ -73,6 +73,8 @@ turn them into an unrestricted guarantee. ABC's semantic view preserves the
 checked bus assignment through a complement, and its canonical grammar section
 repairs Panproto's beam-boundary defect from the schema graph. The reverse
 semantic projection reads that complement back into the neume `on BUS` syntax.
+Full Tidal applies the same strategy to retain Haskell application functions
+during canonical pretty emission.
 
 ## Ex-commands
 

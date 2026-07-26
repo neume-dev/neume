@@ -26,11 +26,10 @@
 //!
 //! The capability record keeps three claims separate: Panproto's
 //! grammar-shape round trip, exact/canonical syntax preservation, and
-//! semantic [`views::ProgramView`] equivalence. ABC uses a schema-driven
-//! canonical repair for Panproto's beam-boundary defect. Full Tidal has
-//! a recorded negative witness for Panproto's canonical pretty law, and
-//! tidal-mini has a negative semantic-view witness. The crate therefore
-//! makes no blanket “real lens” claim.
+//! semantic [`views::ProgramView`] equivalence. ABC and full Tidal use
+//! schema-driven canonical repairs for Panproto's beam-boundary and
+//! Haskell-application defects. Tidal-mini has a negative semantic-view
+//! witness. The crate therefore makes no blanket “real lens” claim.
 //!
 //! ## No regex on foreign source
 //!
