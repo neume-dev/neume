@@ -78,7 +78,8 @@ pub use transform::{
 pub use views::{
     ChordSymbolOptic, ChordSymbolProjection, NashvilleNumberOptic, NashvilleNumberProjection,
     ProjectionFidelity, ReadOnlyTonalProjection, RomanNumeralOptic, RomanNumeralProjection,
-    TonalChordShape, TonalViewComplement, TonalViewDocument, TonalViewError,
+    TonalChordShape, TonalViewComplement, TonalViewDocument, TonalViewError, TonnetzOptic,
+    TonnetzPitchClassSummary, TonnetzProjection, TonnetzViewComplement, TonnetzViewDocument,
 };
 pub use voicing::{
     ArpeggioMotion, BassMotion, Doubling, KeyboardMaterializationSpec, KeyboardMaterializer,

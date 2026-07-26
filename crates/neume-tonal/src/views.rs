@@ -7,8 +7,11 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
+use neume_cat::instances::plr_groupoid::{PlrMor, Quality as PlrQuality, Triad as PlrTriad};
 use neume_cat::registration::StableKey;
-use neume_structure::{ModelContextRequirements, ModelRef, PackageRef, TheoryRef};
+use neume_structure::{
+    EntityId, ExtensionPayload, ModelContextRequirements, ModelRef, PackageRef, TheoryRef,
+};
 use neume_transform::{
     FocusDeclaration, FocusName, StructuralOptic, TransformSort, TransformSortName,
     TransformSortRef,
@@ -53,6 +56,17 @@ pub enum TonalViewError {
     /// Reconstructing a complete chord failed package validation.
     #[error(transparent)]
     Tonal(#[from] TonalError),
+    /// Tonnetz positions cover only undecorated consonant triads.
+    #[error("Tonnetz projection requires an undecorated major or minor triad")]
+    TonnetzRequiresConsonantTriad,
+    /// A spelling lift did not realize the projected PLR root.
+    #[error("Tonnetz spelling {spelling} does not realize pitch class {pitch_class}")]
+    TonnetzSpellingMismatch {
+        /// Supplied exact root spelling.
+        spelling: SpelledPitchClass,
+        /// PLR root pitch class.
+        pitch_class: u8,
+    },
     /// A deliberately lossy projection rejected attempted write-back.
     #[error("lossy projection `{projection}` is read-only: {reason}")]
     ReadOnlyWriteBack {
@@ -714,6 +728,285 @@ impl StructuralOptic<TonalViewDocument, NashvilleNumberProjection, TonalViewComp
     }
 }
 
+/// Exact complement retained around a PLR/Tonnetz vertex.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TonnetzViewComplement {
+    source: EntityId,
+    tonal: TonalViewComplement,
+    graph_context: ExtensionPayload,
+}
+
+impl TonnetzViewComplement {
+    /// Stable source identity retained across equivalent representations.
+    #[must_use]
+    pub const fn source(&self) -> EntityId {
+        self.source
+    }
+
+    /// Tonal context, spelling policy, realization policy, and derivation.
+    #[must_use]
+    pub const fn tonal(&self) -> &TonalViewComplement {
+        &self.tonal
+    }
+
+    /// Every graph/schema field not selected by the Tonnetz vertex.
+    #[must_use]
+    pub const fn graph_context(&self) -> &ExtensionPayload {
+        &self.graph_context
+    }
+}
+
+/// One consonant tonal chord with stable source and graph context.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TonnetzViewDocument {
+    chord: TonalChord,
+    source: EntityId,
+    tonal: TonalViewComplement,
+    graph_context: ExtensionPayload,
+}
+
+impl TonnetzViewDocument {
+    /// Construct a document in the PLR groupoid's consonant-triad domain.
+    pub fn new(
+        chord: TonalChord,
+        source: EntityId,
+        tonal: TonalViewComplement,
+        graph_context: ExtensionPayload,
+    ) -> Result<Self, TonalViewError> {
+        plr_position(&chord)?;
+        Ok(Self {
+            chord,
+            source,
+            tonal,
+            graph_context,
+        })
+    }
+
+    /// Exact spelling-aware tonal chord.
+    #[must_use]
+    pub const fn chord(&self) -> &TonalChord {
+        &self.chord
+    }
+
+    /// Stable source identity.
+    #[must_use]
+    pub const fn source(&self) -> EntityId {
+        self.source
+    }
+
+    /// Tonal metadata not selected by the Tonnetz focus.
+    #[must_use]
+    pub const fn tonal_complement(&self) -> &TonalViewComplement {
+        &self.tonal
+    }
+
+    /// Unselected graph/schema context.
+    #[must_use]
+    pub const fn graph_context(&self) -> &ExtensionPayload {
+        &self.graph_context
+    }
+}
+
+/// Complete PLR/Tonnetz vertex with an exact Western spelling lift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TonnetzProjection {
+    position: PlrTriad,
+    root_spelling: SpelledPitchClass,
+}
+
+impl TonnetzProjection {
+    /// Construct a typed Tonnetz position whose spelling realizes its root.
+    pub fn new(
+        position: PlrTriad,
+        root_spelling: SpelledPitchClass,
+    ) -> Result<Self, TonalViewError> {
+        let realized = root_spelling.pitch_class().value() as u8;
+        if realized != position.root {
+            return Err(TonalViewError::TonnetzSpellingMismatch {
+                spelling: root_spelling,
+                pitch_class: position.root,
+            });
+        }
+        Ok(Self {
+            position,
+            root_spelling,
+        })
+    }
+
+    /// Typed PLR groupoid object.
+    #[must_use]
+    pub const fn position(self) -> PlrTriad {
+        self.position
+    }
+
+    /// Exact root spelling lifting the pitch-class object.
+    #[must_use]
+    pub const fn root_spelling(self) -> SpelledPitchClass {
+        self.root_spelling
+    }
+
+    /// PLR parallel edge incident to this vertex.
+    #[must_use]
+    pub fn parallel(self) -> PlrMor {
+        PlrMor::p(self.position)
+    }
+
+    /// PLR leading-tone-exchange edge incident to this vertex.
+    #[must_use]
+    pub fn leading_tone_exchange(self) -> PlrMor {
+        PlrMor::l(self.position)
+    }
+
+    /// PLR relative edge incident to this vertex.
+    #[must_use]
+    pub fn relative(self) -> PlrMor {
+        PlrMor::r(self.position)
+    }
+
+    /// This spelling-aware projection supports lawful replacement.
+    #[must_use]
+    pub const fn fidelity(self) -> ProjectionFidelity {
+        ProjectionFidelity::LosslessEditable
+    }
+}
+
+/// Pitch-class-only Tonnetz summary which deliberately omits root spelling.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TonnetzPitchClassSummary {
+    position: PlrTriad,
+    complement: TonnetzViewComplement,
+}
+
+impl TonnetzPitchClassSummary {
+    /// Typed PLR object without an enharmonic spelling lift.
+    #[must_use]
+    pub const fn position(&self) -> PlrTriad {
+        self.position
+    }
+
+    /// Exact complement retained for inspection.
+    #[must_use]
+    pub const fn complement(&self) -> &TonnetzViewComplement {
+        &self.complement
+    }
+
+    /// This spelling-forgetting projection is deliberately read-only.
+    #[must_use]
+    pub const fn fidelity(&self) -> ProjectionFidelity {
+        ProjectionFidelity::LossyReadOnly
+    }
+
+    /// Reject write-back instead of guessing an enharmonic spelling.
+    pub fn write_back(&self, _edited: PlrTriad) -> Result<TonnetzViewDocument, TonalViewError> {
+        Err(TonalViewError::ReadOnlyWriteBack {
+            projection: "tonnetz_pitch_class",
+            reason: "a PLR pitch-class vertex does not determine Western root spelling".to_owned(),
+        })
+    }
+}
+
+/// Lawful optic focusing an exact spelling-aware PLR/Tonnetz vertex.
+#[derive(Clone, Debug)]
+pub struct TonnetzOptic {
+    declaration: FocusDeclaration,
+}
+
+impl TonnetzOptic {
+    /// Construct the stable package-owned Tonnetz optic.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            declaration: view_declaration(
+                "neume.tonal.focus.tonnetz",
+                "tonnetz_spelling_lift_projection",
+            ),
+        }
+    }
+
+    /// Produce an explicitly lossy pitch-class-only Tonnetz summary.
+    pub fn pitch_class_summary(
+        &self,
+        document: &TonnetzViewDocument,
+    ) -> Result<TonnetzPitchClassSummary, TonalViewError> {
+        Ok(TonnetzPitchClassSummary {
+            position: plr_position(&document.chord)?,
+            complement: tonnetz_complement(document),
+        })
+    }
+}
+
+impl Default for TonnetzOptic {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StructuralOptic<TonnetzViewDocument, TonnetzProjection, TonnetzViewComplement>
+    for TonnetzOptic
+{
+    fn declaration(&self) -> &FocusDeclaration {
+        &self.declaration
+    }
+
+    fn decompose(
+        &self,
+        whole: &TonnetzViewDocument,
+    ) -> Result<(TonnetzProjection, TonnetzViewComplement), String> {
+        let position = plr_position(&whole.chord).map_err(|error| error.to_string())?;
+        TonnetzProjection::new(position, whole.chord.root())
+            .map(|focus| (focus, tonnetz_complement(whole)))
+            .map_err(|error| error.to_string())
+    }
+
+    fn rebuild(
+        &self,
+        focus: TonnetzProjection,
+        complement: TonnetzViewComplement,
+    ) -> Result<TonnetzViewDocument, String> {
+        let quality = match focus.position.quality {
+            PlrQuality::Major => TriadQuality::Major,
+            PlrQuality::Minor => TriadQuality::Minor,
+        };
+        TonnetzViewDocument::new(
+            TonalChord::new(focus.root_spelling, quality),
+            complement.source,
+            complement.tonal,
+            complement.graph_context,
+        )
+        .map_err(|error| error.to_string())
+    }
+}
+
+fn plr_position(chord: &TonalChord) -> Result<PlrTriad, TonalViewError> {
+    let shape = TonalChordShape::from_chord(chord);
+    if shape.extension().is_some()
+        || shape.alterations().next().is_some()
+        || shape.omissions().next().is_some()
+        || shape.added_tones().next().is_some()
+        || shape.suspensions().next().is_some()
+        || chord.bass().is_some()
+    {
+        return Err(TonalViewError::TonnetzRequiresConsonantTriad);
+    }
+    let quality = match chord.quality() {
+        TriadQuality::Major => PlrQuality::Major,
+        TriadQuality::Minor => PlrQuality::Minor,
+        _ => return Err(TonalViewError::TonnetzRequiresConsonantTriad),
+    };
+    Ok(PlrTriad::new(
+        i32::from(chord.root().pitch_class().value() as u8),
+        quality,
+    ))
+}
+
+fn tonnetz_complement(document: &TonnetzViewDocument) -> TonnetzViewComplement {
+    TonnetzViewComplement {
+        source: document.source,
+        tonal: document.tonal.clone(),
+        graph_context: document.graph_context.clone(),
+    }
+}
+
 fn validate_relative_degree(degree: DegreeNumber) -> Result<(), TonalViewError> {
     if degree.get() <= 7 {
         Ok(())
@@ -822,4 +1115,128 @@ fn view_sort(local_name: &str) -> TransformSort {
         &model,
         TransformSortName::new(local_name).expect("built-in view sort name is valid"),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use neume_structure::{EntityId, ExtensionField, ExtensionKey, ExtensionValue};
+    use neume_transform::FocusRegistry;
+
+    use super::*;
+    use crate::{MidiRange, TonalMode};
+
+    fn test_tonal_complement() -> TonalViewComplement {
+        TonalViewComplement::new(
+            TonalContext::new(
+                "C".parse::<SpelledPitchClass>().expect("spelling is valid"),
+                TonalMode::Major,
+            ),
+            EnharmonicPreference::Sharps,
+            KeyboardVoicingSpec::close(MidiRange::new(43, 88).expect("range is valid")),
+            None,
+        )
+    }
+
+    fn test_graph_context(value: u64) -> ExtensionPayload {
+        ExtensionPayload::from_fields([ExtensionField::new(
+            ExtensionKey::new("neume.tonal.test.tonnetz.context").expect("key is valid"),
+            ExtensionValue::Count(value),
+        )])
+        .expect("field is unique")
+    }
+
+    fn test_document(
+        spelling: &str,
+        quality: TriadQuality,
+        identity: &[u8],
+        context: u64,
+    ) -> TonnetzViewDocument {
+        TonnetzViewDocument::new(
+            TonalChord::new(
+                spelling
+                    .parse::<SpelledPitchClass>()
+                    .expect("spelling is valid"),
+                quality,
+            ),
+            EntityId::from_canonical_slice(identity),
+            test_tonal_complement(),
+            test_graph_context(context),
+        )
+        .expect("plain consonant triad is in the Tonnetz")
+    }
+
+    #[test]
+    fn tonnetz_view_certifies_laws_and_preserves_source_and_unselected_context() {
+        let subjects = [
+            test_document("C", TriadQuality::Major, b"c-major-source", 17),
+            test_document("Eb", TriadQuality::Minor, b"eb-minor-source", 29),
+        ];
+        let replacements = [
+            TonnetzProjection::new(
+                PlrTriad::new(6, PlrQuality::Major),
+                "F#".parse::<SpelledPitchClass>()
+                    .expect("spelling is valid"),
+            )
+            .expect("spelling lifts the PLR root"),
+            TonnetzProjection::new(
+                PlrTriad::new(8, PlrQuality::Minor),
+                "Ab".parse::<SpelledPitchClass>()
+                    .expect("spelling is valid"),
+            )
+            .expect("spelling lifts the PLR root"),
+        ];
+        let mut registry = FocusRegistry::new();
+        let registration = registry
+            .certify_and_register(Arc::new(TonnetzOptic::new()), &subjects, &replacements)
+            .expect("bounded GetPut, PutGet, PutPut, and complement laws hold");
+
+        assert_eq!(registration.certificate().checked_subjects(), 2);
+        assert_eq!(registration.certificate().checked_replacements(), 2);
+        for subject in subjects {
+            for replacement in &replacements {
+                let edited = registry
+                    .replace(&registration, &subject, *replacement)
+                    .expect("supported Tonnetz edit succeeds");
+                assert_eq!(edited.source(), subject.source());
+                assert_eq!(edited.graph_context(), subject.graph_context());
+                assert_eq!(edited.tonal_complement(), subject.tonal_complement());
+                assert_eq!(
+                    registry
+                        .get(&registration, &edited)
+                        .expect("typed PLR object and spelling recover the focus"),
+                    *replacement
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tonnetz_edges_are_typed_and_pitch_class_only_summary_is_read_only() {
+        let subject = test_document("Cb", TriadQuality::Major, b"cb-major-source", 41);
+        let optic = TonnetzOptic::new();
+        let focus = TonnetzProjection::new(
+            PlrTriad::new(11, PlrQuality::Major),
+            "Cb".parse::<SpelledPitchClass>()
+                .expect("spelling is valid"),
+        )
+        .expect("spelling lifts the PLR root");
+        assert_eq!(focus.parallel().src, focus.position());
+        assert_eq!(focus.leading_tone_exchange().src, focus.position());
+        assert_eq!(focus.relative().src, focus.position());
+
+        let summary = optic
+            .pitch_class_summary(&subject)
+            .expect("summary can inspect a Tonnetz document");
+        assert_eq!(summary.fidelity(), ProjectionFidelity::LossyReadOnly);
+        assert_eq!(summary.complement().source(), subject.source());
+        assert!(matches!(
+            summary.write_back(PlrTriad::new(11, PlrQuality::Minor)),
+            Err(TonalViewError::ReadOnlyWriteBack {
+                projection: "tonnetz_pitch_class",
+                ..
+            })
+        ));
+    }
 }
