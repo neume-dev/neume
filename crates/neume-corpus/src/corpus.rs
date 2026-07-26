@@ -443,7 +443,7 @@ pub fn ingest(
                     language,
                     detail: error.to_string(),
                 })?;
-            singleton_score(path, pattern)
+            Ok(singleton_score(path, pattern))
         }
         Language::Lilypond => {
             let pattern = neume_foreign::lilypond_to_pattern(&schema).map_err(|error| {
@@ -452,7 +452,7 @@ pub fn ingest(
                     detail: error.to_string(),
                 }
             })?;
-            singleton_score(path, pattern)
+            Ok(singleton_score(path, pattern))
         }
         Language::Smf => {
             let score =
@@ -478,7 +478,7 @@ pub fn ingest(
 fn singleton_score(
     path: &Path,
     mut pattern: Pattern<MidiEvent>,
-) -> Result<BTreeMap<String, Pattern<MidiEvent>>, CorpusError> {
+) -> BTreeMap<String, Pattern<MidiEvent>> {
     let name = path
         .file_stem()
         .and_then(std::ffi::OsStr::to_str)
@@ -486,7 +486,7 @@ fn singleton_score(
         .unwrap_or("voice")
         .to_owned();
     pattern.name.clone_from(&name);
-    Ok(BTreeMap::from([(name, pattern)]))
+    BTreeMap::from([(name, pattern)])
 }
 
 fn imported_score(
