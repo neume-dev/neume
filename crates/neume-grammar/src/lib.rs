@@ -110,4 +110,17 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn removed_plr_walk_surface_is_a_syntax_error() {
+        let mut parser = parser();
+        let source =
+            "voice pads on synth = walk pads over :plr from 'C' step { P:1 } every 1 bar\n";
+        let tree = parse_with_watchdog(&mut parser, source).expect("recovery parse completes");
+        assert!(
+            tree.root_node().has_error(),
+            "the unreleased PLR island must not remain accepted: {}",
+            tree.root_node().to_sexp()
+        );
+    }
 }

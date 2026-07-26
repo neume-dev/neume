@@ -996,7 +996,7 @@ module.exports = grammar({
       $.dist_expr, $.mix_expr, $.condition_expr, $.temper_expr, $.draw_expr,
       $.unfold_markov_expr, $.stream_markov_expr,
       $.sieve_expr, $.sieve_rhythm_expr, $.sieve_field_expr,
-      $.solve_chain_expr, $.solve_expr, $.steer_expr, $.gis_walk_expr, $.plr_walk_expr,
+      $.solve_chain_expr, $.solve_expr, $.steer_expr, $.gis_walk_expr,
       $.pattern_call_expr, $.pattern_expr,
       $.record_expr,
       $._atom_expr,
@@ -1076,24 +1076,6 @@ module.exports = grammar({
     ),
 
     signed_integer: $ => seq(optional(choice('+', '-')), $.integer),
-
-    plr_walk_expr: $ => prec.right(seq(
-      'walk', field('walk_name', $.identifier),
-      'over', alias(':plr', $.symbol),
-      'from', field('walk_start', $.string),
-      'step', '{',
-      field('walk_steps', $.plr_walk_step),
-      repeat(seq(',', field('walk_steps', $.plr_walk_step))),
-      optional(','),
-      '}',
-      'every',
-      field('walk_every_numerator', $.integer),
-      field('walk_every_unit', 'bar'),
-    )),
-
-    plr_walk_step: $ => seq(
-      field('operation', choice('P', 'L', 'R')), ':', field('weight', $.integer),
-    ),
 
     solve_objective: $ => seq(
       field('terms', $.solve_objective_term),

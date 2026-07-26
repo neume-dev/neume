@@ -5565,7 +5565,6 @@ fn expr_form_tag(e: &Expr) -> &'static str {
         Expr::Solve { .. } => "solve",
         Expr::SolveChain { .. } => "solve_chain",
         Expr::GisWalk { .. } => "gis_walk",
-        Expr::PlrWalk { .. } => "plr_walk",
         Expr::StringLit { .. } => "string",
         Expr::Identifier { .. } => "ident",
         Expr::Pipe { .. } => "pipe",
@@ -6127,19 +6126,6 @@ mod tests {
             Err(ScheduleError::GisWalk { walk, detail })
                 if walk == "lattice"
                     && detail.contains("coordinate-valued free-abelian walks cannot use scalar bounds")
-        ));
-    }
-
-    #[test]
-    fn legacy_plr_walk_is_not_materialized_by_the_pattern_scheduler() {
-        let source = concat!(
-            "@seed 23\n@bars 4\n",
-            "voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar\n",
-        );
-        assert!(matches!(
-            schedule(&parse(source).unwrap()),
-            Err(ScheduleError::UnschedulableVoiceBody { voice, form })
-                if voice == "pads" && form == "plr_walk"
         ));
     }
 

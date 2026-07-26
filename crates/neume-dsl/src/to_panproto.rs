@@ -58,10 +58,7 @@ pub fn lower(expr: &Expr) -> PExpr {
             Box::new(PExpr::Var(Arc::from("mini"))),
             Box::new(PExpr::Lit(Literal::Str(source.clone()))),
         ),
-        Expr::Solve { .. }
-        | Expr::SolveChain { .. }
-        | Expr::GisWalk { .. }
-        | Expr::PlrWalk { .. } => {
+        Expr::Solve { .. } | Expr::SolveChain { .. } | Expr::GisWalk { .. } => {
             prim_call_app("solve", vec![PExpr::Lit(Literal::Str(unparse_expr(expr)))])
         }
         Expr::PitchAtom { midi, .. } => PExpr::App(

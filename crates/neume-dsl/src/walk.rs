@@ -581,45 +581,6 @@ fn walk_expr(node: Node<'_>, source: &[u8]) -> Result<Expr, WalkError> {
                 every: (numerator, denominator),
             })
         }
-        "plr_walk_expr" => {
-            let name = text(child_field(node, "walk_name")?, source)?.to_owned();
-            let raw_start = text(child_field(node, "walk_start")?, source)?;
-            let start = raw_start
-                .strip_prefix('\'')
-                .and_then(|value| value.strip_suffix('\''))
-                .unwrap_or(raw_start)
-                .to_owned();
-            let steps = children_field(node, "walk_steps")
-                .into_iter()
-                .map(|entry| {
-                    let operation = text(child_field(entry, "operation")?, source)?.to_owned();
-                    let weight_node = child_field(entry, "weight")?;
-                    let weight = text(weight_node, source)?.parse::<u64>().map_err(|_| {
-                        WalkError::UnknownNode {
-                            position: "PLR walk weight",
-                            kind: weight_node.kind().to_owned(),
-                            byte: weight_node.start_byte(),
-                        }
-                    })?;
-                    Ok((operation, weight))
-                })
-                .collect::<Result<Vec<_>, WalkError>>()?;
-            let every_node = child_field(node, "walk_every_numerator")?;
-            let every_bars =
-                text(every_node, source)?
-                    .parse::<u32>()
-                    .map_err(|_| WalkError::UnknownNode {
-                        position: "PLR walk bar duration",
-                        kind: every_node.kind().to_owned(),
-                        byte: every_node.start_byte(),
-                    })?;
-            Ok(Expr::PlrWalk {
-                name,
-                start,
-                steps,
-                every_bars,
-            })
-        }
         "solve_chain_expr" => {
             let levels = children_field(node, "levels")
                 .into_iter()
@@ -4682,27 +4643,6 @@ mod tests {
                     (crate::ast::GisWalkValue::Scalar(0), 2),
                     (crate::ast::GisWalkValue::Scalar(2), 1),
                 ]
-        ));
-    }
-
-    #[test]
-    fn expr_plr_walk_preserves_operation_weights() {
-        let statement = first_stmt(
-            "voice pads on synth = walk pads over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar\n",
-        );
-        assert!(matches!(
-            statement,
-            Stmt::VoiceDecl {
-                body: Expr::PlrWalk {
-                    name,
-                    start,
-                    steps,
-                    every_bars: 1,
-                },
-                ..
-            } if name == "pads"
-                && start == "C"
-                && steps == [("P".to_owned(), 1), ("L".to_owned(), 2), ("R".to_owned(), 2)]
         ));
     }
 

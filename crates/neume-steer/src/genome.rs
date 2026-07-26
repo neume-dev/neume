@@ -466,7 +466,6 @@ fn child(expression: &Expr, index: usize) -> Option<&Expr> {
         | Expr::Solve { .. }
         | Expr::SolveChain { .. }
         | Expr::GisWalk { .. }
-        | Expr::PlrWalk { .. }
         | Expr::Commit { .. } => None,
     }
 }
@@ -547,7 +546,6 @@ fn child_mut(expression: &mut Expr, index: usize) -> Option<&mut Expr> {
         | Expr::Solve { .. }
         | Expr::SolveChain { .. }
         | Expr::GisWalk { .. }
-        | Expr::PlrWalk { .. }
         | Expr::Commit { .. } => None,
     }
 }
@@ -621,7 +619,6 @@ const fn form_name(expression: &Expr) -> &'static str {
         Expr::Solve { .. } => "solve",
         Expr::SolveChain { .. } => "solve chain",
         Expr::GisWalk { .. } => "GIS walk",
-        Expr::PlrWalk { .. } => "PLR walk",
     }
 }
 

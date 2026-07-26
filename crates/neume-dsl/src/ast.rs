@@ -422,18 +422,6 @@ pub enum Expr {
         /// Event step as `(numerator, denominator)` whole notes.
         every: (u32, u32),
     },
-    /// `walk name over :plr from 'C' step { P:1, L:2, R:2 } every 1 bar`.
-    #[serde(rename = "plr_walk")]
-    PlrWalk {
-        /// Source-level walk name used in deterministic seed derivation.
-        name: String,
-        /// Starting major/minor triad spelling.
-        start: String,
-        /// PLR operation labels paired with positive exact weights.
-        steps: Vec<(String, u64)>,
-        /// Number of bars per realized triad.
-        every_bars: u32,
-    },
     /// `'plain text'`.
     #[serde(rename = "string")]
     StringLit {

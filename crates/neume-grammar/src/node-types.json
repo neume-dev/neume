@@ -176,10 +176,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -423,10 +419,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -1029,10 +1021,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1352,10 +1340,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -1573,10 +1557,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -1844,10 +1824,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -2065,10 +2041,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -2319,10 +2291,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -2589,10 +2557,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -2928,10 +2892,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3143,10 +3103,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -3424,10 +3380,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3698,10 +3650,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -3935,10 +3883,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -4221,10 +4165,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -4519,10 +4459,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -4735,10 +4671,6 @@
         },
         {
           "type": "pitch_atom",
-          "named": true
-        },
-        {
-          "type": "plr_walk_expr",
           "named": true
         },
         {
@@ -5001,10 +4933,6 @@
           "named": true
         },
         {
-          "type": "plr_walk_expr",
-          "named": true
-        },
-        {
           "type": "qualified_ident",
           "named": true
         },
@@ -5224,10 +5152,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -5439,10 +5363,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -5788,10 +5708,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -6009,10 +5925,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -6552,10 +6464,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7083,10 +6991,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7301,10 +7205,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -7516,10 +7416,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -7803,10 +7699,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8061,10 +7953,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8285,10 +8173,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -8500,10 +8384,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -8848,10 +8728,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9077,10 +8953,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -9338,10 +9210,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -9559,10 +9427,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -9787,10 +9651,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -10026,10 +9886,6 @@
         },
         {
           "type": "pitch_atom",
-          "named": true
-        },
-        {
-          "type": "plr_walk_expr",
           "named": true
         },
         {
@@ -10288,10 +10144,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10512,10 +10364,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -10727,10 +10575,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -10971,10 +10815,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -11239,10 +11079,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -11695,10 +11531,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -11945,10 +11777,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -12190,10 +12018,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -12573,10 +12397,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -13044,10 +12864,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13318,10 +13134,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13583,10 +13395,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -13817,10 +13625,6 @@
           "named": true
         },
         {
-          "type": "plr_walk_expr",
-          "named": true
-        },
-        {
           "type": "qualified_ident",
           "named": true
         },
@@ -14045,10 +13849,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -14302,10 +14102,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14536,10 +14332,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14754,10 +14546,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -14831,106 +14619,6 @@
           },
           {
             "type": "weighted_choice_expr",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
-    "type": "plr_walk_expr",
-    "named": true,
-    "fields": {
-      "walk_every_numerator": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "integer",
-            "named": true
-          }
-        ]
-      },
-      "walk_every_unit": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "bar",
-            "named": false
-          }
-        ]
-      },
-      "walk_name": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "identifier",
-            "named": true
-          }
-        ]
-      },
-      "walk_start": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "string",
-            "named": true
-          }
-        ]
-      },
-      "walk_steps": {
-        "multiple": true,
-        "required": true,
-        "types": [
-          {
-            "type": "plr_walk_step",
-            "named": true
-          }
-        ]
-      }
-    },
-    "children": {
-      "multiple": false,
-      "required": true,
-      "types": [
-        {
-          "type": "symbol",
-          "named": true
-        }
-      ]
-    }
-  },
-  {
-    "type": "plr_walk_step",
-    "named": true,
-    "fields": {
-      "operation": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "L",
-            "named": false
-          },
-          {
-            "type": "P",
-            "named": false
-          },
-          {
-            "type": "R",
-            "named": false
-          }
-        ]
-      },
-      "weight": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "integer",
             "named": true
           }
         ]
@@ -15149,10 +14837,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -15542,10 +15226,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -16049,10 +15729,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -16300,10 +15976,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -16568,10 +16240,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -18082,10 +17750,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -18297,10 +17961,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -18811,10 +18471,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -19029,10 +18685,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -19244,10 +18896,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -19649,10 +19297,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -19870,10 +19514,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -20165,10 +19805,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -20380,10 +20016,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -20604,10 +20236,6 @@
         },
         {
           "type": "pitch_atom",
-          "named": true
-        },
-        {
-          "type": "plr_walk_expr",
           "named": true
         },
         {
@@ -20917,10 +20545,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -21244,10 +20868,6 @@
             "named": true
           },
           {
-            "type": "plr_walk_expr",
-            "named": true
-          },
-          {
             "type": "qualified_ident",
             "named": true
           },
@@ -21499,10 +21119,6 @@
           },
           {
             "type": "pitch_atom",
-            "named": true
-          },
-          {
-            "type": "plr_walk_expr",
             "named": true
           },
           {
@@ -22171,18 +21787,6 @@
   },
   {
     "type": "@tuning",
-    "named": false
-  },
-  {
-    "type": "L",
-    "named": false
-  },
-  {
-    "type": "P",
-    "named": false
-  },
-  {
-    "type": "R",
     "named": false
   },
   {

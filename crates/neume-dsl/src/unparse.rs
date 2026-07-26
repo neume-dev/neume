@@ -386,21 +386,6 @@ pub fn unparse_expr(e: &Expr) -> String {
                 "walk {name} over :{space} from {start} step {{ {steps} }}{boundary} every {numerator}/{denominator}"
             )
         }
-        Expr::PlrWalk {
-            name,
-            start,
-            steps,
-            every_bars,
-        } => {
-            let steps = steps
-                .iter()
-                .map(|(operation, weight)| format!("{operation}:{weight}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "walk {name} over :plr from '{start}' step {{ {steps} }} every {every_bars} bar"
-            )
-        }
         Expr::StringLit { value } => format!("'{value}'"),
         Expr::Identifier { name, .. } => name.clone(),
         // Stack `||` binds tighter than Compose `>>`, which binds

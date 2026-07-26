@@ -1,20 +1,18 @@
 //! Package-boundary checks that remain independent of an application root.
 
-use neume_dsl::{ScheduleError, compile, parse, schedule};
+use neume_dsl::{compile, parse};
 use neume_package::{PackageRegistry, RegistryId};
 use neume_tonal::{VoicingTexture, decode_keyboard_voicing_plan, tonal_package_definition};
 
 #[test]
-fn legacy_plr_walk_is_rejected_instead_of_materialized_as_fixed_midi() {
-    let program = parse(
-        "bus synth : synth 'default'\n\
-         voice pads on synth = walk pads over :plr from 'C' step { P:1 } every 1 bar\n",
-    )
-    .expect("legacy source still parses for a clean scheduling diagnostic");
-    assert!(matches!(
-        schedule(&program),
-        Err(ScheduleError::UnschedulableVoiceBody { voice, .. }) if voice == "pads"
-    ));
+fn legacy_plr_walk_is_rejected_by_the_parser() {
+    assert!(
+        parse(
+            "bus synth : synth 'default'\n\
+             voice pads on synth = walk pads over :plr from 'C' step { P:1 } every 1 bar\n",
+        )
+        .is_err()
+    );
 }
 
 #[test]

@@ -376,10 +376,9 @@ fn eval_full(
         Expr::Symbol { name } => Ok(Value::Symbol(name.clone())),
         Expr::StringLit { value } => Ok(Value::Str(value.clone())),
         Expr::MiniString { source } => Ok(Value::Mini(source.clone())),
-        Expr::Solve { .. }
-        | Expr::SolveChain { .. }
-        | Expr::GisWalk { .. }
-        | Expr::PlrWalk { .. } => Err(EvalError::Unsupported { form: "solve" }),
+        Expr::Solve { .. } | Expr::SolveChain { .. } | Expr::GisWalk { .. } => {
+            Err(EvalError::Unsupported { form: "solve" })
+        }
         Expr::PitchAtom { midi, .. } => Ok(Value::Pitch(*midi)),
         Expr::Identifier { name, .. } => env
             .lookup(name)
