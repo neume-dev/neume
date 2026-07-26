@@ -19,6 +19,8 @@ concrete MIDI event type used at Neume's materialization boundary.
   identities.
 - Concrete `MidiEvent`, annotated event, pitch-bend, decoration, and control
   values.
+- Target-independent `PitchGesture` curves with stable identity, validated
+  capabilities, explicit approximation, and realization evidence.
 - Panproto schemas and migrations for core event and timeline carriers.
 
 ## Use
@@ -37,5 +39,6 @@ choose a musical theory, perform realization search, or run audio I/O.
 
 ## Documentation
 
-See [Patterns and events](../../book/src/explanation/semantics/05-patterns.md)
-and the [crate map](../../book/src/reference/crate-map.md).
+See [Patterns and events](../../book/src/explanation/semantics/05-patterns.md),
+[continuous pitch gestures](../../book/src/reference/pitch-gestures.md), and
+the [crate map](../../book/src/reference/crate-map.md).

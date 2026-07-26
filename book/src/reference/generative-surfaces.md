@@ -30,6 +30,7 @@ Punctuation names used by the tutorials include:
 | `son_clave_3_2` | 3-2 son-clave timeline |
 | `son_clave_2_3` | 2-3 son-clave timeline |
 | `usul_aksak_9_8` | named nine-eighth punctuation |
+| `iqa_maqsum` | sourced eight-slot Maqsum skeleton with dum and tak roles |
 
 ## Complementary roles
 
@@ -94,19 +95,22 @@ Built-in families:
 
 | Family | Main parameters | Output |
 | --- | --- | --- |
-| `kampita` | `depth`, `rate`, `bend_range` | host note plus sampled pitch-bend curve |
-| `jaru` | `depth`, `steps`, `bend_range` | directed glide into host |
-| `meend` | `depth`, `steps`, `bend_range` | directed glide away from host |
+| `kampita` | `depth`, `rate` | host note plus oscillating continuous curve |
+| `jaru` | `depth` | smooth directed glide into host |
+| `meend` | `depth` | smooth directed glide away from host |
 | `murki` | `depth` | fast three-note cluster |
 | `kan` | `depth`, `fraction` | grace touch into host |
 | `trill` | `depth`, `repeats` | host and upper-neighbor alternation |
 | `turn` | `depth` | upper, host, lower, host |
 | `mordent` | `depth` | host, lower, host |
-| `sigimsae` | family-specific bend parameters | vibration and release slide |
+| `sigimsae` | `depth`, `rate`, `release` | vibration and release slide |
 | `ma` | duration parameters | shortened host and timed silence |
 
-The scheduler stores generated pitch bends separately from notes and
-interleaves both streams at launch and output boundaries.
+The scheduler stores generated pitch gestures separately from notes, realizes
+them against explicit built-in synth capabilities, and retains stable
+realization evidence beside the generated pitch bends. MIDI and MPE output can
+realize the same target-independent gesture against their own declared
+capabilities. See [Continuous pitch gestures](./pitch-gestures.md).
 
 ## Stochastic carrier walks
 

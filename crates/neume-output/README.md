@@ -14,7 +14,10 @@ projects, and downstream control-pattern data.
 ## Highlights
 
 - Type 0 and Type 1 Standard MIDI File writers.
-- Channel-local pitch-bend allocation for MPE.
+- Typed continuous pitch realization for ordinary MIDI with explicit channel
+  scope and Pitch Bend Sensitivity RPN setup.
+- Independent MPE member-channel allocation with validated bend ranges.
+- Stable evidence for every typed pitch gesture realization.
 - MusicXML partwise output.
 - Reaper `.rpp` project generation.
 - Explicit writer options and validated output errors.
@@ -38,5 +41,6 @@ Audio rendering lives in the runtime and synth crates.
 
 ## Documentation
 
-See [Render to files](../../book/src/how-to/render-to-files.md) and the
-[file-format reference](../../book/src/reference/file-formats.md).
+See [Render to files](../../book/src/how-to/render-to-files.md),
+[continuous pitch gestures](../../book/src/reference/pitch-gestures.md), and
+the [file-format reference](../../book/src/reference/file-formats.md).

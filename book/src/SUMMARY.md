@@ -81,6 +81,7 @@
     - [Express authorship, range, and rule family](tutorials/18-satb-counterpoint/02-anchors-and-rules.md)
     - [Select and materialize one global path](tutorials/18-satb-counterpoint/03-global-realization.md)
     - [Shape the listening target and render it](tutorials/18-satb-counterpoint/04-render-and-listen.md)
+- [Build one continuous glide and realize it three ways](tutorials/19-continuous-pitch/index.md)
 
 # How-to guides
 
@@ -134,6 +135,7 @@
 - [Device profiles](reference/device-profiles.md)
 - [Crate map](reference/crate-map.md)
 - [Generative music surfaces](reference/generative-surfaces.md)
+- [Continuous pitch gestures](reference/pitch-gestures.md)
 - [Generalized structural system](reference/structural-system.md)
 
 # Explanation

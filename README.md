@@ -132,6 +132,9 @@ Development is organized across 42 workspace crates:
 - `crates/neume-olog`: finite olog presentation graphs and queries.
 - `crates/neume-history`: schema-level composition history and merge.
 - `crates/neume-output`: MIDI, MPE, MusicXML, and Reaper writers.
+- Continuous pitch gestures remain target independent until the built-in
+  synth, ordinary MIDI, or MPE adapter realizes them with explicit capability
+  and approximation evidence.
 
 ### Runtime and applications
 

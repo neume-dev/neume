@@ -151,7 +151,10 @@ pipe (`instances.rs#default_registry`). They emit event streams that do not
 compose with the `Pattern<MidiEvent>` pipeline.
 
 ### `glide(from: u8, to: u8, over: i32)`
-Pitch bend / glide from one pitch to another over a number of ticks. Emits `PitchBend` events alongside the note-ons.
+Low-level pitch-bend glide from one pitch to another over a number of ticks.
+For target-independent curves, explicit approximation, MPE allocation, and
+inspectable evidence, use the
+[continuous pitch gesture API](./pitch-gestures.md).
 
 ### `random_walk(step: i32, range: (i32, i32), period: u32, [seed: u64])`
 A random walk over a value range, emitting a continuous CV / pitch-bend sequence for parameter automation.

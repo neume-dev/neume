@@ -17,6 +17,7 @@ live sessions, and tests.
 - Six-operator FM, wavetable, and sample-playback voices.
 - GM-style drum kit plus dedicated electronic drum patches.
 - Per-channel patch selection and a curated preset library.
+- Validated per-channel pitch-bend ranges for continuous gesture realization.
 - Preallocated voices and real-time-safe rendering.
 
 ## Use
@@ -37,5 +38,6 @@ abstract musical structure or own session routing.
 
 ## Documentation
 
-See [Play with the built-in synth](../../book/src/how-to/play-with-builtin-synth.md)
-and the [preset reference](../../book/src/reference/synth-presets.md).
+See [Play with the built-in synth](../../book/src/how-to/play-with-builtin-synth.md),
+[continuous pitch gestures](../../book/src/reference/pitch-gestures.md), and
+the [preset reference](../../book/src/reference/synth-presets.md).

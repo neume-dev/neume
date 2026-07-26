@@ -8,13 +8,14 @@
 ## Purpose
 
 Use this crate to map named articulations and ornaments into discrete
-sub-notes, continuous pitch bends, or mixed gestures.
+sub-notes, target-independent continuous pitch curves, or mixed gestures.
 
 ## Highlights
 
 - `OrnamentRegistry` with explicit gesture implementations.
 - Built-in ornaments with validated parameters.
-- Tuning-aware discrete and continuous realization.
+- Tuning-aware discrete and continuous intent without output-specific bend
+  ranges or channels.
 - Composition over Neume's event-decoration monoid.
 
 ## Use
@@ -32,5 +33,6 @@ realization behavior. Tradition-specific ornament meaning belongs in packages.
 
 ## Documentation
 
-See the [structural-system reference](../../book/src/reference/structural-system.md)
+See [continuous pitch gestures](../../book/src/reference/pitch-gestures.md),
+the [structural-system reference](../../book/src/reference/structural-system.md),
 and the [crate map](../../book/src/reference/crate-map.md).
