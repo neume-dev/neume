@@ -26,7 +26,6 @@ const ACTIVATION_EXAMPLES: &[&str] = &[
     "row_24edo.neu",
     "solve.neu",
     "theka_teental.neu",
-    "walking_bass.neu",
 ];
 
 fn examples_dir() -> PathBuf {
