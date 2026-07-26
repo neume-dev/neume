@@ -725,7 +725,7 @@ Completion:
   Rust 1.94 workspace contract. Miri supplies the undefined-behavior
   interpreter coverage for suitable Rust kernels.
 
-### [ ] HARD-004: Add coverage reporting
+### [x] HARD-004: Add coverage reporting
 
 Priority: P3.
 
@@ -733,6 +733,15 @@ Work:
 
 - Publish line and branch coverage without turning percentage into a substitute
   for behavioral acceptance tests.
+
+Completion:
+
+- A scheduled and pull-request workflow runs the workspace tests through
+  pinned `cargo-llvm-cov` branch instrumentation on a pinned nightly.
+- The job publishes machine-readable JSON, browsable HTML, and a text summary
+  as a retained workflow artifact.
+- No percentage threshold is used; contributor guidance explicitly keeps
+  coverage subordinate to laws, round trips, examples, and musical acceptance.
 
 ### [ ] HARD-005: Add performance and audio regression benchmarks
 
