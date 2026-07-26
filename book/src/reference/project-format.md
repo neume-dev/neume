@@ -1,6 +1,12 @@
 # Project file (`.neume-project`)
 
-A `.neume-project` is a JSON snapshot of the runtime state for a `.neu` source file: per-track mixer settings, send slots, plugin-parameter overrides, group (VCA / submix) mixer state, click-track state, per-channel synth-preset assignments, and transport BPM plus launch quantization. The format is defined in [`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
+A `.neume-project` is a JSON snapshot of the runtime state for a `.neu`
+source file: per-track mixer settings, send slots, insert effects,
+plugin-parameter overrides, persisted audio-take references, group
+(VCA / submix) mixer state, click-track state, per-channel synth-preset
+assignments, and transport BPM plus launch quantization. The format is
+defined in
+[`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
 
 Conceptually: the `.neu` file is the *composition*, the `.neume-project` is the *performance state*. The same composition can be performed many ways; each performance saves a different project.
 
@@ -10,12 +16,20 @@ A project captures the live-mutable knobs that sit outside the `.neu` source:
 
 - per-track mixer state: volume (dB), pan, mute, solo, record-arm,
 - per-track send slots (destination track name, amount, pre / post tap, enabled),
+- per-track insert-effect chains,
 - per-track plugin-parameter overrides, recorded by `param_id` and `param_name` so the loader can re-resolve a parameter even if the plugin renumbers its parameters between loads,
+- metadata and WAV paths for recorded takes that have been persisted to disk,
 - group (VCA / submix) mixer state, captured by group name,
 - click-track state and per-channel built-in-synth preset assignments,
 - transport BPM and launch quantization, and the transport time signature.
 
-It does **not** capture the transport position (playhead / current bar), any plugin state blob (there is no CLAP / VST3 preset-byte field and no `getState` API on the plugin host), or recorded audio takes. Loading a project restores mixer, send, plugin-parameter, group, click, synth-preset, BPM, and meter state; it never seeks the playhead.
+It does **not** capture the transport position (playhead / current bar), any
+plugin state blob (there is no CLAP / VST3 preset-byte field and no `getState`
+API on the plugin host), or raw audio samples inside the JSON document. A
+persisted take remains a separate WAV asset; the project stores its path and
+playback metadata. Loading restores mixer, send, insert-effect,
+plugin-parameter, take, group, click, synth-preset, BPM, and meter state; it
+never seeks the playhead.
 
 ## Writing a project
 
@@ -39,8 +53,6 @@ Locates `PROJECT.json`'s referenced `.neu` source, boots a runtime against it, a
 
 ```rust,ignore
 pub struct Project {
-    pub version: u32,
-    pub neume_version: String,
     pub created_at: String,          // RFC 3339 UTC timestamp
     pub updated_at: String,          // RFC 3339 UTC timestamp
     pub source_file: String,
@@ -54,7 +66,12 @@ pub struct Project {
 }
 ```
 
-`CURRENT_VERSION` is `2`. `Project::load` reads a minimal version header before the strict deserialize, so a file whose `version` exceeds this build is refused with `ProjectError::VersionTooNew` rather than an opaque serde error. A file whose `version` is older than the build loads on a best-effort basis: serde defaults fill any fields the older file omits (`groups`, `click`, `synth_programs`, `meter` are all `#[serde(default)]`), and apply records an `ApplyDiagnostic::OlderVersion` so the operator knows some fields were defaulted.
+The project format is deliberately unversioned while neume is prerelease.
+Every field shown above is required and every project structure uses
+`deny_unknown_fields`. `Project::load` therefore rejects both missing fields
+and unknown fields instead of defaulting or migrating a historical shape.
+When the architecture changes before the first release, project files change
+with it as a clean break.
 
 ### `source_file` and `source_sha256`
 
@@ -83,10 +100,15 @@ pub struct TrackState {
     pub arm: bool,
     pub sends: Vec<SendState>,
     pub plugin_param_overrides: Vec<PluginParamOverride>,
+    pub effects: Vec<EffectSlot>,
+    pub takes: Vec<AudioTakeState>,
 }
 ```
 
-Tracks re-bind by `name` on apply. There is no plugin-state blob field.
+Tracks re-bind by `name` on apply. Insert effects retain their declared slot
+order. Each `AudioTakeState` identifies a clip slot and an external WAV asset;
+`Project::inject_takes` reconstructs those clips before playback. There is no
+plugin-state blob field.
 
 ### `SendState`
 
@@ -157,7 +179,6 @@ Use case: at the end of a live set you save a project; at the start of the next 
 
 ```rust
 pub enum ApplyDiagnostic {
-    OlderVersion { file_version: u32, build_version: u32 },
     SourceMismatch { expected: String, actual: String },
     UnknownTrack { track: String },
     UnknownSendTarget { track: String, target: String },
@@ -169,6 +190,9 @@ pub enum ApplyDiagnostic {
 ```
 
 `apply` never aborts on a partial-restore failure; it records the mismatch and continues so the operator always gets the safe parts (mixer state, transport) even when a plugin-specific override cannot be re-bound. Restore commands are must-deliver: a saturated command channel surfaces `CommandDropped` for the affected knob, and a dead audio output stream surfaces `StreamDead` and aborts before enqueueing commands nothing would drain. Each diagnostic has a `summary()` string suitable for stderr or a status bar; the CLI prints them as warnings on stderr and the load proceeds.
+
+Schema mismatches are not apply diagnostics: strict JSON deserialization fails
+before a project reaches `apply`.
 
 ## SHA verification workflow
 
