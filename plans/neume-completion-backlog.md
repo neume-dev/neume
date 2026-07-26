@@ -454,7 +454,7 @@ Completion:
   package capabilities, one updated Neume example, and executable tutorial
   tests make the boundary inspectable.
 
-### [ ] GEST-004: Generalize irama and ensemble leadership
+### [x] GEST-004: Generalize irama and ensemble leadership
 
 Priority: P2.
 
@@ -470,6 +470,16 @@ Acceptance:
 - One composition changes density, temporal flow, and instrumental behavior
   through a single structural transition.
 - The current limited `irama` directive is generalized or removed cleanly.
+
+Completion:
+
+- A theory-neutral coordinated transition carries rational tempo targets,
+  density stages, role entry and withdrawal, punctuation policy, leadership
+  cues, capability, and required source provenance under one stable identity.
+- The cyclic package certifies a scoped Javanese profile while the generic
+  scheduler resolves profile and role markers without package-name branches.
+- The scalar `irama` API and fixture are deleted; the executable Javanese
+  composition and tutorial exercise the complete structural transition.
 
 ## Epic FGN: Foreign-language fidelity
 
