@@ -4168,7 +4168,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_harmony_declarations_are_rejected() {
+    fn removed_domain_declarations_are_rejected() {
         assert!(
             parse(
                 "harmony 'changes' = [tonal.chord(root=:c, quality=:major), tonal.chord(:d, :minor)]\n"
