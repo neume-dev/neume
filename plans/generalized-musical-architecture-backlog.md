@@ -973,7 +973,7 @@ Acceptance:
 - It parses, expands, realizes, schedules, and denotes without modifying the
   scheduler or core match statements.
 
-### [ ] PKG-003 — Build the Western tonal sonority model
+### [x] PKG-003 — Build the Western tonal sonority model
 
 Priority: P1.
 Depends on: PKG-001, STR-005, CAT-001.
