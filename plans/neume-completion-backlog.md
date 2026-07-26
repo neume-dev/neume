@@ -623,7 +623,7 @@ Acceptance:
 - A clean package-verification job passes for every public crate.
 - No packaged manifest depends on an unpublished internal crate.
 
-### [ ] REL-003: Ship installable CLI and TUI binaries
+### [x] REL-003: Ship installable CLI and TUI binaries
 
 Priority: P1.
 Depends on: REL-002.
@@ -633,6 +633,17 @@ Work:
 - Add release profiles and cross-platform binary archives.
 - Provide checksums and installation instructions.
 - Decide whether crates.io, release archives, or both are canonical.
+
+Completion:
+
+- The release archive workflow builds `neume` and `neume-tui` for Linux
+  x86-64, macOS Intel, macOS Apple silicon, and Windows x86-64 using the
+  checked-in release profile.
+- Each archive contains both binaries, the license, the root README, and an
+  adjacent SHA-256 checksum. Native targets run both `--version` smoke tests.
+- GitHub Release archives are the canonical application distribution.
+  Installation guidance covers target selection, checksum verification,
+  extraction, `PATH`, and final smoke checks.
 
 ### [x] REL-004: Ship Python wheels
 
