@@ -344,7 +344,7 @@ Acceptance:
 - Every concrete entity in a realization can refer to its abstract source and
   derivation step.
 
-### [ ] STR-007 — Replace opaque harmony denotation
+### [x] STR-007 — Replace opaque harmony denotation
 
 Priority: P0.
 Depends on: STR-002 through STR-006.
@@ -363,6 +363,17 @@ Acceptance:
   nodes rather than only `"Cmaj7"` text.
 - Olog and history tests can traverse the new relationships.
 - The old opaque harmony denotation is deleted.
+
+Completion:
+
+- Harmony values denote as recursively addressable constructor, list, record,
+  field, reference, symbol, string, and integer nodes with semantic identities.
+- Generic value expressions denote as typed expression/object/array/field and
+  scalar graphs; transform and realizer calls are no longer whole-source
+  `code` constraints.
+- Formatting and unrelated list insertion preserve existing semantic node
+  identities, and a committed history revision remains traversable from the
+  harmony root to typed leaves through its olog.
 
 ### [-] STR-008 — Add canonical schema/Rust round-trip harnesses
 
@@ -903,7 +914,7 @@ Acceptance:
 - Tonal, modal, and cyclic fixtures produce domain-appropriate errors without
   scheduler name checks.
 
-### [ ] DSL-009 — Replace the scheduling boundary
+### [x] DSL-009 — Replace the scheduling boundary
 
 Priority: P1.
 Depends on: DSL-005, RZN-008.
@@ -918,6 +929,15 @@ Acceptance:
 
 - Scheduling consumes realized diagrams and generic pattern terms.
 - Package names do not appear in the central scheduler.
+
+Completion:
+
+- Package elaboration and the structural realization boundary run before the
+  ordinary pattern scheduler.
+- Only validated materialization plans enter generic scheduler bindings;
+  immutable plans and provenance remain inspectable on the schedule.
+- The tonal package exercises this boundary with registered PLR transforms and
+  keyboard voicing policies without package-name checks in the scheduler.
 
 ### [ ] DSL-010 — Convert all repository sources and reject old syntax
 
@@ -1009,7 +1029,7 @@ Acceptance:
 - PLR uses the existing law-checked groupoid through the generic registry.
 - Discovery results identify context and ranking policy.
 
-### [ ] PKG-005 — Build keyboard/chord voicing ergonomics
+### [x] PKG-005 — Build keyboard/chord voicing ergonomics
 
 Priority: P1.
 Depends on: PKG-003, RZN-004 through RZN-006.
@@ -1026,7 +1046,7 @@ Acceptance:
   MIDI stacks.
 - Global voice leading and instrument range are audible and inspectable.
 
-### [ ] PKG-006 — Build SATB/counterpoint realization
+### [x] PKG-006 — Build SATB/counterpoint realization
 
 Priority: P2.
 Depends on: RZN-004 through RZN-006, existing constraint rules.
@@ -1042,7 +1062,7 @@ Acceptance:
   leaps, preparation, and global displacement.
 - Harmony may be inferred from or prescribed to the voices.
 
-### [ ] PKG-007 — Build pitch-class set and serial models
+### [x] PKG-007 — Build pitch-class set and serial models
 
 Priority: P2.
 Depends on: PKG-001, TRN-006.
@@ -1060,7 +1080,7 @@ Acceptance:
 - Ordered and unordered objects remain distinct sorts.
 - All operations declare invertibility and applicability correctly.
 
-### [ ] PKG-008 — Build non-12-TET ratio and spectral models
+### [x] PKG-008 — Build non-12-TET ratio and spectral models
 
 Priority: P2.
 Depends on: PKG-001, STR-002, RZN-006.
@@ -1078,7 +1098,7 @@ Acceptance:
 - A microtonal-capable instrument and a limited MIDI target produce different
   explicit realization results.
 
-### [ ] PKG-009 — Build a directional modal/melodic package
+### [x] PKG-009 — Build a directional modal/melodic package
 
 Priority: P2.
 Depends on: PKG-001, STR-004, STR-005.
@@ -1569,7 +1589,7 @@ Acceptance:
 
 - No docs describe nearest-tone quantization as chord construction.
 
-### [ ] DEL-003 — Delete fixed PLR scheduling
+### [x] DEL-003 — Delete fixed PLR scheduling
 
 Priority: P1.
 Depends on: PKG-004, RZN-008, DSL-009.
@@ -1583,6 +1603,13 @@ Acceptance:
 
 - PLR can target multiple voicing/instrument policies without scheduler
   changes.
+
+Completion:
+
+- PLR is a registered package transform and the tonal package owns the
+  lossless keyboard-plan constructor and runtime realization wiring.
+- The same typed PLR path is tested against full and shell voicing policies
+  without scheduler changes; legacy PLR scheduling has no materializer.
 
 ### [x] DEL-004 — Replace the flattened voice-leading metric
 
