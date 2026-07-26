@@ -1126,7 +1126,7 @@ Acceptance:
 - Package documentation states approximation and authenticity limits.
 - Directional constraints affect realization and diagnostics.
 
-### [ ] PKG-010 — Build a cyclic/interlocking ensemble package
+### [x] PKG-010 — Build a cyclic/interlocking ensemble package
 
 Priority: P2.
 Depends on: PKG-001, CAT-006, RZN-005.
@@ -1143,6 +1143,17 @@ Acceptance:
 - Shared core handles role split/merge and temporal hierarchy.
 - A complete executable example demonstrates high-level structural
   ergonomics.
+
+Completion:
+
+- Pointed cycle hierarchies, exact density levels, nested ensemble-operad
+  roles, complementary parts, and punctuation reuse the existing hierarchy,
+  role, fixed-cycle, and realization abstractions.
+- Global selection records split/continuation cardinality and complete
+  correspondence evidence without chord, scale, or Western voice-leading
+  assumptions.
+- The executable `cycle_flower` example realizes a five-cycle ensemble arc;
+  law, integration, capability, and negative tests cover the package contract.
 
 ### [ ] PKG-011 — Rebuild microhouse through the new tonal package
 
@@ -1402,7 +1413,7 @@ Acceptance:
 - A new hard-coded Western assumption is caught by at least one non-Western
   or non-chordal fixture.
 
-### [ ] TEST-004 — Add extension-boundary tests
+### [x] TEST-004 — Add extension-boundary tests
 
 Priority: P1.
 Depends on: PKG-002.
@@ -1416,6 +1427,14 @@ Acceptance:
 
 - Extensibility is a tested public contract rather than an architectural
   claim.
+
+Completion:
+
+- A standalone downstream workspace depends only on the public
+  `neume-package` crate and supplies its own sort, constructor, notation,
+  transform, realizer, diagnostic, provenance, documentation, and limits.
+- CI compiles and tests that workspace independently on Linux, macOS, and
+  Windows in addition to exercising it through the registry integration suite.
 
 ### [ ] TEST-005 — Add provenance and identity property tests
 
