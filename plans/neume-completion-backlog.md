@@ -165,7 +165,7 @@ Completion:
 - The acceptance row is 10/10, and the Evening Canticle tutorial executes a
   16-frame DSL program through realization, MIDI export, and choir WAV render.
 
-### [ ] ACT-004: Activate serial realization and inspection
+### [x] ACT-004: Activate serial realization and inspection
 
 Priority: P0.
 Depends on: ACT-001.
@@ -184,6 +184,18 @@ Acceptance:
   policy are selected.
 - Inspection retains row form, transform derivation, partition, and concrete
   event identity.
+
+Completion:
+
+- An explicit ordered realization plan combines a verified row form,
+  partition, register path, event rhythm, and ordered MIDI policy without
+  collapsing the series into an unordered pitch-class set.
+- The generic application boundary schedules and retains one concrete trace
+  and correspondence branch per ordered position, with row form, transform,
+  partition, package version, and event identity available to inspection.
+- The serial acceptance row is 10/10. A complete crossing-lines DSL study and
+  executable tutorial exercise parse through MIDI render and provenance
+  inspection.
 
 ### [ ] ACT-005: Activate spectral notation and scheduling
 
@@ -406,7 +418,7 @@ Completion:
 - The complete Maqam Rast study uses the registered constructor and passes
   the executable activation-example suite.
 
-### [ ] GEST-003: Add pathet-aware Javanese modal context
+### [x] GEST-003: Add pathet-aware Javanese modal context
 
 Priority: P2.
 
@@ -420,6 +432,17 @@ Acceptance:
 
 - A Javanese example selects a documented ensemble/tuning context and pathet.
 - The model rejects claims outside its declared corpus and scope.
+
+Completion:
+
+- The scoped Central Javanese teaching context records exact tuning, pathet,
+  corpus, and package identities while retaining source caution as metadata
+  rather than prohibiting valid scale degrees.
+- Relative low, central, and high register functions and a register-aware
+  descending cadence route enforce declared direction and context.
+- Four source records, five modeling limits, typed out-of-scope rejection,
+  package capabilities, one updated Neume example, and executable tutorial
+  tests make the boundary inspectable.
 
 ### [ ] GEST-004: Generalize irama and ensemble leadership
 
