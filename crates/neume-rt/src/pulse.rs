@@ -249,34 +249,31 @@ impl PulseClock {
 
     /// Mirror a transport start into the active external authority.
     pub fn start_active(&self) {
-        if self.authority() == ClockAuthority::Link {
-            if let Some(link) = self.link.load_full() {
-                if link.start().is_err() {
-                    self.set_authority(ClockAuthority::Internal);
-                }
-            }
+        if self.authority() == ClockAuthority::Link
+            && let Some(link) = self.link.load_full()
+            && link.start().is_err()
+        {
+            self.set_authority(ClockAuthority::Internal);
         }
     }
 
     /// Mirror a transport stop into the active external authority.
     pub fn stop_active(&self) {
-        if self.authority() == ClockAuthority::Link {
-            if let Some(link) = self.link.load_full() {
-                if link.stop().is_err() {
-                    self.set_authority(ClockAuthority::Internal);
-                }
-            }
+        if self.authority() == ClockAuthority::Link
+            && let Some(link) = self.link.load_full()
+            && link.stop().is_err()
+        {
+            self.set_authority(ClockAuthority::Internal);
         }
     }
 
     /// Mirror a tempo change into Link when it is authoritative.
     pub fn set_active_bpm(&self, bpm: f64) {
-        if self.authority() == ClockAuthority::Link {
-            if let Some(link) = self.link.load_full() {
-                if link.set_bpm(bpm).is_err() {
-                    self.set_authority(ClockAuthority::Internal);
-                }
-            }
+        if self.authority() == ClockAuthority::Link
+            && let Some(link) = self.link.load_full()
+            && link.set_bpm(bpm).is_err()
+        {
+            self.set_authority(ClockAuthority::Internal);
         }
     }
 

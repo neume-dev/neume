@@ -383,18 +383,18 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if !self.route_osc_note(*destination, f32::from(*velocity) / 127.0) {
-                    if let Some(midi) = &self.midi {
-                        let _ = midi.send(
-                            MidiMessage::note_on(
-                                *channel,
-                                *key,
-                                *velocity,
-                                Self::midi_destination(destination.as_str()),
-                            )
-                            .with_offset(ev.frame_offset),
-                        );
-                    }
+                if !self.route_osc_note(*destination, f32::from(*velocity) / 127.0)
+                    && let Some(midi) = &self.midi
+                {
+                    let _ = midi.send(
+                        MidiMessage::note_on(
+                            *channel,
+                            *key,
+                            *velocity,
+                            Self::midi_destination(destination.as_str()),
+                        )
+                        .with_offset(ev.frame_offset),
+                    );
                 }
             }
             SchedEvent::NoteOff {
@@ -403,18 +403,18 @@ impl Engine {
                 velocity,
                 destination,
             } => {
-                if !self.route_osc_note(*destination, 0.0) {
-                    if let Some(midi) = &self.midi {
-                        let _ = midi.send(
-                            MidiMessage::note_off(
-                                *channel,
-                                *key,
-                                *velocity,
-                                Self::midi_destination(destination.as_str()),
-                            )
-                            .with_offset(ev.frame_offset),
-                        );
-                    }
+                if !self.route_osc_note(*destination, 0.0)
+                    && let Some(midi) = &self.midi
+                {
+                    let _ = midi.send(
+                        MidiMessage::note_off(
+                            *channel,
+                            *key,
+                            *velocity,
+                            Self::midi_destination(destination.as_str()),
+                        )
+                        .with_offset(ev.frame_offset),
+                    );
                 }
             }
             SchedEvent::Cc {
@@ -985,11 +985,12 @@ mod tests {
             if e > threshold && prev_e <= threshold {
                 last_peak_start = Some(f);
             }
-            if e <= threshold && prev_e > threshold {
-                if let Some(start) = last_peak_start.take() {
-                    let peak = energy(start);
-                    peak_starts.push((start, peak));
-                }
+            if e <= threshold
+                && prev_e > threshold
+                && let Some(start) = last_peak_start.take()
+            {
+                let peak = energy(start);
+                peak_starts.push((start, peak));
             }
             prev_e = e;
             f += win;

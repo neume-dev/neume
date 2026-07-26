@@ -830,10 +830,10 @@ fn push_param_value(buffer: &mut EventBuffer, id: u32, value: f64, frame: u32) {
 
 fn update_param_cache(params: &mut [PluginParam], events: &[PluginEvent]) {
     for ev in events {
-        if let PluginEvent::ParamValue { id, value, .. } = *ev {
-            if let Some(slot) = params.iter_mut().find(|p| p.id == id) {
-                slot.value = value.clamp(slot.min, slot.max);
-            }
+        if let PluginEvent::ParamValue { id, value, .. } = *ev
+            && let Some(slot) = params.iter_mut().find(|p| p.id == id)
+        {
+            slot.value = value.clamp(slot.min, slot.max);
         }
     }
 }
@@ -885,10 +885,10 @@ fn activate_pending(
             } else {
                 in_channels = 0;
             }
-            if out_count > 0 {
-                if let Some(info) = audio_ports.get(&mut handle, 0, false, &mut buf) {
-                    out_channels = info.channel_count.max(1) as usize;
-                }
+            if out_count > 0
+                && let Some(info) = audio_ports.get(&mut handle, 0, false, &mut buf)
+            {
+                out_channels = info.channel_count.max(1) as usize;
             }
         }
     }

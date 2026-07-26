@@ -181,10 +181,10 @@ impl TempoMap {
                     self.points[i].ramp = None;
                     continue;
                 }
-                if let Some(next) = next_tick {
-                    if ramp.target_tick > next {
-                        ramp.target_tick = next;
-                    }
+                if let Some(next) = next_tick
+                    && ramp.target_tick > next
+                {
+                    ramp.target_tick = next;
                 }
             }
         }
@@ -366,24 +366,24 @@ impl TempoMap {
             let ramp_target = point.ramp.as_ref().map(|r| r.target_tick);
             // First peel off the active-ramp window (if cursor is
             // inside it).
-            if let Some(r_end) = ramp_target {
-                if cursor < r_end {
-                    let segment_end = r_end.min(next_tick_opt.unwrap_or(r_end));
-                    let segment_seconds = self.seconds_for_ticks(cursor, segment_end);
-                    if segment_seconds >= remaining {
-                        return ticks_for_seconds_in_segment(
-                            self,
-                            point,
-                            cursor,
-                            segment_end,
-                            remaining,
-                            ppq_f,
-                        );
-                    }
-                    remaining -= segment_seconds;
-                    cursor = segment_end;
-                    continue;
+            if let Some(r_end) = ramp_target
+                && cursor < r_end
+            {
+                let segment_end = r_end.min(next_tick_opt.unwrap_or(r_end));
+                let segment_seconds = self.seconds_for_ticks(cursor, segment_end);
+                if segment_seconds >= remaining {
+                    return ticks_for_seconds_in_segment(
+                        self,
+                        point,
+                        cursor,
+                        segment_end,
+                        remaining,
+                        ppq_f,
+                    );
                 }
+                remaining -= segment_seconds;
+                cursor = segment_end;
+                continue;
             }
             // Past the ramp / no ramp: constant hold up to the next
             // point or, when no next point exists, integrate the
@@ -482,21 +482,21 @@ fn ticks_for_seconds_in_segment(
     }
     // For linear ramp, closed form too:
     // seconds(T) = span / ppq * 60 / (b1-b0) * ln(b(T)/b(cursor))
-    if let Some(r) = point.ramp.as_ref() {
-        if matches!(r.curve, Ease::Linear) {
-            let b0 = point.bpm;
-            let b1 = r.target_bpm;
-            if (b1 - b0).abs() > 1e-9 {
-                let span = (r.target_tick - point.tick).max(1) as f64;
-                let u_start = ((cursor - point.tick) as f64 / span).clamp(0.0, 1.0);
-                let b_start = (b0 + (b1 - b0) * u_start).max(1e-6);
-                let denom = span * 60.0 / ppq_f / (b1 - b0);
-                let ratio = (target_seconds / denom).exp();
-                let b_end = (b_start * ratio).max(1e-6);
-                let u_end = ((b_end - b0) / (b1 - b0)).clamp(0.0, 1.0);
-                let t_end = point.tick + (u_end * span).round() as Ticks;
-                return t_end.min(segment_end);
-            }
+    if let Some(r) = point.ramp.as_ref()
+        && matches!(r.curve, Ease::Linear)
+    {
+        let b0 = point.bpm;
+        let b1 = r.target_bpm;
+        if (b1 - b0).abs() > 1e-9 {
+            let span = (r.target_tick - point.tick).max(1) as f64;
+            let u_start = ((cursor - point.tick) as f64 / span).clamp(0.0, 1.0);
+            let b_start = (b0 + (b1 - b0) * u_start).max(1e-6);
+            let denom = span * 60.0 / ppq_f / (b1 - b0);
+            let ratio = (target_seconds / denom).exp();
+            let b_end = (b_start * ratio).max(1e-6);
+            let u_end = ((b_end - b0) / (b1 - b0)).clamp(0.0, 1.0);
+            let t_end = point.tick + (u_end * span).round() as Ticks;
+            return t_end.min(segment_end);
         }
     }
     // Eased segment: bisect.

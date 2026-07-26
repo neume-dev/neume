@@ -57,7 +57,7 @@ impl ClipSource {
         if channels == 0 || channels > 2 {
             return Err(ClipError::UnsupportedChannels(channels));
         }
-        if samples.len() % usize::from(channels) != 0 {
+        if !samples.len().is_multiple_of(usize::from(channels)) {
             return Err(ClipError::UnalignedSamples {
                 samples: samples.len(),
                 channels,

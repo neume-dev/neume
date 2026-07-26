@@ -295,7 +295,7 @@ mod tests {
         assert!(!sync.is_available());
         let error = sync.enable().unwrap_err();
         assert!(error.to_string().contains("separately licensed"));
-        assert_eq!(sync.snapshot().bpm, 96.0);
+        assert!((sync.snapshot().bpm - 96.0).abs() < f64::EPSILON);
         assert!(!sync.snapshot().enabled);
     }
 
@@ -308,7 +308,7 @@ mod tests {
         sync.set_bpm(140.0).unwrap();
         let snapshot = sync.snapshot();
         assert!(snapshot.enabled);
-        assert_eq!(snapshot.bpm, 140.0);
+        assert!((snapshot.bpm - 140.0).abs() < f64::EPSILON);
         sync.disable().unwrap();
         assert!(!sync.snapshot().enabled);
     }
