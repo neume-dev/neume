@@ -1,34 +1,13 @@
-//! Executable contracts for the SATB/counterpoint mdBook tutorial.
+//! Executable contracts for the SATB counterpoint mdBook tutorial.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use neume_core::{Event, MidiEvent, Pattern};
-use neume_genres::{
-    CounterpointHarmony, CounterpointMaterializer, CounterpointPlan, CounterpointSpec,
-    ManualVoiceAnchor, SatbRanges, SatbVoice, VoiceRange, counterpoint_candidate_history,
-    counterpoint_candidate_notes,
-};
+use neume_dsl::{denote::denote, elaborate, parse, unparse};
 use neume_output::write_midi;
-use neume_realize::{
-    CandidateGeneratorRegistry, HardConstraintRegistry, MaterializationRegistry,
-    MaterializationUse, MaterializerName, RealizationAnchor, RealizationEngine, RealizationPolicy,
-    RealizationRequest, RealizationRequestSpec, SoftPolicyRegistry, StructuralOperation,
-    StructuralProvenance,
-};
-use neume_structure::{
-    Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
-    AnalysisProvenance, AnalysisSpec, AnalysisStatus, DeterministicSeedPath, EnsembleCapabilities,
-    Entity, EntityId, EntityKey, EntityKind, ExtensionPayload, FiniteInterval,
-    ModelContextRequirements, ModelRef, MusicalContext, MusicalDiagram, MusicalRegion, PackageRef,
-    ProvenanceSource, RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
-};
 use neume_synth::DefaultSynth;
 use neume_synth::patch::PatchField;
-use neume_transform::{
-    TransformClass, TransformName, TransformSignature, TransformSort, TransformSortName,
-    TransformSortRef, TransformTerm,
-};
 
 const PPQ: u32 = 480;
 const FRAME_TICKS: i64 = 960;
@@ -36,333 +15,79 @@ const BPM: f64 = 72.0;
 const SAMPLE_RATE: u32 = 48_000;
 const TAIL_SECONDS: f64 = 3.0;
 const FRAME_COUNT: usize = 16;
-const MATERIALIZER: &str = "neume.genres.counterpoint.materializer.midi";
-const PACKAGE: &str = "org.neume.traditions.counterpoint";
-const TUTORIAL_ANCHORS: &[&str] = &[
-    "canticle_harmony",
-    "canticle_anchors",
-    "canticle_plan",
+const CANTICLE_SOURCE: &str =
+    include_str!("../../../examples/book/satb-counterpoint/evening-canticle.neu");
+const DSL_TUTORIAL_ANCHORS: &[&str] = &[
+    "canticle_frames",
+    "canticle_authorship",
     "canticle_realization",
-    "canticle_target",
-    "canticle_render",
 ];
-
-// ANCHOR: canticle_harmony
-fn evening_canticle_harmony() -> Result<Vec<CounterpointHarmony>, Box<dyn std::error::Error>> {
-    [
-        &[0, 4, 7][..],     // C
-        &[2, 5, 7, 11][..], // G7
-        &[0, 4, 7][..],     // C
-        &[2, 7, 11][..],    // G
-        &[2, 5, 9][..],     // Dm
-        &[0, 4, 9][..],     // Am
-        &[2, 7, 11][..],    // G
-        &[0, 4, 7][..],     // C
-        &[0, 4, 9][..],     // Am
-        &[2, 5, 9][..],     // Dm
-        &[2, 7, 11][..],    // G
-        &[0, 5, 9][..],     // F
-        &[4, 7, 11][..],    // Em
-        &[2, 5, 9][..],     // Dm
-        &[2, 5, 7, 11][..], // G7
-        &[0, 4, 7][..],     // C
-    ]
-    .into_iter()
-    .map(|pitch_classes| {
-        CounterpointHarmony::prescribed(pitch_classes.iter().copied()).map_err(Into::into)
-    })
-    .collect()
-}
-// ANCHOR_END: canticle_harmony
-
-// ANCHOR: canticle_anchors
-fn evening_canticle_anchors() -> Vec<ManualVoiceAnchor> {
-    let soprano = [
-        72, 74, 76, 79, 77, 76, 74, 72, 76, 77, 79, 81, 79, 77, 74, 72,
-    ];
-    let mut anchors = soprano
-        .into_iter()
-        .enumerate()
-        .map(|(position, pitch)| ManualVoiceAnchor::new(position, SatbVoice::Soprano, pitch))
-        .collect::<Vec<_>>();
-
-    // A singable authored bass gives the search a phrase-level foundation.
-    for (position, pitch) in [
-        (0, 48),
-        (1, 47),
-        (2, 48),
-        (3, 50),
-        (4, 50),
-        (5, 52),
-        (6, 55),
-        (7, 48),
-        (8, 48),
-        (9, 53),
-        (10, 50),
-        (11, 53),
-        (12, 52),
-        (13, 53),
-        (14, 53),
-        (15, 48),
-    ] {
-        anchors.push(ManualVoiceAnchor::new(position, SatbVoice::Bass, pitch));
-    }
-
-    // The tenor is authored as a melodic line. Four alto notes remain open,
-    // so the engine must choose them as part of the complete legal path.
-    for (position, (tenor, alto)) in [
-        (55, 64),
-        (55, 65),
-        (55, 67),
-        (55, 67),
-        (62, 69),
-        (60, 72),
-        (59, 67),
-        (60, 67),
-        (60, 72),
-        (62, 69),
-        (62, 71),
-        (60, 69),
-        (64, 71),
-        (57, 65),
-        (53, 65),
-        (55, 64),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        anchors.push(ManualVoiceAnchor::new(position, SatbVoice::Tenor, tenor));
-        if !matches!(position, 1 | 5 | 9 | 13) {
-            anchors.push(ManualVoiceAnchor::new(position, SatbVoice::Alto, alto));
-        }
-    }
-    anchors
-}
-// ANCHOR_END: canticle_anchors
-
-fn satb_ranges() -> Result<SatbRanges, Box<dyn std::error::Error>> {
-    Ok(SatbRanges {
-        bass: VoiceRange::new(43, 55)?,
-        tenor: VoiceRange::new(48, 64)?,
-        alto: VoiceRange::new(55, 72)?,
-        soprano: VoiceRange::new(72, 81)?,
-    })
-}
-
-// ANCHOR: canticle_plan
-fn evening_canticle_plan() -> Result<CounterpointPlan, Box<dyn std::error::Error>> {
-    let mut spec = CounterpointSpec::chorale(satb_ranges()?);
-    spec.global_motion_weight = 2;
-    for anchor in evening_canticle_anchors() {
-        spec = spec.with_anchor(anchor);
-    }
-    Ok(CounterpointPlan::new(evening_canticle_harmony()?, spec)?.with_maximum_candidates(4_096)?)
-}
-// ANCHOR_END: canticle_plan
-
-fn musical_context() -> Result<MusicalContext, Box<dyn std::error::Error>> {
-    let theory = TheoryRef::new("neume.counterpoint.theory", "1")?;
-    let model = ModelRef::new(
-        &theory,
-        "neume.counterpoint.model.satb",
-        "1",
-        ModelContextRequirements::new(),
-    )?;
-    Ok(MusicalContext::builder(
-        theory,
-        model,
-        TemporalContext::Free,
-        DeterministicSeedPath::root(0xCA17_1C1E),
-    )
-    .with_ensemble(EnsembleCapabilities::new().with_max_simultaneous_entities(4)?)
-    .build()?)
-}
-
-fn structural_provenance(
-    operation: &str,
-) -> Result<StructuralProvenance, Box<dyn std::error::Error>> {
-    Ok(StructuralProvenance::new(
-        PackageRef::new(PACKAGE, "1.0.0")?,
-        StructuralOperation::new(operation)?,
-        [ProvenanceSource::whole(SourceReference::new(
-            "book.counterpoint.evening_canticle",
-        )?)],
-        ExtensionPayload::new(),
-    )?)
-}
-
-fn realization_request(
-    context: &MusicalContext,
-    plan: &CounterpointPlan,
-    position: usize,
-    policy: RealizationPolicy,
-) -> Result<RealizationRequest, Box<dyn std::error::Error>> {
-    let entity = Entity::new(
-        context,
-        EntityKey::new(format!("evening_canticle.harmony.{position}"))?,
-        EntityKind::new("neume.genres.counterpoint.harmony")?,
-        ExtensionPayload::new(),
-    );
-    let entity_id = entity.id();
-    let mut builder = MusicalDiagram::builder(context);
-    builder.add_entity(entity)?;
-    let diagram = builder.build()?;
-    let region = MusicalRegion::new(
-        &diagram,
-        RegionSupport::Interval(FiniteInterval::new(0, FRAME_TICKS)?),
-        [entity_id],
-        [],
-    )?;
-    let analysis = Analysis::new(
-        context,
-        &region,
-        AnalysisSpec::new(
-            AnalysisFrameRef::new("neume.counterpoint.frame", "1")?,
-            AnalysisKind::new("neume.counterpoint.realization")?,
-            ExtensionPayload::new(),
-            AnalysisProvenance::new(
-                AnalysisMethod::new("neume.counterpoint.authored")?,
-                PackageRef::new(PACKAGE, "1.0.0")?,
-                [],
-                ExtensionPayload::new(),
-            )?,
-            AnalysisAuthority::Authored,
-            AnalysisStatus::Prescriptive,
-        ),
-    )?;
-    let analysis_id = analysis.id();
-    let mut overlay = AnalysisOverlay::new(&region);
-    overlay.add(analysis)?;
-    let selected = overlay.select_for_realization(
-        analysis_id,
-        RealizationKind::new("neume.counterpoint.satb")?,
-        ExtensionPayload::new(),
-    )?;
-    let sort = TransformSort::atom(TransformSortRef::new(
-        PackageRef::new(PACKAGE, "1.0.0")?,
-        context.model(),
-        TransformSortName::new("harmony")?,
-    ));
-    let transform = TransformTerm::primitive(
-        TransformSignature::new(sort.clone(), sort, TransformClass::TotalDeterministicPure),
-        TransformName::new("neume.counterpoint.realize.satb")?,
-        ExtensionPayload::new(),
-        None,
-    )?;
-    let anchors = anchors_for_position(context, plan, position, entity_id)?;
-    Ok(RealizationRequest::new(
-        selected,
-        RealizationRequestSpec::new(
-            diagram,
-            context.model().clone(),
-            context.ensemble().clone(),
-            transform,
-            policy,
-            DeterministicSeedPath::root(0xCA17_1C1E + u64::try_from(position)?),
-            structural_provenance("satb.request")?,
-        )
-        .with_anchors(anchors),
-    )?)
-}
-
-fn anchors_for_position(
-    context: &MusicalContext,
-    plan: &CounterpointPlan,
-    position: usize,
-    abstract_entity: EntityId,
-) -> Result<Vec<RealizationAnchor>, Box<dyn std::error::Error>> {
-    plan.spec()
-        .anchors
-        .iter()
-        .filter(|anchor| anchor.position == position)
-        .map(|anchor| {
-            anchor
-                .realization_anchor(context, abstract_entity)
-                .map_err(Into::into)
-        })
-        .collect()
-}
+const RUST_TUTORIAL_ANCHORS: &[&str] = &["canticle_target", "canticle_render"];
 
 struct SatbRealization {
     pattern: Pattern<MidiEvent>,
     selected_notes: Vec<[u8; 4]>,
-    generated_candidates: usize,
-    rejected_candidates: usize,
-    evaluated_transitions: usize,
 }
 
-// ANCHOR: canticle_realization
 fn realize_evening_canticle() -> Result<SatbRealization, Box<dyn std::error::Error>> {
-    let context = musical_context()?;
-    let plan = evening_canticle_plan()?;
-    let policy = plan.realization_policy()?;
-    let requests = (0..plan.frames().len())
-        .map(|position| realization_request(&context, &plan, position, policy.clone()))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut generators = CandidateGeneratorRegistry::new();
-    let mut hard = HardConstraintRegistry::new();
-    let mut soft = SoftPolicyRegistry::new();
-    plan.register_with(context, &mut generators, &mut hard, &mut soft)?;
-    let search = RealizationEngine::new(generators, hard, soft).realize(&requests)?;
-
-    let selected_notes = search
-        .selected()
-        .iter()
-        .map(|selection| counterpoint_candidate_notes(selection.candidate()))
-        .collect::<Result<Vec<_>, _>>()?;
-    let final_history =
-        counterpoint_candidate_history(search.selected().last().unwrap().candidate())?;
-    assert_eq!(selected_notes, final_history);
-    assert_eq!(search.transitions().len(), FRAME_COUNT - 1);
+    let program = parse(CANTICLE_SOURCE)?;
+    let root = neume_cli::composition::standard()?;
+    let expanded = elaborate(&program, root.packages())
+        .map_err(|diagnostics| format!("counterpoint elaboration failed: {diagnostics:#?}"))?;
     assert!(
-        search
-            .transitions()
-            .iter()
-            .all(|transition| transition.correspondence().branches().len() == 4)
+        expanded
+            .canonical()
+            .contains("neume.counterpoint.transform.transpose")
     );
-    for anchor in &plan.spec().anchors {
+    assert!(!denote(&program)?.vertices.is_empty());
+    let formatted = unparse(&program);
+    assert_eq!(formatted, unparse(&parse(&formatted)?));
+
+    let schedule = root.schedule(&program)?;
+    let materialization = &schedule.materializations["realized"];
+    assert_eq!(materialization.segments().len(), FRAME_COUNT);
+    for segment in materialization.segments() {
+        let selected = segment.plan().realization();
+        assert_eq!(selected.traces().len(), 4);
         assert_eq!(
-            selected_notes[anchor.position][voice_index(anchor.voice)],
-            anchor.pitch
+            selected.provenance().package().key(),
+            "org.neume.traditions.counterpoint"
         );
+        assert_eq!(selected.correspondence().branches().len(), 4);
     }
 
-    let mut materializers = MaterializationRegistry::new();
-    materializers.register(CounterpointMaterializer::new(FRAME_TICKS, 76)?)?;
-    let materializer_name = MaterializerName::new(MATERIALIZER)?;
-    let mut structural = Pattern::empty("evening-canticle-structural-satb");
-    for (position, request) in requests.iter().enumerate() {
-        let result = search.finalize(position, request)?;
-        let materialized = materializers.materialize(&materializer_name, &result)?;
-        let playback = materialized.for_use(MaterializationUse::Playback);
-        assert_eq!(playback.pattern().len(), 4);
-        assert_eq!(playback.provenance().len(), 4);
-        structural = structural.merge(
-            &playback
-                .pattern()
-                .clone()
-                .shift(i64::try_from(position)? * FRAME_TICKS),
-        );
+    let pattern = schedule.voices["ensemble"].clone();
+    assert_eq!(pattern.len(), FRAME_COUNT * 4);
+    assert_eq!(
+        pattern
+            .events()
+            .iter()
+            .map(MidiEvent::channel)
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([0, 1, 2, 3])
+    );
+    let mut frames = BTreeMap::<i64, [Option<u8>; 4]>::new();
+    for event in pattern.events() {
+        let channel = usize::from(event.channel());
+        if channel < 4 {
+            frames.entry(event.start_tick()).or_default()[channel] = Some(event.pitch());
+        }
     }
-
+    let selected_notes = frames
+        .into_values()
+        .map(|frame| {
+            Ok([
+                frame[0].ok_or("missing bass")?,
+                frame[1].ok_or("missing tenor")?,
+                frame[2].ok_or("missing alto")?,
+                frame[3].ok_or("missing soprano")?,
+            ])
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     Ok(SatbRealization {
-        pattern: structural,
+        pattern,
         selected_notes,
-        generated_candidates: search.summary().generated_candidates,
-        rejected_candidates: search.summary().rejected_candidates,
-        evaluated_transitions: search.summary().evaluated_transitions,
     })
-}
-// ANCHOR_END: canticle_realization
-
-const fn voice_index(voice: SatbVoice) -> usize {
-    match voice {
-        SatbVoice::Bass => 0,
-        SatbVoice::Tenor => 1,
-        SatbVoice::Alto => 2,
-        SatbVoice::Soprano => 3,
-    }
 }
 
 // ANCHOR: canticle_target
@@ -378,8 +103,8 @@ fn evening_canticle_target() -> Result<SatbRealization, Box<dyn std::error::Erro
         .map(|event| {
             let position = usize::try_from(event.start_tick() / FRAME_TICKS)?;
             let duration = match position {
-                7 => 840,    // breathe between the two phrases
-                15 => 1_920, // let the final tonic settle
+                7 => 840,
+                15 => 1_920,
                 _ => 920,
             };
             Ok(MidiEvent::new(
@@ -540,14 +265,21 @@ fn collect_markdown(root: &Path, output: &mut String) {
 }
 
 #[test]
-fn satb_counterpoint_tutorial_snippets_are_included_and_run() {
+fn satb_counterpoint_tutorial_source_is_included_and_runs() {
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut markdown = String::new();
     collect_markdown(
         &workspace.join("book/src/tutorials/18-satb-counterpoint"),
         &mut markdown,
     );
-    for anchor in TUTORIAL_ANCHORS {
+    for anchor in DSL_TUTORIAL_ANCHORS {
+        let include = format!("evening-canticle.neu:{anchor}}}}}");
+        assert!(
+            markdown.contains(&include),
+            "missing include for `{anchor}`"
+        );
+    }
+    for anchor in RUST_TUTORIAL_ANCHORS {
         let include = format!("satb_counterpoint_tutorial.rs:{anchor}}}}}");
         assert!(
             markdown.contains(&include),
@@ -558,18 +290,6 @@ fn satb_counterpoint_tutorial_snippets_are_included_and_run() {
     let realization = evening_canticle_target().unwrap();
     assert_eq!(realization.pattern.len(), FRAME_COUNT * 4);
     assert_eq!(realization.selected_notes.len(), FRAME_COUNT);
-    assert!(realization.generated_candidates > FRAME_COUNT);
-    assert!(realization.rejected_candidates > 0);
-    assert!(realization.evaluated_transitions > 0);
-    assert_eq!(
-        realization
-            .pattern
-            .events()
-            .iter()
-            .map(MidiEvent::channel)
-            .collect::<BTreeSet<_>>(),
-        BTreeSet::from([0, 1, 2, 3])
-    );
 
     let directory = tempfile::tempdir().unwrap();
     let wav = directory.path().join("evening-canticle.wav");

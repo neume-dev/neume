@@ -2,17 +2,25 @@
 
 Time budget: about thirty minutes.
 
-The plan is finite, but it does not select a sonority by itself. Register its
-adapters with the generic realization runtime and submit all sixteen requests
-together.
+The plan is finite, but it does not select a sonority by itself. Build the
+typed plan, apply a registered transformation, and request its package-owned
+realizer:
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/satb_counterpoint_tutorial.rs:canticle_realization}}
+```neume
+{{#include ../../../../examples/book/satb-counterpoint/evening-canticle.neu:canticle_realization}}
 ```
 
 ## Follow the request boundary
 
-For each position, the executable helper creates:
+`satb_plan` validates frames, ranges, anchors, the rule family, the exact
+motion weight, and the finite candidate bound. The zero-semitone `transpose`
+is deliberately audible as no change, but it proves that the registered
+typed transformation participates in elaboration. A nonzero value transposes
+frames, ranges, palette, and anchors together.
+
+`realize(canticle, with=satb(), seed=...)` crosses the same generic boundary
+used by other theory packages. For each position, the counterpoint adapter
+creates:
 
 1. one abstract harmony entity;
 2. a finite structural region;
@@ -29,7 +37,8 @@ This lets the generic engine enforce identities without learning what
 
 ## Register existing abstractions
 
-`plan.register_with` wires three package adapters:
+The package implementation calls `CounterpointPlan::register_with`, wiring
+three existing adapters:
 
 - the bounded SATB candidate generator;
 - the named rule-set projection as a hard evaluator;
@@ -93,19 +102,19 @@ MIDI events. It retains:
 - channel 3 for soprano;
 - one provenance row for every event.
 
-The loop shifts each materialized frame to its structural position and merges
-it into a single pattern. At this stage all notes have a neutral half-note
-duration and velocity. The next chapter deliberately changes those target
-properties without changing the selected structure.
+The generic scheduler retains the materializer's structural channel
+cardinality instead of flattening the parts onto one bus channel. It shifts
+each materialized frame to its structural position and merges the frames into
+the `ensemble` voice. At this stage all notes have a neutral half-note duration
+and velocity. The next chapter deliberately changes those target properties
+without changing the selected structure.
 
 ## Inspect a result in your own test
 
-Add this after realization:
+Use source-provenance inspection from the CLI:
 
-```rust,ignore
-for (position, notes) in realization.selected_notes.iter().enumerate() {
-    println!("{position:02}: B{} T{} A{} S{}", notes[0], notes[1], notes[2], notes[3]);
-}
+```text
+neume inspect source-provenance examples/book/satb-counterpoint/evening-canticle.neu --binding realized --detail expanded
 ```
 
 Compare the four open alto positions. Then change one harmonic frame or

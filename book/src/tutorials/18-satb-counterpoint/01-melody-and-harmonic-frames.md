@@ -5,12 +5,13 @@ Time budget: about twenty minutes.
 Start with the harmonic opportunities at sixteen structural moments. Do not
 start by building sixteen fixed MIDI chords.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/satb_counterpoint_tutorial.rs:canticle_harmony}}
+```neume
+{{#include ../../../../examples/book/satb-counterpoint/evening-canticle.neu:canticle_frames}}
 ```
 
-Each `CounterpointHarmony::Prescribed` value is a nonempty set of normalized
-12-EDO pitch classes. It answers one narrow question:
+Each `frame([...])` constructs a prescribed, nonempty set of normalized
+12-EDO pitch classes. The package checks the value while elaborating the
+source. It answers one narrow question:
 
 > Which pitch classes may the four voices use in this frame?
 
@@ -42,13 +43,12 @@ motion, rhythm, dynamics, and target sound, not from an exotic chord label.
 
 ## Keep pitch-class membership honest
 
-`CounterpointHarmony::prescribed` rejects an empty collection and any value
-outside `0..12`. Later, `CounterpointPlan::new` verifies every authored anchor
-against the frame:
+`frame` rejects an empty collection and any value outside `0..12`. Later,
+`satb_plan` verifies every authored anchor against the frame. For example,
+this invalid fragment is rejected during elaboration:
 
-```rust,ignore
-let frame = CounterpointHarmony::prescribed([0, 4, 7])?;
-let bad = ManualVoiceAnchor::new(0, SatbVoice::Soprano, 74); // D5
+```neume,ignore
+bad = satb_plan([frame([0, 4, 7])], ranges=domains, anchors=[anchor(:soprano, 0, 74)], rules=:chorale)
 ```
 
 If `bad` is attached to that C-major frame, plan construction returns
@@ -58,7 +58,7 @@ several seconds of generation.
 
 ## Prescribed is not inferred
 
-The package also provides `CounterpointHarmony::inferable()`. In that mode,
+The package also provides `inferable_frame()`. In that mode,
 the finite pitch palette comes from `CounterpointSpec::inference_palette`, and
 the selected four voices determine the frame's reported pitch classes.
 Inference is useful when the lines are primary and harmonic labels should be
@@ -76,8 +76,8 @@ Neume's types make a parallel separation inside a composition:
 
 | Question | Tutorial type |
 |---|---|
-| permitted harmonic collection | `CounterpointHarmony` |
-| authored pitch in a named voice | `ManualVoiceAnchor` |
+| permitted harmonic collection | `frame` or `inferable_frame` |
+| authored pitch in a named voice | `anchor` |
 | complete selected sonority | `CounterpointCandidate::notes` |
 | pitch classes found in that sonority | `inferred_harmony` |
 | sounding note and channel | `MidiEvent` after materialization |

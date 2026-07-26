@@ -1,0 +1,29 @@
+# Evening Canticle
+#
+# A two-frame-per-bar SATB study. The soprano, bass, and tenor are authored.
+# Four alto positions remain open for whole-progression realization.
+
+@bpm 72
+@meter 4/4
+@bars 8
+
+use org.neume.traditions.counterpoint exposing [frame, ranges, anchor, satb_plan, transpose, satb]
+
+bus choir : synth 'choir'
+
+# ANCHOR: canticle_frames
+domains = ranges(bass=[43, 55], tenor=[48, 64], alto=[55, 72], soprano=[72, 81])
+
+frames = [frame([0, 4, 7]), frame([2, 5, 7, 11]), frame([0, 4, 7]), frame([2, 7, 11]), frame([2, 5, 9]), frame([0, 4, 9]), frame([2, 7, 11]), frame([0, 4, 7]), frame([0, 4, 9]), frame([2, 5, 9]), frame([2, 7, 11]), frame([0, 5, 9]), frame([4, 7, 11]), frame([2, 5, 9]), frame([2, 5, 7, 11]), frame([0, 4, 7])]
+# ANCHOR_END: canticle_frames
+
+# ANCHOR: canticle_authorship
+authorship = [anchor(:soprano, 0, 72), anchor(:soprano, 1, 74), anchor(:soprano, 2, 76), anchor(:soprano, 3, 79), anchor(:soprano, 4, 77), anchor(:soprano, 5, 76), anchor(:soprano, 6, 74), anchor(:soprano, 7, 72), anchor(:soprano, 8, 76), anchor(:soprano, 9, 77), anchor(:soprano, 10, 79), anchor(:soprano, 11, 81), anchor(:soprano, 12, 79), anchor(:soprano, 13, 77), anchor(:soprano, 14, 74), anchor(:soprano, 15, 72), anchor(:bass, 0, 48), anchor(:bass, 1, 47), anchor(:bass, 2, 48), anchor(:bass, 3, 50), anchor(:bass, 4, 50), anchor(:bass, 5, 52), anchor(:bass, 6, 55), anchor(:bass, 7, 48), anchor(:bass, 8, 48), anchor(:bass, 9, 53), anchor(:bass, 10, 50), anchor(:bass, 11, 53), anchor(:bass, 12, 52), anchor(:bass, 13, 53), anchor(:bass, 14, 53), anchor(:bass, 15, 48), anchor(:tenor, 0, 55), anchor(:tenor, 1, 55), anchor(:tenor, 2, 55), anchor(:tenor, 3, 55), anchor(:tenor, 4, 62), anchor(:tenor, 5, 60), anchor(:tenor, 6, 59), anchor(:tenor, 7, 60), anchor(:tenor, 8, 60), anchor(:tenor, 9, 62), anchor(:tenor, 10, 62), anchor(:tenor, 11, 60), anchor(:tenor, 12, 64), anchor(:tenor, 13, 57), anchor(:tenor, 14, 53), anchor(:tenor, 15, 55), anchor(:alto, 0, 64), anchor(:alto, 2, 67), anchor(:alto, 3, 67), anchor(:alto, 4, 69), anchor(:alto, 6, 67), anchor(:alto, 7, 67), anchor(:alto, 8, 72), anchor(:alto, 10, 71), anchor(:alto, 11, 69), anchor(:alto, 12, 71), anchor(:alto, 14, 65), anchor(:alto, 15, 64)]
+# ANCHOR_END: canticle_authorship
+
+# ANCHOR: canticle_realization
+canticle = satb_plan(frames, ranges=domains, anchors=authorship, rules=:chorale, motion_weight=2, maximum_candidates=4096) |> transpose(semitones=0)
+realized = realize(canticle, with=satb(), seed=3390512158)
+
+voice ensemble on choir = realized
+# ANCHOR_END: canticle_realization

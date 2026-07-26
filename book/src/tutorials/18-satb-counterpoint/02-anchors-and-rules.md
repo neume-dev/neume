@@ -4,8 +4,8 @@ Time budget: about twenty-five minutes.
 
 Now state which pitches belong to which structural voices.
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/satb_counterpoint_tutorial.rs:canticle_anchors}}
+```neume
+{{#include ../../../../examples/book/satb-counterpoint/evening-canticle.neu:canticle_authorship}}
 ```
 
 The soprano and bass are fully authored. They carry the phrase contour and
@@ -25,15 +25,13 @@ This is mixed-initiative composition, not an all-or-nothing harmonizer:
 
 You can move that boundary. Delete more inner anchors to explore a larger
 space, or add an alto anchor when you know exactly which line you want.
-`ManualVoiceAnchor` remains the same abstraction in both cases.
+`anchor` constructs the same stable `ManualVoiceAnchor` abstraction in both
+cases.
 
 ## Build the plan
 
-```rust,ignore
-{{#include ../../../../crates/neume-book-tests/tests/satb_counterpoint_tutorial.rs:canticle_plan}}
-```
-
-The helper constructs four explicit inclusive domains:
+The `ranges` constructor in the previous chapter creates four explicit
+inclusive domains:
 
 ```text
 bass       G2-G3     MIDI 43-55
@@ -54,8 +52,8 @@ named rule set checks relationships inside and between selected frames.
 
 ## Read the chorale rule family precisely
 
-`CounterpointSpec::chorale` selects
-`CounterpointTradition::ChoraleVoiceLeading`. The plan registers the existing
+`rules=:chorale` selects `CounterpointTradition::ChoraleVoiceLeading`. The
+package plan registers the existing
 `satb_rule_set("chorale_voice_leading", ...)`, augmented with the requested
 voice ranges. Its current hard checks are:
 
@@ -82,7 +80,7 @@ and leap.
 
 ## Do not substitute the species rule family
 
-`CounterpointSpec::fux(ranges)` is available, but it means something different.
+`rules=:fux` is available, but it means something different.
 Its named rules reduce the maximum leap, require contrary stepwise resolution
 after larger leaps, and check dissonance preparation. Those rules support a
 species-counterpoint adapter. They do not turn this homophonic half-note

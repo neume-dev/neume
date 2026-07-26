@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 hound = { workspace = true }
 neume-cat = { path = "../neume-cat" }
+neume-cli = { path = "../neume-cli" }
 neume-core = { path = "../neume-core" }
 neume-cyclic = { path = "../neume-cyclic" }
 neume-devices = { path = "../neume-devices" }

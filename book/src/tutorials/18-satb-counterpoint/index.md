@@ -15,7 +15,8 @@ Every harmonic frame lasts a half note at the target. The final tonic lasts a
 whole note, giving the piece an audible close rather than ending at the instant
 of selection.
 
-This tutorial uses `CounterpointPlan`, not a bespoke harmonizer:
+This tutorial uses the counterpoint package's `satb_plan` notation, which
+constructs the existing `CounterpointPlan` rather than a bespoke harmonizer:
 
 ```text
 authored pitch-class frames + voice anchors + named tradition
@@ -82,17 +83,20 @@ You will:
    register;
 2. attach pitches to stable bass, tenor, alto, and soprano identities;
 3. choose a named tradition and explicit ranges;
-4. send every frame through the generic `RealizationEngine`;
+4. invoke the registered `satb()` realizer through the generic language form;
 5. inspect full voice history and four-branch correspondence;
 6. materialize MIDI without losing structural provenance;
 7. keep dynamics, articulation, tempo, and synthesis in a target layer.
 
-All displayed Rust comes from
-`crates/neume-book-tests/tests/satb_counterpoint_tutorial.rs`. The test
-executes the same functions:
+The complete authored study is
+`examples/book/satb-counterpoint/evening-canticle.neu`. Every Neume excerpt
+below is included from that file. The executable contract parses, elaborates,
+denotes, transforms, realizes, schedules, unparses, reparses, renders, and
+inspects the same source. The final target chapter also includes the tested
+Rust adapter that shapes dynamics and renders the built-in choir:
 
 ```text
-cargo test -p neume-book-tests --test satb_counterpoint_tutorial --no-run
+cargo test -p neume-book-tests --test satb_counterpoint_tutorial
 ```
 
 ## Follow the tutorial
