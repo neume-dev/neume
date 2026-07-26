@@ -16,7 +16,6 @@ workspace = true
 [dependencies]
 neume-core        = { path = "../neume-core" }
 neume-synth       = { path = "../neume-synth" }
-ableton-link      = { workspace = true }
 clack-host        = { workspace = true }
 clack-extensions  = { workspace = true }
 cpal              = { workspace = true }

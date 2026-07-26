@@ -61,7 +61,7 @@ pub use discovery::{
     enumerate_plugins_in, enumerate_presets, enumerate_presets_for,
 };
 pub use engine::{Engine, EngineError};
-pub use link::{DEFAULT_QUANTUM, LinkSnapshot, LinkSync};
+pub use link::{DEFAULT_QUANTUM, LinkProvider, LinkProviderError, LinkSnapshot, LinkSync};
 pub use midi_clock::{
     ClockInPll, ClockInSnapshot, ClockOutScheduler, ClockRole, DriftAction, MIDI_CLOCK,
     MIDI_CONTINUE, MIDI_SPP, MIDI_START, MIDI_STOP, MidiClockConfig, decode_spp, drift_decision,

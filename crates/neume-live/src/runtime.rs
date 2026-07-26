@@ -45,9 +45,9 @@ use neume_rt::tempo_map::{
 };
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockAuthority,
-    ClockOutScheduler, Engine, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput,
-    MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PulseClock, Transport,
-    WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
+    ClockOutScheduler, Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError,
+    MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PulseClock,
+    Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
     midi_clock::ClockInSnapshot, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
@@ -328,10 +328,6 @@ pub enum Command {
     SetLaunchQuantize(crate::session::LaunchQuantize),
     /// Select which beat authority drives launch quantization.
     SetClockAuthority(ClockAuthority),
-    /// Enable Ableton Link and select it as beat authority.
-    EnableLink,
-    /// Disable Ableton Link, returning to internal timing if active.
-    DisableLink,
     /// Set the phase / launch quantum in quarter-note beats.
     SetClockQuantum(f64),
     /// Schedule a single clip launch.
@@ -1631,10 +1627,11 @@ impl LiveRuntime {
         // as the synth-program seeds above: an empty channel at setup.
         let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
 
-        // Link is always constructed in the production runtime, but remains
-        // disabled until requested. All timing consumers see it through the
-        // same selectable pulse coproduct.
-        let link = Arc::new(LinkSync::new(transport.clone()));
+        // Install the provider-neutral Link boundary. The public MIT build
+        // deliberately has no provider, but timing consumers still see the
+        // same selectable pulse coproduct and an application can supply a
+        // separately licensed provider at its composition boundary.
+        let link = Arc::new(LinkSync::unavailable(transport.bpm()));
         let pulse = Arc::new(PulseClock::with_link(transport.clone(), link));
         let mut launcher = Launcher::with_pulse(pulse.clone());
         let session_for_audio = session;
@@ -2224,14 +2221,17 @@ impl LiveRuntime {
         self.pulse.authority()
     }
 
-    /// Enable Ableton Link and select it as beat authority.
-    pub fn enable_link(&self) {
-        self.nudge(Command::EnableLink);
+    /// Enable the installed Link provider and select it as beat authority.
+    ///
+    /// The default MIT build returns an actionable error because it does not
+    /// bundle a GPL-licensed provider.
+    pub fn enable_link(&self) -> Result<(), LinkProviderError> {
+        self.pulse.enable_link()
     }
 
-    /// Disable Ableton Link.
+    /// Disable the installed Link provider.
     pub fn disable_link(&self) {
-        self.nudge(Command::DisableLink);
+        self.pulse.disable_link();
     }
 
     /// Set the beat quantum used by Link and launch quantization.
@@ -4228,8 +4228,6 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         // holds exactly one mutable borrow at a time.
         match cmd {
             Command::SetClockAuthority(authority) => deps.pulse.set_authority(authority),
-            Command::EnableLink => deps.pulse.enable_link(),
-            Command::DisableLink => deps.pulse.disable_link(),
             Command::SetClockQuantum(quantum) => deps.pulse.set_quantum(quantum),
             Command::SetPluginParam { .. }
             | Command::SetPluginParamMapping { .. }
@@ -5880,8 +5878,6 @@ fn apply_command(
         | Command::LoadSessionWithPlugins { .. }
         | Command::MidiPanic
         | Command::SetClockAuthority(_)
-        | Command::EnableLink
-        | Command::DisableLink
         | Command::SetClockQuantum(_) => {
             // Plugin and pulse mutations are routed through `audio_tick`,
             // which owns their shared sidecars. Direct calls are a no-op.

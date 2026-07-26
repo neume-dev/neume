@@ -1,50 +1,34 @@
-//! Ableton Link integration.
+//! Provider-neutral network beat synchronization.
 //!
-//! [`LinkSync`] wraps an `ableton_link::Link` instance and keeps a
-//! local [`Transport`] in step with the shared session timeline.
+//! [`LinkSync`] is the runtime boundary for an optional Ableton Link
+//! implementation. The MIT workspace does not bundle a Link provider because
+//! the available Rust binding includes GPLv2+ code. Applications with a
+//! separately licensed provider can install it through [`LinkProvider`].
 //!
-//! Threading model: `ableton_link::Link` holds a raw `*mut` pointer
-//! and is neither `Send` nor `Sync`, so it never crosses thread
-//! boundaries. The Link instance is created on a dedicated *Link
-//! thread* which:
-//!
-//! - Owns the [`ableton_link::Link`] singleton.
-//! - Polls peer count + tempo + beat + phase every 4 ms.
-//! - Mirrors Link's tempo onto the host [`Transport`].
-//! - Publishes the current state into a lock-free atomic snapshot.
-//! - Drains a `crossbeam_channel` of [`LinkCommand`]s sent by the
-//!   control thread (enable / disable / set_bpm / start / stop).
-//!
-//! The control thread interacts with Link exclusively through
-//! [`LinkSync`] methods, which post commands to the channel. The
-//! audio thread reads [`LinkSnapshot`] but never calls Link.
+//! The provider owns its threads and network state. Runtime and audio code only
+//! issue bounded control calls and read a lock-free [`LinkSnapshot`].
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::thread::JoinHandle;
-use std::time::Duration;
 
-use crate::transport::Transport;
-
-/// Default quantum (beats per bar) used for Link beat math.
+/// Default quantum in beats per bar.
 pub const DEFAULT_QUANTUM: f64 = 4.0;
 
-/// Snapshot of the Link session as last polled.
-#[derive(Debug, Clone, Copy)]
+/// Snapshot of a provider's shared session timeline.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LinkSnapshot {
-    /// `true` when Link is enabled.
+    /// `true` when synchronization is enabled.
     pub enabled: bool,
-    /// Remote peers on the network (excluding self).
+    /// Remote peers on the network, excluding this process.
     pub num_peers: usize,
     /// Current session tempo in BPM.
     pub bpm: f64,
     /// Current beat position on the shared timeline.
     pub beat: f64,
-    /// Current phase within the quantum (`0.0..quantum`).
+    /// Current phase inside the quantum.
     pub phase: f64,
-    /// Quantum used to compute `beat` and `phase`.
+    /// Quantum used to compute beat and phase.
     pub quantum: f64,
-    /// `true` when the session timeline is rolling.
+    /// `true` when the shared timeline is rolling.
     pub is_playing: bool,
 }
 
@@ -62,310 +46,270 @@ impl Default for LinkSnapshot {
     }
 }
 
-/// Commands the Link thread accepts.
-enum LinkCommand {
-    Enable,
-    Disable,
-    SetBpm(f64),
-    Start,
-    Stop,
-    SetQuantum(f64),
-    Shutdown,
+/// Failure reported by an optional synchronization provider.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LinkProviderError {
+    /// No provider was installed in this MIT build.
+    #[error("Ableton Link is unavailable: {reason}")]
+    Unavailable {
+        /// Actionable reason suitable for CLI and TUI diagnostics.
+        reason: &'static str,
+    },
+    /// An installed provider rejected a control operation.
+    #[error("Ableton Link provider failed: {message}")]
+    Provider {
+        /// Provider-owned diagnostic.
+        message: String,
+    },
 }
 
-/// Live Link sync. Owns a control channel to the Link thread.
+/// Application-supplied network beat provider.
+///
+/// Implementations must keep [`snapshot`](Self::snapshot) lock-free and make
+/// each control method bounded. Slow network discovery and teardown belong on
+/// provider-owned worker threads.
+pub trait LinkProvider: Send + Sync {
+    /// Whether this provider can join a Link session.
+    fn is_available(&self) -> bool;
+
+    /// Explain why this provider is unavailable, when applicable.
+    fn unavailable_reason(&self) -> Option<&'static str>;
+
+    /// Enable network synchronization.
+    fn enable(&self) -> Result<(), LinkProviderError>;
+
+    /// Disable network synchronization.
+    fn disable(&self) -> Result<(), LinkProviderError>;
+
+    /// Publish a tempo change.
+    fn set_bpm(&self, bpm: f64) -> Result<(), LinkProviderError>;
+
+    /// Publish a transport start.
+    fn start(&self) -> Result<(), LinkProviderError>;
+
+    /// Publish a transport stop.
+    fn stop(&self) -> Result<(), LinkProviderError>;
+
+    /// Set the beat quantum.
+    fn set_quantum(&self, quantum: f64) -> Result<(), LinkProviderError>;
+
+    /// Read the latest provider state without locking.
+    fn snapshot(&self) -> LinkSnapshot;
+}
+
+const UNAVAILABLE_REASON: &str =
+    "this MIT build has no separately licensed Link provider installed";
+
+struct UnavailableProvider {
+    snapshot: LinkSnapshot,
+}
+
+impl UnavailableProvider {
+    fn error() -> LinkProviderError {
+        LinkProviderError::Unavailable {
+            reason: UNAVAILABLE_REASON,
+        }
+    }
+}
+
+impl LinkProvider for UnavailableProvider {
+    fn is_available(&self) -> bool {
+        false
+    }
+
+    fn unavailable_reason(&self) -> Option<&'static str> {
+        Some(UNAVAILABLE_REASON)
+    }
+
+    fn enable(&self) -> Result<(), LinkProviderError> {
+        Err(Self::error())
+    }
+
+    fn disable(&self) -> Result<(), LinkProviderError> {
+        Ok(())
+    }
+
+    fn set_bpm(&self, _bpm: f64) -> Result<(), LinkProviderError> {
+        Err(Self::error())
+    }
+
+    fn start(&self) -> Result<(), LinkProviderError> {
+        Err(Self::error())
+    }
+
+    fn stop(&self) -> Result<(), LinkProviderError> {
+        Err(Self::error())
+    }
+
+    fn set_quantum(&self, _quantum: f64) -> Result<(), LinkProviderError> {
+        Err(Self::error())
+    }
+
+    fn snapshot(&self) -> LinkSnapshot {
+        self.snapshot
+    }
+}
+
+/// Provider-neutral synchronization handle used by [`crate::PulseClock`].
 pub struct LinkSync {
-    cmd_tx: crossbeam_channel::Sender<LinkCommand>,
-    state: Arc<LinkState>,
-    join: Option<JoinHandle<()>>,
-}
-
-#[derive(Debug)]
-struct LinkState {
-    enabled: AtomicBool,
-    num_peers: AtomicUsize,
-    bpm_micros: AtomicU64,
-    beat_milli: AtomicU64, // beat * 1000, can wrap negative -> treat as i64
-    phase_milli: AtomicU64,
-    is_playing: AtomicBool,
-    quantum_milli: AtomicU32,
-}
-
-impl LinkState {
-    fn new(bpm: f64) -> Self {
-        Self {
-            enabled: AtomicBool::new(false),
-            num_peers: AtomicUsize::new(0),
-            bpm_micros: AtomicU64::new((bpm * 1_000_000.0) as u64),
-            beat_milli: AtomicU64::new(0),
-            phase_milli: AtomicU64::new(0),
-            is_playing: AtomicBool::new(false),
-            quantum_milli: AtomicU32::new((DEFAULT_QUANTUM * 1000.0) as u32),
-        }
-    }
-
-    fn store(&self, snap: &LinkSnapshot) {
-        self.enabled.store(snap.enabled, Ordering::SeqCst);
-        self.num_peers.store(snap.num_peers, Ordering::SeqCst);
-        self.bpm_micros
-            .store((snap.bpm * 1_000_000.0) as u64, Ordering::SeqCst);
-        self.beat_milli
-            .store((snap.beat * 1000.0) as i64 as u64, Ordering::SeqCst);
-        self.phase_milli
-            .store((snap.phase * 1000.0) as i64 as u64, Ordering::SeqCst);
-        self.is_playing.store(snap.is_playing, Ordering::SeqCst);
-    }
-
-    fn load(&self) -> LinkSnapshot {
-        LinkSnapshot {
-            enabled: self.enabled.load(Ordering::SeqCst),
-            num_peers: self.num_peers.load(Ordering::SeqCst),
-            bpm: self.bpm_micros.load(Ordering::SeqCst) as f64 / 1_000_000.0,
-            beat: self.beat_milli.load(Ordering::SeqCst) as i64 as f64 / 1000.0,
-            phase: self.phase_milli.load(Ordering::SeqCst) as i64 as f64 / 1000.0,
-            quantum: f64::from(self.quantum_milli.load(Ordering::SeqCst)) / 1000.0,
-            is_playing: self.is_playing.load(Ordering::SeqCst),
-        }
-    }
+    provider: Arc<dyn LinkProvider>,
 }
 
 impl LinkSync {
-    /// Spawn the Link thread. Starts disabled; call [`enable`] to
-    /// join the local network.
-    pub fn new(transport: Transport) -> Self {
-        let state = Arc::new(LinkState::new(transport.bpm()));
-        let (tx, rx) = crossbeam_channel::bounded::<LinkCommand>(64);
-        let state_thread = state.clone();
-        let join = std::thread::Builder::new()
-            .name("neume-link".to_owned())
-            .spawn(move || {
-                let mut link = ableton_link::Link::new(transport.bpm());
-                let mut quantum = DEFAULT_QUANTUM;
-                let poll_interval = Duration::from_millis(4);
-                // Local cache of the tempo we last asked Link to use.
-                // The Rust binding's session-state commit path is
-                // incomplete (see ableton-link-rs upstream); we mirror
-                // commits into this cache so set_bpm is observable on
-                // the host side even if Link itself hasn't yet
-                // rebroadcast the change.
-                let mut local_bpm = transport.bpm();
-                let mut local_playing = false;
-
-                loop {
-                    // Drain pending commands without blocking.
-                    loop {
-                        match rx.try_recv() {
-                            Ok(LinkCommand::Enable) => {
-                                link.enable(true);
-                                link.enable_start_stop_sync(true);
-                            }
-                            Ok(LinkCommand::Disable) => {
-                                link.enable(false);
-                            }
-                            Ok(LinkCommand::SetBpm(bpm)) => {
-                                local_bpm = bpm;
-                                transport.set_bpm(bpm);
-                                let now = link.clock().micros();
-                                link.with_audio_session_state(|mut ss| {
-                                    ss.set_tempo(bpm, now);
-                                });
-                            }
-                            Ok(LinkCommand::Start) => {
-                                local_playing = true;
-                                let now = link.clock().micros();
-                                link.with_audio_session_state(|mut ss| {
-                                    ss.set_is_playing(true, now);
-                                });
-                            }
-                            Ok(LinkCommand::Stop) => {
-                                local_playing = false;
-                                let now = link.clock().micros();
-                                link.with_audio_session_state(|mut ss| {
-                                    ss.set_is_playing(false, now);
-                                });
-                            }
-                            Ok(LinkCommand::SetQuantum(q)) => {
-                                quantum = q;
-                                state_thread
-                                    .quantum_milli
-                                    .store((quantum * 1000.0) as u32, Ordering::SeqCst);
-                            }
-                            Ok(LinkCommand::Shutdown)
-                            | Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                                link.enable(false);
-                                return;
-                            }
-                            Err(crossbeam_channel::TryRecvError::Empty) => break,
-                        }
-                    }
-
-                    // Poll session.
-                    let enabled = link.is_enabled();
-                    let num_peers = link.num_peers();
-                    let now = link.clock().micros();
-                    let mut session_tempo = 0.0;
-                    let mut beat = 0.0;
-                    let mut phase = 0.0;
-                    let mut session_playing = false;
-                    link.with_audio_session_state(|ss| {
-                        session_tempo = ss.tempo();
-                        beat = ss.beat_at_time(now, quantum);
-                        phase = ss.phase_at_time(now, quantum);
-                        session_playing = ss.is_playing();
-                    });
-                    let effective_bpm = if (session_tempo - local_bpm).abs() < 0.001 {
-                        session_tempo
-                    } else {
-                        local_bpm
-                    };
-                    let effective_playing = session_playing || local_playing;
-                    let snap = LinkSnapshot {
-                        enabled,
-                        num_peers,
-                        bpm: effective_bpm,
-                        beat,
-                        phase,
-                        quantum,
-                        is_playing: effective_playing,
-                    };
-                    state_thread.store(&snap);
-
-                    if enabled && num_peers > 0 && (transport.bpm() - session_tempo).abs() > 0.001 {
-                        transport.set_bpm(session_tempo);
-                    }
-
-                    std::thread::sleep(poll_interval);
-                }
-            })
-            .expect("spawn neume-link thread");
+    /// Construct the default MIT boundary with no provider installed.
+    #[must_use]
+    pub fn unavailable(initial_bpm: f64) -> Self {
         Self {
-            cmd_tx: tx,
-            state,
-            join: Some(join),
+            provider: Arc::new(UnavailableProvider {
+                snapshot: LinkSnapshot {
+                    bpm: initial_bpm.max(1.0),
+                    ..LinkSnapshot::default()
+                },
+            }),
         }
     }
 
-    /// Enable Link on the local network.
-    pub fn enable(&self) {
-        let _ = self.cmd_tx.send(LinkCommand::Enable);
+    /// Install an application-owned, separately licensed provider.
+    #[must_use]
+    pub fn with_provider(provider: Arc<dyn LinkProvider>) -> Self {
+        Self { provider }
     }
 
-    /// Disable Link.
-    pub fn disable(&self) {
-        let _ = self.cmd_tx.send(LinkCommand::Disable);
+    /// Whether a usable provider is installed.
+    #[must_use]
+    pub fn is_available(&self) -> bool {
+        self.provider.is_available()
     }
 
-    /// Commit a tempo change to the Link session.
-    pub fn set_bpm(&self, bpm: f64) {
-        let _ = self.cmd_tx.send(LinkCommand::SetBpm(bpm.max(1.0)));
+    /// Provider availability diagnostic.
+    #[must_use]
+    pub fn unavailable_reason(&self) -> Option<&'static str> {
+        self.provider.unavailable_reason()
     }
 
-    /// Notify Link that transport is rolling.
-    pub fn start(&self) {
-        let _ = self.cmd_tx.send(LinkCommand::Start);
+    /// Enable synchronization.
+    pub fn enable(&self) -> Result<(), LinkProviderError> {
+        self.provider.enable()
     }
 
-    /// Notify Link that transport is stopped.
-    pub fn stop(&self) {
-        let _ = self.cmd_tx.send(LinkCommand::Stop);
+    /// Disable synchronization.
+    pub fn disable(&self) -> Result<(), LinkProviderError> {
+        self.provider.disable()
     }
 
-    /// Set the quantum (beats per bar) used for beat / phase math.
-    pub fn set_quantum(&self, quantum: f64) {
-        let _ = self
-            .cmd_tx
-            .send(LinkCommand::SetQuantum(quantum.max(0.0625)));
+    /// Publish a tempo change.
+    pub fn set_bpm(&self, bpm: f64) -> Result<(), LinkProviderError> {
+        self.provider.set_bpm(bpm.max(1.0))
     }
 
-    /// `true` when Link is currently enabled.
-    pub fn is_enabled(&self) -> bool {
-        self.state.enabled.load(Ordering::SeqCst)
+    /// Publish a transport start.
+    pub fn start(&self) -> Result<(), LinkProviderError> {
+        self.provider.start()
     }
 
-    /// Number of peers currently visible on the network.
-    pub fn num_peers(&self) -> usize {
-        self.state.num_peers.load(Ordering::SeqCst)
+    /// Publish a transport stop.
+    pub fn stop(&self) -> Result<(), LinkProviderError> {
+        self.provider.stop()
     }
 
-    /// Lock-free snapshot of the latest polled state.
+    /// Set the beat quantum.
+    pub fn set_quantum(&self, quantum: f64) -> Result<(), LinkProviderError> {
+        self.provider.set_quantum(quantum.max(0.0625))
+    }
+
+    /// Read the latest provider state without locking.
+    #[must_use]
     pub fn snapshot(&self) -> LinkSnapshot {
-        self.state.load()
-    }
-}
-
-impl Drop for LinkSync {
-    fn drop(&mut self) {
-        let _ = self.cmd_tx.send(LinkCommand::Shutdown);
-        if let Some(handle) = self.join.take() {
-            let _ = handle.join();
-        }
+        self.provider.snapshot()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
     use super::*;
-    use std::sync::Mutex;
 
-    // Ableton Link binds its discovery sockets via global state in
-    // the C++ library; multiple Link instances racing on the same
-    // host can interleave their commits. Serialize the Link-touching
-    // tests through one static Mutex so each test gets a clean
-    // single-instance window.
-    static LINK_SERIAL: Mutex<()> = Mutex::new(());
-
-    fn link_guard() -> std::sync::MutexGuard<'static, ()> {
-        LINK_SERIAL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    struct TestProvider {
+        enabled: AtomicBool,
+        bpm_bits: AtomicU64,
     }
 
-    #[test]
-    fn snapshot_default_disabled() {
-        let s = LinkSnapshot::default();
-        assert!(!s.enabled);
-        assert_eq!(s.num_peers, 0);
-    }
-
-    #[test]
-    fn construct_link_sync_disabled() {
-        let _g = link_guard();
-        let t = Transport::new();
-        let sync = LinkSync::new(t);
-        std::thread::sleep(Duration::from_millis(10));
-        assert!(!sync.is_enabled());
-        assert_eq!(sync.num_peers(), 0);
-    }
-
-    #[test]
-    fn enable_then_disable_round_trip() {
-        let _g = link_guard();
-        let t = Transport::new();
-        let sync = LinkSync::new(t);
-        sync.enable();
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(sync.is_enabled());
-        sync.disable();
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(!sync.is_enabled());
-    }
-
-    #[test]
-    fn set_bpm_propagates_to_link_session() {
-        let _g = link_guard();
-        let t = Transport::new();
-        let sync = LinkSync::new(t.clone());
-        sync.enable();
-        sync.set_bpm(140.0);
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
-        while std::time::Instant::now() < deadline {
-            if (t.bpm() - 140.0).abs() < 0.5 {
-                break;
+    impl TestProvider {
+        fn new() -> Self {
+            Self {
+                enabled: AtomicBool::new(false),
+                bpm_bits: AtomicU64::new(120.0_f64.to_bits()),
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
-        let snap = sync.snapshot();
-        assert!((snap.bpm - 140.0).abs() < 0.5, "got {}", snap.bpm);
-        assert!((t.bpm() - 140.0).abs() < 0.5, "transport at {}", t.bpm());
+    }
+
+    impl LinkProvider for TestProvider {
+        fn is_available(&self) -> bool {
+            true
+        }
+
+        fn unavailable_reason(&self) -> Option<&'static str> {
+            None
+        }
+
+        fn enable(&self) -> Result<(), LinkProviderError> {
+            self.enabled.store(true, Ordering::Release);
+            Ok(())
+        }
+
+        fn disable(&self) -> Result<(), LinkProviderError> {
+            self.enabled.store(false, Ordering::Release);
+            Ok(())
+        }
+
+        fn set_bpm(&self, bpm: f64) -> Result<(), LinkProviderError> {
+            self.bpm_bits.store(bpm.to_bits(), Ordering::Release);
+            Ok(())
+        }
+
+        fn start(&self) -> Result<(), LinkProviderError> {
+            Ok(())
+        }
+
+        fn stop(&self) -> Result<(), LinkProviderError> {
+            Ok(())
+        }
+
+        fn set_quantum(&self, _quantum: f64) -> Result<(), LinkProviderError> {
+            Ok(())
+        }
+
+        fn snapshot(&self) -> LinkSnapshot {
+            LinkSnapshot {
+                enabled: self.enabled.load(Ordering::Acquire),
+                bpm: f64::from_bits(self.bpm_bits.load(Ordering::Acquire)),
+                ..LinkSnapshot::default()
+            }
+        }
+    }
+
+    #[test]
+    fn default_boundary_reports_unavailable_truthfully() {
+        let sync = LinkSync::unavailable(96.0);
+        assert!(!sync.is_available());
+        let error = sync.enable().unwrap_err();
+        assert!(error.to_string().contains("separately licensed"));
+        assert_eq!(sync.snapshot().bpm, 96.0);
+        assert!(!sync.snapshot().enabled);
+    }
+
+    #[test]
+    fn installed_provider_drives_the_snapshot() {
+        let provider = Arc::new(TestProvider::new());
+        let sync = LinkSync::with_provider(provider);
+        assert!(sync.is_available());
+        sync.enable().unwrap();
+        sync.set_bpm(140.0).unwrap();
+        let snapshot = sync.snapshot();
+        assert!(snapshot.enabled);
+        assert_eq!(snapshot.bpm, 140.0);
+        sync.disable().unwrap();
+        assert!(!sync.snapshot().enabled);
     }
 }

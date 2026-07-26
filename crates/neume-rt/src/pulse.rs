@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use arc_swap::ArcSwapOption;
 
-use crate::link::LinkSync;
+use crate::link::{LinkProviderError, LinkSync};
 use crate::midi_clock::ClockInSnapshot;
 use crate::transport::Transport;
 
@@ -214,7 +214,7 @@ impl PulseClock {
             midi.set_quantum(quantum);
         }
         if let Some(link) = self.link.load_full() {
-            link.set_quantum(quantum);
+            let _ = link.set_quantum(quantum);
         }
     }
 
@@ -225,17 +225,22 @@ impl PulseClock {
     }
 
     /// Enable Link and select it as the active authority.
-    pub fn enable_link(&self) {
-        if let Some(link) = self.link.load_full() {
-            link.enable();
-            self.set_authority(ClockAuthority::Link);
-        }
+    pub fn enable_link(&self) -> Result<(), LinkProviderError> {
+        let link = self
+            .link
+            .load_full()
+            .ok_or(LinkProviderError::Unavailable {
+                reason: "no Link provider boundary is installed",
+            })?;
+        link.enable()?;
+        self.set_authority(ClockAuthority::Link);
+        Ok(())
     }
 
     /// Disable Link and return to the internal authority when Link was active.
     pub fn disable_link(&self) {
         if let Some(link) = self.link.load_full() {
-            link.disable();
+            let _ = link.disable();
         }
         if self.authority() == ClockAuthority::Link {
             self.set_authority(ClockAuthority::Internal);
@@ -246,7 +251,9 @@ impl PulseClock {
     pub fn start_active(&self) {
         if self.authority() == ClockAuthority::Link {
             if let Some(link) = self.link.load_full() {
-                link.start();
+                if link.start().is_err() {
+                    self.set_authority(ClockAuthority::Internal);
+                }
             }
         }
     }
@@ -255,7 +262,9 @@ impl PulseClock {
     pub fn stop_active(&self) {
         if self.authority() == ClockAuthority::Link {
             if let Some(link) = self.link.load_full() {
-                link.stop();
+                if link.stop().is_err() {
+                    self.set_authority(ClockAuthority::Internal);
+                }
             }
         }
     }
@@ -264,7 +273,9 @@ impl PulseClock {
     pub fn set_active_bpm(&self, bpm: f64) {
         if self.authority() == ClockAuthority::Link {
             if let Some(link) = self.link.load_full() {
-                link.set_bpm(bpm);
+                if link.set_bpm(bpm).is_err() {
+                    self.set_authority(ClockAuthority::Internal);
+                }
             }
         }
     }
@@ -327,6 +338,16 @@ mod tests {
         let pulse = PulseClock::new(transport);
         pulse.set_authority(ClockAuthority::MidiClock);
         assert!((pulse.sample().beat - 2.0).abs() <= f64::EPSILON);
+    }
+
+    #[test]
+    fn unavailable_link_provider_cannot_become_authoritative() {
+        let transport = Transport::new();
+        let link = Arc::new(LinkSync::unavailable(transport.bpm()));
+        let pulse = PulseClock::with_link(transport, link);
+        let error = pulse.enable_link().unwrap_err();
+        assert!(error.to_string().contains("separately licensed"));
+        assert_eq!(pulse.authority(), ClockAuthority::Internal);
     }
 
     #[test]

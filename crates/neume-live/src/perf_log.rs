@@ -411,8 +411,6 @@ impl LoggedCommand {
             Command::ArmCountIn(bars) => Self::ArmCountIn { bars: *bars },
             Command::MidiPanic => Self::MidiPanic,
             Command::SetClockAuthority(_)
-            | Command::EnableLink
-            | Command::DisableLink
             | Command::SetClockQuantum(_)
             | Command::AddEffect { .. }
             | Command::RemoveEffect { .. }
