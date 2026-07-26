@@ -50,7 +50,7 @@ pub use crate::bass_cells::{
 };
 pub use crate::compose::{
     ComposeError, compose_genres, compose_genres_with_fallible_resolver,
-    compose_genres_with_resolver, pushout, pushout_genres, pushout_value,
+    compose_genres_with_resolver, merge, merge_genres, merge_value,
 };
 pub use crate::conflict_policies::{
     ConflictPolicy, PolicyError, apply_policy, list_policies, policy, register_policy,

@@ -7,10 +7,10 @@
 //! port + USB descriptor + UDI reply into a fully-typed binding
 //! without the user writing a single port string or channel map.
 //!
-//! Profiles compose by **refines** via [`compose_profiles`], the
-//! exact same colimit-pushout mechanism `neume_genres::compose_genres`
-//! uses. A leaf profile's overrides take precedence under the
-//! right-takes-precedence pushout rule.
+//! Profiles compose by **refines** via [`compose_profiles`], using
+//! the same default-mediated record merge as
+//! `neume_genres::compose_genres`. A leaf profile's overrides take
+//! precedence under the right-takes-precedence merge rule.
 //!
 //! Profiles can be loaded from TOML strings via [`profile_from_toml`].
 //! The TOML format encodes one device profile per file.

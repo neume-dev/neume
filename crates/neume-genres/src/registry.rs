@@ -2,7 +2,7 @@
 //!
 //! [`GenreRegistry`] treats the built-in registry and each loaded
 //! pack as an ordered diagram. A name resolves by folding its
-//! contributions left-to-right through the existing genre pushout.
+//! contributions left-to-right through the existing genre merge.
 //! The free [`crate::genre::genre`] API remains a built-in-only view.
 
 use std::collections::{BTreeSet, HashMap};
@@ -16,9 +16,7 @@ use neume_features::{
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::compose::{
-    ComposeError, compose_genres_with_fallible_resolver, pushout, pushout_genres,
-};
+use crate::compose::{ComposeError, compose_genres_with_fallible_resolver, merge, merge_genres};
 use crate::conflict_policies::policy;
 use crate::genre::{GENRES, Genre};
 
@@ -144,7 +142,7 @@ pub enum PackError {
         /// Missing target.
         target: String,
     },
-    /// Existing pushout or refinement-cycle validation failed.
+    /// Existing merge or refinement-cycle validation failed.
     #[error(transparent)]
     Compose(#[from] ComposeError),
 }
@@ -258,7 +256,7 @@ impl GenreRegistry {
     }
 
     /// Fallibly resolve a raw genre by folding every same-name
-    /// contribution through [`pushout_genres`] in layer order.
+    /// contribution through [`merge_genres`] in layer order.
     pub fn try_resolve(&self, name: &str) -> Result<Option<Genre>, ComposeError> {
         let mut resolved: Option<Genre> = None;
         for layer in &self.layers {
@@ -268,7 +266,7 @@ impl GenreRegistry {
             resolved = Some(match resolved {
                 None => contribution.clone(),
                 Some(current) => {
-                    pushout_genres(&current, contribution, name, layer.policy.as_deref())?
+                    merge_genres(&current, contribution, name, layer.policy.as_deref())?
                 }
             });
         }
@@ -276,10 +274,10 @@ impl GenreRegistry {
     }
 
     /// Resolve a raw genre, returning `None` for an unknown name or a
-    /// failed layer pushout.
+    /// failed layer merge.
     ///
     /// New code that must distinguish lookup misses from policy or
-    /// pushout failures should use [`Self::try_resolve`].
+    /// merge failures should use [`Self::try_resolve`].
     #[must_use]
     pub fn resolve(&self, name: &str) -> Option<Genre> {
         self.try_resolve(name).ok().flatten()
@@ -387,7 +385,7 @@ impl GenreRegistry {
             };
             resolved = Some(match resolved {
                 None => contribution.clone(),
-                Some(current) => pushout(&current, contribution, layer.policy.as_deref())?,
+                Some(current) => merge(&current, contribution, layer.policy.as_deref())?,
             });
         }
         Ok(resolved)

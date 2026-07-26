@@ -30,7 +30,7 @@ pub enum GenresAction {
         /// Genre identifier.
         name: String,
     },
-    /// Compose a chain of named genres with the certified pushout
+    /// Compose a chain of named genres with the checked merge
     /// algebra and print the resulting JSON.
     #[command(
         after_help = "EXAMPLES:\n  neume genres compose ambient techno\n  neume genres compose ambient techno --name late-night"
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn compose_two_genres_produces_pushout_with_combined_name() {
+    fn compose_two_genres_produces_merge_with_combined_name() {
         let (r, s) = capture(&GenresArgs {
             json: false,
             action: GenresAction::Compose {

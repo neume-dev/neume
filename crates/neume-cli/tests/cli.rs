@@ -348,7 +348,7 @@ fn recipes_show_groove_template_emits_offsets() {
 }
 
 #[test]
-fn genres_compose_pushout_includes_both_parents() {
+fn genres_compose_merge_includes_both_parents() {
     Command::cargo_bin("neume")
         .unwrap()
         .args(["genres", "compose", "ambient", "techno"])

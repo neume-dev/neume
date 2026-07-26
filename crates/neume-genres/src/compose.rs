@@ -1,4 +1,4 @@
-//! Genre composition by a certified default-mediated pushout algebra.
+//! Genre composition by a default-mediated merge algebra.
 //!
 //! [`compose_genres`] takes a list of genre names and returns their
 //! merged genre. The transitive `refines`-closure of every input is
@@ -10,14 +10,15 @@
 //!
 //! Per-axis `Features` values are serialized with their
 //! `Default::default()` value and merged recursively. On a
-//! fixed-shape feature carrier, the default `take_right` policy is
-//! certified by `neume_cat::laws::check_monoid_model`: the default
-//! value is a two-sided identity and the merge is associative.
+//! declared bounded fixed-shape feature carrier, the default
+//! `take_right` policy is checked by
+//! `neume_cat::laws::check_monoid_model`: the default value is a
+//! two-sided identity and the merge is associative.
 //! Equal operands are also idempotent. It is intentionally not
 //! commutative because later refinements win scalar conflicts and
-//! array order is retained. The certification does not claim the
-//! universal property of a categorical colimit, nor does it cover
-//! arbitrary JSON values whose types change at the same path.
+//! array order is retained. The check is limited to these
+//! algebraic laws and does not cover arbitrary JSON values whose
+//! types change at the same path.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -43,8 +44,8 @@ pub enum ComposeError {
     /// non-numeric inputs.
     #[error(transparent)]
     Policy(#[from] PolicyError),
-    /// JSON serialisation around the pushout machinery failed.
-    #[error("genre pushout serde error: {0}")]
+    /// JSON serialisation around the merge machinery failed.
+    #[error("genre merge serde error: {0}")]
     Serde(#[from] serde_json::Error),
 }
 
@@ -56,7 +57,7 @@ pub enum ComposeError {
 /// - Array-vs-array concatenates with order-preserving dedup.
 /// - Anything else is a scalar conflict; routed through `apply_policy`
 ///   (default `take_right`).
-pub fn pushout_value(
+pub fn merge_value(
     left: &Value,
     right: &Value,
     default: &Value,
@@ -87,7 +88,7 @@ pub fn pushout_value(
                 let lv = l.get(k).cloned().unwrap_or(Value::Null);
                 let rv = r.get(k).cloned().unwrap_or(Value::Null);
                 let dv = d.get(k).cloned().unwrap_or(Value::Null);
-                merged.insert(k.clone(), pushout_value(&lv, &rv, &dv, policy)?);
+                merged.insert(k.clone(), merge_value(&lv, &rv, &dv, policy)?);
             }
             Ok(Value::Object(merged))
         }
@@ -108,18 +109,18 @@ pub fn pushout_value(
 }
 
 /// Merge two values of any `Default + serde`-derived type.
-pub fn pushout<T>(left: &T, right: &T, policy: Option<&str>) -> Result<T, ComposeError>
+pub fn merge<T>(left: &T, right: &T, policy: Option<&str>) -> Result<T, ComposeError>
 where
     T: Default + Serialize + DeserializeOwned,
 {
     let l = serde_json::to_value(left)?;
     let r = serde_json::to_value(right)?;
     let d = serde_json::to_value(T::default())?;
-    let merged = pushout_value(&l, &r, &d, policy)?;
+    let merged = merge_value(&l, &r, &d, policy)?;
     Ok(serde_json::from_value(merged)?)
 }
 
-fn pushout_optional<T>(
+fn merge_optional<T>(
     left: Option<&T>,
     right: Option<&T>,
     policy: Option<&str>,
@@ -131,7 +132,7 @@ where
         (None, None) => Ok(None),
         (Some(l), None) => Ok(Some(l.clone())),
         (None, Some(r)) => Ok(Some(r.clone())),
-        (Some(l), Some(r)) => Ok(Some(pushout(l, r, policy)?)),
+        (Some(l), Some(r)) => Ok(Some(merge(l, r, policy)?)),
     }
 }
 
@@ -182,7 +183,7 @@ fn merge_generator_prefs(
 }
 
 /// Merge two genres into one named result.
-pub fn pushout_genres(
+pub fn merge_genres(
     left: &Genre,
     right: &Genre,
     name: &str,
@@ -190,20 +191,20 @@ pub fn pushout_genres(
 ) -> Result<Genre, ComposeError> {
     Ok(Genre {
         name: name.to_owned(),
-        description: pushout(&left.description, &right.description, policy)?,
-        pitch: pushout_optional(left.pitch.as_ref(), right.pitch.as_ref(), policy)?,
-        rhythm: pushout_optional(left.rhythm.as_ref(), right.rhythm.as_ref(), policy)?,
-        form: pushout_optional(left.form.as_ref(), right.form.as_ref(), policy)?,
-        motif: pushout_optional(left.motif.as_ref(), right.motif.as_ref(), policy)?,
-        interaction: pushout_optional(
+        description: merge(&left.description, &right.description, policy)?,
+        pitch: merge_optional(left.pitch.as_ref(), right.pitch.as_ref(), policy)?,
+        rhythm: merge_optional(left.rhythm.as_ref(), right.rhythm.as_ref(), policy)?,
+        form: merge_optional(left.form.as_ref(), right.form.as_ref(), policy)?,
+        motif: merge_optional(left.motif.as_ref(), right.motif.as_ref(), policy)?,
+        interaction: merge_optional(
             left.interaction.as_ref(),
             right.interaction.as_ref(),
             policy,
         )?,
-        timbre: pushout_optional(left.timbre.as_ref(), right.timbre.as_ref(), policy)?,
-        space: pushout_optional(left.space.as_ref(), right.space.as_ref(), policy)?,
-        control: pushout_optional(left.control.as_ref(), right.control.as_ref(), policy)?,
-        groove: pushout_optional(left.groove.as_ref(), right.groove.as_ref(), policy)?,
+        timbre: merge_optional(left.timbre.as_ref(), right.timbre.as_ref(), policy)?,
+        space: merge_optional(left.space.as_ref(), right.space.as_ref(), policy)?,
+        control: merge_optional(left.control.as_ref(), right.control.as_ref(), policy)?,
+        groove: merge_optional(left.groove.as_ref(), right.groove.as_ref(), policy)?,
         parameter_bindings: merge_bindings(
             &left.parameter_bindings,
             &right.parameter_bindings,
@@ -244,7 +245,7 @@ where
     Ok(())
 }
 
-/// Compose a chain of registered genres with the pushout algebra.
+/// Compose a chain of registered genres with the merge algebra.
 ///
 /// `result_name = None` defaults the resulting genre's name to
 /// `names.join(" + ")`. `policy = None` resolves scalar conflicts
@@ -303,7 +304,7 @@ where
 
     for n in chain.iter().skip(1) {
         let g = resolve(n)?.ok_or_else(|| ComposeError::Unknown(n.clone()))?;
-        composed = pushout_genres(&composed, &g, &composed_name, policy)?;
+        composed = merge_genres(&composed, &g, &composed_name, policy)?;
     }
 
     composed.name = composed_name;
@@ -315,7 +316,9 @@ where
 mod tests {
     use super::*;
     use crate::genre::genre;
+    use neume_cat::law_test::{ExpectedOutcome, LawTestCoverage, LawTestPlan, LawTestScope};
     use neume_cat::laws::check_monoid_model;
+    use neume_cat::registration::StableKey;
     use neume_cat::theories::section_metadata;
     use neume_features::PitchFeatures;
 
@@ -348,65 +351,132 @@ mod tests {
     }
 
     #[test]
-    fn compose_is_certified_monoid() {
+    fn fixed_shape_merge_satisfies_monoid_laws_on_declared_bounded_carrier() {
         let carrier = finite_pitch_feature_carrier();
+        let assignments = 2 * carrier.len() + carrier.len().pow(3);
         // SectionMetadata is the workspace's existing
         // noncommutative-monoid theory: its sort and operation names
         // are domain labels, while its equations are exactly the
         // two identity laws plus associativity required here.
-        let violations = check_monoid_model(
-            "GenreFeaturePushout-finite",
-            &section_metadata::theory(),
-            section_metadata::METADATA,
-            section_metadata::EMPTY_OP,
-            section_metadata::MERGE_OP,
-            &carrier,
-            PitchFeatures::default(),
-            |left, right| {
-                pushout(left, right, Some("take_right"))
-                    .expect("take_right is total on the fixed-shape carrier")
+        let mut plan = LawTestPlan::new();
+        plan.check_algebraic_fallible(
+            StableKey::new("genre_feature_merge").unwrap(),
+            LawTestScope::bounded(
+                StableKey::new("fixed_shape_pitch_features").unwrap(),
+                "all 18 declared name/tag combinations; bounded relative to all PitchFeatures",
+                carrier.len(),
+                assignments,
+            )
+            .unwrap(),
+            ExpectedOutcome::Pass,
+            || {
+                check_monoid_model(
+                    "GenreFeatureMerge-finite",
+                    &section_metadata::theory(),
+                    section_metadata::METADATA,
+                    section_metadata::EMPTY_OP,
+                    section_metadata::MERGE_OP,
+                    &carrier,
+                    PitchFeatures::default(),
+                    |left, right| {
+                        merge(left, right, Some("take_right"))
+                            .expect("take_right is total on the fixed-shape carrier")
+                    },
+                )
             },
         )
-        .expect("check finite feature model");
+        .expect("check bounded feature model");
+        let report = plan.finish().expect("nonempty law-test plan");
 
-        assert!(
-            violations.is_empty(),
-            "genre feature pushout violates monoid axioms: {violations:#?}"
-        );
+        assert_eq!(report.coverage(), LawTestCoverage::NonExhaustive);
+        assert!(report.entries()[0].violations.is_empty());
         for feature in &carrier {
             assert_eq!(
-                pushout(feature, feature, Some("take_right")).unwrap(),
+                merge(feature, feature, Some("take_right")).unwrap(),
                 *feature,
-                "pushout must be idempotent"
+                "merge must be idempotent"
             );
         }
     }
 
     #[test]
-    fn pushout_value_takes_non_default_side() {
-        let l = serde_json::json!(0);
-        let r = serde_json::json!(7);
-        let d = serde_json::json!(0);
-        assert_eq!(pushout_value(&l, &r, &d, None).unwrap(), r);
+    fn law_harness_rejects_a_deliberately_nonassociative_merge() {
+        let carrier = [0_i64, 1, 2];
+        let broken_merge = |left: &i64, right: &i64| {
+            if *left == 0 {
+                *right
+            } else if *right == 0 {
+                *left
+            } else {
+                match (*left, *right) {
+                    (1, 1) | (1, 2) => 0,
+                    (2, 1) => 2,
+                    (2, 2) => 1,
+                    _ => unreachable!("carrier contains only 0, 1, and 2"),
+                }
+            }
+        };
+        let mut plan = LawTestPlan::new();
+        plan.check_algebraic_fallible(
+            StableKey::new("deliberately_broken_merge").unwrap(),
+            LawTestScope::complete_finite(
+                StableKey::new("three_element_carrier").unwrap(),
+                carrier.len(),
+                2 * carrier.len() + carrier.len().pow(3),
+            )
+            .unwrap(),
+            ExpectedOutcome::Violation,
+            || {
+                check_monoid_model(
+                    "DeliberatelyBrokenMerge",
+                    &section_metadata::theory(),
+                    section_metadata::METADATA,
+                    section_metadata::EMPTY_OP,
+                    section_metadata::MERGE_OP,
+                    &carrier,
+                    0,
+                    broken_merge,
+                )
+            },
+        )
+        .expect("the harness must observe the deliberate violation");
+        let report = plan.finish().expect("nonempty law-test plan");
+        let violations = &report.entries()[0].violations;
+
+        assert_eq!(report.coverage(), LawTestCoverage::ExhaustiveCompleteFinite);
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.law.as_str() == "associativity"),
+            "expected an associativity witness, got {violations:#?}"
+        );
     }
 
     #[test]
-    fn pushout_value_dedup_concats_arrays() {
+    fn merge_value_takes_non_default_side() {
+        let l = serde_json::json!(0);
+        let r = serde_json::json!(7);
+        let d = serde_json::json!(0);
+        assert_eq!(merge_value(&l, &r, &d, None).unwrap(), r);
+    }
+
+    #[test]
+    fn merge_value_dedup_concats_arrays() {
         let l = serde_json::json!(["a", "b"]);
         let r = serde_json::json!(["b", "c"]);
         let d = serde_json::json!([]);
         assert_eq!(
-            pushout_value(&l, &r, &d, None).unwrap(),
+            merge_value(&l, &r, &d, None).unwrap(),
             serde_json::json!(["a", "b", "c"])
         );
     }
 
     #[test]
-    fn pushout_value_take_right_on_scalar_conflict() {
+    fn merge_value_take_right_on_scalar_conflict() {
         let l = serde_json::json!(1);
         let r = serde_json::json!(2);
         let d = serde_json::json!(0);
-        assert_eq!(pushout_value(&l, &r, &d, None).unwrap(), r);
+        assert_eq!(merge_value(&l, &r, &d, None).unwrap(), r);
     }
 
     #[test]
@@ -423,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn ambient_techno_pushout_inherits_both_parents() {
+    fn ambient_techno_merge_inherits_both_parents() {
         let g = compose_genres(&["ambient_techno"], None, None).unwrap();
         // From `ambient`:
         assert_eq!(g.form.as_ref().unwrap().name, "sectional_ambient");

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use neume_genres::{ComposeError, pushout};
+use neume_genres::{ComposeError, merge};
 
 /// USB and display identity for one device family member.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,7 +201,7 @@ pub enum ProfileError {
     /// TOML deserialisation failure.
     #[error("TOML parse error: {0}")]
     Toml(#[from] toml::de::Error),
-    /// Pushout error during compose_profiles.
+    /// Merge error during compose_profiles.
     #[error("profile compose error: {0}")]
     Compose(#[from] ComposeError),
 }
@@ -217,8 +217,8 @@ pub fn profile_from_toml(name: &str, source: &str) -> Result<DeviceProfile, Prof
     Ok(profile)
 }
 
-/// Pushout two device profiles into one with the right-takes-
-/// precedence rule. Reuses the [`pushout`](neume_genres::pushout)
+/// Merge two device profiles into one with the right-takes-
+/// precedence rule. Reuses the [`merge`](neume_genres::merge)
 /// adapter so the semantics match `compose_genres` exactly.
 pub fn compose_profiles(
     left: &DeviceProfile,
@@ -226,7 +226,7 @@ pub fn compose_profiles(
     name: &str,
     policy: Option<&str>,
 ) -> Result<DeviceProfile, ProfileError> {
-    let mut composed = pushout(left, right, policy)?;
+    let mut composed = merge(left, right, policy)?;
     name.clone_into(&mut composed.name);
     composed.refines = Vec::new();
     Ok(composed)

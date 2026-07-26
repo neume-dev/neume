@@ -6,9 +6,9 @@
 //! preferences, and a list of parent genres it refines.
 //!
 //! The [`crate::compose::compose_genres`] operator combines these
-//! records with the crate's certified default-mediated pushout
-//! algebra. That operation is a fixed-shape feature monoid, not a
-//! categorical colimit over a shared sub-genre.
+//! records with the crate's checked default-mediated merge
+//! algebra. On the tested fixed-shape feature carrier, the operation
+//! satisfies the monoid laws.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
