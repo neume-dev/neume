@@ -11,6 +11,7 @@
 mod analysis;
 mod context;
 mod diagram;
+mod graph_view;
 mod ids;
 mod reference;
 mod region;
@@ -33,6 +34,10 @@ pub use diagram::{
     ExtensionKey, ExtensionPayload, ExtensionText, ExtensionValue, MusicalDiagram,
     MusicalDiagramBuilder, Relation, RelationEndpoint, RelationKey, RelationKind, ScopeField,
     ScopeIdentity,
+};
+pub use graph_view::{
+    GraphAdjacencySummary, GraphNodeProjection, GraphProjectionFidelity, GraphRelationProjection,
+    GraphViewComplement, GraphViewDocument, GraphViewError, StructuralGraphProjection,
 };
 pub use ids::{
     AnalysisId, ContextId, CorrespondenceId, DerivationNodeId, DiagramId, EntityId, ModelId,
