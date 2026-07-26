@@ -1447,7 +1447,7 @@ Acceptance:
 
 - Any non-optimal selected result fails with the complete competing path.
 
-### [ ] TEST-003 — Add cross-theory acceptance matrix
+### [x] TEST-003 — Add cross-theory acceptance matrix
 
 Priority: P2.
 Depends on: PKG-005 through PKG-010.
@@ -1462,6 +1462,21 @@ Acceptance:
 - One matrix reports precisely which surfaces each model supports.
 - A new hard-coded Western assumption is caught by at least one non-Western
   or non-chordal fixture.
+
+Completion:
+
+- A checked-in machine-readable matrix and executable probes cover tonal
+  keyboard, SATB counterpoint, pitch-class serial, exact-ratio spectral,
+  directional modal, cyclic/interlocking, and standalone external-package
+  fixtures across parse, elaborate, denote, transform, realize, schedule,
+  unparse, reparse, render, and inspect.
+- Each unsupported cell names the exact missing public seam instead of
+  pretending that every model supports a uniform pipeline. Runtime evidence
+  must reproduce the checked-in matrix exactly.
+- Mixed tonal and root-free serial registration proves that PLR cannot be
+  applied to the serial carrier. Modal and cyclic probes likewise assert
+  non-chordal carrier structure, while the external fixture crosses the
+  realization and scheduling boundary without a central package switch.
 
 ### [x] TEST-004 — Add extension-boundary tests
 
