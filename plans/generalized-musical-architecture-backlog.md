@@ -805,7 +805,7 @@ Acceptance:
   material.
 - No domain concept requires a bespoke top-level declaration kind.
 
-### [ ] DSL-002 — Replace harmony strings with typed structural values
+### [x] DSL-002 — Replace harmony strings with typed structural values
 
 Priority: P0.
 Depends on: DSL-001, STR-007.
@@ -823,7 +823,15 @@ Acceptance:
   nodes.
 - The old harmony-string AST is deleted.
 
-### [ ] DSL-003 — Add typed transform and realization expressions
+Completion:
+
+- `HarmonyDecl` carries the theory-neutral recursive `StructuralExpr` union
+  with spans on every value and field; qualified constructors own domain
+  interpretation.
+- Legacy chord-token/progression productions and the string-based
+  `HarmonyBody` carrier are gone, with rejection tests for the removed forms.
+
+### [x] DSL-003 — Add typed transform and realization expressions
 
 Priority: P0.
 Depends on: DSL-001, TRN-002, RZN-001.
@@ -839,7 +847,15 @@ Acceptance:
 - Source/target mismatches are compile errors.
 - Effect class requirements are visible in diagnostics and expansion.
 
-### [ ] DSL-004 — Implement theory/package selection and qualification
+Completion:
+
+- Transform composition, focus, constraints, policies, and realization
+  elaborate to first-class typed core forms with retained named arguments.
+- Expansion reports pure, partial, relational, optimizing, stochastic,
+  interactive, continuous, and package capability effects; mismatched
+  transform/realization sorts fail during compilation.
+
+### [x] DSL-004 — Implement theory/package selection and qualification
 
 Priority: P0.
 Depends on: CAT-007, DSL-001.
@@ -857,7 +873,14 @@ Acceptance:
   qualification.
 - Expansion prints resolved package, theory, model, and operation names.
 
-### [ ] DSL-005 — Implement structural type inference and checking
+Completion:
+
+- Explicit `use`, aliases, and `exposing` bind against immutable registry
+  snapshots; collisions require qualification instead of implicit precedence.
+- Core component identities retain exact package version, theory/model
+  dependencies, operation key, and source-to-core mapping.
+
+### [x] DSL-005 — Implement structural type inference and checking
 
 Priority: P0.
 Depends on: DSL-002 through DSL-004.
@@ -875,6 +898,15 @@ Acceptance:
   declared.
 - Error recovery preserves useful source locations.
 
+Completion:
+
+- The compiler infers literals, collections, records, package domain sorts,
+  transforms, constraints, policies, realizers, requests, and generic
+  functions before scheduling.
+- Diagnostics retain exact spans, applicability, expanded core terms, and
+  remediation; polymorphic functions unify without acquiring package-specific
+  assumptions.
+
 ### [ ] DSL-006 — Implement `expand` for the new surface
 
 Priority: P1.
@@ -891,7 +923,7 @@ Acceptance:
 - Every package ergonomic example has a stable expansion snapshot.
 - Expansion uses only the new core; it never emits legacy harmony syntax.
 
-### [ ] DSL-007 — Update formatter, unparser, lint, and round-trip laws
+### [x] DSL-007 — Update formatter, unparser, lint, and round-trip laws
 
 Priority: P1.
 Depends on: DSL-002 through DSL-006.
@@ -908,6 +940,13 @@ Acceptance:
 - Format is idempotent.
 - Parse→unparse→parse preserves structure and identity-relevant data.
 - Lints recommend registered abstractions, never guessed rendered copies.
+
+Completion:
+
+- Canonical formatting is idempotent and preserves expansion text plus every
+  source-to-core semantic identity across parse/unparse/reparse.
+- Low-level-construction lints are derived from the selected package's
+  registered notation components and offer conservative replacements only.
 
 ### [ ] DSL-008 — Add domain-aware diagnostics
 
