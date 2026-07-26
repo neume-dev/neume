@@ -1,0 +1,65 @@
+[package]
+name = "neume-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = "1"
+neume-core = { path = "../crates/neume-core" }
+neume-dsl = { path = "../crates/neume-dsl" }
+neume-ext = { path = "../crates/neume-ext" }
+neume-foreign = { path = "../crates/neume-foreign" }
+neume-live = { path = "../crates/neume-live" }
+neume-panproto = { path = "../crates/neume-panproto" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "native_and_mini"
+path = "fuzz_targets/native_and_mini.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "foreign_text"
+path = "fuzz_targets/foreign_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "score_importers"
+path = "fuzz_targets/score_importers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "panproto_decoders"
+path = "fuzz_targets/panproto_decoders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "project_json"
+path = "fuzz_targets/project_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "extension_manifest"
+path = "fuzz_targets/extension_manifest.rs"
+test = false
+doc = false
+bench = false
