@@ -1,0 +1,90 @@
+name: binary archives
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            executable_suffix: ""
+            archive_suffix: tar.gz
+            smoke: true
+          - os: macos-13
+            target: x86_64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+            smoke: true
+          - os: macos-14
+            target: aarch64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+            smoke: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            executable_suffix: .exe
+            archive_suffix: zip
+            smoke: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: binary-${{ matrix.target }}
+      - name: Build CLI and TUI
+        run: >-
+          cargo build --release --locked
+          --target ${{ matrix.target }}
+          -p neume-cli -p neume-tui
+      - name: Smoke-test native binaries
+        if: matrix.smoke
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" --version
+          & "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" --version
+      - name: Assemble archive and checksum
+        id: package
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = $metadata.packages[0].version
+          $name = "neume-$version-${{ matrix.target }}"
+          $root = Join-Path "dist" $name
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "LICENSE" $root
+          Copy-Item "README.md" $root
+          $archive = "$name.${{ matrix.archive_suffix }}"
+          Push-Location "dist"
+          if ("${{ matrix.archive_suffix }}" -eq "zip") {
+            Compress-Archive -Path $name -DestinationPath $archive
+          } else {
+            tar -czf $archive $name
+          }
+          $digest = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          "$digest  $archive" | Set-Content -NoNewline "$archive.sha256"
+          Pop-Location
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neume-${{ matrix.target }}
+          path: |
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14
