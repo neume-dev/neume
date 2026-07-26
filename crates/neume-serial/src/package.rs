@@ -558,8 +558,25 @@ fn component(
     output: &str,
     summary: &str,
 ) -> Result<ComponentContract, SerialPackageError> {
+    let applicability = input.map_or_else(
+        || format!("Constructs `{output}` in the root-free pitch-class/serial model."),
+        |input| {
+            format!(
+                "Applies to `{input}` in the root-free pitch-class/serial model and produces `{output}`."
+            )
+        },
+    );
+    let remediation = input.map_or_else(
+        || "Supply the documented pitch-class integers or ordered-series data.".to_owned(),
+        |input| {
+            format!(
+                "Supply a structurally valid `{input}` value and parameters admitted by the declared affine or analytical operation."
+            )
+        },
+    );
     let mut component =
-        ComponentContract::new(key(name)?, kind, summary).with_output_sort(key(output)?);
+        ComponentContract::new(key(name)?, kind, summary, applicability, remediation)
+            .with_output_sort(key(output)?);
     if let Some(input) = input {
         component = component.with_input_sort(key(input)?);
     }

@@ -15,13 +15,13 @@ use neume_package::{
 use panproto_gat::ModelValue;
 use panproto_schema::{Protocol, Schema, SchemaBuilder, SchemaError};
 
-const PROTOCOL_NAME: &str = "neume.package-registry-projection.v1";
+const PROTOCOL_NAME: &str = "neume.package-registry-projection.v2";
 const SCHEMA_THEORY: &str = "ThNeumePackageRegistryProjection";
 const INSTANCE_THEORY: &str = "ThNeumePackageRegistryProjectionInstance";
 const PACKAGE_ID_DOMAIN: IdentityDomain =
-    IdentityDomain::new("neume.panproto.package-projection.v1");
+    IdentityDomain::new("neume.panproto.package-projection.v2");
 const REGISTRY_ID_DOMAIN: IdentityDomain =
-    IdentityDomain::new("neume.panproto.registry-projection.v1");
+    IdentityDomain::new("neume.panproto.registry-projection.v2");
 
 const ENTRIES: &[&str] = &[
     "model_evidence_fingerprint",
@@ -46,6 +46,9 @@ const VERTICES: &[(&str, &str)] = &[
     ("component_projection.output_sort", "optional_stable_key"),
     ("component_projection.requires", "list"),
     ("component_projection.provides", "list"),
+    ("component_projection.summary", "string"),
+    ("component_projection.applicability", "string"),
+    ("component_projection.remediation", "string"),
     ("model_dependency_projection", "record"),
     ("model_dependency_projection.theory", "stable_key"),
     ("model_dependency_projection.model", "stable_key"),
@@ -148,6 +151,24 @@ const EDGES: &[(&str, &str, &str, &str)] = &[
         "stable_key_item",
         "item",
         "capability",
+    ),
+    (
+        "component_projection",
+        "component_projection.summary",
+        "prop",
+        "summary",
+    ),
+    (
+        "component_projection",
+        "component_projection.applicability",
+        "prop",
+        "applicability",
+    ),
+    (
+        "component_projection",
+        "component_projection.remediation",
+        "prop",
+        "remediation",
     ),
     (
         "model_dependency_projection",
@@ -666,6 +687,12 @@ pub fn encode_component_projection(value: &ComponentProjection) -> ModelValue {
         ),
         ("requires", encode_strings(&value.requires)),
         ("provides", encode_strings(&value.provides)),
+        ("summary", ModelValue::Str(value.summary.clone())),
+        (
+            "applicability",
+            ModelValue::Str(value.applicability.clone()),
+        ),
+        ("remediation", ModelValue::Str(value.remediation.clone())),
     ])
 }
 
@@ -817,6 +844,9 @@ fn decode_component_projection_value(
             "output_sort",
             "requires",
             "provides",
+            "summary",
+            "applicability",
+            "remediation",
         ],
         "component projection",
     )?;
@@ -829,6 +859,9 @@ fn decode_component_projection_value(
     let output_sort = optional_stable_key(field(value, "output_sort")?, "output sort")?;
     let requires = stable_key_list(field(value, "requires")?, "required capabilities")?;
     let provides = stable_key_list(field(value, "provides")?, "provided capabilities")?;
+    let summary = nonempty_string(field(value, "summary")?, "component summary")?;
+    let applicability = nonempty_string(field(value, "applicability")?, "component applicability")?;
+    let remediation = nonempty_string(field(value, "remediation")?, "component remediation")?;
     Ok(ComponentProjection {
         key,
         kind,
@@ -836,6 +869,9 @@ fn decode_component_projection_value(
         output_sort,
         requires,
         provides,
+        summary,
+        applicability,
+        remediation,
     })
 }
 
@@ -1397,6 +1433,14 @@ fn string(value: &ModelValue, name: &str) -> Result<String, PackageBridgeError> 
         ModelValue::Str(value) => Ok(value.clone()),
         _ => value_error(format!("{name} must be a string")),
     }
+}
+
+fn nonempty_string(value: &ModelValue, name: &str) -> Result<String, PackageBridgeError> {
+    let value = string(value, name)?;
+    if value.trim().is_empty() {
+        return value_error(format!("{name} must not be empty"));
+    }
+    Ok(value)
 }
 
 fn list<'a>(value: &'a ModelValue, name: &str) -> Result<&'a [ModelValue], PackageBridgeError> {

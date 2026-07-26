@@ -175,8 +175,25 @@ fn component(
     output: &str,
     summary: &str,
 ) -> Result<ComponentContract, SpectralPackageError> {
+    let applicability = input.map_or_else(
+        || format!("Constructs exact ratio/spectral material of sort `{output}`."),
+        |input| {
+            format!(
+                "Applies to exact ratio/spectral material of sort `{input}` and produces `{output}`."
+            )
+        },
+    );
+    let remediation = input.map_or_else(
+        || "Supply the documented exact ratios, prime exponents, or partial data.".to_owned(),
+        |input| {
+            format!(
+                "Supply a structurally valid `{input}` value and an explicit target capability or approximation policy when required."
+            )
+        },
+    );
     let mut component =
-        ComponentContract::new(key(name)?, kind, summary).with_output_sort(key(output)?);
+        ComponentContract::new(key(name)?, kind, summary, applicability, remediation)
+            .with_output_sort(key(output)?);
     if let Some(input) = input {
         component = component.with_input_sort(key(input)?);
     }

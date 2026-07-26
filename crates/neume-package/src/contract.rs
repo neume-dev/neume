@@ -166,12 +166,24 @@ pub struct ComponentContract {
     pub parameters: Vec<ComponentParameter>,
     /// Human-readable contract summary.
     pub summary: String,
+    /// Composer-facing explanation of the musical situations and values to
+    /// which this component applies.
+    pub applicability: String,
+    /// Package-authored action for correcting an inapplicable or rejected
+    /// invocation.
+    pub remediation: String,
 }
 
 impl ComponentContract {
     /// Construct a component contract.
     #[must_use]
-    pub fn new(key: StableKey, kind: ComponentKind, summary: impl Into<String>) -> Self {
+    pub fn new(
+        key: StableKey,
+        kind: ComponentKind,
+        summary: impl Into<String>,
+        applicability: impl Into<String>,
+        remediation: impl Into<String>,
+    ) -> Self {
         Self {
             key,
             kind,
@@ -181,6 +193,8 @@ impl ComponentContract {
             provides: Vec::new(),
             parameters: Vec::new(),
             summary: summary.into(),
+            applicability: applicability.into(),
+            remediation: remediation.into(),
         }
     }
 

@@ -204,6 +204,8 @@ fn unavailable_component_capability_rejects_before_publication() {
             key("test.analysis"),
             ComponentKind::Analysis,
             "Requires an unavailable capability.",
+            "Fixture values with the declared analysis capability.",
+            "Register a certified model that provides the required capability.",
         )
         .requiring(vec![key("test.capability.missing")]),
     );
@@ -214,6 +216,36 @@ fn unavailable_component_capability_rejects_before_publication() {
         error,
         PackageRegistryError::MissingCapability { .. }
     ));
+}
+
+#[test]
+fn component_guidance_is_required_before_publication() {
+    for (applicability, remediation, expected_field) in [
+        ("", "repair the fixture value", "component applicability"),
+        (
+            "fixture values in the declared carrier",
+            " ",
+            "component remediation",
+        ),
+    ] {
+        let mut contract = contract();
+        contract.analyses.push(ComponentContract::new(
+            key("test.guided.analysis"),
+            ComponentKind::Analysis,
+            "Analyze a guided fixture value.",
+            applicability,
+            remediation,
+        ));
+        let error = registry()
+            .register(PackageDefinition::new(contract))
+            .expect_err("blank guidance rejects");
+        assert_eq!(
+            error,
+            PackageRegistryError::EmptyText {
+                field: expected_field
+            }
+        );
+    }
 }
 
 #[test]

@@ -1044,10 +1044,8 @@ impl<'registry> Compiler<'registry> {
                         component.identity
                     ),
                 )
-                .with_applicability(component.contract.summary.clone())
-                .with_remediation(
-                    "pass a literal or fully structural package constructor as this parameter",
-                )
+                .with_applicability(component.contract.applicability.clone())
+                .with_remediation(component.contract.remediation.clone())
             })?;
             parameter_values.insert(key, package_value);
         }
@@ -1068,10 +1066,8 @@ impl<'registry> Compiler<'registry> {
                             component.identity
                         ),
                     )
-                    .with_applicability(component.contract.summary.clone())
-                    .with_remediation(
-                        "construct the input from literals or package structural values",
-                    )
+                    .with_applicability(component.contract.applicability.clone())
+                    .with_remediation(component.contract.remediation.clone())
                 })?;
                 if values.len() == 1 {
                     values.into_iter().next().expect("one item")
@@ -1083,12 +1079,27 @@ impl<'registry> Compiler<'registry> {
             match self.registry.invoke(&component.key, &request) {
                 Ok(value) => Some(value),
                 Err(error) => {
-                    return Err(self.domain_error(
-                        "dsl.package-constructor-rejected",
-                        span,
-                        &component,
-                        &error.to_string(),
-                    ));
+                    let expanded =
+                        format!(
+                            "{}({})",
+                            component.identity,
+                            arguments
+                                .iter()
+                                .map(CoreExpr::canonical)
+                                .chain(parameters.iter().map(|(name, value)| {
+                                    format!("{name}={}", value.canonical())
+                                }))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        );
+                    return Err(self
+                        .domain_error(
+                            "dsl.package-constructor-rejected",
+                            span,
+                            &component,
+                            &error.to_string(),
+                        )
+                        .with_expanded_core(expanded));
                 }
             }
         } else {
@@ -1241,7 +1252,7 @@ impl<'registry> Compiler<'registry> {
             ));
         };
         if !types_compatible(source, &value.ty) {
-            return Err(CompileDiagnostic::new(
+            let diagnostic = CompileDiagnostic::new(
                 "dsl.transform-source-mismatch",
                 span,
                 format!(
@@ -1249,8 +1260,8 @@ impl<'registry> Compiler<'registry> {
                     value.ty
                 ),
             )
-            .with_expanded_core(transform.canonical())
-            .with_remediation("choose a transform whose input sort matches the piped value"));
+            .with_expanded_core(transform.canonical());
+            return Err(self.guide_core_diagnostic(diagnostic, &transform));
         }
         let ty = (**target).clone();
         let mut effects = value.effects.clone();
@@ -1286,16 +1297,14 @@ impl<'registry> Compiler<'registry> {
                             )
                         })?;
                         let value = expression.value.clone().ok_or_else(|| {
-                            CompileDiagnostic::new(
+                            let diagnostic = CompileDiagnostic::new(
                                 "dsl.non-structural-parameter",
                                 expression.span,
                                 format!(
                                     "parameter `{name}` of `{identity}` is not a compile-time structural value"
                                 ),
-                            )
-                            .with_remediation(
-                                "pass a literal or fully structural package value",
-                            )
+                            );
+                            self.guide_identity_diagnostic(diagnostic, identity)
                         })?;
                         Ok((key, value))
                     })
@@ -1310,16 +1319,13 @@ impl<'registry> Compiler<'registry> {
                 let request =
                     ComponentRequest::new(input.clone()).with_parameters(parameter_values);
                 Some(self.registry.invoke(&key, &request).map_err(|error| {
-                    CompileDiagnostic::new(
+                    let diagnostic = CompileDiagnostic::new(
                         "dsl.package-transform-rejected",
                         span,
                         format!("typed transform `{identity}` rejected its input: {error}"),
                     )
-                    .with_applicability(identity.summary.clone())
-                    .with_expanded_core(transform.canonical())
-                    .with_remediation(
-                        "correct the structural input or select an applicable typed transform",
-                    )
+                    .with_expanded_core(transform.canonical());
+                    self.guide_identity_diagnostic(diagnostic, identity)
                 })?)
             }
             _ => None,
@@ -1628,16 +1634,16 @@ impl<'registry> Compiler<'registry> {
         let value = self.compile_expr(value_source, span)?;
         let realizer = self.compile_expr(realizer_source, span)?;
         let DslType::Realizer { source, target } = &realizer.ty else {
-            return Err(CompileDiagnostic::new(
+            let diagnostic = CompileDiagnostic::new(
                 "dsl.expected-realizer",
                 realizer.span,
                 format!("selected realization component has type `{}`", realizer.ty),
             )
-            .with_expanded_core(realizer.canonical())
-            .with_remediation("select a package component of kind `realizer`"));
+            .with_expanded_core(realizer.canonical());
+            return Err(self.guide_core_diagnostic(diagnostic, &realizer));
         };
         if !types_compatible(source, &value.ty) {
-            let mut diagnostic = CompileDiagnostic::new(
+            let diagnostic = CompileDiagnostic::new(
                 "dsl.realizer-source-mismatch",
                 span,
                 format!(
@@ -1645,15 +1651,8 @@ impl<'registry> Compiler<'registry> {
                     value.ty
                 ),
             )
-            .with_expanded_core(realizer.canonical())
-            .with_remediation("select a realizer applicable to the value's package sort");
-            if let Some(identity) = component_identity(&realizer) {
-                diagnostic = diagnostic.with_applicability(format!(
-                    "{} ({}) applies to `{source}`",
-                    identity, identity.summary
-                ));
-            }
-            return Err(diagnostic);
+            .with_expanded_core(realizer.canonical());
+            return Err(self.guide_core_diagnostic(diagnostic, &realizer));
         }
 
         let policy = keyword(kwargs, "policy")
@@ -1662,27 +1661,23 @@ impl<'registry> Compiler<'registry> {
             .map(Box::new);
         if let Some(policy) = &policy {
             let DslType::Policy(policy_source) = &policy.ty else {
-                return Err(CompileDiagnostic::new(
+                let diagnostic = CompileDiagnostic::new(
                     "dsl.expected-policy",
                     policy.span,
                     format!("realization policy has type `{}`", policy.ty),
-                ));
+                );
+                return Err(self.guide_core_diagnostic(diagnostic, policy));
             };
             if !types_compatible(policy_source, &value.ty) {
-                let mut diagnostic = CompileDiagnostic::new(
+                let diagnostic = CompileDiagnostic::new(
                     "dsl.policy-source-mismatch",
                     policy.span,
                     format!(
                         "policy applies to `{policy_source}`, not the value type `{}`",
                         value.ty
                     ),
-                )
-                .with_remediation("select a policy declared for the value's package sort");
-                if let Some(identity) = component_identity(policy) {
-                    diagnostic = diagnostic
-                        .with_applicability(format!("{}: {}", identity, identity.summary));
-                }
-                return Err(diagnostic);
+                );
+                return Err(self.guide_core_diagnostic(diagnostic, policy));
             }
         }
 
@@ -1695,27 +1690,23 @@ impl<'registry> Compiler<'registry> {
             });
         for constraint in &constraints {
             let DslType::Constraint(constraint_source) = &constraint.ty else {
-                return Err(CompileDiagnostic::new(
+                let diagnostic = CompileDiagnostic::new(
                     "dsl.expected-constraint",
                     constraint.span,
                     format!("realization constraint has type `{}`", constraint.ty),
-                ));
+                );
+                return Err(self.guide_core_diagnostic(diagnostic, constraint));
             };
             if !types_compatible(constraint_source, &value.ty) {
-                let mut diagnostic = CompileDiagnostic::new(
+                let diagnostic = CompileDiagnostic::new(
                     "dsl.constraint-source-mismatch",
                     constraint.span,
                     format!(
                         "constraint applies to `{constraint_source}`, not `{}`",
                         value.ty
                     ),
-                )
-                .with_remediation("select a constraint declared for the value's package sort");
-                if let Some(identity) = component_identity(constraint) {
-                    diagnostic = diagnostic
-                        .with_applicability(format!("{}: {}", identity, identity.summary));
-                }
-                return Err(diagnostic);
+                );
+                return Err(self.guide_core_diagnostic(diagnostic, constraint));
             }
         }
 
@@ -1808,32 +1799,41 @@ impl<'registry> Compiler<'registry> {
         component: &ResolvedComponent,
         message: &str,
     ) -> CompileDiagnostic {
-        let contract = self
-            .registry
-            .package(
-                &PackageId::new(component.identity.package.clone())
-                    .expect("registered package id remains valid"),
-            )
-            .expect("component owner remains registered");
-        let diagnostic_components = contract
-            .diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.key.as_str())
-            .collect::<Vec<_>>();
         CompileDiagnostic::new(
             code,
             span,
             format!("{} rejected the expression: {message}", component.identity),
         )
-        .with_applicability(component.contract.summary.clone())
-        .with_remediation(if diagnostic_components.is_empty() {
-            "consult the package documentation and constructor contract".to_owned()
-        } else {
-            format!(
-                "consult package diagnostic component(s): {}",
-                diagnostic_components.join(", ")
-            )
-        })
+        .with_applicability(component.contract.applicability.clone())
+        .with_remediation(component.contract.remediation.clone())
+    }
+
+    fn guide_core_diagnostic(
+        &self,
+        diagnostic: CompileDiagnostic,
+        core: &CoreExpr,
+    ) -> CompileDiagnostic {
+        match component_identity(core) {
+            Some(identity) => self.guide_identity_diagnostic(diagnostic, identity),
+            None => diagnostic,
+        }
+    }
+
+    fn guide_identity_diagnostic(
+        &self,
+        diagnostic: CompileDiagnostic,
+        identity: &QualifiedComponent,
+    ) -> CompileDiagnostic {
+        let key = StableKey::new(identity.component.clone())
+            .expect("expanded registered component identity remains a stable key");
+        let contract = &self
+            .registry
+            .component(&key)
+            .expect("expanded component remains in the immutable registry")
+            .contract;
+        diagnostic
+            .with_applicability(contract.applicability.clone())
+            .with_remediation(contract.remediation.clone())
     }
 
     fn maybe_lint_low_level(&mut self, component: &ResolvedComponent, core: &CoreExpr) {
@@ -2535,7 +2535,9 @@ mod tests {
         }
 
         fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
-            if self.reject {
+            let rejected_degree = request.parameters.get(&StableKey::new("degree").unwrap())
+                == Some(&PackageValue::Integer(99));
+            if self.reject && rejected_degree {
                 return Err(ComponentError::new(
                     StableKey::new("test.rejected").unwrap(),
                     "degree 99 is outside this mode",
@@ -2552,17 +2554,31 @@ mod tests {
         StableKey::new(value).unwrap()
     }
 
+    #[derive(Clone, Copy)]
+    struct FixtureGuidance {
+        applicability: &'static str,
+        remediation: &'static str,
+    }
+
+    const DEFAULT_GUIDANCE: FixtureGuidance = FixtureGuidance {
+        applicability: "Fixture chord values.",
+        remediation: "Supply a structurally valid fixture chord.",
+    };
+
     fn component(
         package: &str,
         local: &str,
         kind: ComponentKind,
         input: Option<&str>,
         output: Option<&str>,
+        guidance: FixtureGuidance,
     ) -> ComponentContract {
         let mut component = ComponentContract::new(
             key(&format!("{package}.{local}")),
             kind,
             format!("{local} test component"),
+            guidance.applicability,
+            guidance.remediation,
         );
         if let Some(input) = input {
             component = component.with_input_sort(key(&format!("{package}.{input}")));
@@ -2577,6 +2593,7 @@ mod tests {
         registry: &mut PackageRegistry,
         id: &str,
         reject_constructor: bool,
+        guidance: FixtureGuidance,
     ) -> RegistrySnapshot {
         let mut contract = PackageContract::new(
             PackageId::new(id).unwrap(),
@@ -2595,6 +2612,7 @@ mod tests {
             ComponentKind::Constructor,
             None,
             Some("chord"),
+            guidance,
         ));
         contract.notation.push(component(
             id,
@@ -2602,6 +2620,7 @@ mod tests {
             ComponentKind::Notation,
             Some("text"),
             Some("chord"),
+            guidance,
         ));
         contract.typed_transforms.push(
             component(
@@ -2610,6 +2629,7 @@ mod tests {
                 ComponentKind::TypedTransform,
                 Some("chord"),
                 Some("chord"),
+                guidance,
             )
             .providing(vec![key("effect.stochastic")]),
         );
@@ -2619,6 +2639,7 @@ mod tests {
             ComponentKind::TypedTransform,
             Some("event"),
             Some("event"),
+            guidance,
         ));
         contract.constraints.push(component(
             id,
@@ -2626,6 +2647,15 @@ mod tests {
             ComponentKind::Constraint,
             Some("chord"),
             None,
+            guidance,
+        ));
+        contract.constraints.push(component(
+            id,
+            "event_only",
+            ComponentKind::Constraint,
+            Some("event"),
+            None,
+            guidance,
         ));
         contract.policies.push(component(
             id,
@@ -2633,6 +2663,7 @@ mod tests {
             ComponentKind::Policy,
             Some("chord"),
             None,
+            guidance,
         ));
         contract.realizers.push(component(
             id,
@@ -2640,6 +2671,7 @@ mod tests {
             ComponentKind::Realizer,
             Some("chord"),
             Some("event"),
+            guidance,
         ));
         contract.diagnostics.push(component(
             id,
@@ -2647,6 +2679,7 @@ mod tests {
             ComponentKind::Diagnostic,
             Some("chord"),
             None,
+            guidance,
         ));
         let components = contract
             .components()
@@ -2664,7 +2697,7 @@ mod tests {
 
     fn registry() -> RegistrySnapshot {
         let mut registry = PackageRegistry::new(RegistryId::new("test.dsl.registry").unwrap());
-        install(&mut registry, "org.test.tonal", false)
+        install(&mut registry, "org.test.tonal", false, DEFAULT_GUIDANCE)
     }
 
     #[test]
@@ -2692,6 +2725,8 @@ mod tests {
             key("org.test.consumer.transpose"),
             ComponentKind::TypedTransform,
             "transpose",
+            "consumer pitch values",
+            "supply a consumer pitch value",
         );
         let identity = resolved_component(&contract, &component).identity;
         assert_eq!(identity.theories, ["theory.pitch@5.1.0"]);
@@ -2767,8 +2802,8 @@ request = realize(one, with=tonal.render(), policy=tonal.pick(), constraints=[to
     #[test]
     fn two_same_named_components_coexist_when_qualified() {
         let mut registry = PackageRegistry::new(RegistryId::new("test.dsl.registry").unwrap());
-        install(&mut registry, "org.test.alpha", false);
-        let registry = install(&mut registry, "org.test.beta", false);
+        install(&mut registry, "org.test.alpha", false, DEFAULT_GUIDANCE);
+        let registry = install(&mut registry, "org.test.beta", false, DEFAULT_GUIDANCE);
         let source = "\
 use org.test.alpha as alpha
 use org.test.beta as beta
@@ -2783,8 +2818,8 @@ b = beta.invert()
     #[test]
     fn exposed_collision_is_a_compile_error_with_remediation() {
         let mut registry = PackageRegistry::new(RegistryId::new("test.dsl.registry").unwrap());
-        install(&mut registry, "org.test.alpha", false);
-        let registry = install(&mut registry, "org.test.beta", false);
+        install(&mut registry, "org.test.alpha", false, DEFAULT_GUIDANCE);
+        let registry = install(&mut registry, "org.test.beta", false, DEFAULT_GUIDANCE);
         let errors = compile(
             "use org.test.alpha exposing [invert]\nuse org.test.beta exposing [invert]\n",
             &registry,
@@ -2832,23 +2867,74 @@ b = beta.invert()
     }
 
     #[test]
-    fn package_rejection_reports_vocabulary_and_diagnostic_route() {
-        let mut registry = PackageRegistry::new(RegistryId::new("test.dsl.registry").unwrap());
-        let registry = install(&mut registry, "org.test.rejecting", true);
-        let errors = compile(
-            "use org.test.rejecting as mode\nbad = mode.chord(degree=99)\n",
-            &registry,
-        )
-        .unwrap_err();
-        assert_eq!(errors[0].code.as_ref(), "dsl.package-constructor-rejected");
-        assert!(errors[0].message.contains("degree 99 is outside this mode"));
-        assert!(
-            errors[0]
-                .remediation
-                .as_deref()
-                .unwrap()
-                .contains("org.test.rejecting.explain")
-        );
+    fn packages_author_domain_diagnostics_without_scheduler_name_checks() {
+        let fixtures = [
+            (
+                "org.test.tonal",
+                FixtureGuidance {
+                    applicability: "Spelling-aware tonal sonorities in the selected harmonic vocabulary.",
+                    remediation: "Choose a chord degree admitted by the tonal vocabulary and preserve its spelling.",
+                },
+            ),
+            (
+                "org.test.modal",
+                FixtureGuidance {
+                    applicability: "Directional modal degrees admitted by the selected ascending or descending carrier.",
+                    remediation: "Choose a degree on the active directional carrier or change the declared direction.",
+                },
+            ),
+            (
+                "org.test.cyclic",
+                FixtureGuidance {
+                    applicability: "Pointed-cycle phases owned by the declared complementary role partition.",
+                    remediation: "Assign every phase exactly once and preserve the cycle's marked anchor.",
+                },
+            ),
+        ];
+
+        for (package, guidance) in fixtures {
+            let mut registry =
+                PackageRegistry::new(RegistryId::new(format!("test.dsl.{package}")).unwrap());
+            let registry = install(&mut registry, package, true, guidance);
+            let source = format!("use {package} as domain\nbad = domain.chord(degree=99)\n");
+            let errors = compile(&source, &registry).unwrap_err();
+            assert_eq!(errors[0].code.as_ref(), "dsl.package-constructor-rejected");
+            assert!(errors[0].message.contains("degree 99 is outside this mode"));
+            assert_eq!(
+                errors[0].applicability.as_deref(),
+                Some(guidance.applicability)
+            );
+            assert_eq!(errors[0].remediation.as_deref(), Some(guidance.remediation));
+            assert!(
+                errors[0]
+                    .expanded_core
+                    .as_deref()
+                    .is_some_and(|core| core.contains(&format!("{package}@2.3.4")))
+            );
+
+            let source =
+                format!("use {package} as domain\nbad = realize(7, with=domain.render())\n");
+            let errors = compile(&source, &registry).unwrap_err();
+            assert_eq!(errors[0].code.as_ref(), "dsl.realizer-source-mismatch");
+            assert_eq!(
+                errors[0].applicability.as_deref(),
+                Some(guidance.applicability)
+            );
+            assert_eq!(errors[0].remediation.as_deref(), Some(guidance.remediation));
+
+            let source = format!(
+                "use {package} as domain\n\
+                 home = domain.chord(root=:c)\n\
+                 bad = realize(home, with=domain.render(), constraints=[domain.event_only()])\n"
+            );
+            let errors = compile(&source, &registry).unwrap_err();
+            assert_eq!(errors[0].code.as_ref(), "dsl.constraint-source-mismatch");
+            assert_eq!(
+                errors[0].applicability.as_deref(),
+                Some(guidance.applicability)
+            );
+            assert_eq!(errors[0].remediation.as_deref(), Some(guidance.remediation));
+        }
     }
 
     #[test]

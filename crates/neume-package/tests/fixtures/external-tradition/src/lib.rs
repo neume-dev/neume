@@ -22,9 +22,15 @@ fn key(value: &str) -> StableKey {
 }
 
 fn component(key_text: &str, kind: ComponentKind, summary: &str) -> ComponentContract {
-    ComponentContract::new(key(key_text), kind, summary)
-        .with_input_sort(key(SORT))
-        .with_output_sort(key(SORT))
+    ComponentContract::new(
+        key(key_text),
+        kind,
+        summary,
+        "Fixture phrases represented by the external tradition's declared sort.",
+        "Supply a phrase value satisfying the fixture tradition's documented rules.",
+    )
+    .with_input_sort(key(SORT))
+    .with_output_sort(key(SORT))
 }
 
 /// Build a novel object sort, notation, transform, realizer, and diagnostic

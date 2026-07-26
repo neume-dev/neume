@@ -58,6 +58,10 @@ pub struct CompletionItem {
     pub applicability: CompletionApplicability,
     /// Human-readable contract summary.
     pub summary: String,
+    /// Package-authored explanation of the component's musical domain.
+    pub applicability_explanation: String,
+    /// Package-authored action for correcting an inapplicable invocation.
+    pub remediation: String,
 }
 
 /// Build deterministic completion records from an immutable registry.
@@ -107,6 +111,8 @@ pub fn completion_items(
                 capability_requirements: component.requires.clone(),
                 applicability,
                 summary: component.summary.clone(),
+                applicability_explanation: component.applicability.clone(),
+                remediation: component.remediation.clone(),
             });
         }
     }

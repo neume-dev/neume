@@ -137,6 +137,12 @@ pub struct ComponentProjection {
     pub requires: Vec<String>,
     /// Provided capability keys.
     pub provides: Vec<String>,
+    /// Composer-facing contract summary.
+    pub summary: String,
+    /// Package-authored applicability explanation.
+    pub applicability: String,
+    /// Package-authored corrective action.
+    pub remediation: String,
 }
 
 /// Theory-neutral package projection record.
@@ -553,6 +559,8 @@ fn validate_component_shape(contract: &PackageContract) -> Result<(), PackageReg
     for (expected, components) in groups {
         for component in components {
             validate_text("component summary", &component.summary)?;
+            validate_text("component applicability", &component.applicability)?;
+            validate_text("component remediation", &component.remediation)?;
             let mut parameter_keys = BTreeSet::new();
             for parameter in &component.parameters {
                 validate_text("component parameter summary", &parameter.summary)?;
@@ -849,6 +857,9 @@ fn project_package(
                 .map(|key| key.as_str().to_owned()),
             requires: sorted_keys(&component.requires),
             provides: sorted_keys(&component.provides),
+            summary: component.summary.clone(),
+            applicability: component.applicability.clone(),
+            remediation: component.remediation.clone(),
         })
         .collect::<Vec<_>>();
     components.sort_by(|left, right| left.key.cmp(&right.key));

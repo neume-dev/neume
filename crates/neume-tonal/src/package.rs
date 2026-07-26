@@ -399,7 +399,17 @@ fn component(
     output: &str,
     summary: &str,
 ) -> Result<ComponentContract, TonalPackageError> {
-    Ok(ComponentContract::new(key(name)?, kind, summary)
+    Ok(ComponentContract::new(
+        key(name)?,
+        kind,
+        summary,
+        format!(
+            "Within the Western tonal model, `{name}` accepts `{input}` and produces `{output}`."
+        ),
+        format!(
+            "Supply spelling-aware tonal material of sort `{input}` that satisfies this component's documented structural restrictions."
+        ),
+    )
         .with_input_sort(key(input)?)
         .with_output_sort(key(output)?)
         .requiring(vec![key(CAPABILITY)?]))

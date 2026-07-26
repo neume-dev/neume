@@ -319,6 +319,8 @@ fn component_value(package: &str, component: &ComponentContract) -> Value {
         "requires": component.requires.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
         "provides": component.provides.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
         "summary": component.summary,
+        "applicability": component.applicability,
+        "remediation": component.remediation,
     })
 }
 
@@ -341,6 +343,8 @@ fn write_contract<W: std::io::Write>(
             component.key,
             component.summary
         )?;
+        writeln!(out, "    applies to: {}", component.applicability)?;
+        writeln!(out, "    help: {}", component.remediation)?;
     }
     writeln!(out, "sources:")?;
     for source in &contract.provenance.sources {

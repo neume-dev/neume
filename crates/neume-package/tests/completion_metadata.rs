@@ -54,6 +54,8 @@ fn fixture_registry() -> neume_package::RegistrySnapshot {
             transpose_key.clone(),
             ComponentKind::TypedTransform,
             "Transpose pitch material.",
+            "Pitch material supporting signed transposition.",
+            "Select pitch material and supply an integer interval.",
         )
         .with_input_sort(key("example.sort.pitch"))
         .with_output_sort(key("example.sort.pitch"))
@@ -68,6 +70,8 @@ fn fixture_registry() -> neume_package::RegistrySnapshot {
             interlock_key.clone(),
             ComponentKind::TypedTransform,
             "Split one cyclic line into complementary roles.",
+            "Pointed cyclic material with a complete phase grid.",
+            "Select cyclic material or insert an explicit bridge into that sort.",
         )
         .with_input_sort(key("example.sort.cycle"))
         .with_output_sort(key("example.sort.ensemble")),
@@ -96,6 +100,14 @@ fn completion_filters_by_sort_capability_and_active_package() {
     assert_eq!(items[0].parameters[0].key.as_str(), "interval");
     assert!(items[0].theory_requirements.is_empty());
     assert_eq!(items[0].applicability, CompletionApplicability::Applicable);
+    assert_eq!(
+        items[0].applicability_explanation,
+        "Pitch material supporting signed transposition."
+    );
+    assert_eq!(
+        items[0].remediation,
+        "Select pitch material and supply an integer interval."
+    );
 
     let no_capability = CompletionQuery {
         available_capabilities: BTreeSet::new(),

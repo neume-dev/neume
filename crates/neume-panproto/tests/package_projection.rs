@@ -126,6 +126,8 @@ fn registry_projection() -> neume_package::RegistryProjection {
             key("fixture.package.construct"),
             ComponentKind::Constructor,
             "Construct the fixture sort.",
+            "Fixture constructor inputs.",
+            "Supply the documented fixture constructor fields.",
         )
         .with_output_sort(key("fixture.package.sort")),
     );
@@ -168,6 +170,8 @@ fn registry_projection() -> neume_package::RegistryProjection {
             key("fixture.package.transform"),
             ComponentKind::TypedTransform,
             "Identity transform over a dependency-provided sort.",
+            "Values of the dependency-provided fixture sort.",
+            "Supply a value of the dependency-provided fixture sort.",
         )
         .with_input_sort(key("fixture.package.sort"))
         .with_output_sort(key("fixture.package.sort"))

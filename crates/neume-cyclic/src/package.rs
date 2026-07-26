@@ -241,8 +241,28 @@ fn component(
     output: &str,
     summary: &str,
 ) -> Result<ComponentContract, CyclicPackageError> {
+    let applicability = input.map_or_else(
+        || format!("Constructs cyclic/interlocking structure of sort `{output}`."),
+        |input| {
+            format!(
+                "Applies to cyclic/interlocking structure of sort `{input}` and produces `{output}`."
+            )
+        },
+    );
+    let remediation = input.map_or_else(
+        || {
+            "Supply a complete pointed cycle, hierarchy, density, role, or boundary description as documented."
+                .to_owned()
+        },
+        |input| {
+            format!(
+                "Supply a valid `{input}` with complete phase ownership, compatible nested roles, and declared boundary punctuation."
+            )
+        },
+    );
     let mut component =
-        ComponentContract::new(key(name)?, kind, summary).with_output_sort(key(output)?);
+        ComponentContract::new(key(name)?, kind, summary, applicability, remediation)
+            .with_output_sort(key(output)?);
     if let Some(input) = input {
         component = component.with_input_sort(key(input)?);
     }

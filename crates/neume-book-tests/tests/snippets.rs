@@ -434,6 +434,8 @@ mod external_package {
                 key(name),
                 kind,
                 format!("Public echo-package {kind:?} component"),
+                "Values in the tutorial echo package.",
+                "Supply the tutorial's declared echo value.",
             )
             .with_input_sort(key(SORT))
             .with_output_sort(key(SORT))
