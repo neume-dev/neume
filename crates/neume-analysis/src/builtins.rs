@@ -301,45 +301,6 @@ pub const fn density() -> Density {
     Density
 }
 
-/// Mean absolute semitone motion between successive events.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct VoiceLeadingSmoothness;
-
-impl Analyzer for VoiceLeadingSmoothness {
-    fn name(&self) -> &str {
-        "voice_leading_smoothness"
-    }
-
-    fn space(&self) -> FeatureSpace {
-        FeatureSpace {
-            name: self.name().to_owned(),
-            axis: Axis::Interaction,
-            dims: 1,
-            metric: l1_metric(),
-            symmetries: vec![Symmetry::TransposeInvariant],
-        }
-    }
-
-    fn analyze(&self, pattern: &Pattern<MidiEvent>, _ctx: &AnalysisCtx) -> FeatureVec {
-        let intervals = pattern.events().windows(2).map(|pair| {
-            f64::from((i16::from(pair[1].pitch()) - i16::from(pair[0].pitch())).unsigned_abs())
-        });
-        let count = pattern.len().saturating_sub(1);
-        let value = if count == 0 {
-            0.0
-        } else {
-            intervals.sum::<f64>() / count as f64
-        };
-        FeatureVec::new(self.name(), vec![value])
-    }
-}
-
-/// Construct the voice-leading smoothness analyzer.
-#[must_use]
-pub const fn voice_leading_smoothness() -> VoiceLeadingSmoothness {
-    VoiceLeadingSmoothness
-}
-
 fn metric_weight(tick: Ticks, cycle: &neume_core::CycleForm, depth: u8) -> f64 {
     let depth = depth.min(crate::analyzer::MeterSpec::MAX_SUBDIVISION_DEPTH);
     let cycle_ticks = cycle.cycle_ticks();
@@ -479,16 +440,6 @@ mod tests {
         assert_eq!(
             Density.analyze(&pattern.shift(1_920), &four),
             Density.analyze(&pattern, &four)
-        );
-    }
-
-    #[test]
-    fn voice_leading_mean_absolute_interval_is_pinned() {
-        assert_eq!(
-            VoiceLeadingSmoothness
-                .analyze(&triad(), &AnalysisCtx::standard())
-                .values,
-            vec![3.5]
         );
     }
 }

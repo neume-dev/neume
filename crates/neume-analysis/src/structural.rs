@@ -102,7 +102,7 @@ impl TreeFold {
             }
             Self::ShapeStats => {
                 let stats = tree.fold(&|_| ShapeStats::leaf(), &|_, children| {
-                    ShapeStats::node(children)
+                    ShapeStats::node(&children)
                 });
                 let branching = if stats.internal_nodes == 0 {
                     0.0
@@ -208,7 +208,7 @@ impl ShapeStats {
         }
     }
 
-    fn node(children: Vec<Self>) -> Self {
+    fn node(children: &[Self]) -> Self {
         Self {
             internal_nodes: 1 + children
                 .iter()
@@ -439,11 +439,11 @@ mod tests {
             TreeBuilder::Narmour,
             TreeBuilder::NestedCyclic { beats_per_bar: 4 },
         ] {
-            assert_eq!(skeleton_distance(&builder, &left, &left, &context(4)), 0.0);
+            assert!(skeleton_distance(&builder, &left, &left, &context(4)).abs() <= f64::EPSILON);
             let forward = skeleton_distance(&builder, &left, &right, &context(4));
             let backward = skeleton_distance(&builder, &right, &left, &context(4));
             assert!(forward >= 0.0);
-            assert_eq!(forward, backward);
+            assert!((forward - backward).abs() <= f64::EPSILON);
         }
     }
 

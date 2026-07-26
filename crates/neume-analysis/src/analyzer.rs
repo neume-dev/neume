@@ -8,9 +8,7 @@ use neume_core::{CycleForm, Meter, MeterSpec as CoreMeterSpec, MidiEvent, Patter
 use neume_features::Metric;
 use serde::{Deserialize, Serialize};
 
-use crate::builtins::{
-    Contour, Density, IcVector, PcHistogram, Syncopation, VoiceLeadingSmoothness,
-};
+use crate::builtins::{Contour, Density, IcVector, PcHistogram, Syncopation};
 
 /// One of neume's nine independent feature axes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -301,13 +299,13 @@ impl AnalyzerRegistry {
         Self::default()
     }
 
-    /// Construct the six built-ins for 12-EDO pitch spaces.
+    /// Construct the five pattern-local built-ins for 12-EDO pitch spaces.
     #[must_use]
     pub fn default_registry() -> Self {
         Self::for_edo(12).expect("12-EDO is a valid analysis carrier")
     }
 
-    /// Construct the six built-ins for a validated analysis context.
+    /// Construct the five pattern-local built-ins for a validated context.
     ///
     /// # Errors
     ///
@@ -317,7 +315,7 @@ impl AnalyzerRegistry {
         Self::for_edo(ctx.edo)
     }
 
-    /// Construct the six built-ins for a requested EDO.
+    /// Construct the five pattern-local built-ins for a requested EDO.
     ///
     /// # Errors
     ///
@@ -329,7 +327,6 @@ impl AnalyzerRegistry {
         registry.insert(Arc::new(Syncopation));
         registry.insert(Arc::new(Contour));
         registry.insert(Arc::new(Density));
-        registry.insert(Arc::new(VoiceLeadingSmoothness));
         Ok(registry)
     }
 
@@ -390,7 +387,6 @@ mod tests {
                 "ic_vector",
                 "pc_histogram",
                 "syncopation",
-                "voice_leading_smoothness",
             ]
         );
     }

@@ -1546,7 +1546,7 @@ Acceptance:
 - PLR can target multiple voicing/instrument policies without scheduler
   changes.
 
-### [ ] DEL-004 — Replace the flattened voice-leading metric
+### [x] DEL-004 — Replace the flattened voice-leading metric
 
 Priority: P1.
 Depends on: CAT-004, RZN-004.

@@ -810,22 +810,6 @@ pub fn project_genre_target(
                 Ok(vec![0.0, 1.0, 0.0])
             }
         }
-        ("voice_leading_smoothness", Axis::Interaction) => {
-            let interaction =
-                genre
-                    .interaction
-                    .as_ref()
-                    .ok_or_else(|| ObjectiveError::MissingGenreAxis {
-                        genre: name.to_owned(),
-                        axis,
-                    })?;
-            require_projection_dims(space.dims, 1)?;
-            Ok(vec![
-                interaction
-                    .interval_semitones
-                    .map_or(0.0, |interval| f64::from(interval.abs())),
-            ])
-        }
         _ => Err(ObjectiveError::GenreProjectionUnavailable {
             analyzer: space.name.clone(),
             axis,

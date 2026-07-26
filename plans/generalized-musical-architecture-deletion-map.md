@@ -41,17 +41,17 @@ to this conversion are:
 | Current crate | Relevant local dependencies | Architectural pressure |
 | --- | --- | --- |
 | `neume-harmony` | `neume-cat`, `neume-core` | A supposedly universal layer owns fixed 12-EDO chord data and progression behavior. |
-| `neume-genres` | `neume-cat`, `neume-constraint`, `neume-core`, `neume-features`, `neume-harmony`, `neume-lens`, `neume-solve`, `neume-stoch` | Domain data, executable mechanisms, policies, and registries are combined. |
+| `neume-genres` | `neume-cat`, `neume-constraint`, `neume-core`, `neume-features`, `neume-harmony`, `neume-pattern-transform`, `neume-solve`, `neume-stoch` | Domain data, executable mechanisms, policies, and registries are combined. |
 | `neume-recipe` | `neume-cat`, `neume-core`, `neume-genres`, `neume-stoch`, `neume-synth` | The intended registry layer depends on the current domain bundle, which constrains an acyclic package API. |
 | `neume-dsl` | analysis, bus, cat, core, effect, genres, grammar, harmony, hierarchy, lens, recipe, solve, stoch, synth | Parsing, semantic data, registry lookup, realization, and materialization converge in the scheduler. |
-| `neume-lens` | cat, core, ornament, solve, stoch, synth, harmony | A materialized-pattern transform layer receives harmony as a privileged context. |
+| `neume-pattern-transform` | cat, core, ornament, solve, stoch, synth, harmony | A materialized-pattern transform layer receives harmony as a privileged context. |
 | `neume-solve` | cat, constraint, core, hierarchy, harmony | The otherwise reusable CSP engine seeds pitch domains directly from `HarmonicContext`. |
 | `neume-analysis` | cat, core, features, genres, hierarchy, solve | General analyzers are coupled to the current genre bundle; one voice-leading analyzer is semantically misnamed. |
 | `neume-foreign` | core, dsl, dsp, effect, grammar, synth, output | Foreign views target source ASTs or materialized event schemas; structural values are absent. |
 | `neume-history` | core, dsl, olog | History records source schemas and scheduler traces but not stable structural derivations. |
 
-Only `neume-dsl`, `neume-genres`, `neume-lens`, and `neume-solve` directly
-depend on `neume-harmony` in normal manifests. `neume-lens` and `neume-solve`
+Only `neume-dsl`, `neume-genres`, `neume-pattern-transform`, and `neume-solve` directly
+depend on `neume-harmony` in normal manifests. `neume-pattern-transform` and `neume-solve`
 also use it in tests. Removing the crate therefore has four production
 conversion fronts plus test and documentation cleanup.
 
@@ -72,10 +72,10 @@ implementations; built-in aggregation must not create a dependency cycle.
 | `neume-stoch` exact masses and generic GIS/groupoid walks | **Keep** | Reuse for weighted paths and package transforms; integrate CAT-003 and TRN-003 without introducing harmony assumptions. |
 | `neume-hierarchy` free and timed hierarchies | **Keep / adapt** | Integrate with `MusicalRegion` and multiple analyses under STR-004/005. |
 | `neume-effect` free terms and handler composition | **Keep / adapt** | Use as the evaluation architecture for typed transform terms under TRN-002/003. |
-| `neume-lens` materialized pattern transforms | **Keep / narrow** | Keep genuinely generic transforms; add lawful structural optics under TRN-004/006. Remove harmony-special `chord` semantics under DEL-002. |
+| `neume-pattern-transform` materialized pattern transforms | **Keep / narrow** | Keep genuinely generic transforms; add lawful structural optics under TRN-004/006. Remove harmony-special `chord` semantics under DEL-002. |
 | `neume-constraint` sweep/checker machinery | **Keep / adapt** | Typed hard-constraint adapters under RZN-003; package-owned musical rule data under PKG-006 and other packages. |
 | `neume-solve` domains, propagators, search, optimization, anytime | **Keep / adapt** | General realization candidate and global optimization engine under RZN-001 through RZN-008. Remove direct `HarmonicContext` inputs. |
-| `neume-analysis` analyzer/feature infrastructure | **Keep / adapt** | Structural/correspondence-aware analysis. Replace the flattened voice-leading analyzer under DEL-004. |
+| `neume-analysis` analyzer/feature infrastructure | **Kept / adapted** | Structural/correspondence-aware analysis now replaces the deleted flattened voice-leading analyzer. DEL-004 complete. |
 | `neume-genres` | **Split / adapt** | Package contract and domain package(s) under PKG-001 through PKG-011; final crate ownership is ARC-004. |
 | `neume-dsl` | **Adapt / replace narrow AST and scheduler paths** | Typed structural surface and scheduling boundary under DSL-001 through DSL-010. |
 | foreign/history/olog/output/TUI/CLI/Python | **Keep / adapt** | Structural views and trace/query surfaces under VIEW-001 through VIEW-006 and UX-001 through UX-005. |
@@ -178,13 +178,13 @@ declaration and PLR node should fail with intentional, tested diagnostics
 
 | Current path | Disposition | Replacement and deletion gate |
 | --- | --- | --- |
-| `Lens`, `LensRegistry`, `LensArg`, deterministic seed paths, and generic materialized `Pattern<MidiEvent>` transforms | **Keep / adapt** | Continue as the materialized transform layer. Add typed signatures/focus where structural optics are intended (TRN-001/004/006). |
-| `LensCtx::harmonic_context` | **Replace / delete field** | Explicit realization/transform context chosen through STR-002 and RZN-001. Do not add another privileged music-domain field. DEL-002/006. |
+| `PatternTransform`, `PatternTransformRegistry`, `PatternTransformArg`, deterministic seed paths, and generic materialized `Pattern<MidiEvent>` transforms | **Keep / adapt** | Continue as the materialized transform layer. Use `neume-transform` signatures and `FocusRegistry` where structural optics are intended (TRN-001/004/006). |
+| `PatternTransformContext::harmonic_context` | **Replace / delete field** | Explicit realization/transform context chosen through STR-002 and RZN-001. Do not add another privileged music-domain field. DEL-002/006. |
 | `chord::Chord` | Maps every existing event to the nearest member returned by `HarmonicContext::realize`, and presents this as chord construction. | **Delete or narrowly rename** | Typed quantization/realization under TRN-006 and RZN. Retain only a genuinely generic, correctly named nearest-member transform with a model-provided metric. DEL-002. |
 | `figuration::{FigurationCell, FigurationStep, Flags, VelocityTier, VelMap}` | Grid, velocity, articulation, and cyclic-cell mechanics are reusable. | **Keep / adapt** | Separate structural selectors from materialization. Register cells as package data via PKG-001 and realization policies via RZN. |
 | `Selector::{Root, ChordTone, ScaleStep, Approach, Fixed}` | “Style-neutral” claim is too broad: root/chord-tone/scale-step are a tonal/modal role vocabulary and assume ordered pitch membership. | **Move / generalize** | Package-defined typed roles and candidate queries (PKG-003/005/009, TRN-001, RZN-002). |
 | `realize_cell`, `selected_pitch_class`, `nearest_pitch_class`, `Figure` | Directly queries `HarmonicContext`, folds pitch selection and greedy previous-pitch voicing into one loop, and emits MIDI immediately. | **Adapt substantially** | Candidate generation + correspondence-aware global realization (RZN-002/004/005/008). Preserve scheduling, articulation, and register-policy code where it remains generic. |
-| `neume-genres::figuration` registry | Useful domain cells currently packed into untyped positional `LensArg`s by the scheduler. | **Move / adapt** | Package contract PKG-001 and typed realization policies. Delete packed scheduler rewrite under DEL-006. |
+| `neume-genres::figuration` registry | Useful domain cells currently packed into untyped positional `PatternTransformArg`s by the scheduler. | **Move / adapt** | Package contract PKG-001 and typed realization policies. Delete packed scheduler rewrite under DEL-006. |
 
 ### 7. Genre and package data
 
@@ -211,8 +211,8 @@ declaration and PLR node should fail with intentional, tested diagnostics
 | `PatternTemplate`, fixed MIDI-shaped `FieldKind`, `Slot`, `VoiceTemplate` | **Adapt** | Candidate/realization carrier capable of changing cardinality and stable entity identity (RZN-001/005). Materialized MIDI templates may remain an RZN-008 backend. |
 | Refinement chain and `FreeHierarchy` integration | **Keep / adapt** | Structural elaboration and hierarchical realization under STR-004, RZN-005, and RZN-008. |
 | `Analyzer`, `FeatureSpace`, symmetry/equivariance laws, structural tree analyzers | **Keep / extend** | STR-005 analyses, model-aware metrics, and TEST-001/003. |
-| `VoiceLeadingSmoothness` | **Delete or rename immediately when replaced** | It averages absolute intervals between adjacent entries in one flattened event vector, so simultaneous chord members can be counted as temporal motion. Replace with correspondence-aware metrics (CAT-004, RZN-004). DEL-004. |
-| Objective registry entry `"voice_leading_smoothness"` and genre feature references | **Replace** | New metric/policy IDs with declared entity correspondence and model. DEL-004/006 removes the old name. |
+| `VoiceLeadingSmoothness` | **Deleted** | Replaced by exact `CorrespondenceMotion`, which measures only explicit finite-correspondence branches and reports entry/exit/split/merge separately. DEL-004 complete. |
+| Objective registry entry `"voice_leading_smoothness"` and genre feature references | **Deleted** | Packages may interpret a declared coordinate as pitch and name a policy accordingly; no universal flattened-event feature ID remains. DEL-004 complete. |
 
 Mock `Chromatic`, `Triad`, and `PitchSet` implementations of
 `HarmonicContext` occur across solver, analysis, DSL, live, and lens tests.
@@ -230,7 +230,7 @@ TEST-001/002/004.
 | MusicXML exporter `<chord/>` handling | **Keep / extend** | Continue materialized simultaneity export after RZN-008; add structural chord/analysis notation only through VIEW-004. |
 | MIDI, MPE, audio/runtime, RPP, and synth output | **Keep** | These consume materialized results only. RZN-008 becomes the boundary; exporters must not recover abstract structure heuristically. |
 | `neume-history::Derivation` and content-addressed schema history | **Keep / adapt** | Preserve VCS/schema machinery. Replace trace-only lens/genre records with stable structure, transform, realization, policy, and artifact relations under STR-001/006 and VIEW-005. |
-| `LensApplication` trace | **Adapt** | Generic transform application record with typed signature and stable source/result IDs (TRN-005, VIEW-005). |
+| `TransformApplication` trace | **Adapt** | Generic transform application record with typed signature and stable source/result IDs (TRN-005, VIEW-005). |
 | `Genre` pushout trace | **Adapt** | Package composition and model/context provenance (PKG-001, STR-006, VIEW-005). |
 | `neume-olog::Olog` schema wrapper, union, projection, and traversal | **Keep / extend** | VIEW-006. Structural schemas should make entity/analysis/realization/derivation queries direct. |
 | Current CLI/TUI/Python schedule and inspection surfaces | **Adapt** | UX-001 through UX-005 and DSL-010. Python should expose the new checked structures/results or materialized schedules, not legacy harmony timelines. |
@@ -248,7 +248,7 @@ source forms are:
 | `examples/gis_walk.neu` | dedicated `over :plr` walk, immediately materialized | DSL-010, PKG-004/005, RZN, DOC-005 |
 
 The old implementation is also pinned by unit/integration tests in
-`neume-harmony`, `neume-dsl`, `neume-lens`, and `neume-solve`, plus mock
+`neume-harmony`, `neume-dsl`, `neume-pattern-transform`, and `neume-solve`, plus mock
 `HarmonicContext` implementations in `neume-analysis`, `neume-live`, and
 genre/solver tests. Convert useful behavioral assertions to structural,
 candidate, realization, law, and provenance assertions. Do not merely delete
@@ -363,11 +363,11 @@ Delete in this order so compiler errors expose remaining owners:
 
 1. Remove legacy DSL AST variants, grammar nodes, unparser/denotation branches,
    fallbacks, and scheduler fields (DEL-003/005/006).
-2. Remove `Chord`, `LensCtx::harmonic_context`, and packed figuration rewrites
+2. Remove `Chord`, `PatternTransformContext::harmonic_context`, and packed figuration rewrites
    (DEL-002/006).
 3. Remove `HarmonicContext` and all mock implementations (DEL-001/006).
-4. Remove `VoiceLeadingSmoothness` and its old registry/objective IDs
-   (DEL-004).
+4. ~~Remove `VoiceLeadingSmoothness` and its old registry/objective IDs
+   (DEL-004).~~ Completed by the correspondence-aware motion metric.
 5. Remove `neume-genres::harmony_recipes` and direct harmony registry exports
    (DEL-005).
 6. Remove all `neume-harmony` dependencies, then delete the crate and workspace

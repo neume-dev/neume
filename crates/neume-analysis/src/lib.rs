@@ -10,6 +10,7 @@
 
 pub mod analyzer;
 pub mod builtins;
+pub mod correspondence_motion;
 pub mod laws;
 pub mod objective;
 pub mod search;
@@ -20,8 +21,11 @@ pub use analyzer::{
     MeterSpec, Symmetry,
 };
 pub use builtins::{
-    Contour, Density, IcVector, PcHistogram, Syncopation, VoiceLeadingSmoothness, contour, density,
-    ic_vector, pc_histogram, syncopation, voice_leading_smoothness,
+    Contour, Density, IcVector, PcHistogram, Syncopation, contour, density, ic_vector,
+    pc_histogram, syncopation,
+};
+pub use correspondence_motion::{
+    CorrespondenceMotion, CorrespondenceMotionError, CorrespondenceSide, correspondence_motion,
 };
 pub use laws::{DEFAULT_TOLERANCE, EquivarianceViolation, check_equivariance};
 pub use objective::{
