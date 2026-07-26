@@ -929,7 +929,9 @@ mod tests {
     #[test]
     fn note_on_produces_audio() {
         let mut synth = DefaultSynth::new(48_000.0);
-        synth.set_program(0, "default");
+        synth
+            .set_program(0, "default")
+            .expect("default preset must be registered");
         synth.note_on(0, 60, 100, 0);
         let mut buf = vec![0.0_f32; 4 * 1024];
         synth.render_block(&mut buf, 2 * 1024);
@@ -1339,12 +1341,19 @@ mod tests {
     #[test]
     fn set_program_updates_preset() {
         let mut synth = DefaultSynth::new(48_000.0);
-        synth.set_program(0, "piano");
+        synth
+            .set_program(0, "piano")
+            .expect("piano preset must be registered");
         assert_eq!(synth.program_name(0), "piano");
-        synth.set_program(0, "bass");
+        synth
+            .set_program(0, "bass")
+            .expect("bass preset must be registered");
         assert_eq!(synth.program_name(0), "bass");
         // Unknown name -> default.
-        synth.set_program(0, "nonexistent");
+        assert_eq!(
+            synth.set_program(0, "nonexistent"),
+            Err("nonexistent".to_owned())
+        );
         assert_eq!(synth.program_name(0), "default");
     }
 
@@ -1382,9 +1391,15 @@ mod tests {
     #[test]
     fn polyphony_across_voice_kinds() {
         let mut synth = DefaultSynth::new(48_000.0);
-        synth.set_program(0, "default"); // subtractive
-        synth.set_program(1, "sawtooth_pad"); // wavetable
-        synth.set_program(2, "piano_hit"); // sample
+        synth
+            .set_program(0, "default")
+            .expect("default preset must be registered"); // subtractive
+        synth
+            .set_program(1, "sawtooth_pad")
+            .expect("sawtooth pad preset must be registered"); // wavetable
+        synth
+            .set_program(2, "piano_hit")
+            .expect("piano hit preset must be registered"); // sample
         synth.note_on(0, 60, 110, 0);
         synth.note_on(1, 62, 110, 0);
         synth.note_on(2, 64, 110, 0);
@@ -1406,9 +1421,13 @@ mod tests {
         for i in 0..(VOICE_COUNT as u8) {
             let ch = i % 2;
             if ch == 0 {
-                synth.set_program(ch, "default");
+                synth
+                    .set_program(ch, "default")
+                    .expect("default preset must be registered");
             } else {
-                synth.set_program(ch, "sawtooth_pad");
+                synth
+                    .set_program(ch, "sawtooth_pad")
+                    .expect("sawtooth pad preset must be registered");
             }
             synth.note_on(ch, 36 + i, 100, 0);
         }
@@ -1420,7 +1439,9 @@ mod tests {
         // slot, demonstrating the stealing path works across kinds.
         synth.note_off(0, 36, 0);
         synth.render_block(&mut buf, 256);
-        synth.set_program(2, "piano_hit");
+        synth
+            .set_program(2, "piano_hit")
+            .expect("piano hit preset must be registered");
         synth.note_on(2, 70, 110, 0);
         // Render a very short block so the short sample clip has not yet
         // exhausted; the slot must now hold the sample-kind note.
