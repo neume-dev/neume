@@ -882,7 +882,7 @@ Completion:
 - No percentage threshold is used; contributor guidance explicitly keeps
   coverage subordinate to laws, round trips, examples, and musical acceptance.
 
-### [ ] HARD-005: Add performance and audio regression benchmarks
+### [x] HARD-005: Add performance and audio regression benchmarks
 
 Priority: P1.
 
@@ -896,6 +896,21 @@ Acceptance:
 
 - CI compares stable benchmark classes or explicit thresholds.
 - Real-time tests cover dropout telemetry and sustained mixed workloads.
+
+Completion:
+
+- A release-mode suite samples schedule, package-resolution, realization,
+  incremental-edit, audio-callback, and render-throughput classes with five
+  warm-ups, 31 measurements, and explicit 95th-percentile limits.
+- A separate counting-allocator suite verifies exact package lookup, warmed
+  synthesis, and 4,096 mixed scheduler and synth blocks without allocation or
+  capacity growth, and proves bounded overload increments drop telemetry.
+- Runtime telemetry survives 4,096 mixed callback publications and recoverable
+  underruns with monotonic dropout counts, bounded finite CPU load, and no
+  false fatal-stream state.
+- The dedicated performance workflow runs the timing classes, deterministic
+  invariants, retained foreign-edit benchmark, and sustained telemetry test on
+  pull requests and a weekly schedule.
 
 ## Epic DOC: Documentation truth and release guidance
 

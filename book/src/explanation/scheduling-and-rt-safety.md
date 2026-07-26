@@ -127,13 +127,15 @@ The audio boundary is verified by:
 3. **Manual latency / jitter measurement** through the `meter --realtime` mode, which streams sub-100 ms meter reports to stderr; consistent timings indicate a stable audio thread.
 4. **Source-boundary regression tests** reject callback-side delta application, crossfade construction, due-list collection, and generalized parsing, Panproto, realization, or performance-log dependencies.
 5. **Capacity tests** fill the prepared-swap queue, prove a two-step crossfade is rejected atomically, and assert that both the pending queue and deferred-teardown buffer retain their reserved allocations.
+6. **Sustained workload tests** drive 4,096 mixed scheduler and synth blocks after warm-up and require zero allocations, stable scratch capacity, and no drops while the workload remains inside fixed bounds.
+7. **Telemetry tests** publish 4,096 callback measurements with injected recoverable underruns and require monotonic dropout counts, finite bounded CPU load, and no false fatal-stream state.
 
 ### Recorded deterministic budgets
 
-Wall-clock thresholds are too noisy for ordinary CI, so the required gates
-use operation and capacity budgets. A slower implementation cannot hide behind
-a generous timer, and results remain comparable across developer laptops and
-CI runners.
+Ordinary workspace tests use operation and capacity budgets. A separate
+release-mode performance workflow samples six stable wall-clock classes and
+checks explicit 95th-percentile thresholds. This separation keeps machine load
+from obscuring allocation, capacity, and overload regressions.
 
 | Boundary or fixture | Fixed size | Enforced behavior |
 |---|---:|---|
@@ -150,6 +152,25 @@ CI runners.
 These are regression budgets, not advertised maximum project sizes. Raising
 one requires an explicit code-and-documentation change plus an explanation of
 the memory and deadline tradeoff.
+
+### Release-mode performance gate
+
+The performance gate uses five warm-ups followed by 31 measurements per class.
+It checks a 24-voice schedule below 50 ms, 128 exact package lookups below 2 ms,
+a five-cycle realization below 50 ms, and a local incremental Tidal edit below
+2 ms at the 95th percentile. A 256-frame callback with 12 active synth voices
+must fit its 5.333 ms physical period at 48 kHz. A quarter-second offline audio
+render must complete in 125 ms, which is at least twice real-time throughput.
+
+Run it explicitly:
+
+```sh
+cargo test --release -p neume-cli \
+  --test performance_regression -- --ignored --nocapture
+```
+
+These thresholds detect coarse regressions on shared runners. They are not a
+substitute for device-level latency and dropout measurement.
 
 ## See also
 

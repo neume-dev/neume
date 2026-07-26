@@ -80,9 +80,10 @@ guarantee. The current explicit scheduling budgets are:
 - A streaming source performs at most 65,536 generation steps in one advance,
   preventing an unbounded callback-side loop.
 
-Future work may add a statistically useful schedule-latency benchmark. Until
-that exists, a millisecond claim for schedule construction would be invented
-rather than a baseline.
+The dedicated release-mode performance suite now samples schedule construction
+after five warm-ups, collects 31 measurements, and gates the 95th percentile
+for a 24-voice, 32-bar fixture. This is a regression class, not an audio-thread
+deadline. Schedule construction remains control-plane work.
 
 ### Generalized realization performance fixtures
 
@@ -106,6 +107,41 @@ elapsed milliseconds: resolution is an off-thread ordered-map lookup, and
 duplicate or missing entries must fail without fallback discovery. Candidate
 limits are supplied by each registered generator; the fixture limit is eight
 and the engine rejects a layer that exceeds its declared bound.
+
+## Stable performance classes
+
+[`performance_regression.rs`](../crates/neume-cli/tests/performance_regression.rs)
+uses five warm-ups and 31 sorted samples for every class. CI checks the 95th
+percentile against explicit, intentionally conservative limits:
+
+| Class | Representative workload | P95 limit |
+| --- | --- | ---: |
+| Schedule | 24 voices over a 32-bar form | 50 ms |
+| Package resolution | 128 exact immutable lookups | 2 ms |
+| Realization | Five-cycle cyclic ensemble through the generic realization engine | 50 ms |
+| Incremental edit | One topology-stable Tidal event-token edit | 2 ms |
+| Audio callback | 256 frames with 12 active built-in synth voices | 5.333 ms physical period |
+| Render throughput | Quarter-second looping audio render | 125 ms, or at least 2x real time |
+
+Timing results are not used to prove allocation safety.
+[`performance_invariants.rs`](../crates/neume-cli/tests/performance_invariants.rs)
+separately verifies zero allocation for exact package lookup, a warmed synth
+block, and a sustained 4,096-block mixed scheduler and synth workload. It also
+checks retained dispatch capacity and bounded overload accounting. Runtime
+telemetry has a separate 4,096-publication mixed callback test that injects
+recoverable underruns and requires monotonic dropout counts, bounded finite CPU
+load, and a live stream status.
+
+Run the complete timing gate locally with:
+
+```sh
+cargo test --release -p neume-cli \
+  --test performance_regression -- --ignored --nocapture
+```
+
+The `performance` workflow runs that gate, the deterministic invariant suite,
+the retained foreign-edit benchmark, and sustained audio telemetry on pull
+requests and a weekly schedule.
 
 ## Audio-callback budget
 
