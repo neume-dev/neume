@@ -60,8 +60,16 @@ cargo run -p neume-tui -- \
   examples/compositions/microhouse_d_dorian.neu
 ```
 
-See [Install and set up](book/src/how-to/install.md) for platform
-dependencies, shell completions, and optional plugin-hosting features.
+No Neume release has been published yet. Tagged prereleases will use GitHub
+Release archives for the CLI and TUI, PyPI for the stable ABI Python wheel, and
+the VS Code Marketplace for the editor extension. Every GitHub artifact will
+be covered by the release's `SHA256SUMS` file.
+
+See [Install and set up](book/src/how-to/install.md) for platforms, source
+builds, Python environments, shell completions, and troubleshooting. See the
+[release artifact reference](book/src/reference/release-artifacts.md) for the
+exact platform matrix and [the prerelease upgrade
+guide](book/src/how-to/upgrade-prerelease.md) before moving between versions.
 
 ## Documentation
 
