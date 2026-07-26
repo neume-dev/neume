@@ -27,6 +27,7 @@ neume-modal = { path = "../neume-modal" }
 neume-olog = { path = "../neume-olog" }
 neume-output = { path = "../neume-output" }
 neume-package = { path = "../neume-package" }
+neume-panproto = { path = "../neume-panproto" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe = { path = "../neume-recipe" }

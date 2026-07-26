@@ -6,7 +6,7 @@ This page enumerates the registry by name with the signature each transform acce
 
 The pipe `|>` is the application operator: `pattern |> transform` is the transform applied to the pattern. See [Reference: composition operators](./composition-operators.md). Multiple arguments after the transform name are positional.
 
-## Catalogue (twenty-two core transforms)
+## Catalogue (thirty-three registered transforms)
 
 ### `transpose(semitones: i32)`
 Shift every event's pitch by `semitones`. Negative numbers transpose down. Source: [`instances.rs#Transpose`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
@@ -73,6 +73,72 @@ Deterministic-per-seed pattern emission. Generates `density`-fraction of the gri
 
 ### `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])`
 Walk each event's pitch by `±step` semitones, reflecting off the `[lo, hi]` bounds. Unlike `random_walk`, it preserves the input pattern's rhythm and only drifts the pitches. Source: [`note_walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/note_walk.rs).
+
+### `punctuate(strokes, bindings, [strength: f64 = 1.0])`
+
+Generate explicit cycle-punctuation strokes. `strokes` contains
+`(phase, level-or--1, :stroke, velocity)` tuples and `bindings` contains
+`(:stroke, pitch, channel)` tuples. Package or genre lookup expands named
+punctuation into these generic arguments before registry dispatch.
+
+### `role(name, phases, rule, [parameter])`
+
+Select or derive one interlocking ensemble role over the active cycle.
+Supported rules are complement phases, cyclic offset, scale-neighbor motion,
+and delayed answers. A selected package expands its named role scheme into
+the explicit phase/rule arguments.
+
+### `euclid(k, n, [rotation = 0], [note = 60], [velocity = 96])`
+
+Generate a Bjorklund-distributed onset pattern with `k` hits over `n` steps.
+The step count is bounded to `1..=64`; the active span determines the grid.
+
+### `onsets(mask, [note = 60], [velocity = 96])`
+
+Generate events from a binary onset carrier. `mask` may be a non-negative
+integer, a binary string, or a numeric zero/nonzero list.
+
+### `row(pitch_classes, [tick_grid], [register_floor = 60], [edo = 12])`
+
+Realize an ordered EDO degree series. With no `tick_grid`, an existing subject
+supplies the rhythm skeleton; an empty subject receives an evenly spaced
+skeleton. Ordering and repeated members are preserved.
+
+### `series(operation, [parameter = 0], [edo = 12])`
+
+Apply a registered serial operation to the subject's ordered pitch-class
+carrier. Operations are `:t`, `:i`, `:r`, `:ri`, and `:m`; multiplication
+requires a unit parameter.
+
+### `quantize(frame)`
+
+Quantize each pitch to the selected directional modal frame. Local melodic
+direction chooses the ascending or descending degree carrier. The scheduler
+resolves the frame and supplies its exact EDO degree data.
+
+### `mode_walk(frame, [step = 1], [seed])`
+
+Walk through a directional modal frame while preserving the subject's rhythm
+and expression. Random direction choices use the standard deterministic seed
+path.
+
+### `laya(numerator, [denominator = 1])`
+
+Apply a positive rational density level inside each active cycle while keeping
+the cycle duration fixed. The mechanism accepts non-integer ratios without
+rounding them to a repetition count.
+
+### `irama(level)`
+
+Preserve the elaborating event stream and ask the scheduler to record the
+paired tempo directive for a fixed-elaboration density change.
+
+### `ornament(family, [tuning], [parameters...])`
+
+Expand each host note through the named ornament family. Parameters may be
+`(name, value)` tuples; numeric positional values map to `depth`, `rate`,
+`steps`, and `bend_range`. The complete library bridge also returns the
+pitch-bend stream; the ordinary pattern transform returns its note component.
 
 ## Library functions, not registered as DSL transforms
 

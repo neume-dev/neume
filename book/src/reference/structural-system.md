@@ -185,9 +185,27 @@ These are the complete `ComponentKind` values:
 | `diagnostic` | `Diagnostic` | explain a package-specific condition |
 
 Every `ComponentContract` has a stable key, kind, optional input and output
-sorts, required and provided capabilities, and a non-empty summary. Every
-declared component requires exactly one implementation, and every installed
-implementation requires a declaration.
+sorts, required and provided capabilities, typed parameters, and a non-empty
+summary. Every declared component requires exactly one implementation, and
+every installed implementation requires a declaration.
+
+### Component parameters and completion
+
+`ComponentParameter` is the registry-owned source of truth for editor and TUI
+completion:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `key` | `StableKey` | name used in a structured component request |
+| `value_kind` | `ParameterValueKind` | Boolean, integer, text, or one package-declared sort |
+| `required` | Boolean | whether omission is invalid |
+| `summary` | string | non-empty composer-facing constraint and purpose |
+
+`completion_items(snapshot, query)` filters these contracts by the active
+packages and inferred input sort. An exactly applicable component is labeled
+`Applicable`; a component requiring a registered sort bridge is retained but
+labeled `RequiresBridge`. Components outside the active package set are not
+suggested.
 
 ### Registry ordering and lookup
 
@@ -358,7 +376,6 @@ reinterpret a value as a chord, scale, row, mode, ratio, or cycle.
 
 | Command | Input or purpose |
 | --- | --- |
-| `neume check FILE` | parse and semantic checks |
 | `neume expand FILE` | package-qualified core terms and source-to-core identities |
 | `neume parse FILE` | parsed representation |
 | `neume unparse FILE` | canonical source |
