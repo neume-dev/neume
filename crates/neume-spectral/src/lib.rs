@@ -13,6 +13,7 @@ mod package;
 mod ratio;
 mod realize;
 mod spectrum;
+mod views;
 
 pub use package::{
     SPECTRAL_PACKAGE_ID, SPECTRAL_PACKAGE_VERSION, SpectralPackageError, spectral_package_contract,
@@ -26,3 +27,8 @@ pub use realize::{
     spectral_candidate_ratios, spectral_candidate_target,
 };
 pub use spectrum::{PartialSpectrum, SpectralPartial};
+pub use views::{
+    ApproximateCentsProjection, ExactRatioOptic, ExactRatioProjection, LatticePointOptic,
+    LatticePointProjection, SpectralProjectionFidelity, SpectralSourceIdentities,
+    SpectralViewComplement, SpectralViewDocument, SpectralViewError,
+};
