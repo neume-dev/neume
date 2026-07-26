@@ -1,7 +1,8 @@
 #![allow(missing_docs)]
 
 use neume_package::{
-    ComponentRequest, PackageId, PackageRegistry, PackageValue, RegistryId, StableKey,
+    ComponentRequest, PackageId, PackageRegistry, PackageValue, ParameterValueKind, RegistryId,
+    StableKey,
 };
 use neume_serial::{
     OrderedSeries, PitchClassSet, decode_ordered_series_value, decode_pitch_class_set_value,
@@ -58,6 +59,27 @@ fn certified_package_registers_both_models_and_every_component() {
         .find(|sort| sort.key.as_str() == "neume.serial.sort.pitch_class_set")
         .expect("set sort is declared");
     assert!(set_sort.description.contains("no root or chord quality"));
+    let multiply = package
+        .typed_transforms
+        .iter()
+        .find(|component| component.key.as_str() == "neume.serial.set.multiply")
+        .expect("set multiplication is declared");
+    assert_eq!(multiply.parameters.len(), 1);
+    assert_eq!(multiply.parameters[0].key.as_str(), "parameter");
+    assert_eq!(
+        multiply.parameters[0].value_kind,
+        ParameterValueKind::Integer
+    );
+    assert!(multiply.parameters[0].required);
+    let relation = package
+        .analyses
+        .iter()
+        .find(|component| component.key.as_str() == "neume.serial.analysis.set_class_relations")
+        .expect("set-class relation is declared");
+    assert_eq!(
+        relation.parameters[0].value_kind,
+        ParameterValueKind::Sort(key("neume.serial.sort.pitch_class_set"))
+    );
 
     let set = snapshot
         .invoke(

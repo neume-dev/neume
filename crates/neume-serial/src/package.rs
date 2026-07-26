@@ -16,10 +16,10 @@ use neume_cat::registration::{
     certify_model,
 };
 use neume_package::{
-    ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
-    Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId,
-    PackageValue, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
-    ready_model_requirement,
+    ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentParameter,
+    ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition,
+    PackageId, PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference,
+    StableKey, Vocabulary, ready_model_requirement,
 };
 
 /// Canonical package identity.
@@ -563,7 +563,51 @@ fn component(
     if let Some(input) = input {
         component = component.with_input_sort(key(input)?);
     }
+    component = component.with_parameters(component_parameters(name)?);
     Ok(component)
+}
+
+fn component_parameters(component: &str) -> Result<Vec<ComponentParameter>, SerialPackageError> {
+    let required = |name: &str,
+                    value_kind: ParameterValueKind,
+                    summary: &str|
+     -> Result<ComponentParameter, SerialPackageError> {
+        Ok(ComponentParameter::required(
+            key(name)?,
+            value_kind,
+            summary,
+        ))
+    };
+    match component {
+        ANALYZE_SET_RELATIONS => Ok(vec![required(
+            "other",
+            ParameterValueKind::Sort(key(SORT_SET)?),
+            "Set compared with the primary input.",
+        )?]),
+        ANALYZE_COMBINATORIAL => Ok(vec![
+            required(
+                "other",
+                ParameterValueKind::Sort(key(SORT_SERIES)?),
+                "Series compared with the primary input.",
+            )?,
+            required(
+                "segment_len",
+                ParameterValueKind::Integer,
+                "Positive opening-segment length used for aggregate comparison.",
+            )?,
+        ]),
+        SET_TRANSPOSE | SET_INVERT | SET_MULTIPLY | SERIES_TRANSPOSE | SERIES_INVERT
+        | SERIES_MULTIPLY => Ok(vec![required(
+            "parameter",
+            ParameterValueKind::Integer,
+            "Pitch-class operation parameter interpreted modulo twelve.",
+        )?]),
+        CONSTRUCT_SET | CONSTRUCT_SERIES | ANALYZE_NORMAL | ANALYZE_PRIME | ANALYZE_ICV
+        | SERIES_RETROGRADE => Ok(Vec::new()),
+        _ => Err(SerialPackageError::Identity(format!(
+            "completion metadata missing for `{component}`"
+        ))),
+    }
 }
 
 fn key(value: &str) -> Result<StableKey, SerialPackageError> {
