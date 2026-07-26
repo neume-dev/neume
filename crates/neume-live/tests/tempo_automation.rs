@@ -6,9 +6,10 @@
 //! at 60 BPM, ramps linearly to 120 BPM over 4 bars, then holds at
 //! 120 BPM.
 
+use neume_core::Ease;
 use neume_live::session::{SessionTempoMap, SessionTempoPoint, SessionTempoRamp};
 use neume_live::{Session, Track};
-use neume_rt::tempo_map::{TempoCurve, TempoMap, TempoPoint};
+use neume_rt::tempo_map::{TempoMap, TempoPoint};
 
 const PPQ: u32 = 480;
 const BAR_TICKS: i64 = PPQ as i64 * 4;
@@ -83,7 +84,7 @@ fn render_offline_advances_play_head_by_tempo_map() {
     let rt_map = TempoMap::new(
         PPQ,
         vec![
-            TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear),
+            TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, Ease::Linear),
             TempoPoint::constant(4 * BAR_TICKS, 120.0),
         ],
     );

@@ -36,13 +36,12 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, SendTimeoutError, Sender, TrySendError, bounded};
 
-use neume_core::ticks::Ticks;
+use neume_core::{Ease as RtEase, ticks::Ticks};
 use neume_devices::{
     DeviceDescriptors, DeviceProfile, DeviceRegistry, RegistryError, resolve_profile,
 };
 use neume_rt::tempo_map::{
-    RampSegment as RtRampSegment, TempoCurve as RtTempoCurve, TempoMap as RtTempoMap,
-    TempoPoint as RtTempoPoint,
+    RampSegment as RtRampSegment, TempoMap as RtTempoMap, TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
     AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockAuthority,
@@ -5199,13 +5198,13 @@ fn build_runtime_tempo_map(map: &SessionTempoMap) -> RtTempoMap {
     RtTempoMap::new(map.ppq.max(1), points)
 }
 
-fn parse_curve_token(token: &str) -> RtTempoCurve {
+fn parse_curve_token(token: &str) -> RtEase {
     match token {
-        "hold" => RtTempoCurve::Hold,
-        "ease-in" => RtTempoCurve::EaseIn,
-        "ease-out" => RtTempoCurve::EaseOut,
-        "ease-in-out" => RtTempoCurve::EaseInOut,
-        _ => RtTempoCurve::Linear,
+        "hold" => RtEase::Hold,
+        "ease-in" => RtEase::EaseIn,
+        "ease-out" => RtEase::EaseOut,
+        "ease-in-out" => RtEase::EaseInOut,
+        _ => RtEase::Linear,
     }
 }
 

@@ -40,13 +40,12 @@
 
 use neume_core::ticks::Ticks;
 use neume_core::{
-    seconds_eased_ramp as core_seconds_eased_ramp, seconds_linear_ramp as core_seconds_linear_ramp,
+    Ease, seconds_eased_ramp as core_seconds_eased_ramp,
+    seconds_linear_ramp as core_seconds_linear_ramp,
 };
 use serde::{Deserialize, Serialize};
 
 pub use crate::transport::{DEFAULT_BPM, DEFAULT_PPQ};
-pub use neume_core::Ease as TempoCurve;
-
 /// The active ramp leaving a [`TempoPoint`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RampSegment {
@@ -56,7 +55,7 @@ pub struct RampSegment {
     /// BPM at `target_tick`.
     pub target_bpm: f64,
     /// Curve shape.
-    pub curve: TempoCurve,
+    pub curve: Ease,
 }
 
 /// One control point on the tempo map.
@@ -92,7 +91,7 @@ impl TempoPoint {
         bpm: f64,
         target_tick: Ticks,
         target_bpm: f64,
-        curve: TempoCurve,
+        curve: Ease,
     ) -> Self {
         Self {
             tick,
@@ -307,7 +306,7 @@ impl TempoMap {
                     .min(end_tick);
                 let ramp = point.ramp.as_ref().expect("active_ramp_end implies Some");
                 total += match ramp.curve {
-                    TempoCurve::Linear => seconds_linear_ramp(
+                    Ease::Linear => seconds_linear_ramp(
                         point.bpm,
                         ramp.target_bpm,
                         point.tick,
@@ -316,7 +315,7 @@ impl TempoMap {
                         segment_end,
                         ppq_f,
                     ),
-                    TempoCurve::Hold => constant_seconds(point.bpm, cursor, segment_end, ppq_f),
+                    Ease::Hold => constant_seconds(point.bpm, cursor, segment_end, ppq_f),
                     _ => seconds_eased_ramp(
                         point.bpm,
                         ramp.target_bpm,
@@ -452,7 +451,7 @@ fn seconds_eased_ramp(
     b1: f64,
     t0: Ticks,
     t1: Ticks,
-    curve: TempoCurve,
+    curve: Ease,
     start: Ticks,
     end: Ticks,
     ppq_f: f64,
@@ -474,7 +473,7 @@ fn ticks_for_seconds_in_segment(
     // For constant / hold segments, closed-form.
     let constant_bpm_for_segment = match point.ramp.as_ref() {
         None => Some(point.bpm),
-        Some(r) if matches!(r.curve, TempoCurve::Hold) => Some(point.bpm),
+        Some(r) if matches!(r.curve, Ease::Hold) => Some(point.bpm),
         _ => None,
     };
     if let Some(bpm) = constant_bpm_for_segment {
@@ -484,7 +483,7 @@ fn ticks_for_seconds_in_segment(
     // For linear ramp, closed form too:
     // seconds(T) = span / ppq * 60 / (b1-b0) * ln(b(T)/b(cursor))
     if let Some(r) = point.ramp.as_ref() {
-        if matches!(r.curve, TempoCurve::Linear) {
+        if matches!(r.curve, Ease::Linear) {
             let b0 = point.bpm;
             let b1 = r.target_bpm;
             if (b1 - b0).abs() > 1e-9 {
@@ -549,7 +548,7 @@ mod tests {
                 60.0,
                 4 * BAR_TICKS,
                 120.0,
-                TempoCurve::Linear,
+                Ease::Linear,
             )],
         );
         let mid = m.bpm_at(2 * BAR_TICKS);
@@ -567,7 +566,7 @@ mod tests {
                 60.0,
                 4 * BAR_TICKS,
                 120.0,
-                TempoCurve::Linear,
+                Ease::Linear,
             )],
         );
         // Integrate across 8 bars: 4 bars of ramp + 4 bars at 120 BPM.
@@ -590,7 +589,7 @@ mod tests {
                 60.0,
                 4 * BAR_TICKS,
                 120.0,
-                TempoCurve::EaseInOut,
+                Ease::EaseInOut,
             )],
         );
         let end_bpm = m.bpm_at(4 * BAR_TICKS);
@@ -605,7 +604,7 @@ mod tests {
         let m = map_with_ppq(
             480,
             vec![
-                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear),
+                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, Ease::Linear),
                 TempoPoint::constant(4 * BAR_TICKS, 120.0),
             ],
         );
@@ -626,7 +625,7 @@ mod tests {
         let m = map_with_ppq(
             480,
             vec![
-                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Hold),
+                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, Ease::Hold),
                 TempoPoint::constant(4 * BAR_TICKS, 120.0),
             ],
         );
@@ -652,7 +651,7 @@ mod tests {
                 60.0,
                 4 * BAR_TICKS,
                 120.0,
-                TempoCurve::Linear,
+                Ease::Linear,
             )],
         );
         let ein = map_with_ppq(
@@ -662,7 +661,7 @@ mod tests {
                 60.0,
                 4 * BAR_TICKS,
                 120.0,
-                TempoCurve::EaseIn,
+                Ease::EaseIn,
             )],
         );
         let lin_s = lin.seconds_for_ticks(0, 4 * BAR_TICKS);
@@ -677,7 +676,7 @@ mod tests {
         let m = map_with_ppq(
             480,
             vec![
-                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, TempoCurve::Linear),
+                TempoPoint::ramp(0, 60.0, 4 * BAR_TICKS, 120.0, Ease::Linear),
                 TempoPoint::constant(4 * BAR_TICKS, 120.0),
             ],
         );
@@ -747,7 +746,7 @@ mod tests {
                     bpm,
                     ticks[i + 1],
                     raw[i + 1].1,
-                    TempoCurve::Linear,
+                    Ease::Linear,
                 ));
             } else {
                 points.push(TempoPoint::constant(ticks[i], bpm));

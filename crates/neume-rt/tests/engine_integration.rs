@@ -17,8 +17,8 @@
 //! - count-in holding scheduled events back until it completes.
 
 use neume_core::ticks::Ticks;
-use neume_core::{MidiEvent, Pattern};
-use neume_rt::{DispatchedEvent, Engine, SchedEvent, TempoCurve, TempoMap, TempoPoint, Transport};
+use neume_core::{Ease, MidiEvent, Pattern};
+use neume_rt::{DispatchedEvent, Engine, SchedEvent, TempoMap, TempoPoint, Transport};
 
 /// Build a playing transport at 48 kHz / 120 BPM / 480 PPQ / 4-4.
 fn transport_120_4_4() -> Transport {
@@ -132,7 +132,7 @@ fn linear_bpm_ramp_advances_monotonically_with_proportional_offsets() {
     let ramp = TempoMap::new(
         480,
         vec![
-            TempoPoint::ramp(0, 60.0, 7680, 120.0, TempoCurve::Linear),
+            TempoPoint::ramp(0, 60.0, 7680, 120.0, Ease::Linear),
             TempoPoint::constant(7680, 120.0),
         ],
     );

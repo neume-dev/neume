@@ -48,7 +48,7 @@ $$
 \mathsf{TempoMap} = \mathsf{Tick} \rightharpoonup \mathsf{Bpm}.
 $$
 
-The implementation: tempo points are explicit; tempo *between* points is interpolated linearly (or via a named curve from `TempoCurve`).
+The implementation: tempo points are explicit; tempo *between* points is interpolated linearly (or via a named `Ease` curve).
 
 ## Interpretation: the combinators
 

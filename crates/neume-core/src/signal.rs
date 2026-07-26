@@ -470,10 +470,10 @@ mod tests {
     }
 
     #[test]
-    fn segments_match_the_legacy_tempo_curve_interpolation() {
-        // `neume_rt::TempoCurve` is a compatibility alias of this
-        // canonical Ease carrier. Pin the value-level equivalence here so
-        // signal envelopes and tempo ramps cannot silently diverge.
+    fn segments_match_tempo_ramp_interpolation() {
+        // Signal envelopes and tempo ramps share this canonical carrier.
+        // Pin the value-level behavior so the two uses cannot silently
+        // diverge.
         for curve in [
             Ease::Hold,
             Ease::Linear,

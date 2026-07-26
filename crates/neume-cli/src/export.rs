@@ -173,15 +173,16 @@ fn build_controls(
 /// [`neume_rt::tempo_map::TempoMap`] built from the same timeline, so
 /// the offline metas trace the exact curve the live runtime plays.
 fn flatten_tempo(sched: &neume_dsl::Schedule) -> Vec<neume_output::TempoChange> {
-    use neume_rt::tempo_map::{RampSegment, TempoCurve, TempoMap, TempoPoint};
+    use neume_core::Ease;
+    use neume_rt::tempo_map::{RampSegment, TempoMap, TempoPoint};
 
-    fn curve_from_token(token: &str) -> TempoCurve {
+    fn curve_from_token(token: &str) -> Ease {
         match token {
-            "hold" | "step" => TempoCurve::Hold,
-            "ease-in" => TempoCurve::EaseIn,
-            "ease-out" => TempoCurve::EaseOut,
-            "ease-in-out" => TempoCurve::EaseInOut,
-            _ => TempoCurve::Linear,
+            "hold" | "step" => Ease::Hold,
+            "ease-in" => Ease::EaseIn,
+            "ease-out" => Ease::EaseOut,
+            "ease-in-out" => Ease::EaseInOut,
+            _ => Ease::Linear,
         }
     }
 
