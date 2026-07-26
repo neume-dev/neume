@@ -1,8 +1,9 @@
 //! Certified package contract and theory-neutral component adapters.
 
 use crate::{
-    CombinatorialRelation, OrderedSeries, PitchClassSet, SerialError, SetClassRelation,
-    SetClassRelations,
+    CombinatorialRelation, OrderedSeries, PitchClassSet, SerialError, SerialPitchTarget,
+    SerialRealizationError, SerialRealizationPlan, SerialRhythmTarget, SerialRowForm,
+    SetClassRelation, SetClassRelations,
 };
 use neume_cat::instances::onset_set::OnsetSet;
 use neume_cat::instances::series::{SerialOp, Series};
@@ -34,6 +35,11 @@ const SORT_FORM: &str = "neume.serial.sort.pitch_class_form";
 const SORT_ICV: &str = "neume.serial.sort.interval_class_vector";
 const SORT_SET_RELATIONS: &str = "neume.serial.sort.set_class_relations";
 const SORT_COMBINATORIAL: &str = "neume.serial.sort.combinatorial_relation";
+const SORT_PITCH_TARGET: &str = "neume.serial.sort.pitch_target";
+const SORT_RHYTHM_TARGET: &str = "neume.serial.sort.rhythm_target";
+/// Package sort containing a checked ordered-series realization plan.
+pub const SERIAL_REALIZATION_PLAN_SORT: &str = "neume.serial.sort.realization_plan";
+const SORT_EVENTS: &str = "neume.serial.sort.midi_events";
 
 const CONSTRUCT_SET: &str = "neume.serial.constructor.pitch_class_set";
 const CONSTRUCT_SERIES: &str = "neume.serial.constructor.ordered_series";
@@ -50,6 +56,10 @@ const SERIES_TRANSPOSE: &str = "neume.serial.series.transpose";
 const SERIES_INVERT: &str = "neume.serial.series.invert";
 const SERIES_MULTIPLY: &str = "neume.serial.series.multiply";
 const SERIES_RETROGRADE: &str = "neume.serial.series.retrograde";
+const CONSTRUCT_PITCH_TARGET: &str = "neume.serial.constructor.register_path";
+const CONSTRUCT_RHYTHM_TARGET: &str = "neume.serial.constructor.event_rhythm";
+const CONSTRUCT_REALIZATION_PLAN: &str = "neume.serial.constructor.realization_plan";
+const REALIZE_MIDI: &str = "neume.serial.realizer.ordered_midi";
 
 const SET_CAPABILITY: &str = "neume.serial.capability.pitch_class_sets";
 const SERIES_CAPABILITY: &str = "neume.serial.capability.affine_order_action";
@@ -57,6 +67,9 @@ const GROUP_ACTION_CLAIM: &str = "neume.cat.group_action";
 
 const SET_TAG: &str = "neume.serial.value.pitch_class_set";
 const SERIES_TAG: &str = "neume.serial.value.ordered_series";
+const PITCH_TARGET_TAG: &str = "neume.serial.value.pitch_target";
+const RHYTHM_TARGET_TAG: &str = "neume.serial.value.rhythm_target";
+const REALIZATION_PLAN_TAG: &str = "neume.serial.value.realization_plan";
 
 /// Package construction, certification, or value-adapter failure.
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +89,9 @@ pub enum SerialPackageError {
     /// Typed pitch-class structure was invalid.
     #[error(transparent)]
     Serial(#[from] SerialError),
+    /// Explicit realization data was invalid.
+    #[error(transparent)]
+    Realization(#[from] SerialRealizationError),
 }
 
 /// Build the package contract with fresh, exact categorical certificates.
@@ -106,7 +122,11 @@ pub fn serial_package_definition() -> Result<PackageDefinition, SerialPackageErr
         .with_component(SerialComponent::SeriesTranspose)
         .with_component(SerialComponent::SeriesInvert)
         .with_component(SerialComponent::SeriesMultiply)
-        .with_component(SerialComponent::SeriesRetrograde))
+        .with_component(SerialComponent::SeriesRetrograde)
+        .with_component(SerialComponent::ConstructPitchTarget)
+        .with_component(SerialComponent::ConstructRhythmTarget)
+        .with_component(SerialComponent::ConstructRealizationPlan)
+        .with_component(SerialComponent::MidiRealizer))
 }
 
 fn contract_for(
@@ -145,6 +165,22 @@ fn contract_for(
                 SORT_COMBINATORIAL,
                 "Evidence that two equal opening segments form the complete aggregate.",
             ),
+            (
+                SORT_PITCH_TARGET,
+                "One explicit register reference for every ordered position.",
+            ),
+            (
+                SORT_RHYTHM_TARGET,
+                "Explicit onset, duration, and velocity for every ordered position.",
+            ),
+            (
+                SERIAL_REALIZATION_PLAN_SORT,
+                "A checked source row, derived row form, partition, pitch target, and rhythm target.",
+            ),
+            (
+                SORT_EVENTS,
+                "Concrete ordered MIDI events with retained row and partition provenance.",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| {
@@ -170,6 +206,27 @@ fn contract_for(
             Some(SORT_PITCH_LIST),
             SORT_SERIES,
             "Construct an ordered series from pitch-class integers; positions are retained.",
+        )?,
+        component(
+            CONSTRUCT_PITCH_TARGET,
+            ComponentKind::Constructor,
+            Some(SORT_PITCH_LIST),
+            SORT_PITCH_TARGET,
+            "Construct an explicit register path with one reference per ordered position.",
+        )?,
+        component(
+            CONSTRUCT_RHYTHM_TARGET,
+            ComponentKind::Constructor,
+            Some(SORT_PITCH_LIST),
+            SORT_RHYTHM_TARGET,
+            "Construct explicit onset, duration, and velocity targets without deriving them from pitch classes.",
+        )?,
+        component(
+            CONSTRUCT_REALIZATION_PLAN,
+            ComponentKind::Constructor,
+            Some(SORT_SERIES),
+            SERIAL_REALIZATION_PLAN_SORT,
+            "Verify a claimed row form and combine it with explicit partition, pitch, and rhythm targets.",
         )?,
     ];
     contract.analyses = vec![
@@ -257,6 +314,13 @@ fn contract_for(
         )
     })
     .collect::<Result<Vec<_>, SerialPackageError>>()?;
+    contract.realizers.push(component(
+        REALIZE_MIDI,
+        ComponentKind::Realizer,
+        Some(SERIAL_REALIZATION_PLAN_SORT),
+        SORT_EVENTS,
+        "Realize the ordered carrier as concrete MIDI while retaining source, row form, position, and partition evidence.",
+    )?);
 
     contract.model_evidence = vec![
         ready_model_requirement(set_ready),
@@ -314,6 +378,12 @@ fn contract_for(
                     .to_owned(),
         },
         ModelingLimit {
+            key: key("neume.serial.limit.explicit_realization")?,
+            description:
+                "Ordered series are not playable by themselves; register, rhythm, partition, and realization target remain explicit opt-in data."
+                    .to_owned(),
+        },
+        ModelingLimit {
             key: key("neume.serial.limit.packed_left_prime_form")?,
             description:
                 "Prime form uses the documented packed-left Tn/TnI algorithm; alternative historical catalog-number conventions are not silently substituted."
@@ -368,6 +438,104 @@ pub fn decode_ordered_series_value(
     OrderedSeries::try_new(tagged_pitches(value, SERIES_TAG)?).map_err(Into::into)
 }
 
+/// Encode an explicit ordered-series realization plan.
+#[must_use]
+pub fn encode_serial_realization_plan(plan: &SerialRealizationPlan) -> PackageValue {
+    let form = plan.form();
+    PackageValue::Variant {
+        tag: key_infallible(REALIZATION_PLAN_TAG),
+        value: Box::new(record([
+            ("source", encode_ordered_series_value(plan.source())),
+            ("series", encode_ordered_series_value(plan.series())),
+            ("form", PackageValue::Text(form.operation().to_owned())),
+            (
+                "parameter",
+                PackageValue::Integer(i64::from(form.parameter().unwrap_or(0))),
+            ),
+            (
+                "partitions",
+                PackageValue::List(
+                    plan.partitions()
+                        .iter()
+                        .map(|size| PackageValue::Integer(i64::try_from(*size).unwrap_or(i64::MAX)))
+                        .collect(),
+                ),
+            ),
+            ("pitch", encode_pitch_target(plan.pitch_target())),
+            ("rhythm", encode_rhythm_target(plan.rhythm_target())),
+        ])),
+    }
+}
+
+/// Decode and revalidate an explicit ordered-series realization plan.
+pub fn decode_serial_realization_plan(
+    value: &PackageValue,
+) -> Result<SerialRealizationPlan, SerialPackageError> {
+    let fields = tagged_record(value, REALIZATION_PLAN_TAG)?;
+    let source = decode_ordered_series_value(record_field(fields, "source")?)?;
+    let series = decode_ordered_series_value(record_field(fields, "series")?)?;
+    let form = decode_row_form(
+        text_value(record_field(fields, "form")?, "form")?,
+        integer_value(record_field(fields, "parameter")?, "parameter")?,
+    )?;
+    let partitions = usize_list(record_field(fields, "partitions")?, "partitions")?;
+    let pitch = decode_pitch_target(record_field(fields, "pitch")?)?;
+    let rhythm = decode_rhythm_target(record_field(fields, "rhythm")?)?;
+    SerialRealizationPlan::new(source, form, series, partitions, pitch, rhythm).map_err(Into::into)
+}
+
+fn encode_pitch_target(target: &SerialPitchTarget) -> PackageValue {
+    PackageValue::Variant {
+        tag: key_infallible(PITCH_TARGET_TAG),
+        value: Box::new(pitches_value(target.references().to_vec())),
+    }
+}
+
+fn decode_pitch_target(value: &PackageValue) -> Result<SerialPitchTarget, SerialPackageError> {
+    SerialPitchTarget::new(tagged_pitches(value, PITCH_TARGET_TAG)?).map_err(Into::into)
+}
+
+fn encode_rhythm_target(target: &SerialRhythmTarget) -> PackageValue {
+    PackageValue::Variant {
+        tag: key_infallible(RHYTHM_TARGET_TAG),
+        value: Box::new(record([
+            (
+                "onsets",
+                PackageValue::List(
+                    target
+                        .onsets()
+                        .iter()
+                        .copied()
+                        .map(PackageValue::Integer)
+                        .collect(),
+                ),
+            ),
+            (
+                "durations",
+                PackageValue::List(
+                    target
+                        .durations()
+                        .iter()
+                        .copied()
+                        .map(PackageValue::Integer)
+                        .collect(),
+                ),
+            ),
+            ("velocities", pitches_value(target.velocities().to_vec())),
+        ])),
+    }
+}
+
+fn decode_rhythm_target(value: &PackageValue) -> Result<SerialRhythmTarget, SerialPackageError> {
+    let fields = tagged_record(value, RHYTHM_TARGET_TAG)?;
+    SerialRhythmTarget::new(
+        integer_list(record_field(fields, "onsets")?, "onsets")?,
+        integer_list(record_field(fields, "durations")?, "durations")?,
+        raw_pitches(record_field(fields, "velocities")?).map_err(SerialPackageError::Wire)?,
+    )
+    .map_err(Into::into)
+}
+
 #[derive(Clone, Copy)]
 enum SerialComponent {
     ConstructSet,
@@ -384,6 +552,10 @@ enum SerialComponent {
     SeriesInvert,
     SeriesMultiply,
     SeriesRetrograde,
+    ConstructPitchTarget,
+    ConstructRhythmTarget,
+    ConstructRealizationPlan,
+    MidiRealizer,
 }
 
 impl SerialComponent {
@@ -403,6 +575,10 @@ impl SerialComponent {
             Self::SeriesInvert => SERIES_INVERT,
             Self::SeriesMultiply => SERIES_MULTIPLY,
             Self::SeriesRetrograde => SERIES_RETROGRADE,
+            Self::ConstructPitchTarget => CONSTRUCT_PITCH_TARGET,
+            Self::ConstructRhythmTarget => CONSTRUCT_RHYTHM_TARGET,
+            Self::ConstructRealizationPlan => CONSTRUCT_REALIZATION_PLAN,
+            Self::MidiRealizer => REALIZE_MIDI,
         }
     }
 }
@@ -490,6 +666,38 @@ impl ComponentImplementation for SerialComponent {
             }
             Self::SeriesRetrograde => decode_series_component(&request.input)
                 .map(|series| encode_ordered_series_value(&series.retrograde())),
+            Self::ConstructPitchTarget => decode_raw_pitches(&request.input)
+                .and_then(|references| SerialPitchTarget::new(references).map_err(component_error))
+                .map(|target| encode_pitch_target(&target)),
+            Self::ConstructRhythmTarget => {
+                let onsets = integer_list_component(&request.input, "event_rhythm input onsets")?;
+                let durations =
+                    integer_list_component(parameter(request, "durations")?, "durations")?;
+                let velocities = decode_raw_pitches(parameter(request, "velocities")?)?;
+                SerialRhythmTarget::new(onsets, durations, velocities)
+                    .map(|target| encode_rhythm_target(&target))
+                    .map_err(component_error)
+            }
+            Self::ConstructRealizationPlan => {
+                let series = decode_series_component(&request.input)?;
+                let source = decode_series_component(parameter(request, "source")?)?;
+                let form_name = text_component(parameter(request, "form")?, "form")?;
+                let parameter_value =
+                    integer_component(parameter(request, "parameter")?, "parameter")?;
+                let form = decode_row_form(&form_name, parameter_value).map_err(component_error)?;
+                let partitions =
+                    usize_list_component(parameter(request, "partitions")?, "partitions")?;
+                let pitch =
+                    decode_pitch_target(parameter(request, "pitch")?).map_err(component_error)?;
+                let rhythm =
+                    decode_rhythm_target(parameter(request, "rhythm")?).map_err(component_error)?;
+                SerialRealizationPlan::new(source, form, series, partitions, pitch, rhythm)
+                    .map(|plan| encode_serial_realization_plan(&plan))
+                    .map_err(component_error)
+            }
+            Self::MidiRealizer => decode_serial_realization_plan(&request.input)
+                .map(|plan| encode_serial_realization_plan(&plan))
+                .map_err(component_error),
         }
     }
 }
@@ -619,8 +827,58 @@ fn component_parameters(component: &str) -> Result<Vec<ComponentParameter>, Seri
             ParameterValueKind::Integer,
             "Pitch-class operation parameter interpreted modulo twelve.",
         )?]),
-        CONSTRUCT_SET | CONSTRUCT_SERIES | ANALYZE_NORMAL | ANALYZE_PRIME | ANALYZE_ICV
-        | SERIES_RETROGRADE => Ok(Vec::new()),
+        CONSTRUCT_RHYTHM_TARGET => Ok(vec![
+            required(
+                "durations",
+                ParameterValueKind::Integer,
+                "Positive duration list with one value per onset.",
+            )?,
+            required(
+                "velocities",
+                ParameterValueKind::Integer,
+                "Nonzero MIDI velocity list with one value per onset.",
+            )?,
+        ]),
+        CONSTRUCT_REALIZATION_PLAN => Ok(vec![
+            required(
+                "form",
+                ParameterValueKind::Text,
+                "prime, transpose, invert, multiply, or retrograde.",
+            )?,
+            required(
+                "parameter",
+                ParameterValueKind::Integer,
+                "Operation parameter, or zero for prime and retrograde.",
+            )?,
+            required(
+                "partitions",
+                ParameterValueKind::Integer,
+                "Positive consecutive partition sizes covering the series.",
+            )?,
+            required(
+                "pitch",
+                ParameterValueKind::Sort(key(SORT_PITCH_TARGET)?),
+                "Explicit register path.",
+            )?,
+            required(
+                "rhythm",
+                ParameterValueKind::Sort(key(SORT_RHYTHM_TARGET)?),
+                "Explicit event rhythm.",
+            )?,
+            required(
+                "source",
+                ParameterValueKind::Sort(key(SORT_SERIES)?),
+                "Authored source series used to verify the claimed form.",
+            )?,
+        ]),
+        CONSTRUCT_SET
+        | CONSTRUCT_SERIES
+        | ANALYZE_NORMAL
+        | ANALYZE_PRIME
+        | ANALYZE_ICV
+        | SERIES_RETROGRADE
+        | CONSTRUCT_PITCH_TARGET
+        | REALIZE_MIDI => Ok(Vec::new()),
         _ => Err(SerialPackageError::Identity(format!(
             "completion metadata missing for `{component}`"
         ))),
@@ -722,12 +980,23 @@ fn validate_parameters(
         | SerialComponent::SeriesTranspose
         | SerialComponent::SeriesInvert
         | SerialComponent::SeriesMultiply => &["parameter"],
+        SerialComponent::ConstructRhythmTarget => &["durations", "velocities"],
+        SerialComponent::ConstructRealizationPlan => &[
+            "form",
+            "parameter",
+            "partitions",
+            "pitch",
+            "rhythm",
+            "source",
+        ],
         SerialComponent::ConstructSet
         | SerialComponent::ConstructSeries
         | SerialComponent::NormalForm
         | SerialComponent::PrimeForm
         | SerialComponent::IntervalClassVector
-        | SerialComponent::SeriesRetrograde => &[],
+        | SerialComponent::SeriesRetrograde
+        | SerialComponent::ConstructPitchTarget
+        | SerialComponent::MidiRealizer => &[],
     };
     let actual = request
         .parameters
@@ -763,6 +1032,116 @@ fn pitch_parameter(request: &ComponentRequest) -> Result<u8, ComponentError> {
         }
         _ => Err(component_error("parameter must be an integer")),
     }
+}
+
+fn tagged_record<'a>(
+    value: &'a PackageValue,
+    expected: &str,
+) -> Result<&'a std::collections::BTreeMap<StableKey, PackageValue>, SerialPackageError> {
+    let PackageValue::Variant { tag, value } = value else {
+        return Err(SerialPackageError::Wire(format!(
+            "expected tagged `{expected}` value"
+        )));
+    };
+    if tag.as_str() != expected {
+        return Err(SerialPackageError::Wire(format!(
+            "expected tag `{expected}`, found `{tag}`"
+        )));
+    }
+    let PackageValue::Record(fields) = value.as_ref() else {
+        return Err(SerialPackageError::Wire(format!(
+            "tagged `{expected}` value must contain a record"
+        )));
+    };
+    Ok(fields)
+}
+
+fn record_field<'a>(
+    fields: &'a std::collections::BTreeMap<StableKey, PackageValue>,
+    name: &str,
+) -> Result<&'a PackageValue, SerialPackageError> {
+    fields
+        .get(&key_infallible(name))
+        .ok_or_else(|| SerialPackageError::Wire(format!("missing field `{name}`")))
+}
+
+fn text_value<'a>(value: &'a PackageValue, name: &str) -> Result<&'a str, SerialPackageError> {
+    match value {
+        PackageValue::Text(value) => Ok(value),
+        _ => Err(SerialPackageError::Wire(format!(
+            "field `{name}` must be text"
+        ))),
+    }
+}
+
+fn integer_value(value: &PackageValue, name: &str) -> Result<i64, SerialPackageError> {
+    match value {
+        PackageValue::Integer(value) => Ok(*value),
+        _ => Err(SerialPackageError::Wire(format!(
+            "field `{name}` must be an integer"
+        ))),
+    }
+}
+
+fn integer_list(value: &PackageValue, name: &str) -> Result<Vec<i64>, SerialPackageError> {
+    let PackageValue::List(values) = value else {
+        return Err(SerialPackageError::Wire(format!(
+            "field `{name}` must be an integer list"
+        )));
+    };
+    values
+        .iter()
+        .map(|value| integer_value(value, name))
+        .collect()
+}
+
+fn usize_list(value: &PackageValue, name: &str) -> Result<Vec<usize>, SerialPackageError> {
+    integer_list(value, name)?
+        .into_iter()
+        .map(|value| {
+            usize::try_from(value).map_err(|_| {
+                SerialPackageError::Wire(format!(
+                    "field `{name}` contains a negative or oversized value"
+                ))
+            })
+        })
+        .collect()
+}
+
+fn decode_row_form(name: &str, parameter: i64) -> Result<SerialRowForm, SerialPackageError> {
+    let parameter = u8::try_from(parameter)
+        .map_err(|_| SerialPackageError::Wire("row-form parameter is outside u8".to_owned()))?;
+    match name {
+        "prime" if parameter == 0 => Ok(SerialRowForm::Prime),
+        "transpose" => Ok(SerialRowForm::Transpose(parameter)),
+        "invert" => Ok(SerialRowForm::Invert(parameter)),
+        "multiply" => Ok(SerialRowForm::Multiply(parameter)),
+        "retrograde" if parameter == 0 => Ok(SerialRowForm::Retrograde),
+        "prime" | "retrograde" => Err(SerialPackageError::Wire(format!(
+            "row form `{name}` requires parameter zero"
+        ))),
+        _ => Err(SerialPackageError::Wire(format!(
+            "unknown row form `{name}`"
+        ))),
+    }
+}
+
+fn integer_list_component(value: &PackageValue, name: &str) -> Result<Vec<i64>, ComponentError> {
+    integer_list(value, name).map_err(component_error)
+}
+
+fn usize_list_component(value: &PackageValue, name: &str) -> Result<Vec<usize>, ComponentError> {
+    usize_list(value, name).map_err(component_error)
+}
+
+fn text_component(value: &PackageValue, name: &str) -> Result<String, ComponentError> {
+    text_value(value, name)
+        .map(str::to_owned)
+        .map_err(component_error)
+}
+
+fn integer_component(value: &PackageValue, name: &str) -> Result<i64, ComponentError> {
+    integer_value(value, name).map_err(component_error)
 }
 
 fn record<const N: usize>(fields: [(&str, PackageValue); N]) -> PackageValue {

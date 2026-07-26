@@ -6,7 +6,8 @@ use neume_package::{
 };
 use neume_serial::{
     OrderedSeries, PitchClassSet, decode_ordered_series_value, decode_pitch_class_set_value,
-    encode_ordered_series_value, encode_pitch_class_set_value, serial_package_definition,
+    decode_serial_realization_plan, encode_ordered_series_value, encode_pitch_class_set_value,
+    serial_package_definition,
 };
 use std::collections::BTreeMap;
 
@@ -45,13 +46,14 @@ fn certified_package_registers_both_models_and_every_component() {
         )
         .expect("package is installed");
 
-    assert_eq!(package.vocabulary.object_sorts.len(), 7);
-    assert_eq!(package.constructors.len(), 2);
+    assert_eq!(package.vocabulary.object_sorts.len(), 11);
+    assert_eq!(package.constructors.len(), 5);
     assert_eq!(package.analyses.len(), 5);
     assert_eq!(package.typed_transforms.len(), 7);
+    assert_eq!(package.realizers.len(), 1);
     assert_eq!(package.model_evidence.len(), 2);
     assert_eq!(package.provenance.sources.len(), 3);
-    assert_eq!(package.modeling_limits.len(), 4);
+    assert_eq!(package.modeling_limits.len(), 5);
     let set_sort = package
         .vocabulary
         .object_sorts
@@ -156,6 +158,50 @@ fn certified_package_registers_both_models_and_every_component() {
         model.model == "neume.model.twelve_pitch_class_ordered_series"
             && model.capabilities == ["neume.serial.capability.affine_order_action"]
     }));
+}
+
+#[test]
+fn package_builds_an_explicit_checked_realization_plan() {
+    let mut registry = PackageRegistry::new(
+        RegistryId::new("test.neume.serial.realization").expect("registry id is valid"),
+    );
+    let snapshot = registry
+        .register(serial_package_definition().expect("lawful definition builds"))
+        .expect("serial package registers");
+    let source = encode_ordered_series_value(&OrderedSeries::try_new([0, 1, 4, 2]).unwrap());
+    let series = encode_ordered_series_value(&OrderedSeries::try_new([2, 4, 1, 0]).unwrap());
+    let pitch = snapshot
+        .invoke(
+            &key("neume.serial.constructor.register_path"),
+            &ComponentRequest::new(raw([60, 64, 67, 72])),
+        )
+        .expect("register path constructs");
+    let rhythm = snapshot
+        .invoke(
+            &key("neume.serial.constructor.event_rhythm"),
+            &ComponentRequest::new(raw([0, 240, 600, 960])).with_parameters(BTreeMap::from([
+                (key("durations"), raw([180, 300, 180, 420])),
+                (key("velocities"), raw([84, 70, 90, 76])),
+            ])),
+        )
+        .expect("event rhythm constructs");
+    let encoded = snapshot
+        .invoke(
+            &key("neume.serial.constructor.realization_plan"),
+            &ComponentRequest::new(series).with_parameters(BTreeMap::from([
+                (key("form"), PackageValue::Text("retrograde".to_owned())),
+                (key("parameter"), PackageValue::Integer(0)),
+                (key("partitions"), raw([2, 2])),
+                (key("pitch"), pitch),
+                (key("rhythm"), rhythm),
+                (key("source"), source),
+            ])),
+        )
+        .expect("realization plan constructs");
+    let plan = decode_serial_realization_plan(&encoded).expect("realization plan decodes");
+    assert_eq!(plan.form().label(), "R0");
+    assert_eq!(plan.partitions(), &[2, 2]);
+    assert_eq!(plan.series().pitch_classes(), &[2, 4, 1, 0]);
 }
 
 #[test]

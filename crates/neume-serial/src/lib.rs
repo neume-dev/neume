@@ -25,6 +25,7 @@
 mod analysis;
 mod model;
 mod package;
+mod realization;
 mod registry;
 mod views;
 
@@ -33,9 +34,14 @@ pub use analysis::{
 };
 pub use model::{IntervalClassVector, OrderedSeries, PitchClassSet, SerialError, SerialOperation};
 pub use package::{
-    SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION, SerialPackageError, decode_ordered_series_value,
-    decode_pitch_class_set_value, encode_ordered_series_value, encode_pitch_class_set_value,
+    SERIAL_PACKAGE_ID, SERIAL_PACKAGE_VERSION, SERIAL_REALIZATION_PLAN_SORT, SerialPackageError,
+    decode_ordered_series_value, decode_pitch_class_set_value, decode_serial_realization_plan,
+    encode_ordered_series_value, encode_pitch_class_set_value, encode_serial_realization_plan,
     serial_package_contract, serial_package_definition,
+};
+pub use realization::{
+    SerialPitchTarget, SerialRealizationError, SerialRealizationPlan, SerialRhythmTarget,
+    SerialRowForm,
 };
 pub use registry::{
     SerialRegistryError, SerialValue, SeriesTransform, SetTransform,
