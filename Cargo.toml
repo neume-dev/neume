@@ -20,7 +20,6 @@ members = [
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",
-    "crates/neume-harmony",
     "crates/neume-hierarchy",
     "crates/neume-history",
     "crates/neume-pattern-transform",
