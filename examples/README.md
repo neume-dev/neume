@@ -1,6 +1,6 @@
 # neume examples
 
-A scannable index of every `.neu` (and supporting) file under
+A scannable map of the `.neu` programs and supporting files under
 `examples/`. Each `small/` example is a complete, parseable
 program demonstrating one feature in the smallest enclosing
 context; `book/` contains canonical tutorial source; `compositions/`
@@ -8,8 +8,40 @@ contains full standalone pieces; `integrations/` contains examples whose
 external dependencies make them machine-specific; `smoke/` and `golden/`
 are tooling fixtures.
 
-Every file here is verified to parse with
-`cargo run -p neume-cli -- parse <file>`.
+Every `.neu` file is verified to parse and resolve its imports with
+`cargo run -p neume-cli -- parse <file> --json`. For a playable program,
+omit `--json` to run the production composition root and scheduler as well.
+Some `small/` and `smoke/` programs deliberately stop at a typed scheduling
+diagnostic because they isolate syntax that is not itself a playable voice
+body.
+
+## Standalone language and theory studies
+
+These compact programs at the root of `examples/` exercise reusable language
+surfaces without belonging to one book tutorial or finished composition.
+
+- `aksak.neu` - additive asymmetric meter
+- `clave.neu` - oriented clave structure
+- `colotomy.neu` - colotomic cycle roles
+- `euclid_5_16.neu` - Euclidean onset distribution
+- `gamaka.neu` - named ornament realization
+- `gis_walk.neu` - package-owned tonal transformation plan
+- `groove_dilla.neu` - displaced groove timing
+- `irama.neu` - cyclic density levels
+- `kotekan.neu` - complementary interlocking
+- `modal_dorian.neu` - Dorian modal frame
+- `modal_rast.neu` - Rast modal frame
+- `modal_yaman.neu` - Yaman modal frame
+- `objective_contour.neu` - objective-guided contour search
+- `parallel_fifths.neu` - checker diagnostic fixture
+- `piano_phase.neu` - phase-process study
+- `refinement_chain.neu` - hierarchical constraint refinement
+- `row.neu` - twelve-tone row operations
+- `row_24edo.neu` - row operations in 24-EDO
+- `sieve.neu` - modular sieve construction
+- `solve.neu` - finite-domain constraint solving
+- `theka_teental.neu` - teental theka cycle
+- `walking_bass.neu` - package-owned tonal figuration plan
 
 ## `book/` - executable tutorial programs
 
@@ -37,6 +69,7 @@ round-trip.
 - `click_count_in.neu` - `@click on ...` and `@count-in N bars`
 - `midi_clock.neu` - `@midi-clock master/slave` and clock-tuning settings
 - `tempo_ramp.neu` - `@tempo from .. to .. over .. bars curve '...'` and `tempo at bar N ramp to ...`
+- `tuning.neu` - named tuning selection and concert-pitch reference
 
 ### `small/bus/` - bus declarations and device profiles
 
@@ -83,6 +116,12 @@ round-trip.
 
 - `theory_decl.neu` - `theory pitch : ...`, `theory rhythm : ...`
 - `imports_demo.neu` - `import '../../modules/genres/...'` with optional `as` alias; the referenced modules live under `examples/modules/`
+
+## `modules/` - importable declarations
+
+- `modules/genres/dub.neu` - reusable dub genre declarations
+- `modules/genres/techno.neu` - reusable techno genre declarations
+- `modules/tradition/carnatic.neu` - reusable Carnatic tradition declarations
 
 ### `small/mod-and-automation/` - modulation sources and parameter automation
 
@@ -162,4 +201,13 @@ voices the corresponding drum recipe exposes.
 
 ## `golden/`
 
-Renderer golden masters: each `.neu` paired with a `.wav` produced by the audio backend, kept in lockstep so regressions in the rendering pipeline produce a binary diff.
+Renderer golden masters: each `.neu` is paired with a `.wav` produced by the
+audio backend, kept in lockstep so regressions in the rendering pipeline
+produce a binary diff.
+
+- `click_only.neu`
+- `multi_voice_arrangement.neu`
+- `synth_groups.neu`
+- `synth_simple.neu`
+- `synth_with_send.neu`
+- `tempo_ramp.neu`
