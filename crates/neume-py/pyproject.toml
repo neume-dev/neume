@@ -22,6 +22,15 @@ classifiers = [
   "Topic :: Artistic Software",
 ]
 
+[project.urls]
+Documentation = "https://aaronstevenwhite.github.io/neume/"
+Issues = "https://github.com/aaronstevenwhite/neume/issues"
+Repository = "https://github.com/aaronstevenwhite/neume"
+
+[dependency-groups]
+test = ["pytest>=8,<10"]
+docs = ["pdoc==16.0.0"]
+
 [tool.maturin]
 module-name = "neume"
 features = ["extension-module"]

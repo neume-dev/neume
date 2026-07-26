@@ -28,6 +28,12 @@ python -m pytest crates/neume-py/tests
 cargo check -p neume-py --features extension-module
 ```
 
+The release wheel uses Python's stable ABI with Python 3.10 as its minimum
+runtime. The wheel workflow builds Linux x86-64, macOS universal2, and Windows
+x86-64 artifacts, then installs and tests those artifacts on Python 3.10 and
+3.14. It also generates browsable API documentation from the installed wheel,
+so source-tree imports cannot mask packaging defects.
+
 ## Boundaries
 
 This crate owns Python conversion and exceptions, not a second implementation
