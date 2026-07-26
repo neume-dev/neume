@@ -1,0 +1,30 @@
+[package]
+name = "neume-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Compiler-backed Language Server Protocol support for Neume source files."
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "neume-lsp"
+path = "src/main.rs"
+
+[dependencies]
+neume-cli = { path = "../neume-cli" }
+neume-dsl = { path = "../neume-dsl" }
+neume-grammar = { path = "../neume-grammar" }
+neume-package = { path = "../neume-package" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tree-sitter = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

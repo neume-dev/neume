@@ -28,6 +28,7 @@ members = [
     "crates/neume-package",
     "crates/neume-panproto",
     "crates/neume-live",
+    "crates/neume-lsp",
     "crates/neume-modal",
     "crates/neume-output",
     "crates/neume-py",
