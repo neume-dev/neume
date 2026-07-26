@@ -8194,11 +8194,11 @@ mod tests {
                 *s = 0.0;
             }
             for ev in events {
-                if let PluginEvent::ParamValue { id, value, .. } = *ev {
-                    if let Some(p) = self.params.iter_mut().find(|p| p.id == id) {
-                        p.value = value.clamp(p.min, p.max);
-                        self.param_cache.store(id, p.value);
-                    }
+                if let PluginEvent::ParamValue { id, value, .. } = *ev
+                    && let Some(p) = self.params.iter_mut().find(|p| p.id == id)
+                {
+                    p.value = value.clamp(p.min, p.max);
+                    self.param_cache.store(id, p.value);
                 }
             }
             Ok(())
