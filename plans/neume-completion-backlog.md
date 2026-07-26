@@ -1,0 +1,700 @@
+# Neume Completion Backlog
+
+Status: active.
+
+Neume is fully prerelease. Every item in this backlog may change the source
+language, Rust APIs, schemas, persistence formats, crate boundaries, examples,
+and tools cleanly. Backward compatibility is not a goal. Repository-owned
+callers must move in the same change, and superseded paths must be deleted.
+
+## Non-negotiable implementation rules
+
+1. Wire existing abstractions before inventing replacements. SATB plans,
+   serial carriers, spectral realization plans, directional frameworks,
+   cyclic ensemble plans, realization boundaries, Panproto codecs, and
+   registered optics exist for a reason.
+2. Do not remove an abstraction merely because it is not connected to the
+   application pipeline. Generalize it only when the current carrier truly
+   cannot express the required relationship.
+3. Keep universal crates theory-neutral. Package names and tradition-specific
+   policy must remain in packages or application composition roots.
+4. Make clean breaking changes. Do not add compatibility parsers, aliases,
+   deprecated wrappers, source modernizers, dual representations, or fallback
+   scheduling paths.
+5. Preserve stable identity, context, derivation, correspondence, provenance,
+   capability evidence, and package version through materialization.
+6. Treat cultural scope and modeling limits as part of each package contract.
+   Better synthesis does not substitute for a missing musical abstraction.
+7. Every completed item must update code, tests, examples, reference material,
+   and relevant tutorials together.
+8. Commit each independently verified slice before beginning a colliding
+   slice.
+
+## Baseline
+
+The checked-in cross-theory acceptance matrix currently has 42 supported cells
+and 28 unsupported cells across 70 model and surface combinations.
+
+| Fixture | Supported | Missing surfaces |
+| --- | ---: | --- |
+| tonal keyboard | 9/10 | inspect |
+| SATB counterpoint | 4/10 | parse, elaborate, transform, schedule, unparse, reparse |
+| pitch-class serial | 6/10 | realize, schedule, render, inspect |
+| ratio spectral | 5/10 | parse, elaborate, schedule, unparse, reparse |
+| directional modal | 3/10 | parse, elaborate, realize, schedule, unparse, reparse, render |
+| cyclic interlocking | 5/10 | parse, elaborate, schedule, unparse, reparse |
+| external echo | 10/10 | none |
+
+The external fixture proves that the public extension architecture can cross
+all ten surfaces without a central package switch. Bundled packages must use
+that same path.
+
+## Collision map
+
+Changes in the following groups must have one owner at a time:
+
+| Cluster | Shared files or contracts | Safe parallel work |
+| --- | --- | --- |
+| language activation | `neume-grammar`, generated parser, DSL AST, walker, elaborator, unparser, formatter | package-local carriers, realizers, examples |
+| application composition | CLI package registry, structural realization boundary, scheduler adapters | Panproto codecs, LSP, release metadata |
+| Panproto structure | schema inventories, identity codecs, program denotation | package-local musical logic, runtime telemetry |
+| foreign optics | foreign registry, evidence manifest, shared `ProgramView` | bundled package activation, release engineering |
+| runtime snapshot | engine metrics, TUI snapshot, transport widgets | DSL package work, Panproto persistence |
+| distribution | workspace manifests, CI, license, release workflows | package-local implementation and tutorials |
+| book navigation | `SUMMARY.md`, architecture chapters, reference indexes | code-only slices with no book edits |
+
+Agents must not edit another active cluster's shared files. Package-specific
+work should remain inside its crate, tests, and dedicated examples until the
+single application-composition owner wires it into the CLI and DSL.
+
+## Epic ACT: End-to-end package activation
+
+### [ ] ACT-001: Generalize bundled package installation
+
+Priority: P0.
+
+Work:
+
+- Extract the application-owned tonal installation pattern into a reusable
+  bundled-package assembly API.
+- Allow each bundled package to register notation, constructors, typed
+  transforms, realizers, diagnostics, inspectors, and a
+  `StructuralRealizationBoundary`.
+- Keep the DSL and scheduler free of package-name matches.
+- Preserve the complete external-package path.
+
+Acceptance:
+
+- A test-only bundled package can be activated without editing the scheduler.
+- Registry ordering is deterministic.
+- Duplicate or incomplete component implementations fail before scheduling.
+- No package-name dispatch appears in universal crates.
+
+### [ ] ACT-002: Expose tonal realization inspection
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Retain the selected tonal `RealizationResult` at the application boundary.
+- Make CLI and TUI provenance inspection consume that result directly.
+- Remove any reconstruction of reasoning from emitted MIDI.
+
+Acceptance:
+
+- The tonal matrix row reaches 10/10.
+- A concrete keyboard note can be traced to package version, source sonority,
+  transform, candidate, policy, and correspondence.
+
+### [ ] ACT-003: Activate SATB counterpoint in the language
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Give the existing `CounterpointPlan` a package contract and public component
+  implementations.
+- Add concise package-owned notation for harmonic frames, authored voice
+  anchors, ranges, and rule families.
+- Register counterpoint transformations and realization behavior.
+- Install a scheduler boundary that materializes all four voices with stable
+  provenance.
+
+Acceptance:
+
+- SATB supports parse, elaborate, denote, transform, realize, schedule,
+  unparse, reparse, render, and inspect.
+- The book study is authored through the DSL package surface rather than a
+  Rust-only harness.
+- Existing global search, constraints, anchors, and materializer are reused.
+
+### [ ] ACT-004: Activate serial realization and inspection
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Add an explicit opt-in realization policy from ordered series to registered
+  pitch and rhythm targets.
+- Preserve the distinction between ordered series and unordered sets.
+- Materialize, schedule, render, and inspect the selected serial realization.
+
+Acceptance:
+
+- The serial matrix row reaches 10/10.
+- Abstract serial values remain playable only after an explicit target and
+  policy are selected.
+- Inspection retains row form, transform derivation, partition, and concrete
+  event identity.
+
+### [ ] ACT-005: Activate spectral notation and scheduling
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Give `SpectralRealizationPlan` a package definition and concise DSL notation
+  for spectra, exact ratios, retuning trajectories, and target capabilities.
+- Install its existing candidate generator and materializer through the
+  generic scheduling boundary.
+- Preserve exact ratios even when the selected output is an approximation.
+
+Acceptance:
+
+- The spectral matrix row reaches 10/10.
+- Source round trips retain exact rational values and target policy.
+- MIDI approximation and continuous-capability targets remain distinguishable
+  in evidence.
+
+### [ ] ACT-006: Activate directional modal realization
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Give `DirectionalFramework`, `MelodicRoute`, gestures, cadences, and
+  register-aware positions a package definition and DSL notation.
+- Add target-specific pitch, tuning, ornament, and gesture realization using
+  the existing modal and ornament abstractions.
+- Install materialization, scheduling, and provenance inspection.
+
+Acceptance:
+
+- The modal matrix row reaches 10/10.
+- Direction, approach, register, cadence, and framework identity survive into
+  the realized result.
+- Unsupported target gestures fail or use an explicitly selected
+  approximation policy.
+
+### [ ] ACT-007: Activate cyclic ensemble scheduling
+
+Priority: P0.
+Depends on: ACT-001.
+
+Work:
+
+- Publish implementations behind the existing cyclic package contract.
+- Add package-owned notation for pointed cycles, hierarchy, density arcs,
+  complementary roles, boundaries, and ensemble capabilities.
+- Install the existing global cyclic realizer through the generic boundary.
+
+Acceptance:
+
+- The cyclic matrix row reaches 10/10.
+- Phase coverage, role complementarity, boundary punctuation, and source
+  identity remain inspectable after rendering.
+- The `cycle_flower` example and book composition use the language surface.
+
+### [ ] ACT-008: Require complete bundled matrix coverage
+
+Priority: P0.
+Depends on: ACT-002 through ACT-007.
+
+Acceptance:
+
+- All 70 matrix cells are supported.
+- The matrix test no longer requires at least one unsupported cell.
+- Each cell executes its claimed public path instead of relying on prose.
+
+## Epic WIRE: Structural persistence and generalized optics
+
+### [ ] WIRE-001: Add a canonical elaborated-program carrier
+
+Priority: P1.
+
+Work:
+
+- Define the canonical typed program graph after package resolution and before
+  scheduling.
+- Add strict Panproto schema, native codec, identity verification, and
+  round-trip coverage.
+- Delete any persisted opaque AST fragments superseded by this carrier.
+
+Acceptance:
+
+- Complete elaborated programs round-trip without source-text payloads.
+- Package selection, inferred sorts, qualified components, contexts, and
+  source-to-core identities survive.
+
+### [ ] WIRE-002: Add event-bearing materialization-plan persistence
+
+Priority: P1.
+Depends on: WIRE-001.
+
+Work:
+
+- Encode immutable materialization plans, event payloads, output fingerprints,
+  and provenance through Panproto.
+- Rehydrate a plan without rerunning realization.
+
+Acceptance:
+
+- Playback, export, highlighting, and history can share a reloaded plan.
+- Payload changes cannot collide merely because timing is equal.
+
+### [ ] WIRE-003: Implement lawful state-based recipe lenses
+
+Priority: P1.
+
+Work:
+
+- Generalize `RecipeBridge` around the existing forward, backward, carrier,
+  and complement abstractions.
+- Add `get` and `put` semantics with explicit complement preservation.
+- Register identity and composition with bounded law evidence.
+
+Acceptance:
+
+- GetPut, PutGet, and PutPut are checked on declared finite carriers.
+- Existing recipe bridges migrate to the generalized abstraction.
+- Lossy bridges retain explicit complements rather than guessing data.
+
+### [ ] WIRE-004: Add shared-subgraph analytical diagrams
+
+Priority: P2.
+
+Work:
+
+- Generalize `FreeHierarchy` interoperability to a DAG carrier for analyses
+  with shared nodes.
+- Preserve the existing tree carrier and catamorphisms as the free-tree case.
+- Add folds or traversals that respect shared identity.
+
+Acceptance:
+
+- A shared background entity is stored once and referenced by multiple
+  analytical paths.
+- Tree-only reductions continue to use the existing abstractions.
+- Panproto and olog projections preserve shared identity.
+
+## Epic GEST: Musical gesture and tradition packages
+
+### [ ] GEST-001: Add continuous pitch gestures
+
+Priority: P1.
+
+Work:
+
+- Represent glides, bends, portamento, and continuous pitch curves as typed
+  gestures rather than stepped notes.
+- Realize them to built-in synth control, MIDI pitch bend, MPE, or explicit
+  approximation according to target capability.
+
+Acceptance:
+
+- The Telluric outro glide is continuous on capable targets.
+- Channel allocation and bend range are validated.
+- Ordinary MIDI fallback is explicit and inspectable.
+
+### [ ] GEST-002: Register Maqsum and reusable iqa punctuation
+
+Priority: P2.
+
+Work:
+
+- Add a scoped iqa package vocabulary with role-aware dum, tak, silence, and
+  ornamental positions.
+- Register Maqsum with sources and explicit modeling limits.
+- Rewrite the Maqam Rast tutorial to use the registered abstraction.
+
+Acceptance:
+
+- The tutorial contains no literal proxy presented in place of a registry
+  entry.
+- Instrument realization remains separate from rhythmic identity.
+
+### [ ] GEST-003: Add pathet-aware Javanese modal context
+
+Priority: P2.
+
+Work:
+
+- Add ensemble-specific tuning identity, pathet context, registral function,
+  and melodic-direction constraints without standardizing real gamelan tuning.
+- Build on existing modal, cyclic, tuning, and capability abstractions.
+
+Acceptance:
+
+- A Javanese example selects a documented ensemble/tuning context and pathet.
+- The model rejects claims outside its declared corpus and scope.
+
+### [ ] GEST-004: Generalize irama and ensemble leadership
+
+Priority: P2.
+
+Work:
+
+- Coordinate tempo flow, density levels, elaborating roles, punctuation, and
+  leadership signals as related structure.
+- Model kendhang-led transitions as package behavior rather than an `irama`
+  scalar or scheduler branch.
+
+Acceptance:
+
+- One composition changes density, temporal flow, and instrumental behavior
+  through a single structural transition.
+- The current limited `irama` directive is generalized or removed cleanly.
+
+## Epic FGN: Foreign-language fidelity
+
+### [ ] FGN-001: Resolve ABC grammar round-trip counterexample
+
+Priority: P1.
+
+Work:
+
+- Fix or update the authoritative Panproto grammar/pretty path so beam
+  multiplicity survives.
+- Update the evidence corpus and remove the counterexample only after the
+  structural round trip passes.
+
+### [ ] FGN-002: Resolve full Tidal grammar round-trip counterexample
+
+Priority: P1.
+
+Work:
+
+- Preserve Haskell apply vertices through parse and pretty emission.
+- Retain exact bounded evidence for the repaired corpus.
+
+### [ ] FGN-003: Preserve TidalMini complements symmetrically
+
+Priority: P1.
+Depends on: WIRE-003.
+
+Work:
+
+- Keep bpm, bus, additional voices, and package metadata in a typed source-side
+  complement when editing the mini view.
+- Continue warning that standalone TidalMini text cannot contain those values.
+
+Acceptance:
+
+- Editing one voice through TidalMini and returning to Neume preserves all
+  untouched program data.
+
+### [ ] FGN-004: Add structural optics for MusicXML, SMF, and Scala tuning
+
+Priority: P1.
+
+Work:
+
+- Add dedicated parse/emit lens evidence where the format permits it.
+- Expose canonical `ProgramView` or a more appropriate typed score/tuning view.
+- Keep notation limits distinct from implementation loss.
+
+### [ ] FGN-005: Add incremental foreign editing
+
+Priority: P2.
+
+Work:
+
+- Retain incremental parse state across small TUI edits.
+- Recompute only affected schema and span projections.
+
+Acceptance:
+
+- A benchmark demonstrates bounded improvement on repeated local edits.
+- The optimization does not enlarge any optic-law claim.
+
+## Epic UX: Composer-facing completion
+
+### [ ] UX-101: Build a Neume language server
+
+Priority: P1.
+
+Work:
+
+- Add diagnostics, hover, completion, go-to-definition, references, rename,
+  formatting, semantic tokens, and package-aware help over the existing
+  grammar and DSL passes.
+- Reuse the component completion metadata and stable source identities.
+
+Acceptance:
+
+- Editor features use compiler truth and do not duplicate package registries.
+- Integration tests exercise an out-of-process LSP session.
+
+### [ ] UX-102: Connect real-time telemetry
+
+Priority: P1.
+
+Work:
+
+- Publish audio dropout count and audio-thread CPU load from the engine.
+- Wire the existing snapshot fields and TUI widgets.
+- Keep reads lock-free and audio-callback work bounded.
+
+Acceptance:
+
+- Tests prove monotonic dropout reporting and bounded metric publication.
+- Placeholder values and TODO comments are gone.
+
+### [ ] UX-103: Complete cross-package audition and inspection
+
+Priority: P1.
+Depends on: ACT-002 through ACT-007.
+
+Work:
+
+- Expose ranked candidates, rejection reasons, manual anchors, frozen prefix,
+  and selected provenance uniformly in CLI and TUI.
+
+Acceptance:
+
+- Tonal, SATB, serial, spectral, modal, and cyclic artifacts use the same
+  composer-facing commands.
+
+### [ ] UX-104: Publish editor support
+
+Priority: P2.
+Depends on: UX-101.
+
+Work:
+
+- Connect the language server to the existing VS Code extension.
+- Package and test the VSIX.
+- Publish installation and upgrade instructions.
+
+## Epic REL: Distribution and release engineering
+
+### [ ] REL-001: Establish one license contract
+
+Priority: P0.
+
+Work:
+
+- Use the workspace's declared MIT license unless the project owner explicitly
+  chooses a different clean prerelease contract.
+- Add the license file and make Rust, Python, VS Code, book, and README metadata
+  agree.
+
+### [ ] REL-002: Make publishable crates package successfully
+
+Priority: P1.
+
+Work:
+
+- Decide the public crate set.
+- Add version requirements alongside workspace path dependencies.
+- Make `cargo package` verification pass in dependency order.
+- Keep private implementation crates explicitly `publish = false`.
+
+Acceptance:
+
+- A clean package-verification job passes for every public crate.
+- No packaged manifest depends on an unpublished internal crate.
+
+### [ ] REL-003: Ship installable CLI and TUI binaries
+
+Priority: P1.
+Depends on: REL-002.
+
+Work:
+
+- Add release profiles and cross-platform binary archives.
+- Provide checksums and installation instructions.
+- Decide whether crates.io, release archives, or both are canonical.
+
+### [ ] REL-004: Ship Python wheels
+
+Priority: P2.
+
+Work:
+
+- Build and test abi3 wheels for supported platforms and Python versions.
+- Run the Python test suite against installed wheels.
+- Publish package metadata and generated API documentation.
+
+### [ ] REL-005: Ship the VS Code extension
+
+Priority: P2.
+Depends on: UX-104.
+
+Work:
+
+- Build, smoke-test, and publish the VSIX through a release workflow.
+
+### [ ] REL-006: Add release automation
+
+Priority: P2.
+
+Work:
+
+- Add tag-driven changelog, artifact, checksum, wheel, VSIX, and documentation
+  publication jobs.
+- Test release construction without publishing on pull requests.
+
+## Epic HARD: Verification and operational hardening
+
+### [ ] HARD-001: Add dependency and license policy checks
+
+Priority: P1.
+
+Work:
+
+- Add `cargo audit` and `cargo deny` or equivalent maintained checks.
+- Pin an explicit allowed-license and source policy.
+
+### [ ] HARD-002: Add fuzz targets
+
+Priority: P2.
+
+Work:
+
+- Fuzz native and foreign parsers, mini-notation, strict Panproto decoders,
+  project loading, MIDI/MusicXML import, and untrusted extension manifests.
+
+### [ ] HARD-003: Add sanitizer and Miri coverage
+
+Priority: P2.
+
+Work:
+
+- Run Miri over suitable safe-Rust kernels.
+- Run address and undefined-behavior sanitizers over FFI and plugin-host smoke
+  tests on supported platforms.
+
+### [ ] HARD-004: Add coverage reporting
+
+Priority: P3.
+
+Work:
+
+- Publish line and branch coverage without turning percentage into a substitute
+  for behavioral acceptance tests.
+
+### [ ] HARD-005: Add performance and audio regression benchmarks
+
+Priority: P1.
+
+Work:
+
+- Add statistically useful schedule latency, package resolution, realization,
+  incremental edit, audio callback, and render-throughput benchmarks.
+- Record allocation and capacity invariants separately from wall time.
+
+Acceptance:
+
+- CI compares stable benchmark classes or explicit thresholds.
+- Real-time tests cover dropout telemetry and sustained mixed workloads.
+
+## Epic DOC: Documentation truth and release guidance
+
+### [ ] DOC-101: Rewrite the architecture chapter to current reality
+
+Priority: P0.
+
+Work:
+
+- Replace the stale 34-crate count.
+- Describe the actual structural realization boundary and remaining package
+  activation work.
+- Remove obsolete migration language when ACT completes.
+
+### [ ] DOC-102: Resolve license and status contradictions
+
+Priority: P0.
+Depends on: REL-001.
+
+Work:
+
+- Make the book, README, manifests, Python metadata, and extension metadata
+  state the same license and release status.
+
+### [ ] DOC-103: Add machine-checked documentation inventories
+
+Priority: P1.
+
+Work:
+
+- Check crate counts, package matrix claims, license claims, commands, example
+  paths, and current Panproto pin.
+- Reject stale numeric architecture claims.
+
+### [ ] DOC-104: Update tutorials after activation
+
+Priority: P1.
+Depends on: ACT-008, GEST-001 through GEST-004.
+
+Work:
+
+- Rewrite SATB, serial, spectral, modal, cyclic, Maqam, Javanese, and continuous
+  gesture tutorials around the completed language surfaces.
+- Keep all code executable and all listening artifacts opt-in.
+
+### [ ] DOC-105: Add installation and release documentation
+
+Priority: P2.
+Depends on: REL-003 through REL-006.
+
+Work:
+
+- Document binary installation, Python wheels, VS Code installation, source
+  builds, supported platforms, checksums, and prerelease upgrade expectations.
+
+## Milestones
+
+### C0: Truthful baseline
+
+Includes: REL-001, DOC-101, DOC-102, DOC-103.
+
+Exit gate: repository metadata and documentation agree about current scope,
+license, crate inventory, Panproto pin, and unsupported surfaces.
+
+### C1: Every bundled model crosses the application boundary
+
+Includes: ACT-001 through ACT-008.
+
+Exit gate: the cross-theory acceptance matrix is 70/70 without package-name
+dispatch in universal crates.
+
+### C2: Structural state survives persistence and editing
+
+Includes: WIRE-001 through WIRE-004, FGN-001 through FGN-004.
+
+Exit gate: elaborated programs, materialization plans, shared analytical
+identity, and foreign complements survive their declared round trips.
+
+### C3: Musical and interactive depth
+
+Includes: GEST, UX-101 through UX-103, FGN-005, HARD-005.
+
+Exit gate: continuous gestures, named tradition abstractions, language-server
+support, live telemetry, and package-neutral inspection are usable in complete
+compositions.
+
+### C4: Installable prerelease
+
+Includes: REL-002 through REL-006, UX-104, HARD-001 through HARD-004, DOC-104,
+DOC-105.
+
+Exit gate: a tagged prerelease can be built, tested, installed, verified, and
+documented on supported platforms without relying on an unpublished workspace
+checkout.
+
