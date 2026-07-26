@@ -379,7 +379,11 @@ fn mod_mul<const N: u32>(left: u32, right: u32) -> u32 {
 
 fn mod_neg<const N: u32>(value: u32) -> u32 {
     assert!(N > 0, "a serial modulus must be positive");
-    if value % N == 0 { 0 } else { N - value % N }
+    if value.is_multiple_of(N) {
+        0
+    } else {
+        N - value % N
+    }
 }
 
 #[cfg(test)]

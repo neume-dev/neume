@@ -514,13 +514,13 @@ impl Analysis {
         spec: AnalysisSpec,
     ) -> Result<Self, AnalysisError> {
         validate_context_scope(context, region.scope())?;
-        if let Some(expected) = context.analysis_frame() {
-            if expected.id() != spec.frame.id() {
-                return Err(AnalysisError::FrameMismatch {
-                    expected: expected.id(),
-                    actual: spec.frame.id(),
-                });
-            }
+        if let Some(expected) = context.analysis_frame()
+            && expected.id() != spec.frame.id()
+        {
+            return Err(AnalysisError::FrameMismatch {
+                expected: expected.id(),
+                actual: spec.frame.id(),
+            });
         }
         Ok(Self::from_parts(
             region.scope(),
