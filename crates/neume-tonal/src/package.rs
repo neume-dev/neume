@@ -11,6 +11,7 @@ use neume_package::{
     PackageValue, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
     ready_model_requirement,
 };
+use neume_pattern_transform::{FigurationCell, VelMap};
 use neume_structure::{ModelContextRequirements, ModelRef, PackageRef, TheoryRef};
 use neume_transform::{
     TransformDatum, TransformExecutionEnvironment, TransformRegistry, TransformSort,
@@ -48,16 +49,22 @@ const SORT_SONORITY_SEQUENCE: &str = "neume.tonal.sort.sonority_sequence";
 /// Application composition roots use the exact package id, version, and sort
 /// triple to discover plans without relying on a source binding convention.
 pub const TONAL_KEYBOARD_PLAN_SORT: &str = "neume.tonal.sort.keyboard_voicing_plan";
+/// Object-sort key for package-owned harmonic figuration plans.
+pub const TONAL_FIGURATION_PLAN_SORT: &str = "neume.tonal.sort.figuration_plan";
 
 const CONSTRUCT: &str = "neume.tonal.constructor.chord_symbol";
 /// Typed PLR transform component exported by the tonal package.
 pub const TONAL_PLR_COMPONENT: &str = "neume.tonal.transform.plr";
 /// High-level keyboard-voicing-plan constructor exported by the tonal package.
 pub const TONAL_KEYBOARD_PLAN_COMPONENT: &str = "neume.tonal.constructor.keyboard_voicing_plan";
+/// High-level walking-bass-plan constructor exported by the tonal package.
+pub const TONAL_WALKING_BASS_PLAN_COMPONENT: &str = "neume.tonal.constructor.walking_bass_plan";
 /// Capability supplied by the typed PLR transform component.
 pub const TONAL_PLR_CAPABILITY: &str = "neume.tonal.capability.partial_plr_groupoid";
 /// Capability supplied by the high-level keyboard-plan component.
 pub const TONAL_KEYBOARD_VOICING_CAPABILITY: &str = "neume.tonal.capability.keyboard_voicing";
+/// Capability supplied by the walking-bass-plan constructor.
+pub const TONAL_WALKING_BASS_CAPABILITY: &str = "neume.tonal.capability.walking_bass";
 const PARSE: &str = "neume.tonal.notation.parse";
 const EMIT: &str = "neume.tonal.notation.emit";
 const ANALYZE: &str = "neume.tonal.analysis.contextual";
@@ -106,6 +113,7 @@ pub fn tonal_package_definition() -> Result<PackageDefinition, TonalPackageError
             key: key(CONSTRUCT)?,
         })
         .with_component(KeyboardPlanComponent)
+        .with_component(WalkingBassPlanComponent)
         .with_component(ParseComponent { key: key(PARSE)? })
         .with_component(EmitComponent)
         .with_component(PlrComponent)
@@ -162,6 +170,10 @@ fn contract_for(
                 TONAL_KEYBOARD_PLAN_SORT,
                 "A backend-neutral finite keyboard voicing search plan.",
             ),
+            (
+                TONAL_FIGURATION_PLAN_SORT,
+                "A typed harmonic progression paired with a reusable figuration cell.",
+            ),
         ]
         .into_iter()
         .map(|(name, description)| {
@@ -188,6 +200,16 @@ fn contract_for(
             "Construct one finite high-level keyboard progression and voicing policy.",
         )?
         .providing(vec![key(TONAL_KEYBOARD_VOICING_CAPABILITY)?]),
+    );
+    contract.constructors.push(
+        component(
+            TONAL_WALKING_BASS_PLAN_COMPONENT,
+            ComponentKind::Constructor,
+            SORT_SONORITY_SEQUENCE,
+            TONAL_FIGURATION_PLAN_SORT,
+            "Construct a low-register walking line through the shared chord-relative figuration engine.",
+        )?
+        .providing(vec![key(TONAL_WALKING_BASS_CAPABILITY)?]),
     );
     contract.notation.extend([
         component(
@@ -593,6 +615,76 @@ impl ComponentImplementation for KeyboardPlanComponent {
     }
 }
 
+/// Package-owned request to realize a harmonic progression with one shared
+/// chord-relative figuration cell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TonalFigurationPlan {
+    harmony: KeyboardVoicingPlan,
+    cell_name: Box<str>,
+    cell: FigurationCell,
+    velocities: VelMap,
+}
+
+impl TonalFigurationPlan {
+    fn new(
+        harmony: KeyboardVoicingPlan,
+        cell_name: impl Into<Box<str>>,
+        cell: FigurationCell,
+        velocities: VelMap,
+    ) -> Result<Self, TonalPackageError> {
+        if cell.grid == 0 {
+            return wire_error("figuration-plan cells must have a positive grid");
+        }
+        if cell.steps.is_empty() {
+            return wire_error("figuration-plan cells must contain at least one step");
+        }
+        Ok(Self {
+            harmony,
+            cell_name: cell_name.into(),
+            cell,
+            velocities,
+        })
+    }
+
+    /// Harmonic structure and finite realization policy underlying the line.
+    #[must_use]
+    pub const fn harmony(&self) -> &KeyboardVoicingPlan {
+        &self.harmony
+    }
+
+    /// Stable package registry name of the selected figuration cell.
+    #[must_use]
+    pub const fn cell_name(&self) -> &str {
+        &self.cell_name
+    }
+
+    /// Typed chord-relative figuration cell.
+    #[must_use]
+    pub const fn cell(&self) -> &FigurationCell {
+        &self.cell
+    }
+
+    /// Concrete mapping from the cell's style-neutral velocity tiers.
+    #[must_use]
+    pub const fn velocities(&self) -> &VelMap {
+        &self.velocities
+    }
+}
+
+struct WalkingBassPlanComponent;
+
+impl ComponentImplementation for WalkingBassPlanComponent {
+    fn key(&self) -> StableKey {
+        StableKey::new(TONAL_WALKING_BASS_PLAN_COMPONENT).expect("built-in key is valid")
+    }
+
+    fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
+        walking_bass_plan_from_request(request)
+            .map(|plan| encode_tonal_figuration_plan(&plan))
+            .map_err(|error| component_error(error.to_string()))
+    }
+}
+
 struct EmitComponent;
 
 impl ComponentImplementation for EmitComponent {
@@ -823,6 +915,60 @@ pub fn decode_keyboard_voicing_plan(
     };
     let plan = voicing(KeyboardVoicingPlan::new(progression, spec))?;
     voicing(plan.with_maximum_candidates(usize_text(field(value, "maximum_candidates")?)?))
+}
+
+/// Encode a package-owned harmonic figuration plan without lowering it to
+/// backend events.
+#[must_use]
+pub fn encode_tonal_figuration_plan(value: &TonalFigurationPlan) -> PackageValue {
+    record([
+        ("harmony", encode_keyboard_voicing_plan(value.harmony())),
+        ("cell", PackageValue::Text(value.cell_name().to_owned())),
+        (
+            "velocities",
+            record([
+                (
+                    "accent",
+                    PackageValue::Integer(i64::from(value.velocities().accent)),
+                ),
+                (
+                    "main",
+                    PackageValue::Integer(i64::from(value.velocities().main)),
+                ),
+                (
+                    "ghost",
+                    PackageValue::Integer(i64::from(value.velocities().ghost)),
+                ),
+                (
+                    "sub_ghost",
+                    PackageValue::Integer(i64::from(value.velocities().sub_ghost)),
+                ),
+            ]),
+        ),
+    ])
+}
+
+/// Decode and validate a package-owned harmonic figuration plan.
+pub fn decode_tonal_figuration_plan(
+    value: &PackageValue,
+) -> Result<TonalFigurationPlan, TonalPackageError> {
+    require_record(value, &["harmony", "cell", "velocities"])?;
+    let harmony = decode_keyboard_voicing_plan(field(value, "harmony")?)?;
+    let PackageValue::Text(cell_name) = field(value, "cell")? else {
+        return wire_error("figuration-plan cell must be a registry name");
+    };
+    let cell = neume_genres::figuration_cell(cell_name)
+        .cloned()
+        .ok_or_else(|| TonalPackageError::Wire(format!("unknown figuration cell `{cell_name}`")))?;
+    let velocities = field(value, "velocities")?;
+    require_record(velocities, &["accent", "main", "ghost", "sub_ghost"])?;
+    let velocities = VelMap {
+        accent: decode_velocity(field(velocities, "accent")?, "accent")?,
+        main: decode_velocity(field(velocities, "main")?, "main")?,
+        ghost: decode_velocity(field(velocities, "ghost")?, "ghost")?,
+        sub_ghost: decode_velocity(field(velocities, "sub_ghost")?, "sub_ghost")?,
+    };
+    TonalFigurationPlan::new(harmony, cell_name.clone(), cell, velocities)
 }
 
 fn encode_texture(value: VoicingTexture) -> PackageValue {
@@ -1338,16 +1484,7 @@ fn keyboard_plan_from_request(
             unknown.as_str()
         ));
     }
-    let progression = list(&request.input)?
-        .iter()
-        .map(decode_sonority_value)
-        .map(|sonority| match sonority? {
-            TonalSonority::Chord(chord) => Ok(chord),
-            TonalSonority::Polychord(_) => {
-                wire_error("keyboard voicing plans currently require individual chords")
-            }
-        })
-        .collect::<Result<Vec<_>, TonalPackageError>>()?;
+    let progression = chord_progression(&request.input)?;
     let range = voicing(MidiRange::new(
         optional_u8_parameter(request, "low", 48)?,
         optional_u8_parameter(request, "high", 84)?,
@@ -1444,6 +1581,80 @@ fn keyboard_plan_from_request(
         "maximum_candidates",
         64,
     )?))
+}
+
+fn walking_bass_plan_from_request(
+    request: &ComponentRequest,
+) -> Result<TonalFigurationPlan, TonalPackageError> {
+    const PARAMETERS: &[&str] = &[
+        "low",
+        "high",
+        "accent",
+        "main",
+        "ghost",
+        "sub_ghost",
+        "voice_leading_weight",
+        "common_tone_weight",
+        "maximum_candidates",
+    ];
+    if let Some(unknown) = request
+        .parameters
+        .keys()
+        .find(|parameter| !PARAMETERS.contains(&parameter.as_str()))
+    {
+        return wire_error(format!(
+            "unknown walking-bass-plan parameter `{}`",
+            unknown.as_str()
+        ));
+    }
+    let progression = chord_progression(&request.input)?;
+    let spec = KeyboardVoicingSpec {
+        texture: VoicingTexture::Close,
+        range: voicing(MidiRange::new(
+            optional_u8_parameter(request, "low", 36)?,
+            optional_u8_parameter(request, "high", 60)?,
+        ))?,
+        voices: 4,
+        inversion: VoicingInversion::Root,
+        doubling: Doubling::None,
+        hold_common_tones: true,
+        top_line: None,
+        bass_motion: BassMotion::Root,
+        arpeggio: ArpeggioMotion::Block,
+        phrase: PhraseMotion::Sustain,
+        voice_leading_weight: optional_u64_parameter(request, "voice_leading_weight", 4)?,
+        common_tone_weight: optional_u64_parameter(request, "common_tone_weight", 3)?,
+    };
+    let harmony = voicing(KeyboardVoicingPlan::new(progression, spec))?;
+    let harmony = voicing(harmony.with_maximum_candidates(optional_usize_parameter(
+        request,
+        "maximum_candidates",
+        24,
+    )?))?;
+    let cell_name = "walking_4";
+    let cell = neume_genres::figuration_cell(cell_name)
+        .cloned()
+        .ok_or_else(|| TonalPackageError::Wire("missing built-in `walking_4` cell".to_owned()))?;
+    let velocities = VelMap {
+        accent: optional_velocity_parameter(request, "accent", 104)?,
+        main: optional_velocity_parameter(request, "main", 92)?,
+        ghost: optional_velocity_parameter(request, "ghost", 64)?,
+        sub_ghost: optional_velocity_parameter(request, "sub_ghost", 46)?,
+    };
+    TonalFigurationPlan::new(harmony, cell_name, cell, velocities)
+}
+
+fn chord_progression(value: &PackageValue) -> Result<Vec<TonalChord>, TonalPackageError> {
+    list(value)?
+        .iter()
+        .map(decode_sonority_value)
+        .map(|sonority| match sonority? {
+            TonalSonority::Chord(chord) => Ok(chord),
+            TonalSonority::Polychord(_) => {
+                wire_error("tonal progression plans currently require individual chords")
+            }
+        })
+        .collect()
 }
 
 fn parse_mode(value: &str) -> Result<TonalMode, ComponentError> {
@@ -1550,6 +1761,21 @@ fn optional_u8_parameter(
 ) -> Result<u8, TonalPackageError> {
     let value = optional_integer_parameter(request, name)?.unwrap_or(i64::from(default));
     u8::try_from(value).map_err(|_| TonalPackageError::Wire(format!("`{name}` must be in 0..=255")))
+}
+
+fn optional_velocity_parameter(
+    request: &ComponentRequest,
+    name: &str,
+    default: u8,
+) -> Result<u8, TonalPackageError> {
+    let value = optional_u8_parameter(request, name, default)?;
+    if value == 0 || value > 127 {
+        wire_error(format!(
+            "walking-bass-plan velocity `{name}` must be in 1..=127"
+        ))
+    } else {
+        Ok(value)
+    }
 }
 
 fn optional_u64_parameter(
@@ -1680,6 +1906,15 @@ fn boolean(value: &PackageValue) -> Result<bool, TonalPackageError> {
 fn decode_u8(value: &PackageValue, description: &str) -> Result<u8, TonalPackageError> {
     u8::try_from(integer(value)?)
         .map_err(|_| TonalPackageError::Wire(format!("{description} must fit u8")))
+}
+
+fn decode_velocity(value: &PackageValue, description: &str) -> Result<u8, TonalPackageError> {
+    let value = decode_u8(value, description)?;
+    if value == 0 || value > 127 {
+        wire_error(format!("{description} velocity must be in 1..=127"))
+    } else {
+        Ok(value)
+    }
 }
 
 fn nonnegative_integer(value: &PackageValue, description: &str) -> Result<i64, TonalPackageError> {

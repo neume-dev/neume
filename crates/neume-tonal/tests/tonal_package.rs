@@ -11,9 +11,10 @@ use neume_tonal::{
     ChordSymbol, ContextualAnalysis, DegreeAlteration, DegreeNumber, Doubling, ExtensionLevel,
     HarmonicFunction, KeyboardVoicingPlan, KeyboardVoicingSpec, MidiRange, PhraseMotion,
     SeventhQuality, SpelledPitchClass, Suspension, TONAL_KEYBOARD_PLAN_COMPONENT,
-    TONAL_KEYBOARD_VOICING_CAPABILITY, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT, TonalChord,
-    TonalContext, TonalError, TonalMode, TonalSonority, TopLine, TriadQuality, VoicingInversion,
-    VoicingTexture, decode_keyboard_voicing_plan, decode_sonority_value,
+    TONAL_KEYBOARD_VOICING_CAPABILITY, TONAL_PLR_CAPABILITY, TONAL_PLR_COMPONENT,
+    TONAL_WALKING_BASS_CAPABILITY, TONAL_WALKING_BASS_PLAN_COMPONENT, TonalChord, TonalContext,
+    TonalError, TonalMode, TonalSonority, TopLine, TriadQuality, VoicingInversion, VoicingTexture,
+    decode_keyboard_voicing_plan, decode_sonority_value, decode_tonal_figuration_plan,
     encode_keyboard_voicing_plan, encode_sonority_value, tonal_package_definition,
 };
 
@@ -279,6 +280,18 @@ fn package_registers_and_dispatches_without_a_central_match() {
             .iter()
             .any(|capability| capability.as_str() == TONAL_KEYBOARD_VOICING_CAPABILITY)
     );
+    let walking_contract = contract
+        .constructors
+        .iter()
+        .find(|component| component.key.as_str() == TONAL_WALKING_BASS_PLAN_COMPONENT)
+        .expect("walking-bass plan constructor is installed");
+    assert_eq!(walking_contract.kind, ComponentKind::Constructor);
+    assert!(
+        walking_contract
+            .provides
+            .iter()
+            .any(|capability| capability.as_str() == TONAL_WALKING_BASS_CAPABILITY)
+    );
 
     let parsed = snapshot
         .invoke(
@@ -367,6 +380,43 @@ fn package_registers_and_dispatches_without_a_central_match() {
     assert_eq!(plan.progression().len(), 3);
     assert_eq!(plan.spec().texture, VoicingTexture::Drop2);
     assert_eq!(plan.maximum_candidates(), 24);
+    let walking_parameters = BTreeMap::from([
+        (key("low"), PackageValue::Integer(36)),
+        (key("high"), PackageValue::Integer(60)),
+        (key("accent"), PackageValue::Integer(101)),
+        (key("main"), PackageValue::Integer(89)),
+        (key("ghost"), PackageValue::Integer(61)),
+    ]);
+    let walking_progression = ["Dm7", "G7", "Cmaj7"]
+        .into_iter()
+        .map(|symbol| {
+            snapshot
+                .invoke(
+                    &key("neume.tonal.notation.parse"),
+                    &ComponentRequest::new(PackageValue::Text(symbol.to_owned())),
+                )
+                .expect("walking progression symbol parses")
+        })
+        .collect();
+    let walking_value = snapshot
+        .invoke(
+            &key(TONAL_WALKING_BASS_PLAN_COMPONENT),
+            &ComponentRequest::new(PackageValue::List(walking_progression))
+                .with_parameters(walking_parameters),
+        )
+        .expect("walking-bass plan constructor invokes");
+    let walking = decode_tonal_figuration_plan(&walking_value).expect("walking-bass plan decodes");
+    assert_eq!(walking.harmony().progression().len(), 3);
+    assert_eq!(
+        walking.harmony().spec().range,
+        MidiRange::new(36, 60).unwrap()
+    );
+    assert_eq!(walking.cell_name(), "walking_4");
+    assert_eq!(walking.cell().grid, 16);
+    assert_eq!(walking.cell().steps.len(), 4);
+    assert_eq!(walking.velocities().accent, 101);
+    assert_eq!(walking.velocities().main, 89);
+    assert_eq!(walking.velocities().ghost, 61);
     assert!(
         snapshot
             .invoke(
@@ -427,7 +477,7 @@ fn package_registers_and_dispatches_without_a_central_match() {
     let projection = snapshot.projection();
     assert_eq!(projection.packages.len(), 1);
     assert_eq!(projection.packages[0].id, "org.neume.tonal.western");
-    assert_eq!(projection.packages[0].components.len(), 8);
+    assert_eq!(projection.packages[0].components.len(), 9);
 }
 
 #[test]
