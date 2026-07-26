@@ -357,6 +357,38 @@ impl History {
         Ok(semantic::semantic_diff(&old, &new))
     }
 
+    /// Blame one exact node while retaining its musical-semantic family.
+    pub fn blame_semantic(
+        &self,
+        at: Revision,
+        node_id: &str,
+    ) -> Result<semantic::SemanticAttribution> {
+        let schema = self.schema_at(at)?;
+        let attribution = self.blame_vertex(at, node_id)?;
+        let values = schema
+            .constraints
+            .get(node_id)
+            .into_iter()
+            .flatten()
+            .map(|constraint| {
+                Ok(semantic::SemanticValueAttribution {
+                    sort: constraint.sort.to_string(),
+                    attribution: self.blame_constraint_value(
+                        at,
+                        node_id,
+                        constraint.sort.as_str(),
+                    )?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(semantic::SemanticAttribution {
+            node_id: node_id.to_owned(),
+            kind: semantic::semantic_kind_at(&schema, node_id),
+            attribution,
+            values,
+        })
+    }
+
     /// Classify a Schema-level diff as breaking vs non-breaking
     /// changes under the schema's protocol. Composes
     /// [`Self::diff`] with `panproto_check::classify`.
@@ -485,7 +517,7 @@ impl History {
         Ok(out)
     }
 
-    /// Lowest common ancestor of two revisions in the commit DAG:      /// the merge base used by three-way merges.
+    /// Lowest common ancestor of two revisions in the commit DAG:
     /// the merge base used by three-way merges.
     ///
     /// Returns `None` iff the two revisions have disjoint histories
@@ -524,6 +556,55 @@ impl History {
         Ok(Attribution::from_entry(entry))
     }
 
+    fn blame_constraint_value(
+        &self,
+        head: Revision,
+        vertex_id: &str,
+        sort: &str,
+    ) -> Result<Attribution> {
+        let mut current = head.0;
+        loop {
+            let commit = match self.repo.store().get(&current)? {
+                Object::Commit(commit) => commit,
+                other => {
+                    return Err(HistoryError::Vcs(panproto_vcs::VcsError::WrongObjectType {
+                        expected: "commit",
+                        found: other.type_name(),
+                    }));
+                }
+            };
+            let schema = vcs_tree::resolve_commit_schema_dyn(self.repo.store(), &commit)?;
+            let current_value = constraint_value(&schema, vertex_id, sort);
+            let Some(parent_id) = commit.parents.first().copied() else {
+                return Ok(Attribution {
+                    revision: Revision(current),
+                    author: commit.author,
+                    message: commit.message,
+                    timestamp: commit.timestamp,
+                });
+            };
+            let parent = match self.repo.store().get(&parent_id)? {
+                Object::Commit(parent) => parent,
+                other => {
+                    return Err(HistoryError::Vcs(panproto_vcs::VcsError::WrongObjectType {
+                        expected: "commit",
+                        found: other.type_name(),
+                    }));
+                }
+            };
+            let parent_schema = vcs_tree::resolve_commit_schema_dyn(self.repo.store(), &parent)?;
+            if current_value != constraint_value(&parent_schema, vertex_id, sort) {
+                return Ok(Attribution {
+                    revision: Revision(current),
+                    author: commit.author,
+                    message: commit.message,
+                    timestamp: commit.timestamp,
+                });
+            }
+            current = parent_id;
+        }
+    }
+
     /// Escape hatch: borrow the underlying `panproto_vcs::Repository`
     /// for advanced operations outside this facade. Use
     /// sparingly: direct vcs calls bypass the neume vocabulary.
@@ -535,4 +616,15 @@ impl History {
     pub fn repository_mut(&mut self) -> &mut Repository {
         &mut self.repo
     }
+}
+
+fn constraint_value(schema: &Schema, vertex_id: &str, sort: &str) -> Option<Vec<String>> {
+    let values = schema
+        .constraints
+        .get(vertex_id)?
+        .iter()
+        .filter(|constraint| constraint.sort == sort)
+        .map(|constraint| constraint.value.clone())
+        .collect::<Vec<_>>();
+    (!values.is_empty()).then_some(values)
 }

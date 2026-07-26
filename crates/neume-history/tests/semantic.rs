@@ -36,6 +36,15 @@ fn independent_structure_and_policy_edits_merge_cleanly() {
     assert_eq!(phrase.kind, SemanticNodeKind::AbstractStructure);
     assert!(phrase.aspects.contains(&SemanticChangeAspect::Value));
     assert!(semantic.node("voicing-policy").is_none());
+    let blame = history
+        .blame_semantic(structure_revision, "phrase")
+        .unwrap();
+    assert_eq!(blame.node_id, "phrase");
+    assert_eq!(blame.kind, SemanticNodeKind::AbstractStructure);
+    assert_eq!(blame.attribution.message, "base");
+    assert_eq!(blame.values.len(), 1);
+    assert_eq!(blame.values[0].sort, "value");
+    assert_eq!(blame.values[0].attribution.message, "reshape phrase");
 
     history.checkout("policy-edit").unwrap();
     history

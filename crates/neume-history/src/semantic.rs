@@ -11,6 +11,8 @@ use panproto_check::{SchemaDiff, diff as schema_diff};
 use panproto_schema::Schema;
 use panproto_vcs::merge::MergeConflict;
 
+use crate::Attribution;
+
 /// Stable musical family assigned to a changed schema node.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SemanticNodeKind {
@@ -244,6 +246,28 @@ pub struct SemanticMergeConflict {
     pub structural: MergeConflict,
 }
 
+/// Attribution for one exact node with its musical-semantic family retained.
+#[derive(Clone, Debug)]
+pub struct SemanticAttribution {
+    /// Exact blamed schema node identity.
+    pub node_id: String,
+    /// Musical family of the blamed node at the requested revision.
+    pub kind: SemanticNodeKind,
+    /// Revision, author, message, and timestamp for node introduction.
+    pub attribution: Attribution,
+    /// Per-value attribution for every constraint attached to the node.
+    pub values: Vec<SemanticValueAttribution>,
+}
+
+/// Blame result for one schema value attached to a semantic node.
+#[derive(Clone, Debug)]
+pub struct SemanticValueAttribution {
+    /// Constraint/value sort.
+    pub sort: String,
+    /// Revision, author, message, and timestamp for that value.
+    pub attribution: Attribution,
+}
+
 impl SemanticMergeConflict {
     pub(crate) fn new(conflict: &MergeConflict, merged: &Schema) -> Self {
         let mut node_ids = conflict_nodes(conflict);
@@ -268,6 +292,10 @@ fn semantic_kind(old: &Schema, new: &Schema, node_id: &str) -> SemanticNodeKind 
         .or_else(|| old.vertices.get(node_id))
         .map_or(node_id, |vertex| vertex.kind.as_str());
     classify_kind(kind)
+}
+
+pub(crate) fn semantic_kind_at(schema: &Schema, node_id: &str) -> SemanticNodeKind {
+    semantic_kind(schema, schema, node_id)
 }
 
 fn classify_kind(kind: &str) -> SemanticNodeKind {

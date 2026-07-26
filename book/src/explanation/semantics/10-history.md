@@ -22,11 +22,11 @@ A *revision* is a 64-character hex object id (the SHA-256 of the schema bytes). 
 
 ```rust,ignore
 pub struct RevisionRecord {
-    pub id: Revision,
-    pub parents: Vec<Revision>,        // 0 (genesis), 1 (normal), 2 (merge)
-    pub author: Attribution,
-    pub timestamp: SystemTime,
-    pub schema: Schema,
+    pub revision: Revision,
+    pub author: String,
+    pub message: String,
+    pub timestamp: u64,
+    pub parents: Vec<Revision>, // 0 (genesis), 1 (normal), 2+ (merge)
 }
 ```
 
@@ -65,6 +65,28 @@ $$
 
 The `SchemaDiff` value enumerates added / removed / renamed vertices, added / removed edges, and constraint differences. It is canonical: the diff between $A$ and $B$ is structurally determined by their schemas.
 
+### Semantic diff
+
+`semantic_diff` retains that complete `SchemaDiff` and adds a deterministic
+index by exact schema-node identity. Each touched node is classified as one of:
+
+- abstract structure;
+- analysis;
+- realization policy;
+- concrete realization;
+- manual override;
+- transform path;
+- correspondence;
+- package;
+- provenance; or
+- another schema-specific kind that remains explicitly named.
+
+Each entry says whether the node was added, removed, changed kind, changed
+relationships, changed value, or changed schema metadata. The classification
+comes from the node's structural schema kind, not from reparsing display text.
+Consumers can therefore request only policy edits or only analysis edits while
+the underlying Panproto diff remains available without information loss.
+
 ### Merge
 
 The three-way merge of two branch tips $A$ and $B$ uses their *merge base*
@@ -87,6 +109,12 @@ When both $A$ and $B$ modify the same vertex differently, the implementation
 surfaces a merge conflict. The user resolves it, and the resolved schema can be
 committed as a merge revision.
 
+Every raw Panproto conflict is also exposed as a `SemanticMergeConflict`. It
+contains the sorted, deduplicated identities of every involved node and the
+semantic kind of each node. Conflict reporting therefore names the actual
+structure, policy, transform, or override rather than reducing the conflict to
+an anonymous source line.
+
 When the modifications are compatible, the merge proceeds without manual
 intervention. Conflict-free behavior is useful operational evidence, but it is
 not by itself a proof of a unique universal mediating morphism.
@@ -100,6 +128,13 @@ $$
 $$
 
 The result is the sequence of revisions where the vertex $v$ was added or modified, walking backwards from $\mathsf{rev}_{\mathrm{head}}$.
+
+`blame_semantic` applies the existing structural blame walks and returns the
+exact node identity, its semantic family at the requested revision, the
+ordinary attribution for the node's introduction, and a separate attribution
+for every value/constraint attached to it. A changed policy weight can
+therefore be blamed independently from the policy node's introduction. The
+semantic view does not maintain a second history store.
 
 ## Bisect
 
@@ -118,6 +153,9 @@ The neume-history crate's tests at [`crates/neume-history/tests/`](https://githu
 - Round-trip: $\mathsf{schema\_at}(\mathsf{commit}(\mathsf{repo}, s, a)) = s$.
 - Diff symmetry: $\mathsf{diff}(A, B)$ inverts $\mathsf{diff}(B, A)$ (modulo direction).
 - Merge identity: $\mathsf{merge}(A, A) = A$ (idempotent on the same revision).
+- Independent abstract-structure and realization-policy edits merge cleanly.
+- Conflicting structure edits retain the exact semantic node identity.
+- Semantic blame retains both the node family and ordinary revision attribution.
 - Bisect: bisecting between a good and a bad revision returns the first bad revision.
 
 They do not locally enumerate cocones or mediating morphisms. A categorical

@@ -1205,7 +1205,7 @@ Acceptance:
 - MusicXML chord groups no longer have to be reconstructed solely from
   coincident MIDI events.
 
-### [ ] VIEW-005 — Add structural history semantics
+### [x] VIEW-005 — Add structural history semantics
 
 Priority: P2.
 Depends on: STR-006, STR-007.
