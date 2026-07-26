@@ -227,7 +227,7 @@ Completion:
 - The spectral matrix row is 10/10, and an executable DSL tutorial covers
   package resolution through rendering and inspection.
 
-### [ ] ACT-006: Activate directional modal realization
+### [x] ACT-006: Activate directional modal realization
 
 Priority: P0.
 Depends on: ACT-001.
@@ -247,6 +247,17 @@ Acceptance:
   the realized result.
 - Unsupported target gestures fail or use an explicitly selected
   approximation policy.
+
+Completion:
+
+- The directional modal package owns concise framework, route, target, policy,
+  and materializer syntax backed by the existing modal and ornament carriers.
+- Fixed MIDI realization retains framework, tuning, approach, movement,
+  direction, signed register, cadence, gesture count, correspondence, and
+  derivation; unsupported continuous gestures reject without an explicit
+  approximation policy.
+- The modal matrix row is 10/10, and the executable Yaman DSL study passes
+  through rendering and provenance inspection.
 
 ### [ ] ACT-007: Activate cyclic ensemble scheduling
 
