@@ -19,10 +19,9 @@ use std::sync::Arc;
 use neume_cat::instances::sieve::Sieve;
 use neume_core::ticks::{Meter, Ticks};
 use neume_core::{
-    CycleForm, HarmonicContext, MidiEvent, Pattern, PitchBendEvent, RhythmicContext, SignalSpec,
-    StrokeClass, TickRange,
+    CycleForm, MidiEvent, Pattern, PitchBendEvent, RhythmicContext, SignalSpec, StrokeClass,
+    TickRange,
 };
-use neume_harmony::HarmonicTimeline;
 use neume_pattern_transform::StrokeBinding;
 use neume_pattern_transform::registry::{PatternTransformArg, PatternTransformContext};
 use neume_solve::{
@@ -1080,8 +1079,6 @@ pub struct Schedule {
     /// patterns lets MIDI and live backends interleave both streams without
     /// inventing an ornament-specific runtime event.
     pub pitch_bends: BTreeMap<String, Pattern<PitchBendEvent>>,
-    /// Named harmonic fields available to context-taking transforms.
-    pub harmonies: BTreeMap<String, HarmonicTimeline>,
     /// Section plans in source order.
     pub sections: Vec<SectionPlan>,
     /// `@key 'C minor'` (free-form string). Empty when absent.
@@ -1455,8 +1452,6 @@ struct PatternEnv<'a> {
     /// atoms by source equivalence when a piped pattern matches one
     /// of the rules.
     long_transforms: &'a BTreeMap<String, Vec<(Expr, Expr)>>,
-    /// Named harmonic fields declared earlier in the program.
-    harmonic_fields: &'a BTreeMap<String, HarmonicTimeline>,
     /// Search plans declared earlier in the program.
     solver_plans: &'a BTreeMap<String, neume_solve::SearchPlan>,
     /// Global key text used to synthesize a harmonic fallback for generators.
@@ -2016,7 +2011,6 @@ fn eval_pattern_expr(
                 sieves: env.sieves,
                 transform_env: env.transform_env,
                 long_transforms: env.long_transforms,
-                harmonic_fields: env.harmonic_fields,
                 solver_plans: env.solver_plans,
                 key: env.key,
                 scale: env.scale,
@@ -2055,7 +2049,6 @@ fn eval_pattern_expr(
                             sieves: env.sieves,
                             transform_env: env.transform_env,
                             long_transforms: env.long_transforms,
-                            harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
                             scale: env.scale,
@@ -2085,7 +2078,6 @@ fn eval_pattern_expr(
                             sieves: env.sieves,
                             transform_env: env.transform_env,
                             long_transforms: env.long_transforms,
-                            harmonic_fields: env.harmonic_fields,
                             solver_plans: env.solver_plans,
                             key: env.key,
                             scale: env.scale,
@@ -2236,7 +2228,6 @@ fn apply_transform(
             sieves: env.sieves,
             transform_env: env.transform_env,
             long_transforms: env.long_transforms,
-            harmonic_fields: env.harmonic_fields,
             solver_plans: env.solver_plans,
             key: env.key,
             scale: env.scale,
@@ -3112,7 +3103,6 @@ fn eval_pattern_expr_with_extra_bindings(
         sieves: base.sieves,
         transform_env: base.transform_env,
         long_transforms: base.long_transforms,
-        harmonic_fields: base.harmonic_fields,
         solver_plans: base.solver_plans,
         key: base.key,
         scale: base.scale,
@@ -3331,7 +3321,6 @@ fn eval_distribution_expr(
     expr: &Expr,
     distributions: &BTreeMap<String, Mass<i64>>,
     sieves: &BTreeMap<String, Sieve>,
-    harmonic_fields: &BTreeMap<String, HarmonicTimeline>,
 ) -> Result<Mass<i64>, String> {
     match expr {
         Expr::Identifier { name, .. } => distributions
@@ -3359,8 +3348,7 @@ fn eval_distribution_expr(
                     })
                     .ok_or_else(|| "mix weights must be non-negative integers".to_owned())?
                     as u64;
-                let part =
-                    eval_distribution_expr(&tuple[1], distributions, sieves, harmonic_fields)?;
+                let part = eval_distribution_expr(&tuple[1], distributions, sieves)?;
                 parts.push((weight, part));
             }
             Mass::mix(&parts).map_err(|error| error.to_string())
@@ -3369,7 +3357,7 @@ fn eval_distribution_expr(
             let [dist_expr, predicate_expr] = args.as_slice() else {
                 return Err("condition expects a distribution and predicate".to_owned());
             };
-            let dist = eval_distribution_expr(dist_expr, distributions, sieves, harmonic_fields)?;
+            let dist = eval_distribution_expr(dist_expr, distributions, sieves)?;
             if is_sieve_expr(predicate_expr, sieves) {
                 let sieve = eval_sieve_expr(predicate_expr, sieves)?;
                 return dist
@@ -3388,30 +3376,6 @@ fn eval_distribution_expr(
                 "positive" => dist.condition(|value| *value > 0),
                 "nonnegative" => dist.condition(|value| *value >= 0),
                 "midi" => dist.condition(|value| (0..=127).contains(value)),
-                "in_field" => {
-                    let mut fields = harmonic_fields.values();
-                    let Some(field) = fields.next() else {
-                        return Err(
-                            ":in_field requires exactly one harmony declaration; none is active"
-                                .to_owned(),
-                        );
-                    };
-                    if fields.next().is_some() {
-                        let names = harmonic_fields
-                            .keys()
-                            .cloned()
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        return Err(format!(
-                            ":in_field is ambiguous with multiple harmony declarations: {names}"
-                        ));
-                    }
-                    dist.condition(|value| {
-                        u8::try_from(*value).is_ok_and(|pitch| {
-                            pitch <= 127 && field.is_chord_tone(pitch, Ticks::from(0))
-                        })
-                    })
-                }
                 _ => return Err(format!("unknown distribution predicate :{predicate}")),
             }
             .map_err(|error| error.to_string())?;
@@ -3423,7 +3387,7 @@ fn eval_distribution_expr(
             let [dist_expr, beta_expr] = args.as_slice() else {
                 return Err("temper expects a distribution and non-negative exponent".to_owned());
             };
-            let dist = eval_distribution_expr(dist_expr, distributions, sieves, harmonic_fields)?;
+            let dist = eval_distribution_expr(dist_expr, distributions, sieves)?;
             let beta = eval_numeric_const(beta_expr)
                 .filter(|value| value.is_finite() && *value >= 0.0)
                 .ok_or_else(|| "temper exponent must be non-negative and finite".to_owned())?;
@@ -3840,17 +3804,13 @@ fn apply_function(
                     got: format!("{} args", args.len()),
                 });
             };
-            let dist = eval_distribution_expr(
-                dist_expr,
-                env.distributions,
-                env.sieves,
-                env.harmonic_fields,
-            )
-            .map_err(|detail| ScheduleError::Distribution {
-                op: "draw".to_owned(),
-                detail,
-                span,
-            })?;
+            let dist = eval_distribution_expr(dist_expr, env.distributions, env.sieves).map_err(
+                |detail| ScheduleError::Distribution {
+                    op: "draw".to_owned(),
+                    detail,
+                    span,
+                },
+            )?;
             let pitch = dist.sample(&env.draw_path("draw", None, span));
             let pitch = u8::try_from(pitch)
                 .ok()
@@ -4278,7 +4238,6 @@ fn schedule_impl_traced_with_registry(
     let mut bars_per_voice: u32 = 1;
     let mut voices: BTreeMap<String, Pattern<MidiEvent>> = BTreeMap::new();
     let mut pitched_voices = BTreeSet::<String>::new();
-    let harmonies: BTreeMap<String, HarmonicTimeline> = BTreeMap::new();
     let mut solver_plans: BTreeMap<String, neume_solve::SearchPlan> = BTreeMap::new();
     let mut sections: Vec<SectionPlan> = Vec::new();
     let mut key = String::new();
@@ -4488,12 +4447,13 @@ fn schedule_impl_traced_with_registry(
                     continue;
                 }
                 if is_distribution_expr(value, &distributions) {
-                    let mass = eval_distribution_expr(value, &distributions, &sieves, &harmonies)
-                        .map_err(|error| ScheduleError::Distribution {
-                        op: name.clone(),
-                        detail: error.to_string(),
-                        span: Some(*span),
-                    })?;
+                    let mass = eval_distribution_expr(value, &distributions, &sieves).map_err(
+                        |error| ScheduleError::Distribution {
+                            op: name.clone(),
+                            detail: error.to_string(),
+                            span: Some(*span),
+                        },
+                    )?;
                     distributions.insert(name.clone(), mass);
                     continue;
                 }
@@ -4509,7 +4469,6 @@ fn schedule_impl_traced_with_registry(
                     sieves: &sieves,
                     transform_env: &transform_env,
                     long_transforms: &long_transforms,
-                    harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
                     scale: &scale,
@@ -4562,7 +4521,6 @@ fn schedule_impl_traced_with_registry(
                     sieves: &sieves,
                     transform_env: &transform_env,
                     long_transforms: &long_transforms,
-                    harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
                     scale: &scale,
@@ -4605,7 +4563,6 @@ fn schedule_impl_traced_with_registry(
                     sieves: &sieves,
                     transform_env: &transform_env,
                     long_transforms: &long_transforms,
-                    harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
                     scale: &scale,
@@ -4673,7 +4630,6 @@ fn schedule_impl_traced_with_registry(
                     sieves: &sieves,
                     transform_env: &transform_env,
                     long_transforms: &long_transforms,
-                    harmonic_fields: &harmonies,
                     solver_plans: &solver_plans,
                     key: &key,
                     scale: &scale,
@@ -4876,7 +4832,6 @@ fn schedule_impl_traced_with_registry(
         voices,
         materializations: scheduled_materializations,
         pitch_bends,
-        harmonies,
         sections,
         key,
         scale,
@@ -6430,21 +6385,6 @@ mod tests {
         );
         let rendered = schedule(&parse(source).unwrap()).unwrap();
         assert!([61, 63].contains(&rendered.voices["lead"].events()[0].pitch()));
-    }
-
-    #[test]
-    fn in_field_requires_a_harmonic_context() {
-        let missing = parse(concat!(
-            "let raw = dist { 60: 1 }\n",
-            "let consonant = condition raw by :in_field\n",
-            "voice v on synth = draw consonant\n",
-        ))
-        .unwrap();
-        assert!(matches!(
-            schedule(&missing),
-            Err(ScheduleError::Distribution { detail, .. })
-                if detail.contains("none is active")
-        ));
     }
 
     #[test]
