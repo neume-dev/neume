@@ -188,6 +188,53 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  wheel-tests:
+    name: Wheel test ${{ matrix.artifact }} on Python ${{ matrix.python }}
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x86_64
+            python: "3.10"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.10"
+          - os: windows-latest
+            artifact: windows-x86_64
+            python: "3.10"
+          - os: ubuntu-latest
+            artifact: linux-x86_64
+            python: "3.14"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.14"
+          - os: windows-latest
+            artifact: windows-x86_64
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-wheel-${{ matrix.artifact }}
+          path: wheelhouse
+      - name: Install test dependencies
+        run: python -m pip install "numpy>=1.23" "pytest>=8,<10"
+      - name: Install wheel
+        run: >-
+          python -m pip install --no-index
+          --find-links wheelhouse
+          neume
+      - name: Test installed wheel
+        run: python -m pytest crates/neume-py/tests
+
   extension:
     name: VS Code extension
     needs: validate
@@ -258,6 +305,7 @@ jobs:
       - name: Build documentation
         run: |
           mdbook build book
+          mdbook test book
           pdoc neume -o book/book/python-api
       - name: Assemble documentation archive
         shell: bash
@@ -280,7 +328,8 @@ jobs:
   publish-release:
     name: Publish GitHub prerelease
     if: github.ref_type == 'tag'
-    needs: [validate, binaries, rust-packages, wheels, extension, documentation]
+    needs:
+      [validate, binaries, rust-packages, wheels, wheel-tests, extension, documentation]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -311,7 +360,7 @@ jobs:
   publish-python:
     name: Publish Python package
     if: github.ref_type == 'tag'
-    needs: wheels
+    needs: [wheels, wheel-tests]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
