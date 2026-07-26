@@ -12,6 +12,8 @@
 
 mod javanese;
 mod model;
+mod package;
+mod realize;
 mod structure;
 mod yaman;
 
@@ -27,6 +29,14 @@ pub use model::{
     Cadence, CharacteristicGesture, DirectionalFramework, FrameworkError, MelodicDirection,
     MelodicPole, MelodicPosition, MelodicRoute, MovementKind, PoleFunction, RegisterBand,
     RouteDiagnostic, RouteMovement,
+};
+pub use package::{
+    MODAL_PACKAGE_ID, MODAL_PACKAGE_VERSION, MODAL_REALIZATION_PLAN_SORT, ModalPackageError,
+    decode_modal_realization_plan, encode_modal_realization_plan, modal_package_contract,
+    modal_package_definition,
+};
+pub use realize::{
+    ModalGesturePolicy, ModalMidiEvent, ModalRealizationError, ModalRealizationPlan,
 };
 pub use structure::{
     RouteProjection, RouteProjectionError, RouteStructuralAnalysis, analyze_route, decode_route,

@@ -15,7 +15,11 @@ workspace = true
 
 [dependencies]
 neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-ornament = { path = "../neume-ornament" }
+neume-package = { path = "../neume-package" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
 neume-structure = { path = "../neume-structure" }
+neume-synth = { path = "../neume-synth" }
 serde = { workspace = true }
 thiserror = { workspace = true }
