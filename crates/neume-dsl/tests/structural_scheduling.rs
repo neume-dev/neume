@@ -8,7 +8,11 @@ use neume_dsl::{
     ExpandedProgram, MaterializationSequenceError, NamedMaterialization,
     NamedMaterializationSegment, ScheduleError, parse, schedule_with_realization,
 };
-use neume_package::{PackageRegistry, RegistryId};
+use neume_package::{
+    ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
+    ObjectSort, PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageValue,
+    PackageVersion, RegistryId, StableKey,
+};
 use neume_realize::{
     ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord, DerivationStep, ExactCost,
     MaterializationDraft, MaterializationPlan, OutputProvenance, OutputReference,
@@ -236,12 +240,71 @@ fn plan(pitch: u8) -> MaterializationPlan<MidiEvent> {
     .unwrap()
 }
 
+#[derive(Clone)]
+struct FixtureComponent {
+    key: StableKey,
+}
+
+impl ComponentImplementation for FixtureComponent {
+    fn key(&self) -> StableKey {
+        self.key.clone()
+    }
+
+    fn invoke(&self, request: &ComponentRequest) -> Result<PackageValue, ComponentError> {
+        Ok(PackageValue::Record(request.parameters.clone()))
+    }
+}
+
 fn registry() -> neume_package::RegistrySnapshot {
-    PackageRegistry::new(RegistryId::new("fixture.dsl-boundary").unwrap()).snapshot()
+    let package = PackageId::new("org.test.structural").unwrap();
+    let structure_sort = StableKey::new("org.test.structural.structure").unwrap();
+    let event_sort = StableKey::new("org.test.structural.event").unwrap();
+    let constructor = ComponentContract::new(
+        StableKey::new("org.test.structural.make_structure").unwrap(),
+        ComponentKind::Constructor,
+        "fixture abstract structure",
+        "Structural-boundary tests.",
+        "Supply a finite fixture structure.",
+    )
+    .with_output_sort(structure_sort.clone());
+    let realizer = ComponentContract::new(
+        StableKey::new("org.test.structural.render_structure").unwrap(),
+        ComponentKind::Realizer,
+        "fixture structural realizer",
+        "Fixture structure values.",
+        "Realize the fixture structure through the test boundary.",
+    )
+    .with_input_sort(structure_sort.clone())
+    .with_output_sort(event_sort.clone());
+    let mut contract = PackageContract::new(
+        package,
+        PackageVersion::new(1, 0, 0),
+        "structural scheduling boundary fixture",
+    );
+    contract.vocabulary.object_sorts.extend([
+        ObjectSort {
+            key: structure_sort,
+            description: "abstract fixture structure".to_owned(),
+        },
+        ObjectSort {
+            key: event_sort,
+            description: "concrete fixture event".to_owned(),
+        },
+    ]);
+    contract.constructors.push(constructor.clone());
+    contract.realizers.push(realizer.clone());
+    let definition = PackageDefinition::new(contract)
+        .with_component(FixtureComponent {
+            key: constructor.key,
+        })
+        .with_component(FixtureComponent { key: realizer.key });
+    let mut registry = PackageRegistry::new(RegistryId::new("fixture.dsl-boundary").unwrap());
+    registry.register(definition).unwrap()
 }
 
 const SOURCE: &str = concat!(
-    "harmony 'structure' = [60]\n",
+    "use org.test.structural exposing [make_structure, render_structure]\n",
+    "structure = realize(make_structure(value=60), with=render_structure(), seed=7)\n",
     "voice lead on default = structure |> transpose(2)\n",
 );
 
@@ -388,7 +451,8 @@ fn elaboration_and_realization_finish_before_pattern_scheduling() {
         Err::<Vec<NamedMaterialization>, Box<str>>("no admissible global path".into())
     };
     let program = parse(concat!(
-        "harmony 'structure' = [60]\n",
+        "use org.test.structural exposing [make_structure, render_structure]\n",
+        "structure = realize(make_structure(value=60), with=render_structure(), seed=7)\n",
         "voice lead on default = structure |> nonexistent_transform\n",
     ))
     .unwrap();
@@ -407,7 +471,7 @@ fn elaboration_failure_never_enters_the_realizer() {
         called.store(true, Ordering::SeqCst);
         Ok(Vec::new())
     };
-    let program = parse("harmony 'structure' = [missing.constructor(60)]\n").unwrap();
+    let program = parse("structure = [missing.constructor(60)]\n").unwrap();
     let error = schedule_with_realization(&program, &registry(), &boundary).unwrap_err();
     let ScheduleError::Elaboration { diagnostics, .. } = error else {
         panic!("expected typed elaboration failure");
