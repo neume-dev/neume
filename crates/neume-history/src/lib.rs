@@ -22,6 +22,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-history/0.1.0")]
 
 pub mod derivation;
+pub mod semantic;
 pub mod session;
 
 use std::path::Path;
@@ -124,6 +125,8 @@ pub struct MergeOutcome {
     /// Conflicts surfaced by the three-way merge. Empty for
     /// conflict-free merges, including fast-forwards.
     pub conflicts: Vec<panproto_vcs::merge::MergeConflict>,
+    /// Conflicts indexed by exact musical-semantic node identity.
+    pub semantic_conflicts: Vec<semantic::SemanticMergeConflict>,
 }
 
 impl MergeOutcome {
@@ -239,9 +242,15 @@ impl History {
     /// ancestor.
     pub fn merge(&mut self, branch: &str, author: &str) -> Result<MergeOutcome> {
         let result = self.repo.merge(branch, author)?;
+        let semantic_conflicts = result
+            .conflicts
+            .iter()
+            .map(|conflict| semantic::SemanticMergeConflict::new(conflict, &result.merged_schema))
+            .collect();
         Ok(MergeOutcome {
             merged_schema: result.merged_schema,
             conflicts: result.conflicts,
+            semantic_conflicts,
         })
     }
 
@@ -339,6 +348,13 @@ impl History {
         let old = self.schema_at(from)?;
         let new = self.schema_at(to)?;
         Ok(schema_diff(&old, &new))
+    }
+
+    /// Musical-semantic classification of the complete structural diff.
+    pub fn semantic_diff(&self, from: Revision, to: Revision) -> Result<semantic::SemanticDiff> {
+        let old = self.schema_at(from)?;
+        let new = self.schema_at(to)?;
+        Ok(semantic::semantic_diff(&old, &new))
     }
 
     /// Classify a Schema-level diff as breaking vs non-breaking
