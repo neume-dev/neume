@@ -22,6 +22,54 @@ Keep that distinction in mind: `punctuation(:colotomy_gendhing)` is a
 registered computational model of nested formal points. It is not a generic
 percussion groove and not a transcription of a named gendhing.
 
+## Select a bounded pathet context
+
+This example also selects one narrow teaching context:
+
+| Required identity | Selected value |
+| --- | --- |
+| software tuning | `neume_teaching_slendro_5` |
+| pathet | `central_javanese.slendro.sanga` |
+| source corpus | `sukamso_drummond_gender_lessons.sanga_recognition.v1` |
+
+The first identity is an explicit Neume teaching coordinate. Its five cents
+values are useful for repeatable synthesis, but they are not measurements of
+Sukamso's instruments, the Mills College ensemble, or a standard sléndro
+tuning. The pathet and corpus identities prevent a small teaching observation
+from silently becoming a claim about every ensemble, composition, or account
+of pathet.
+
+The principal source is Barry Drummond's
+[*Beginning Central Javanese Gender*](https://www.gamelan.org/library/sukamso_gender.pdf),
+based on his lessons with Sukamso. Its short pathet appendix presents `2 1 6
+5` as a simple recognition mnemonic for sléndro sanga, notes `1` and `5` as
+important seleh, and cautions against `3` in that elementary account. The
+Neume context retains those statements as source-bounded evidence. It does
+not remove `3` from the pitch carrier or treat the mnemonic as a complete
+grammar.
+
+That caution matters because pathet is not pitch-set membership. Sri
+Hastanto's
+[*The Concept of Pathet in Central Javanese Gamelan Music*](http://etheses.dur.ac.uk/10680/)
+examines a much larger field of melodic and contextual relationships. Noriko
+Ishida's
+[*The Textures of Central Javanese Gamelan Music*](https://www.jstor.org/stable/27868560)
+also emphasizes both the need for an ensemble pitch reference and the
+historical plurality of analytical accounts. A five-degree table plus one
+cadence cannot replace that field.
+
+The library makes this boundary executable:
+
+```rust
+{{#include ../../../../crates/neume-book-tests/tests/javanese_pathet_tutorial.rs:javanese_scoped_pathet}}
+```
+
+`validate_route` checks register bands, melodic direction, named poles, and
+the descending cadence across the tuning-period boundary. `certify_claim`
+requires all three identities and returns the source and modeling-limit keys
+with the accepted claim. A different tuning, pathet, corpus, route name, or
+unsupported seleh produces a typed scope error.
+
 ## Read and play the composition
 
 Canonical file:
@@ -59,11 +107,14 @@ The three pitched layers have different jobs:
 | `high_anticipation` | delayed entries, gaps, and approaches in the upper register |
 
 The middle line avoids scalar exercise logic. Its contour revisits tones,
-changes direction, opens its range in bars 5-6, and contracts into the final
-48. The high line does not double it continuously. It appears intermittently,
-often late in the bar, creating expectation before dropping out at the end.
-The low line makes the return physically obvious without claiming to be an
-authenticated slenthem part.
+changes direction, opens its range in bars 5-6, and closes with keys `49 48 47
+46`. In this file's scoped coordinate, those consecutive table positions
+represent the descending teaching mnemonic `2 1 6 5`, with `6` and `5` below
+the period boundary. This is an audible instance of the finite corpus route,
+not a rule for generating sanga melodies. The high line does not double it
+continuously. It appears intermittently, often late in the bar, creating
+expectation before dropping out at the end. The low line makes the return
+physically obvious without claiming to be an authenticated slenthem part.
 
 This stratification follows Sumarsam's distinction among low-density formal
 instruments, balungan-bearing instruments at a medium density, and
@@ -122,9 +173,10 @@ You have succeeded when you can anticipate the final return without counting
 every note. If you hear only four unrelated tracks, replay the punctuation
 alone, then add the low, middle, and high layers in that order.
 
-Do not call the result a ladrang or gendhing. It lacks authenticated melodic
-material, pathet, kendhangan, garap, ensemble tuning, vocal layers, and
+Do not call the result a ladrang or gendhing. It has one source-bounded pathet
+teaching route, but it lacks authenticated melodic material, a measured
+ensemble tuning, full pathet and garap, kendhangan, vocal layers, and
 performance context. It is an original electronic composition organized by a
-limited 32-pulse model.
+limited 32-pulse model and one explicitly limited modal observation.
 
 [Next: hold the cycle and derive a denser layer](./02-density-within-the-cycle.md)

@@ -45,18 +45,26 @@ the tutorial. The goal is not to judge whether the synth “sounds Javanese,”
 but to hear how much instrumental color, collective timing, melodic
 interaction, and formal nuance the model omits.
 
-## A representative tuning, not a standard
+## Teaching coordinates, not a standard tuning
 
-All three programs declare `@tuning :slendro`. The built-in table is one
-five-degree electronic realization. Actual sléndro intervals vary among
+The first program declares `@tuning :neume_teaching_slendro_5` and names a
+bounded sléndro sanga teaching corpus. The explicit registry name matters: its
+five cents values are a repeatable software coordinate, not a measurement of
+an ensemble or a standard sléndro tuning. Actual intervals vary among
 ensembles, and the instruments of one gamelan are made and tuned as a set.
 Consecutive MIDI key numbers therefore mean consecutive table degrees here;
 they are not claims about standardized pitch or cipher notation.
 
-The examples also avoid `@scale`. Neume has a representative sléndro tuning
-table but no pathet-aware Javanese modal frame. Inventing one in a tutorial
-would conceal a missing abstraction. Melodic direction is composed explicitly
-and described only as this tutorial's material.
+Neume now has a pathet-aware modal context for this one corpus. It retains
+relative register functions, a source-described recognition cadence, melodic
+direction, citations, and modeling limits. It rejects claims made under a
+different tuning, pathet, corpus, or unnamed route. It is not a universal
+Javanese modal frame and does not generate cengkok or instrument-specific
+garap.
+
+The second and third programs still use the older representative `:slendro`
+table without selecting that pathet corpus. Their melodic direction remains
+authored material and should not be read as pathet evidence.
 
 ## Play the finished pieces
 
