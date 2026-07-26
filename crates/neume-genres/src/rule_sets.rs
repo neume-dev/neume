@@ -83,6 +83,28 @@ pub fn list_rule_sets() -> Vec<&'static str> {
     names
 }
 
+/// Adapt one existing contrapuntal rule set with explicit structural-voice
+/// ranges.
+///
+/// The named rule data remains the source of truth. This function only adds
+/// the concrete MIDI range rules required by the SATB realization adapter.
+#[must_use]
+pub fn satb_rule_set(
+    name: &str,
+    ranges: impl IntoIterator<Item = (VoiceId, u8, u8)>,
+) -> Option<RuleSet> {
+    let mut adapted = rule_set(name)?.clone();
+    adapted.name = format!("{name}.satb");
+    adapted
+        .rules
+        .extend(
+            ranges
+                .into_iter()
+                .map(|(voice, lo, hi)| Rule::VoiceRange { voice, lo, hi }),
+        );
+    Some(adapted)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -166,6 +188,24 @@ mod tests {
         assert!(matches!(
             rule_set("fux_species").unwrap().check(&voices)[0].kind,
             ViolationKind::Parallel { interval_pc: 7, .. }
+        ));
+    }
+
+    #[test]
+    fn satb_adapter_preserves_named_rules_and_adds_voice_ranges() {
+        let base = rule_set("chorale_voice_leading").unwrap();
+        let adapted = satb_rule_set(
+            "chorale_voice_leading",
+            [(VoiceId::from("soprano"), 60, 81)],
+        )
+        .unwrap();
+
+        assert_eq!(adapted.name, "chorale_voice_leading.satb");
+        assert_eq!(&adapted.rules[..base.rules.len()], base.rules);
+        assert!(matches!(
+            adapted.rules.last(),
+            Some(Rule::VoiceRange { voice, lo: 60, hi: 81 })
+                if voice.as_str() == "soprano"
         ));
     }
 }

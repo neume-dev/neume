@@ -22,6 +22,7 @@ pub mod bass_cells;
 pub mod compose;
 pub mod conflict_policies;
 pub mod control_recipes;
+pub mod counterpoint;
 pub mod figuration;
 pub mod form_recipes;
 pub mod genre;
@@ -56,6 +57,12 @@ pub use crate::conflict_policies::{
     ConflictPolicy, PolicyError, apply_policy, list_policies, policy, register_policy,
 };
 pub use crate::control_recipes::{CONTROL_RECIPES, control_recipe};
+pub use crate::counterpoint::{
+    CounterpointCandidate, CounterpointError, CounterpointHarmony, CounterpointMaterializer,
+    CounterpointPlan, CounterpointSpec, CounterpointTradition, ManualVoiceAnchor, SatbRanges,
+    SatbVoice, VoiceRange, counterpoint_candidate_harmony, counterpoint_candidate_history,
+    counterpoint_candidate_notes,
+};
 pub use crate::figuration::{FIGURATION_CELLS, figuration_cell};
 pub use crate::form_recipes::{FORM_RECIPES, form_recipe};
 pub use crate::genre::{DEFAULT_GENRE, GENRES, Genre, genre, list_genres};
@@ -83,7 +90,7 @@ pub use crate::rhythm_recipes::{RHYTHM_RECIPES, rhythm_recipe};
 pub use crate::role_schemes::{
     ROLE_SCHEMES, role_scheme, role_scheme_operation, role_transform_args,
 };
-pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set};
+pub use crate::rule_sets::{RULE_SETS, list_rule_sets, rule_set, satb_rule_set};
 pub use crate::solver_plans::{SOLVER_PLANS, solver_plan};
 pub use crate::space_recipes::{SPACE_RECIPES, space_recipe};
 pub use crate::timbre_recipes::{TIMBRE_RECIPES, timbre_recipe};
