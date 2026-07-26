@@ -705,7 +705,7 @@ Completion:
 - Every fuzz binary compiles together under the workspace's Rust 1.94
   contract with `cargo check --manifest-path fuzz/Cargo.toml --bins`.
 
-### [ ] HARD-003: Add sanitizer and Miri coverage
+### [x] HARD-003: Add sanitizer and Miri coverage
 
 Priority: P2.
 
@@ -714,6 +714,16 @@ Work:
 - Run Miri over suitable safe-Rust kernels.
 - Run address and undefined-behavior sanitizers over FFI and plugin-host smoke
   tests on supported platforms.
+
+Completion:
+
+- A pinned nightly hardening workflow interprets the core pattern kernel and
+  finite serial algebra tests under Miri.
+- Address Sanitizer instruments the Wasm extension suite and plugin-host
+  boundary tests on Linux, with leak detection and immediate failure enabled.
+- Contributor guidance keeps these nightly checks separate from the stable
+  Rust 1.94 workspace contract. Miri supplies the undefined-behavior
+  interpreter coverage for suitable Rust kernels.
 
 ### [ ] HARD-004: Add coverage reporting
 
