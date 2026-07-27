@@ -298,6 +298,12 @@ pub struct App {
     /// active foreign source buffer. Native Neume editing keeps using its
     /// dedicated lightweight walker.
     foreign_edit_state: Option<neume_foreign::IncrementalForeignDocument>,
+    /// Checked stateful projection for the active TidalMini view.
+    ///
+    /// Bare mini-notation cannot encode tempo, voice identity, sibling
+    /// voices, or other program state. The projection retains that typed
+    /// complement while the source pane exposes only the editable pattern.
+    tidal_mini_projection: Option<neume_foreign::views::tidal_mini_view::TidalMiniProjection>,
     /// Last wall-clock instant at which [`Self::refresh_project_drift`]
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
@@ -421,6 +427,7 @@ impl App {
             voice_spans: Vec::new(),
             voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans::default(),
             foreign_edit_state: None,
+            tidal_mini_projection: None,
             last_drift_check: Instant::now(),
             scope: Scope::new(),
             show_scope: false,
@@ -1034,6 +1041,7 @@ impl App {
     /// representing the last program that compiled successfully.
     fn install_source_buffer(&mut self, path: Option<PathBuf>, source: &str) {
         self.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
+        self.tidal_mini_projection = None;
         self.ast_scroll = 0;
         self.path = path;
         self.modified = false;
@@ -2117,7 +2125,35 @@ impl App {
         to: crate::language_view::LanguageView,
     ) -> bool {
         let current = self.source.lines().to_vec().join("\n");
-        match neume_foreign::views::translate(from, to, &current) {
+        let translated = match (from, to) {
+            (_, neume_foreign::Language::TidalMini) => {
+                neume_foreign::views::parse_view(from, &current).and_then(|program| {
+                    neume_foreign::views::tidal_mini_view::project(&program).map(|projection| {
+                        let source = projection.source.clone();
+                        self.tidal_mini_projection = Some(projection);
+                        source
+                    })
+                })
+            }
+            (neume_foreign::Language::TidalMini, _) => self
+                .tidal_mini_projection
+                .clone()
+                .ok_or_else(|| {
+                    neume_foreign::LanguageError::StateBridge(
+                        "the active TidalMini view has no retained complement".to_owned(),
+                    )
+                })
+                .and_then(|projection| projection.put(&current))
+                .and_then(|projection| projection.recover())
+                .and_then(|program| neume_foreign::views::emit_view(to, &program))
+                .inspect(|_| {
+                    self.tidal_mini_projection = None;
+                }),
+            _ => neume_foreign::views::translate(from, to, &current).inspect(|_| {
+                self.tidal_mini_projection = None;
+            }),
+        };
+        match translated {
             Ok(translated) => {
                 let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
                 self.source = tui_textarea::TextArea::from(lines);

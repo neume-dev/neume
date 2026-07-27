@@ -154,28 +154,10 @@ fn edit_through_csound_view_round_trips_to_neume() {
 
 #[test]
 fn edit_through_tidal_mini_view_round_trips_to_neume() {
-    // `Language::TidalMini` is a documented lossy projection: the
-    // tidal_mini grammar has no comment / metadata carrier so the
-    // round-trip drops every voice past the first plus all voice
-    // names, bus assignments, and bpm. The edit still propagates to
-    // the single voice that survives; the rest of the assertions
-    // built into `assert_edit_round_trips_through` (kick by name,
-    // snare survival) cannot hold for tidal_mini.
-    let mut h = fresh_with_neume();
-    switch_to(&mut h, Language::TidalMini);
-    let foreign_text = source_text(&h);
-    assert!(
-        foreign_text.contains("bd ~ bd ~"),
-        "TidalMini view missing `bd ~ bd ~` to edit; rendered:\n{foreign_text}",
-    );
-    let edited = foreign_text.replace("bd ~ bd ~", "bd bd bd bd");
-    set_source(&mut h, &edited);
-    switch_to(&mut h, LanguageView::Neume);
-    let neume_text = source_text(&h);
-    assert!(
-        neume_text.contains("\"bd bd bd bd\""),
-        "TidalMini edit did not propagate; got:\n{neume_text}",
-    );
+    // The visible source contains only the first mini pattern. The TUI wires
+    // the checked stateful projection so tempo, voice identity, sibling
+    // voices, buses, and the section return from its typed complement.
+    assert_edit_round_trips_through(Language::TidalMini, "bd ~ bd ~", "bd bd bd bd");
 }
 
 #[test]
@@ -373,21 +355,16 @@ fn complement_section_survives_every_view_chain() {
     // any foreign view; it must round-trip via complement entries.
     //
     // Excluded languages, with the technical reason:
-    //   * `TidalMini`: grammar has no comment carrier; the view is
-    //     a documented one-voice lossy projection that also drops
-    //     every complement line.
     //   * `Lilypond` and `Tidal`: current emit/parse paths
     //     transcribe to real notation / canonical Tidal idioms and
     //     do not yet carry complement lines through comment markers
     //     (a future enhancement of those views).
-    // SC, Csound, and ABC carry complement through their respective
-    // `// / ; / %`-style comment markers via `foreign_common`.
+    // TidalMini preserves complement through its checked stateful projection.
+    // SC, Csound, and ABC carry complement through their respective comment
+    // markers via `foreign_common`.
     let mut h = fresh_with_neume();
     for lang in Language::grammar_all() {
-        if matches!(
-            lang,
-            Language::TidalMini | Language::Lilypond | Language::Tidal
-        ) {
+        if matches!(lang, Language::Lilypond | Language::Tidal) {
             continue;
         }
         switch_to(&mut h, lang);
