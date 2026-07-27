@@ -2,6 +2,8 @@
 //! "olog read of the registry" realised as a structural projection through the
 //! schema_at projection.
 
+use std::collections::BTreeSet;
+
 use neume_core::{midi_event_schema, pattern_schema, voice_schema};
 use neume_dsl::{denote::denote, parse};
 use neume_history::History;
@@ -53,16 +55,16 @@ fn committed_structural_value_remains_traversable_through_history_and_olog() {
     )
     .expect("parse structural harmony");
     let schema = denote(&program).expect("denote structural harmony");
-    let leaf = schema
+    let leaves = schema
         .vertices
         .values()
-        .find(|vertex| {
+        .filter(|vertex| {
             vertex.id.as_str().starts_with("value.changes")
                 && vertex.kind.as_str() == "expression-string"
         })
-        .expect("expression leaf")
-        .id
-        .to_string();
+        .map(|vertex| vertex.id.to_string())
+        .collect::<BTreeSet<_>>();
+    assert!(!leaves.is_empty(), "expression leaves");
 
     let dir = tempfile::tempdir().expect("tempdir");
     let mut history = History::init(dir.path()).expect("init");
@@ -70,15 +72,32 @@ fn committed_structural_value_remains_traversable_through_history_and_olog() {
         .commit_schema(&schema, "introduce changes", "composer")
         .expect("commit");
     let restored = history.schema_at(revision).expect("schema_at");
-    assert_eq!(
-        restored.vertex(&leaf).expect("restored leaf").kind.as_str(),
-        "expression-string"
-    );
+    for leaf in &leaves {
+        assert_eq!(
+            restored.vertex(leaf).expect("restored leaf").kind.as_str(),
+            "expression-string"
+        );
+    }
 
     let olog = history.olog_at(revision).expect("olog_at");
-    let path = olog
-        .shortest_directed_path("value.changes", &leaf)
-        .expect("value-to-leaf path");
+    let paths = leaves
+        .iter()
+        .map(|leaf| {
+            let path = olog
+                .shortest_directed_path("value.changes", leaf)
+                .expect("value-to-leaf path");
+            (leaf, path)
+        })
+        .collect::<Vec<_>>();
+    let (leaf, path) = paths
+        .iter()
+        .max_by(|(left_leaf, left_path), (right_leaf, right_path)| {
+            left_path
+                .len()
+                .cmp(&right_path.len())
+                .then_with(|| left_leaf.cmp(right_leaf))
+        })
+        .expect("deepest expression leaf");
     assert_eq!(
         path.first().map(panproto_gat::Name::as_str),
         Some("value.changes")
