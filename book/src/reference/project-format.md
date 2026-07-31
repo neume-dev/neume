@@ -41,6 +41,11 @@ pairs, device or audio profile roots, project assets, external adapter
 configuration, native package requirements, or lock digests. Those fields
 belong to the project specification and lock.
 
+To move this snapshot together with its exact source, specification, lock,
+assets, takes, profiles, adapters, and distributable extensions, use a
+[checked project bundle](./project-bundles.md). The bundle retains this JSON
+byte-for-byte and does not absorb its schema.
+
 ## Writing a project
 
 ```text

@@ -336,6 +336,31 @@ Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr i
 
 Prints a structural diff: which bus levels changed, which plugin params, which mixer settings. Output is human-readable; for machine consumption read the two project files directly.
 
+### `neume project bundle pack SPECIFICATION --lock LOCK --project PROJECT -o BUNDLE`
+
+Verifies the existing project specification and lock, checks the live snapshot
+against its exact relative source, and streams all locked distributable bytes
+into a deterministic `.neume-bundle`. Repeated `--stem` and `--stem-manifest`
+paths add optional render artifacts. Repeated `--require-plugin` and
+`--require-device` values record external resources without copying their
+binaries.
+
+### `neume project bundle inspect BUNDLE`
+
+Validates canonical framing, paths, finite resource limits, owner documents,
+and every payload digest. Repeated `--available-plugin`, `--available-device`,
+and `--available-native-package` values describe the receiving host. The JSON
+result includes the manifest and complete `missing_requirements` list.
+
+### `neume project bundle unpack BUNDLE --destination DIRECTORY`
+
+Validates the complete archive and host requirements before staging files.
+The command streams files into a fresh directory, verifies the staged project
+with its existing lock owner, and publishes it with one filesystem rename. A
+destination found during preflight is rejected. See [Checked project
+bundles](./project-bundles.md) for requirement syntax, limits, and concurrency
+semantics.
+
 ### `neume replay PERF --source FILE -o OUT.mid`
 
 Loads a strict-versioned `.neume-perf` log, replays its timestamped commands

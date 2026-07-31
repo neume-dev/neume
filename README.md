@@ -105,7 +105,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 47 workspace crates:
+Development is organized across 48 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -168,6 +168,8 @@ Development is organized across 47 workspace crates:
   realization adapters.
 - `crates/neume-project`: project specifications, deterministic locks,
   content digests, resolution diagnostics, and per-field provenance.
+- `crates/neume-bundle`: checked deterministic transport for exact owner
+  documents, locked distributable content, and external host requirements.
 - `crates/neume-bus`: typed routing and colored-operad substitution.
 - `crates/neume-rt`: sample-accurate transport, scheduling, I/O, and plugin
   hosting.

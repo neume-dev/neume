@@ -90,6 +90,7 @@ editor, and runtime hosts.
 | [`neume-app`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-app) | The single generic `ApplicationCompositionRoot`, complete package installations, deterministic assembly, immutable registry snapshots, and ordinary or traced scheduling. |
 | [`neume-standard`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-standard) | The concrete six-package repository selection and its realization adapters, assembled through `neume-app` without defining another root type. |
 | [`neume-project`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-project) | Metadata-only project specification, deterministic local lock, content digests, resolution diagnostics, and per-field provenance. |
+| [`neume-bundle`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-bundle) | Checked deterministic transport envelope over exact project specifications, locks, live snapshots, source, distributable content, and explicit external host requirements. |
 
 ## Foreign and output
 
@@ -138,6 +139,7 @@ The principal semantic boundaries follow this direction:
 | `neume-standard` | The repository's concrete package selection and realization adapters. |
 | `neume-ext-contract` | Metadata-only component manifest and exact ABI identity shared by hosts and project tooling. |
 | `neume-project` | Declarative project references, deterministic locks, local content evidence, and field provenance. |
+| `neume-bundle` | Safe archive paths, streaming checksums, transport limits, external requirement reports, and staged publication over documents owned by `neume-project` and `neume-live`. |
 | `neume-panproto` | The generalized structural bridge into Panproto for identities, contexts, diagrams, regions, analyses, typed transforms, realization evidence, and package contracts. Purpose-specific core schemas, denotation, history, foreign-language, effect, and olog integrations remain in their owning crates. |
 | Package-owned view modules plus `neume-foreign` | Bidirectional structural and notation views with explicit complements. |
 | `neume-output` | One-way concrete file exports. |

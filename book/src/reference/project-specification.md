@@ -318,6 +318,8 @@ The primary functions are:
 
 - [Project file (`.neume-project`)](./project-format.md) for mutable runtime
   performance state.
+- [Checked project bundles](./project-bundles.md) for transporting the exact
+  specification, lock, snapshot, source, and locked bytes together.
 - [Device profiles](./device-profiles.md) for external-device profile content.
 - [Language server](./language-server.md) for the complete editor protocol.
 - [Crate map](./crate-map.md) for dependency and ownership boundaries.
