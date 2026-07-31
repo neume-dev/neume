@@ -20,6 +20,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
 
+pub mod audio_catalog;
 pub mod audio_in;
 pub mod audio_out;
 pub mod clap_host;
@@ -46,6 +47,11 @@ pub mod voice_clock;
 pub mod vst3_host;
 pub mod vst3_preset;
 
+pub use audio_catalog::{
+    AUDIO_DEVICE_CATALOG_SCHEMA_VERSION, AudioAvailability, AudioBufferRange, AudioCatalogIssue,
+    AudioDefaultStatus, AudioDeviceCatalog, AudioDeviceDescriptor, AudioDirection,
+    AudioIdentityStability, AudioSupportedConfig, display_name_matches, enumerate_audio_devices,
+};
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{
     AudioError, AudioSink, AudioTelemetry, AudioTelemetrySnapshot, BlockFn, BlockWindow,

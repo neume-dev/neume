@@ -366,7 +366,7 @@ The dependency order is:
 
 ### AUDIO-001: Catalog devices and supported configurations
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Extends:** `neume-rt::audio_out::AudioSink`,
   `neume-rt::audio_in::AudioInput`, CLI/TUI device listing.
 - **Covers:** D13.
@@ -382,6 +382,12 @@ The dependency order is:
   duplicate display names remain distinguishable; unavailable or
   backend-unstable identity is marked rather than invented; audio code owns
   the descriptors and later endpoint discovery only references/projects them.
+- **Evidence:** `neume-rt::audio_catalog` owns the serializable catalog and
+  control-side CPAL enumeration. `neume play --list-devices` renders the same
+  value as text or JSON. Synthetic tests cover deterministic ordering,
+  duplicate names, identity qualification, directions, configuration ranges,
+  and JSON round trips; current-host enumeration remains factual without
+  claiming real-device acceptance.
 
 ### AUDIO-002: Persist and negotiate an explicit audio profile
 

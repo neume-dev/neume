@@ -23,6 +23,7 @@ use cpal::{Sample, SampleFormat, Stream};
 
 use neume_core::ticks::Ticks;
 
+use crate::audio_catalog::display_name_matches;
 use crate::transport::Transport;
 
 /// Active audio output stream.
@@ -218,13 +219,12 @@ impl AudioSink {
         block_fn: BlockFn,
         telemetry: AudioTelemetry,
     ) -> Result<Self, AudioError> {
-        let needle = device_name.to_ascii_lowercase();
         let device = host
             .output_devices()
             .map_err(|e| AudioError::Cpal(e.to_string()))?
             .find(|d| {
                 d.description()
-                    .is_ok_and(|n| n.to_string().to_ascii_lowercase().contains(&needle))
+                    .is_ok_and(|description| display_name_matches(description.name(), device_name))
             })
             .ok_or_else(|| AudioError::DeviceNotFound {
                 name: device_name.to_owned(),

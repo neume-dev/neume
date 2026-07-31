@@ -4,6 +4,35 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[test]
+fn play_lists_shared_audio_catalog_as_json() {
+    let output = Command::cargo_bin("neume")
+        .unwrap()
+        .args(["play", "--list-devices", "--json"])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "device listing failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let catalog: neume_rt::AudioDeviceCatalog = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        catalog.schema_version,
+        neume_rt::AUDIO_DEVICE_CATALOG_SCHEMA_VERSION
+    );
+
+    let mut catalog_ids = catalog
+        .devices
+        .iter()
+        .map(|device| device.catalog_id.as_str())
+        .collect::<Vec<_>>();
+    catalog_ids.sort_unstable();
+    assert!(catalog_ids.windows(2).all(|pair| pair[0] != pair[1]));
+}
+
+#[test]
 fn source_provenance_inspects_the_retained_tonal_result() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("tonal.neu");

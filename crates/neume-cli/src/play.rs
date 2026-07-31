@@ -14,6 +14,7 @@
 //!
 //! `--scene NAME`, `--loop`, `--no-loop` override these defaults.
 
+use std::fmt::Write as _;
 use std::io::{IsTerminal, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +22,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clap::Args;
-use cpal::traits::{DeviceTrait, HostTrait};
 use neume_live::{
     LaunchQuantize, LivePlugins, LiveRuntime, RuntimeOptions, Session,
     live_plugins::from_program as live_plugins_from_program,
@@ -43,9 +43,12 @@ pub struct PlayArgs {
     /// Override the BPM (otherwise `@bpm` from the file is used).
     #[arg(long, value_name = "BPM")]
     pub bpm: Option<f64>,
-    /// List available cpal output devices and exit.
+    /// List available CPAL input/output devices and configurations, then exit.
     #[arg(long = "list-devices")]
     pub list_devices: bool,
+    /// Emit the audio device catalog as JSON. Requires `--list-devices`.
+    #[arg(long = "json", requires = "list_devices")]
+    pub device_json: bool,
     /// Disable the built-in synth (use external MIDI only).
     #[arg(long)]
     pub no_synth: bool,
@@ -146,8 +149,7 @@ pub fn run(args: &PlayArgs) -> Result<(), CliError> {
 /// Dispatch with global progress-output controls.
 pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<(), CliError> {
     if args.list_devices {
-        list_devices();
-        return Ok(());
+        return list_devices(args.device_json);
     }
     // Validate CLI-only input before reading source/project files or
     // activating plugin hosts, so a usage error cannot be masked by
@@ -580,28 +582,141 @@ fn describe_mode(mode: AuditionMode) -> &'static str {
     }
 }
 
-fn list_devices() {
-    let host = cpal::default_host();
-    println!("default host: {}", host.id().name());
-    if let Some(default) = host.default_output_device() {
-        let name = default
-            .description()
-            .map_or_else(|_| "<unnamed>".to_owned(), |d| d.to_string());
-        println!("default output: {name}");
+fn list_devices(json: bool) -> Result<(), CliError> {
+    let catalog = neume_rt::enumerate_audio_devices();
+    if json {
+        println!("{}", render_audio_catalog_json(&catalog)?);
     } else {
-        println!("default output: (none)");
+        print!("{}", render_audio_catalog_human(&catalog));
     }
-    println!("\navailable output devices:");
-    match host.output_devices() {
-        Ok(devices) => {
-            for d in devices {
-                match d.description() {
-                    Ok(n) => println!("  - {n}"),
-                    Err(e) => println!("  - <error: {e}>"),
-                }
+    Ok(())
+}
+
+fn render_audio_catalog_json(
+    catalog: &neume_rt::AudioDeviceCatalog,
+) -> Result<String, serde_json::Error> {
+    serde_json::to_string_pretty(catalog)
+}
+
+fn render_audio_catalog_human(catalog: &neume_rt::AudioDeviceCatalog) -> String {
+    let mut rendered = String::new();
+    let backends = catalog
+        .devices
+        .iter()
+        .map(|device| device.backend.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let _ = writeln!(
+        rendered,
+        "audio device catalog schema {}: {} device(s) across {} backend(s)",
+        catalog.schema_version,
+        catalog.devices.len(),
+        backends.len()
+    );
+
+    for device in &catalog.devices {
+        let _ = writeln!(
+            rendered,
+            "\n{} [{} / {}]",
+            device.display_name,
+            device.backend,
+            audio_direction_name(device.direction)
+        );
+        let _ = writeln!(rendered, "  catalog id: {}", device.catalog_id);
+        let _ = writeln!(
+            rendered,
+            "  backend device id: {}",
+            device
+                .backend_device_id
+                .as_deref()
+                .unwrap_or("(not reported)")
+        );
+        let _ = writeln!(
+            rendered,
+            "  identity: {}",
+            identity_stability_name(device.identity_stability)
+        );
+        let _ = writeln!(
+            rendered,
+            "  availability: {}",
+            availability_name(device.availability)
+        );
+        let _ = writeln!(
+            rendered,
+            "  defaults: input={}, output={}",
+            default_status_name(device.default_input),
+            default_status_name(device.default_output)
+        );
+        if device.configurations.is_empty() {
+            rendered.push_str("  configurations: (none reported)\n");
+        } else {
+            rendered.push_str("  configurations:\n");
+            for configuration in &device.configurations {
+                let buffer = match configuration.buffer_range {
+                    neume_rt::AudioBufferRange::Range {
+                        min_frames,
+                        max_frames,
+                    } => format!("{min_frames}..={max_frames} frames"),
+                    neume_rt::AudioBufferRange::Unknown => "unknown".to_owned(),
+                };
+                let _ = writeln!(
+                    rendered,
+                    "    {}: {} ch, {}, {}..={} Hz, buffer {}",
+                    audio_direction_name(configuration.direction),
+                    configuration.channels,
+                    configuration.sample_format,
+                    configuration.min_sample_rate_hz,
+                    configuration.max_sample_rate_hz,
+                    buffer
+                );
             }
         }
-        Err(e) => println!("  <error listing devices: {e}>"),
+    }
+
+    if !catalog.issues.is_empty() {
+        rendered.push_str("\ndiscovery issues:\n");
+        for issue in &catalog.issues {
+            let id = issue.backend_device_id.as_deref().unwrap_or("host");
+            let message = issue.message.replace(['\r', '\n'], " ");
+            let _ = writeln!(
+                rendered,
+                "  {} / {} / {}: {}",
+                issue.backend, id, issue.operation, message
+            );
+        }
+    }
+    rendered
+}
+
+const fn audio_direction_name(direction: neume_rt::AudioDirection) -> &'static str {
+    match direction {
+        neume_rt::AudioDirection::Input => "input",
+        neume_rt::AudioDirection::Output => "output",
+        neume_rt::AudioDirection::Duplex => "duplex",
+        neume_rt::AudioDirection::Unknown => "unknown",
+    }
+}
+
+const fn identity_stability_name(stability: neume_rt::AudioIdentityStability) -> &'static str {
+    match stability {
+        neume_rt::AudioIdentityStability::BackendReportedPersistent => {
+            "backend-reported persistent"
+        }
+        neume_rt::AudioIdentityStability::EnumerationScoped => "enumeration-scoped",
+    }
+}
+
+const fn availability_name(availability: neume_rt::AudioAvailability) -> &'static str {
+    match availability {
+        neume_rt::AudioAvailability::Available => "available",
+        neume_rt::AudioAvailability::Unavailable => "unavailable",
+    }
+}
+
+const fn default_status_name(status: neume_rt::AudioDefaultStatus) -> &'static str {
+    match status {
+        neume_rt::AudioDefaultStatus::Default => "default",
+        neume_rt::AudioDefaultStatus::NotDefault => "not-default",
+        neume_rt::AudioDefaultStatus::Unknown => "unknown",
     }
 }
 
@@ -875,12 +990,42 @@ mod tests {
 
     use crate::{Cli, Command};
 
+    fn audio_catalog_fixture() -> neume_rt::AudioDeviceCatalog {
+        neume_rt::AudioDeviceCatalog {
+            schema_version: neume_rt::AUDIO_DEVICE_CATALOG_SCHEMA_VERSION,
+            devices: vec![neume_rt::AudioDeviceDescriptor {
+                catalog_id: "coreaudio:fixture-id".to_owned(),
+                backend_device_id: Some("coreaudio:fixture-id".to_owned()),
+                identity_stability: neume_rt::AudioIdentityStability::BackendReportedPersistent,
+                backend: "coreaudio".to_owned(),
+                direction: neume_rt::AudioDirection::Duplex,
+                display_name: "Studio Interface".to_owned(),
+                availability: neume_rt::AudioAvailability::Available,
+                default_input: neume_rt::AudioDefaultStatus::Default,
+                default_output: neume_rt::AudioDefaultStatus::Default,
+                configurations: vec![neume_rt::AudioSupportedConfig {
+                    direction: neume_rt::AudioDirection::Output,
+                    channels: 8,
+                    sample_format: "f32".to_owned(),
+                    min_sample_rate_hz: 44_100,
+                    max_sample_rate_hz: 96_000,
+                    buffer_range: neume_rt::AudioBufferRange::Range {
+                        min_frames: 64,
+                        max_frames: 1024,
+                    },
+                }],
+            }],
+            issues: Vec::new(),
+        }
+    }
+
     fn empty_args() -> PlayArgs {
         PlayArgs {
             file: None,
             midi_ports: Vec::new(),
             bpm: None,
             list_devices: false,
+            device_json: false,
             no_synth: false,
             r#loop: false,
             no_loop: false,
@@ -942,6 +1087,40 @@ mod tests {
         };
         assert_eq!(canonical.render_to, Some(PathBuf::from("out.wav")));
         assert_eq!(canonical.render_seconds, Some(8.0));
+    }
+
+    #[test]
+    fn audio_device_json_flag_requires_and_accepts_listing_mode() {
+        let parsed = Cli::try_parse_from(["neume", "play", "--list-devices", "--json"]).unwrap();
+        let Some(Command::Play(args)) = parsed.command else {
+            panic!("expected play command");
+        };
+        assert!(args.list_devices);
+        assert!(args.device_json);
+
+        assert!(Cli::try_parse_from(["neume", "play", "song.neu", "--json"]).is_err());
+    }
+
+    #[test]
+    fn audio_catalog_human_and_json_render_the_same_descriptor() {
+        let catalog = audio_catalog_fixture();
+        let human = render_audio_catalog_human(&catalog);
+        for expected in [
+            "Studio Interface [coreaudio / duplex]",
+            "catalog id: coreaudio:fixture-id",
+            "backend device id: coreaudio:fixture-id",
+            "identity: backend-reported persistent",
+            "output: 8 ch, f32, 44100..=96000 Hz, buffer 64..=1024 frames",
+        ] {
+            assert!(
+                human.contains(expected),
+                "missing `{expected}` in:\n{human}"
+            );
+        }
+
+        let json = render_audio_catalog_json(&catalog).unwrap();
+        let decoded: neume_rt::AudioDeviceCatalog = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, catalog);
     }
 
     #[test]

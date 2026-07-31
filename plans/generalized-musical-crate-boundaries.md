@@ -346,11 +346,12 @@ Target normal workspace dependencies:
 The runtime family consumes materialized performance plans:
 
 - `neume-bus` owns routing values and depends only on `neume-core`;
-- `neume-devices` owns device discovery/profiles and does not depend on
-  packages;
+- `neume-devices` owns pure external-hardware profiles and capabilities and
+  does not depend on packages;
 - `neume-dsp` remains independent signal processing;
 - `neume-synth` depends on `neume-dsp`, not semantic crates;
-- `neume-rt` owns real-time transport and event delivery;
+- `neume-rt` owns real-time transport, event delivery, physical audio I/O,
+  and control-side audio-device discovery;
 - `neume-live` assembles bus, device, transport, synth, and DSP execution.
 
 `neume-live` does not parse source and does not depend on `neume-dsl`,

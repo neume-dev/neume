@@ -37,7 +37,7 @@ its remaining acceptance conditions until the named dependency lands.
 | EXT-001 | Dependency-blocked | Waits for APP-001; component manifest and live snapshot exist, project specification and lock do not. |
 | EXT-002 | Dependency-blocked | Waits for EXT-001; bounded Wasm host exists but application activation does not. |
 | EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
-| AUDIO-001 | Partial, ready | CPAL name/default queries exist; no typed deterministic input/output configuration catalog. |
+| AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
 | AUDIO-002 | Dependency-blocked | Waits for AUDIO-001 and EXT-001. |
 | AUDIO-003 | Dependency-blocked | Waits for AUDIO-002 and CTRL-001. |
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
@@ -197,6 +197,12 @@ writer export tests, `mdbook test`, `mdbook build`, formatting, link and prose
 checks, and a clean diff check. It changed documentation and documentation
 contracts only. Exporter behavior and the later XCH-001 report surface remain
 unchanged.
+
+AUDIO-001 completed with 370 `neume-rt` library tests, 131 `neume-cli`
+library tests, focused catalog and binary JSON tests, strict Clippy for both
+owners, formatting, and a clean diff check. The current host returned a valid
+partial catalog with a CoreAudio identity issue and no devices, so this is
+graceful-enumeration evidence rather than real-hardware acceptance.
 
 ## APP-001 extraction decision
 
