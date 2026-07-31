@@ -59,7 +59,7 @@ use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::perf_log::{LogEntry, LogHeader, LoggedCommand, PerformanceLog};
 use crate::routing::MixDown;
 use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
-use crate::swap::{ScheduleDelta, SwapPolicy};
+use crate::swap::{LiveRevisionClassification, LiveRevisionTiming, ScheduleDelta, SwapPolicy};
 use crate::track::SendMode;
 use crate::undo::{
     EditRecord, LauncherTrackState, ParamMappingSnapshot, UndoManager, UndoableCommand,
@@ -557,6 +557,8 @@ pub enum Command {
         session: Box<Session>,
         /// New plugin sidecar (instrument hosts + param mappings).
         plugins: Box<LivePlugins>,
+        /// Non-authoritative live-edit timing evidence.
+        revision_timing: Option<LiveRevisionTiming>,
     },
     /// Fire an `on cue 'name': body` handler. The runtime
     /// schedules the cue's pre-evaluated pattern at the current
@@ -1045,6 +1047,7 @@ struct PreparedScheduleSwap {
     fire_at: Ticks,
     track_swaps: Vec<PreparedTrackSwap>,
     note_offs: Vec<PreparedNoteOff>,
+    revision_timing: Option<LiveRevisionTiming>,
 }
 
 #[derive(Debug)]
@@ -2241,8 +2244,34 @@ impl LiveRuntime {
 
     /// Stage a sparse schedule edit without replacing the live session.
     pub fn apply_delta(&self, delta: &ScheduleDelta, policy: SwapPolicy) {
+        self.apply_delta_observed(delta, policy, None);
+    }
+
+    /// Stage a sparse schedule edit carrying live-revision timing evidence.
+    ///
+    /// Returns `false` when bounded admission rejects the complete edit. The
+    /// caller retains the same evidence handle and can inspect its final
+    /// rejected-last-known-good classification.
+    pub fn apply_delta_with_timing(
+        &self,
+        delta: &ScheduleDelta,
+        policy: SwapPolicy,
+        timing: LiveRevisionTiming,
+    ) -> bool {
+        self.apply_delta_observed(delta, policy, Some(timing))
+    }
+
+    fn apply_delta_observed(
+        &self,
+        delta: &ScheduleDelta,
+        policy: SwapPolicy,
+        timing: Option<LiveRevisionTiming>,
+    ) -> bool {
         if delta.is_identity() {
-            return;
+            if let Some(timing) = timing {
+                timing.record_rejected_now();
+            }
+            return false;
         }
 
         // This is intentionally control-thread work. Cloning the affected
@@ -2256,7 +2285,7 @@ impl LiveRuntime {
             Err(error) => error.into_inner(),
         };
         let now = self.transport.tick();
-        let prepared = prepare_schedule_swaps(
+        let mut prepared = prepare_schedule_swaps(
             &world.session,
             &world.launcher,
             delta,
@@ -2264,12 +2293,31 @@ impl LiveRuntime {
             self.transport.ppq(),
             now,
         );
+        if let (Some(first), Some(timing)) = (prepared.first_mut(), timing.as_ref()) {
+            first.revision_timing = Some(timing.clone());
+        }
+        if prepared.is_empty() {
+            if let Some(timing) = timing {
+                timing.record_rejected_now();
+            }
+            return false;
+        }
+        if let Some(timing) = timing.as_ref()
+            && !timing.record_admitted_now(LiveRevisionClassification::Sparse)
+        {
+            return false;
+        }
         let rejected = enqueue_prepared_schedule_swaps(&mut world, prepared);
         if rejected > 0 {
             self.metrics
                 .schedule_swap_overflow_count
                 .fetch_add(rejected, Ordering::Relaxed);
+            if let Some(timing) = timing {
+                timing.reject_failed_admission();
+            }
+            return false;
         }
+        true
     }
 
     /// Toggle a track's mute flag.
@@ -2414,7 +2462,33 @@ impl LiveRuntime {
         self.nudge(Command::LoadSessionWithPlugins {
             session: Box::new(session),
             plugins: Box::new(plugins),
+            revision_timing: None,
         });
+    }
+
+    /// Adopt a session and plugin sidecar with must-deliver live-edit timing.
+    pub fn load_session_with_plugins_timed(
+        &self,
+        session: Session,
+        plugins: LivePlugins,
+        timing: LiveRevisionTiming,
+    ) -> Result<(), DeliveryError> {
+        seed_synth_tunings(&session, &self.cmd_tx);
+        let admitted = timing.record_admitted_now(LiveRevisionClassification::FullReload);
+        debug_assert!(
+            admitted,
+            "full-reload timing evidence must be ready for admission"
+        );
+        let retained_timing = timing.clone();
+        let result = self.deliver(Command::LoadSessionWithPlugins {
+            session: Box::new(session),
+            plugins: Box::new(plugins),
+            revision_timing: Some(timing),
+        });
+        if result.is_err() {
+            retained_timing.reject_failed_admission();
+        }
+        result
     }
 
     /// Re-assign the synth preset on a MIDI channel.
@@ -4026,6 +4100,7 @@ fn prepare_schedule_swap(
         fire_at,
         track_swaps,
         note_offs,
+        revision_timing: None,
     })
 }
 
@@ -4093,6 +4168,9 @@ fn apply_due_schedule_swaps(world: &mut AudioWorld, deps: &AudioDeps, engine: &E
                     .launcher
                     .launch_clip_at(&world.session, track_swap.track, scene, now);
             }
+        }
+        if let Some(timing) = &swap.revision_timing {
+            timing.record_boundary_committed_now();
         }
         // Capacity was checked above; failure would indicate the teardown
         // channel disconnected and the overflow bound changed underneath us.
@@ -4283,12 +4361,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             Command::LoadSessionWithPlugins {
                 mut session,
                 mut plugins,
+                revision_timing,
             } => {
                 if !retire_pending_schedule_swaps(world, deps)
                     || !teardown_slot_available(world, deps)
                 {
-                    world.deferred_session_command =
-                        Some(Command::LoadSessionWithPlugins { session, plugins });
+                    world.deferred_session_command = Some(Command::LoadSessionWithPlugins {
+                        session,
+                        plugins,
+                        revision_timing,
+                    });
                     break;
                 }
                 // Drop pending launches and silence every active note
@@ -4345,6 +4427,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 deps.pulse.set_quantum(
                     f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
                 );
+                if let Some(timing) = revision_timing {
+                    timing.record_boundary_committed_now();
+                }
             }
             Command::LoadSession(mut session) => {
                 if !retire_pending_schedule_swaps(world, deps)
@@ -7175,6 +7260,43 @@ mod tests {
     }
 
     #[test]
+    fn sparse_revision_records_commit_only_at_the_due_audio_boundary() {
+        let session = two_track_session();
+        let delta = replacement_delta(&session, 1, 67);
+        let timing = LiveRevisionTiming::begin();
+        assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+        assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+        assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+        assert!(timing.record_admitted_at(
+            LiveRevisionClassification::Sparse,
+            std::time::Duration::from_nanos(4),
+        ));
+        let mut prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            &delta,
+            SwapPolicy::Cut,
+            480,
+            100,
+        );
+        prepared[0].revision_timing = Some(timing.clone());
+
+        let mut world = empty_world();
+        world.session = session;
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+        let deps = deps_with_window_handle(None, None);
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 99);
+        assert_eq!(
+            timing.snapshot().unwrap().boundary_committed,
+            None,
+            "admission must not masquerade as an audible commit"
+        );
+
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 100);
+        assert!(timing.snapshot().unwrap().boundary_committed.is_some());
+    }
+
+    #[test]
     fn crossfade_preparation_is_ordered_and_reaches_the_exact_endpoint() {
         let session = two_track_session();
         let expected_delta = replacement_delta(&session, 1, 69);
@@ -7214,10 +7336,19 @@ mod tests {
                 fire_at: Ticks::try_from(tick).unwrap(),
                 track_swaps: Vec::new(),
                 note_offs: Vec::new(),
+                revision_timing: None,
             };
             assert_eq!(enqueue_prepared_schedule_swaps(&mut world, vec![swap]), 0);
         }
         let capacity = world.pending_swaps.capacity();
+        let timing = LiveRevisionTiming::begin();
+        assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+        assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+        assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+        assert!(timing.record_admitted_at(
+            LiveRevisionClassification::Sparse,
+            std::time::Duration::from_nanos(4),
+        ));
         let rejected = enqueue_prepared_schedule_swaps(
             &mut world,
             vec![
@@ -7225,17 +7356,26 @@ mod tests {
                     fire_at: 1,
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
+                    revision_timing: Some(timing.clone()),
                 },
                 PreparedScheduleSwap {
                     fire_at: 2,
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
+                    revision_timing: None,
                 },
             ],
         );
         assert_eq!(rejected, 2);
         assert_eq!(world.pending_swaps.len(), MAX_PENDING_SCHEDULE_SWAPS);
         assert_eq!(world.pending_swaps.capacity(), capacity);
+        timing.reject_failed_admission();
+        assert_eq!(timing.snapshot().unwrap().admitted, None);
+        assert_eq!(
+            timing.snapshot().unwrap().boundary_committed,
+            None,
+            "capacity rejection must retain the audible last-known-good work"
+        );
     }
 
     #[test]
@@ -7300,6 +7440,7 @@ mod tests {
                     fire_at: tick,
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
+                    revision_timing: None,
                 }));
         }
         let capacity = world.deferred_teardown.capacity();
@@ -8089,6 +8230,40 @@ mod tests {
         assert_eq!(result, Err(DeliveryError::ChannelFull));
     }
 
+    #[test]
+    fn full_reload_delivery_rejection_cannot_record_a_boundary_commit() {
+        let (tx, _rx) = bounded::<Command>(1);
+        tx.send(Command::Stop).unwrap();
+        let timing = LiveRevisionTiming::begin();
+        assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+        assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+        assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+        assert!(timing.record_admitted_at(
+            LiveRevisionClassification::FullReload,
+            std::time::Duration::from_nanos(4),
+        ));
+        let result = deliver_command(
+            &tx,
+            false,
+            std::time::Duration::from_millis(1),
+            Command::LoadSessionWithPlugins {
+                session: Box::new(Session::new("rejected")),
+                plugins: Box::new(LivePlugins::empty()),
+                revision_timing: Some(timing.clone()),
+            },
+        );
+        assert_eq!(result, Err(DeliveryError::ChannelFull));
+        timing.reject_failed_admission();
+
+        let evidence = timing.snapshot().expect("rejection is classified");
+        assert_eq!(
+            evidence.classification,
+            LiveRevisionClassification::RejectedLastKnownGood
+        );
+        assert!(evidence.admitted.is_none());
+        assert!(evidence.boundary_committed.is_none());
+    }
+
     /// A disconnected channel (every receiver dropped) is treated as a
     /// dead stream: nothing will ever drain it.
     #[test]
@@ -8447,10 +8622,19 @@ mod tests {
         // the cpal callback.
         let new_session = Session::new("new");
         let new_plugins = LivePlugins::empty_for(new_session.tracks.len());
+        let revision_timing = LiveRevisionTiming::begin();
+        assert!(revision_timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+        assert!(revision_timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+        assert!(revision_timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+        assert!(revision_timing.record_admitted_at(
+            LiveRevisionClassification::FullReload,
+            std::time::Duration::from_nanos(4),
+        ));
         cmd_tx
             .send(Command::LoadSessionWithPlugins {
                 session: Box::new(new_session),
                 plugins: Box::new(new_plugins),
+                revision_timing: Some(revision_timing.clone()),
             })
             .unwrap();
         let audio_thread = std::thread::current().id();
@@ -8466,6 +8650,14 @@ mod tests {
                 count_in_elapsed: 0,
                 count_in_frames: 0,
             },
+        );
+        assert!(
+            revision_timing
+                .snapshot()
+                .unwrap()
+                .boundary_committed
+                .is_some(),
+            "the full reload commits only after the audio-side ownership swap"
         );
 
         // The old host is deactivated and dropped on the teardown thread.
@@ -8534,6 +8726,7 @@ mod tests {
             .send(Command::LoadSessionWithPlugins {
                 session: Box::new(new_session),
                 plugins: Box::new(new_plugins),
+                revision_timing: None,
             })
             .unwrap();
 

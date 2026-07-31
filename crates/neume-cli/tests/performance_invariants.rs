@@ -10,6 +10,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use neume_live::{LiveRevisionClassification, LiveRevisionTiming};
 use neume_package::{
     PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageVersion, RegistryId,
 };
@@ -154,6 +155,27 @@ fn realtime_workloads_preserve_allocation_and_capacity_contracts() {
             allocated_bytes: 0,
         },
         "exact immutable package lookups must not allocate"
+    );
+
+    let revision_timing = LiveRevisionTiming::begin();
+    assert!(revision_timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+    assert!(revision_timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+    assert!(revision_timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+    assert!(revision_timing.record_admitted_at(
+        LiveRevisionClassification::Sparse,
+        std::time::Duration::from_nanos(4),
+    ));
+    let callback_evidence_allocations = allocations_during(|| {
+        assert!(revision_timing.record_boundary_committed_at(std::time::Duration::from_nanos(5)));
+    });
+    assert_eq!(
+        callback_evidence_allocations,
+        AllocationSnapshot {
+            allocations: 0,
+            reallocations: 0,
+            allocated_bytes: 0,
+        },
+        "recording an audio-boundary commit must not allocate"
     );
 
     let transport = Transport::new();

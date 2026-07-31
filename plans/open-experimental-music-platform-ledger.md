@@ -30,9 +30,9 @@ its remaining acceptance conditions until the named dependency lands.
 | TRUTH-001 | Complete | Target-specific docs and the checked capability inventory agree with exporter code and tests. |
 | APP-001 | Complete | `neume-app` owns the one generic root, `neume-standard` owns the concrete selection, and the CLI facade was deleted. |
 | APP-002 | Ready | Python still calls `neume_dsl::schedule` directly; APP-001 now supplies the standard traced path. |
-| LIVE-001 | Ready | APP-001 is complete; no complete edit-to-boundary timing trace exists yet. |
-| LIVE-002 | Dependency-blocked | Waits for LIVE-001; no watcher, debounce, or revision coalescing. |
-| LIVE-003 | Dependency-blocked | Waits for APP-001 and LIVE-001; no structured full-reload transfer plan. |
+| LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
+| LIVE-002 | Ready | LIVE-001 is complete; no watcher, debounce, or revision coalescing exists yet. |
+| LIVE-003 | Ready | APP-001 and LIVE-001 are complete; no structured full-reload transfer plan exists yet. |
 | LIVE-004 | Dependency-blocked | Waits for LIVE-002/003; existing replay has no live-revision events. |
 | EXT-001 | Ready | APP-001 is complete; component manifest and live snapshot exist, but project specification and lock do not. |
 | EXT-002 | Dependency-blocked | Waits for EXT-001; bounded Wasm host exists but application activation does not. |
@@ -278,3 +278,20 @@ The next collision-free implementation wave is:
 EXT-001 and PROJ-001 are also ready. They remain queued so the orchestrator
 can first fix their shared owner, witness, law, and file boundaries and avoid
 collisions with the active wave.
+
+### Completed LIVE-001 evidence
+
+`neume-live` owns one non-authoritative `LiveRevisionTiming` value with
+monotonic phase, classification, rejection, and boundary laws. The TUI and CLI
+performance gates are its two consumers. The handle owns no program, schedule,
+delta, session, project, or runtime state and travels through the existing
+`PreparedScheduleSwap` and full session-load command. The callback performs
+one idempotent atomic timestamp write and no allocation.
+
+Focused validation includes 338 `neume-live` tests with one hardware test
+ignored, 232 TUI tests, strict Clippy, formatting, allocation invariants,
+deterministic percentile fixtures, sparse and full callback-carrier tests, and
+parse, schedule, capacity, and delivery rejection tests. Release measurements
+recorded a 275.042 microsecond p95 for a sparse 24-voice edit, 51.083
+microseconds for the retained topology-stable Tidal gate, and a 109.875
+microsecond callback p95 against a 5.333 millisecond deadline.

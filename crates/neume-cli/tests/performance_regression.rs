@@ -21,7 +21,9 @@ use neume_cyclic::{
 use neume_foreign::{IncrementalForeignDocument, Language};
 use neume_live::runtime::render_offline;
 use neume_live::{
-    ArrangementSection, Clip, LaunchQuantize, LivePlugins, RuntimeOptions, Session, Track,
+    ArrangementSection, Clip, LaunchQuantize, LivePlugins, LiveRevisionClassification,
+    LiveRevisionPercentiles, LiveRevisionTiming, LiveRevisionTimingSummary, RuntimeOptions,
+    Session, Track,
 };
 use neume_package::{
     PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageVersion, RegistryId,
@@ -222,6 +224,70 @@ fn audio_session() -> Session {
     session
 }
 
+fn live_edit_source(edited_pitch: u8) -> String {
+    let mut voices = String::new();
+    for index in 0..24 {
+        let pitch = if index == 23 {
+            edited_pitch
+        } else {
+            60 + index % 8
+        };
+        writeln!(
+            voices,
+            "voice v{index} on ensemble = \"{pitch} 62 64 67 69 67 64 62\""
+        )
+        .unwrap();
+    }
+    format!("@bpm 120\nbus ensemble : synth 'default'\n{voices}")
+}
+
+#[test]
+fn deterministic_live_revision_fixture_reports_p50_p95_and_phases() {
+    let mut snapshots = Vec::new();
+    for index in 1..=20 {
+        let timing = LiveRevisionTiming::begin();
+        let parse = Duration::from_millis(index);
+        let schedule = parse + Duration::from_millis(1);
+        let prepared = schedule + Duration::from_millis(2);
+        let admitted = prepared + Duration::from_millis(3);
+        let committed = admitted + Duration::from_millis(4);
+        assert!(timing.record_parse_complete_at(parse));
+        assert!(timing.record_schedule_complete_at(schedule));
+        assert!(timing.record_delta_prepared_at(prepared));
+        assert!(timing.record_admitted_at(LiveRevisionClassification::Sparse, admitted));
+        assert!(timing.record_boundary_committed_at(committed));
+        snapshots.push(timing.snapshot().expect("fixture is classified"));
+    }
+
+    let summary = LiveRevisionTimingSummary::from_snapshots(&snapshots);
+    assert_eq!(summary.samples, 20);
+    assert_eq!(summary.sparse, 20);
+    assert_eq!(
+        summary.total,
+        Some(LiveRevisionPercentiles {
+            p50: Duration::from_millis(20),
+            p95: Duration::from_millis(29),
+        })
+    );
+    assert_eq!(summary.phases.parse.unwrap().p50, Duration::from_millis(10));
+    assert_eq!(
+        summary.phases.schedule.unwrap().p95,
+        Duration::from_millis(1)
+    );
+    assert_eq!(
+        summary.phases.delta_preparation.unwrap().p95,
+        Duration::from_millis(2)
+    );
+    assert_eq!(
+        summary.phases.admission.unwrap().p95,
+        Duration::from_millis(3)
+    );
+    assert_eq!(
+        summary.phases.boundary_commit.unwrap().p95,
+        Duration::from_millis(4)
+    );
+}
+
 #[test]
 #[ignore = "release-mode wall-clock thresholds; run explicitly in performance CI"]
 fn stable_performance_classes_stay_within_explicit_budgets() {
@@ -257,6 +323,55 @@ fn stable_performance_classes_stay_within_explicit_budgets() {
         "realization.cyclic-five-cycle",
         realization,
         Duration::from_millis(50),
+    );
+
+    let old_source = live_edit_source(60);
+    let old_program = neume_dsl::parse(&old_source).expect("old live-edit fixture parses");
+    let old_schedule = neume_standard::schedule(&old_program).expect("old fixture schedules");
+    let old_session = neume_live::from_program_with_scheduler(
+        &old_program,
+        "performance-live-edit",
+        neume_standard::schedule,
+    )
+    .expect("old fixture becomes a session");
+    let edited_source = live_edit_source(71);
+    let mut live_revision_samples = Vec::with_capacity(SAMPLES);
+    for sample in 0..(WARMUPS + SAMPLES) {
+        let timing = LiveRevisionTiming::begin();
+        let program = neume_dsl::parse(black_box(&edited_source)).expect("edit parses");
+        assert!(timing.record_parse_complete_now());
+        let schedule = neume_standard::schedule(black_box(&program)).expect("edit schedules");
+        assert!(timing.record_schedule_complete_now());
+        let session = neume_live::from_program_with_scheduler(
+            &program,
+            "performance-live-edit",
+            neume_standard::schedule,
+        )
+        .expect("edit becomes a session");
+        let delta = neume_live::diff_schedules(&old_schedule, &schedule);
+        assert_eq!(delta.changed_voices().count(), 1);
+        assert!(neume_live::swap::session_matches_delta(
+            &old_session,
+            &session,
+            &delta,
+        ));
+        assert!(timing.record_delta_prepared_now());
+        assert!(timing.record_admitted_now(LiveRevisionClassification::Sparse));
+        if sample >= WARMUPS {
+            live_revision_samples.push(timing.snapshot().expect("sample is classified"));
+        }
+    }
+    let live_revision = LiveRevisionTimingSummary::from_snapshots(&live_revision_samples);
+    let live_total = live_revision.total.expect("live-edit samples have totals");
+    eprintln!(
+        "live-edit.sparse-24-voice: p50 {:?}, p95 {:?}, phases {:?}",
+        live_total.p50, live_total.p95, live_revision.phases
+    );
+    assert!(
+        live_total.p95 <= Duration::from_millis(50),
+        "sparse live edit p95 {:?} exceeded explicit budget {:?}",
+        live_total.p95,
+        Duration::from_millis(50)
     );
 
     let mut incremental =

@@ -23,7 +23,9 @@ use ratatui::Terminal;
 use ratatui::backend::Backend;
 use tui_textarea::{Input, TextArea};
 
-use crate::bridge::dsl::{LoadDiagnostic, LoadedProgram, load_source, read_source_file};
+use crate::bridge::dsl::{
+    LoadDiagnostic, LoadedProgram, load_source, load_source_with_timing, read_source_file,
+};
 use crate::bridge::live::{
     Command, CommandClass, CommandRx, CommandTx, channel, classify_command, command_label,
     session_and_plugins_from_program, session_from_program, try_send,
@@ -226,6 +228,10 @@ pub struct App {
     /// Live runtime hosting the audio output, built-in synth, and any
     /// external MIDI sinks. `None` until the user opens a program.
     pub runtime: Option<LiveRuntime>,
+    /// Most recent live-revision latency evidence. A clone travels through
+    /// the runtime so this view observes the eventual audio-boundary commit.
+    /// It is diagnostic evidence, never authoritative application state.
+    pub last_live_revision_timing: Option<neume_live::LiveRevisionTiming>,
     /// Main-thread window-manager handle. `None` for the test harness
     /// (no platform loop); `Some` when the binary boots through
     /// [`neume_rt::run_main_thread`]. The dispatcher passes it into
@@ -409,6 +415,7 @@ impl App {
             commands: tx,
             command_rx: rx,
             runtime: None,
+            last_live_revision_timing: None,
             window_manager: None,
             registry: CommandRegistry::with_defaults(),
             completion_registry: None,
@@ -1401,6 +1408,8 @@ impl App {
     pub fn reparse(&mut self) -> Result<(), AppError> {
         let label = self.label_for_status();
         let source = self.current_source();
+        let revision_timing = neume_live::LiveRevisionTiming::begin();
+        self.last_live_revision_timing = Some(revision_timing.clone());
         let previous_schedule = self.snapshot.schedule.clone();
         let previous_session = self.snapshot.session.clone();
         // Refresh the playback-highlight span tables. Both helpers
@@ -1422,9 +1431,10 @@ impl App {
         // voice-level coarse highlight.
         // Views without voice markers return empty span tables.
         self.refresh_source_spans(&source);
-        let loaded = match load_source(&label, &source) {
+        let loaded = match load_source_with_timing(&label, &source, &revision_timing) {
             Ok(loaded) => loaded,
             Err(error) => {
+                revision_timing.record_rejected_now();
                 self.capture_source_diagnostic(&error);
                 return Err(AppError::Bridge(error));
             }
@@ -1439,6 +1449,7 @@ impl App {
         self.show_diagnostic =
             loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
         let mut runtime_update = None;
+        let mut session_failed = false;
         match session_from_program(loaded.program.as_ref(), &label) {
             Ok(session) => {
                 if loaded.schedule_error.is_none() {
@@ -1458,27 +1469,53 @@ impl App {
                 }
                 self.snapshot.session = Some(session);
             }
-            Err(err) => self.snapshot.push_message(err.to_string(), true),
+            Err(err) => {
+                session_failed = true;
+                self.snapshot.push_message(err.to_string(), true);
+            }
         }
         if let Some(err) = &loaded.schedule_error {
+            revision_timing.record_rejected_now();
             self.snapshot.push_message(err.clone(), true);
+        } else if session_failed {
+            revision_timing.record_rejected_now();
         } else {
             if let (Some(runtime), Some(update)) = (self.runtime.as_ref(), runtime_update) {
                 match update {
                     ReparseRuntimeUpdate::Delta { delta, policy } => {
-                        runtime.apply_delta(&delta, policy);
+                        revision_timing.record_delta_prepared_now();
+                        if !runtime.apply_delta_with_timing(&delta, policy, revision_timing.clone())
+                        {
+                            self.snapshot.push_message(
+                                "runtime reload: sparse swap admission rejected",
+                                true,
+                            );
+                        }
                     }
                     ReparseRuntimeUpdate::Full { program, name } => {
                         match session_and_plugins_from_program(program.as_ref(), &name) {
                             Ok((session, plugins)) => {
-                                runtime.load_session_with_plugins(session, plugins);
+                                revision_timing.record_delta_prepared_now();
+                                if let Err(error) = runtime.load_session_with_plugins_timed(
+                                    session,
+                                    plugins,
+                                    revision_timing.clone(),
+                                ) {
+                                    self.snapshot
+                                        .push_message(format!("runtime reload: {error}"), true);
+                                }
                             }
-                            Err(error) => self
-                                .snapshot
-                                .push_message(format!("runtime reload: {error}"), true),
+                            Err(error) => {
+                                revision_timing.record_rejected_now();
+                                self.snapshot
+                                    .push_message(format!("runtime reload: {error}"), true);
+                            }
                         }
                     }
                 }
+            } else {
+                revision_timing.record_delta_prepared_now();
+                revision_timing.record_sparse_noop_now();
             }
             self.snapshot.push_message("reparsed", false);
         }
@@ -3578,6 +3615,55 @@ mod tests {
             ),
             Some(ReparseRuntimeUpdate::Full { .. })
         ));
+    }
+
+    #[test]
+    fn reparse_rejects_parse_failure_without_boundary_commit() {
+        let mut app = App::new();
+        app.load_buffer("scratch", "voice a on default = \"60\"\n")
+            .unwrap();
+        let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
+        app.install_source_buffer(None, "voice a on default = \"60\" |>\n");
+
+        assert!(app.reparse().is_err());
+        assert!(Arc::ptr_eq(
+            &last_known_good,
+            &app.loaded.as_ref().unwrap().program
+        ));
+        let evidence = app
+            .last_live_revision_timing
+            .as_ref()
+            .and_then(neume_live::LiveRevisionTiming::snapshot)
+            .expect("parse rejection is classified");
+        assert_eq!(
+            evidence.classification,
+            neume_live::LiveRevisionClassification::RejectedLastKnownGood
+        );
+        assert!(evidence.parse_complete.is_some());
+        assert!(evidence.schedule_complete.is_none());
+        assert!(evidence.boundary_committed.is_none());
+    }
+
+    #[test]
+    fn reparse_rejects_schedule_failure_without_boundary_commit() {
+        let mut app = App::new();
+        app.load_buffer("scratch", "voice a on default = \"60\"\n")
+            .unwrap();
+        app.install_source_buffer(None, "voice a on default = a |> humanize\n");
+
+        app.reparse().expect("schedule diagnostics are retained");
+        let evidence = app
+            .last_live_revision_timing
+            .as_ref()
+            .and_then(neume_live::LiveRevisionTiming::snapshot)
+            .expect("schedule rejection is classified");
+        assert_eq!(
+            evidence.classification,
+            neume_live::LiveRevisionClassification::RejectedLastKnownGood
+        );
+        assert!(evidence.parse_complete.is_some());
+        assert!(evidence.schedule_complete.is_some());
+        assert!(evidence.boundary_committed.is_none());
     }
 
     #[test]

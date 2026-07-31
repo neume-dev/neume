@@ -1,12 +1,491 @@
 //! Per-voice schedule deltas and quantized live-swap policy.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use neume_core::ticks::{BAR, Ticks};
 use neume_core::{MidiEvent, Pattern};
 use neume_dsl::Schedule;
 
 use crate::{Clip, LaunchQuantize, Session};
+
+const UNRECORDED_NANOS: u64 = u64::MAX;
+const CLASS_UNCLASSIFIED: u8 = 0;
+const CLASS_REJECTED: u8 = 1;
+const CLASS_SPARSE: u8 = 2;
+const CLASS_FULL_RELOAD: u8 = 3;
+
+/// The final outcome of one accepted editor change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveRevisionClassification {
+    /// Parsing, scheduling, preparation, or admission failed, so the audible
+    /// last-known-good revision remained active.
+    RejectedLastKnownGood,
+    /// The edit used an existing per-voice [`ScheduleDelta`].
+    Sparse,
+    /// The edit required the existing full session and plugin replacement.
+    FullReload,
+}
+
+impl LiveRevisionClassification {
+    fn encoded(self) -> u8 {
+        match self {
+            Self::RejectedLastKnownGood => CLASS_REJECTED,
+            Self::Sparse => CLASS_SPARSE,
+            Self::FullReload => CLASS_FULL_RELOAD,
+        }
+    }
+
+    fn decoded(value: u8) -> Option<Self> {
+        match value {
+            CLASS_REJECTED => Some(Self::RejectedLastKnownGood),
+            CLASS_SPARSE => Some(Self::Sparse),
+            CLASS_FULL_RELOAD => Some(Self::FullReload),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct LiveRevisionTimingState {
+    started: Instant,
+    classification: AtomicU8,
+    parse_complete: AtomicU64,
+    schedule_complete: AtomicU64,
+    delta_prepared: AtomicU64,
+    admitted: AtomicU64,
+    boundary_committed: AtomicU64,
+    rejected: AtomicU64,
+}
+
+/// Fixed-size, non-authoritative latency evidence for one live revision.
+///
+/// The control thread records compiler and admission phases. A clone travels
+/// through the existing sparse-swap or full-session command and lets the
+/// audio callback record the actual boundary commit with one atomic write.
+/// The value owns no program, schedule, delta, session, project, or runtime
+/// state.
+#[derive(Clone, Debug)]
+pub struct LiveRevisionTiming {
+    state: Arc<LiveRevisionTimingState>,
+}
+
+impl Default for LiveRevisionTiming {
+    fn default() -> Self {
+        Self::begin()
+    }
+}
+
+impl LiveRevisionTiming {
+    /// Begin evidence collection at edit acceptance.
+    #[must_use]
+    pub fn begin() -> Self {
+        Self {
+            state: Arc::new(LiveRevisionTimingState {
+                started: Instant::now(),
+                classification: AtomicU8::new(CLASS_UNCLASSIFIED),
+                parse_complete: AtomicU64::new(UNRECORDED_NANOS),
+                schedule_complete: AtomicU64::new(UNRECORDED_NANOS),
+                delta_prepared: AtomicU64::new(UNRECORDED_NANOS),
+                admitted: AtomicU64::new(UNRECORDED_NANOS),
+                boundary_committed: AtomicU64::new(UNRECORDED_NANOS),
+                rejected: AtomicU64::new(UNRECORDED_NANOS),
+            }),
+        }
+    }
+
+    /// Record parse completion at an explicit offset from edit acceptance.
+    ///
+    /// Returns `false` when the phase was already recorded or would violate
+    /// monotonic phase order.
+    pub fn record_parse_complete_at(&self, at: Duration) -> bool {
+        record_first_phase(&self.state.parse_complete, at)
+    }
+
+    /// Record parse completion using this evidence value's monotonic clock.
+    pub fn record_parse_complete_now(&self) -> bool {
+        self.record_parse_complete_at(self.state.started.elapsed())
+    }
+
+    /// Record schedule completion at an explicit offset from edit acceptance.
+    pub fn record_schedule_complete_at(&self, at: Duration) -> bool {
+        record_ordered_phase(
+            &self.state.schedule_complete,
+            &self.state.parse_complete,
+            at,
+        )
+    }
+
+    /// Record schedule completion using this evidence value's monotonic clock.
+    pub fn record_schedule_complete_now(&self) -> bool {
+        self.record_schedule_complete_at(self.state.started.elapsed())
+    }
+
+    /// Record delta or full-reload preparation at an explicit offset.
+    pub fn record_delta_prepared_at(&self, at: Duration) -> bool {
+        record_ordered_phase(
+            &self.state.delta_prepared,
+            &self.state.schedule_complete,
+            at,
+        )
+    }
+
+    /// Record delta or full-reload preparation using the monotonic clock.
+    pub fn record_delta_prepared_now(&self) -> bool {
+        self.record_delta_prepared_at(self.state.started.elapsed())
+    }
+
+    /// Classify an identity edit as sparse without claiming runtime admission.
+    pub fn record_sparse_noop_now(&self) -> bool {
+        if self.state.delta_prepared.load(Ordering::Acquire) == UNRECORDED_NANOS {
+            return false;
+        }
+        self.state
+            .classification
+            .compare_exchange(
+                CLASS_UNCLASSIFIED,
+                CLASS_SPARSE,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
+    /// Finalize a rejected-last-known-good outcome.
+    ///
+    /// Rejected evidence cannot subsequently record admission or a boundary
+    /// commit.
+    pub fn record_rejected_now(&self) -> bool {
+        self.record_rejected_at(self.state.started.elapsed())
+    }
+
+    /// Finalize a rejected-last-known-good outcome at an explicit offset.
+    pub fn record_rejected_at(&self, at: Duration) -> bool {
+        let at_nanos = duration_nanos(at);
+        let latest_phase = [
+            &self.state.parse_complete,
+            &self.state.schedule_complete,
+            &self.state.delta_prepared,
+            &self.state.admitted,
+        ]
+        .into_iter()
+        .filter_map(|phase| {
+            let value = phase.load(Ordering::Acquire);
+            (value != UNRECORDED_NANOS).then_some(value)
+        })
+        .max()
+        .unwrap_or(0);
+        if at_nanos < latest_phase
+            || self.state.boundary_committed.load(Ordering::Acquire) != UNRECORDED_NANOS
+        {
+            return false;
+        }
+        if !record_first_phase(&self.state.rejected, at) {
+            return false;
+        }
+        if self
+            .state
+            .classification
+            .compare_exchange(
+                CLASS_UNCLASSIFIED,
+                CLASS_REJECTED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            self.state
+                .rejected
+                .store(UNRECORDED_NANOS, Ordering::Release);
+            return false;
+        }
+        true
+    }
+
+    /// Record successful runtime admission at an explicit offset.
+    ///
+    /// Only sparse and full-reload work can be admitted.
+    pub fn record_admitted_at(
+        &self,
+        classification: LiveRevisionClassification,
+        at: Duration,
+    ) -> bool {
+        if classification == LiveRevisionClassification::RejectedLastKnownGood
+            || self.state.delta_prepared.load(Ordering::Acquire) == UNRECORDED_NANOS
+        {
+            return false;
+        }
+        if self
+            .state
+            .classification
+            .compare_exchange(
+                CLASS_UNCLASSIFIED,
+                classification.encoded(),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            return false;
+        }
+        if !record_ordered_phase(&self.state.admitted, &self.state.delta_prepared, at) {
+            self.state
+                .classification
+                .store(CLASS_UNCLASSIFIED, Ordering::Release);
+            return false;
+        }
+        true
+    }
+
+    /// Record successful runtime admission using the monotonic clock.
+    pub fn record_admitted_now(&self, classification: LiveRevisionClassification) -> bool {
+        self.record_admitted_at(classification, self.state.started.elapsed())
+    }
+
+    /// Convert a failed must-deliver admission into rejected evidence.
+    pub(crate) fn reject_failed_admission(&self) {
+        if self.state.boundary_committed.load(Ordering::Acquire) != UNRECORDED_NANOS {
+            return;
+        }
+        self.state
+            .admitted
+            .store(UNRECORDED_NANOS, Ordering::Release);
+        self.state.rejected.store(
+            duration_nanos(self.state.started.elapsed()),
+            Ordering::Release,
+        );
+        self.state
+            .classification
+            .store(CLASS_REJECTED, Ordering::Release);
+    }
+
+    /// Record the actual audio-boundary commit at an explicit offset.
+    ///
+    /// The operation is idempotent so a two-step crossfade records only its
+    /// first audible boundary.
+    pub fn record_boundary_committed_at(&self, at: Duration) -> bool {
+        let classification = self.state.classification.load(Ordering::Acquire);
+        if !matches!(classification, CLASS_SPARSE | CLASS_FULL_RELOAD) {
+            return false;
+        }
+        record_ordered_phase(&self.state.boundary_committed, &self.state.admitted, at)
+    }
+
+    /// Record the actual audio-boundary commit using the monotonic clock.
+    pub fn record_boundary_committed_now(&self) -> bool {
+        self.record_boundary_committed_at(self.state.started.elapsed())
+    }
+
+    /// Materialize immutable evidence once a final classification exists.
+    #[must_use]
+    pub fn snapshot(&self) -> Option<LiveRevisionTimingSnapshot> {
+        let classification =
+            LiveRevisionClassification::decoded(self.state.classification.load(Ordering::Acquire))?;
+        Some(LiveRevisionTimingSnapshot {
+            classification,
+            edit_accepted: Duration::ZERO,
+            parse_complete: recorded_duration(&self.state.parse_complete),
+            schedule_complete: recorded_duration(&self.state.schedule_complete),
+            delta_prepared: recorded_duration(&self.state.delta_prepared),
+            admitted: recorded_duration(&self.state.admitted),
+            boundary_committed: recorded_duration(&self.state.boundary_committed),
+            rejected: recorded_duration(&self.state.rejected),
+        })
+    }
+}
+
+fn duration_nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos())
+        .unwrap_or(UNRECORDED_NANOS - 1)
+        .min(UNRECORDED_NANOS - 1)
+}
+
+fn recorded_duration(value: &AtomicU64) -> Option<Duration> {
+    let nanos = value.load(Ordering::Acquire);
+    (nanos != UNRECORDED_NANOS).then(|| Duration::from_nanos(nanos))
+}
+
+fn record_first_phase(slot: &AtomicU64, at: Duration) -> bool {
+    slot.compare_exchange(
+        UNRECORDED_NANOS,
+        duration_nanos(at),
+        Ordering::AcqRel,
+        Ordering::Acquire,
+    )
+    .is_ok()
+}
+
+fn record_ordered_phase(slot: &AtomicU64, previous: &AtomicU64, at: Duration) -> bool {
+    let previous = previous.load(Ordering::Acquire);
+    let at = duration_nanos(at);
+    if previous == UNRECORDED_NANOS || at < previous {
+        return false;
+    }
+    slot.compare_exchange(UNRECORDED_NANOS, at, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+}
+
+/// Immutable timestamps for one classified live revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveRevisionTimingSnapshot {
+    /// Final revision outcome.
+    pub classification: LiveRevisionClassification,
+    /// Edit acceptance, always zero because every other timestamp is an
+    /// offset from this phase.
+    pub edit_accepted: Duration,
+    /// Parse completion when parsing ran.
+    pub parse_complete: Option<Duration>,
+    /// Schedule completion when scheduling ran.
+    pub schedule_complete: Option<Duration>,
+    /// Delta or full-reload preparation completion when preparation ran.
+    pub delta_prepared: Option<Duration>,
+    /// Runtime queue admission when work was accepted.
+    pub admitted: Option<Duration>,
+    /// Actual audio-boundary commit when admitted work became active.
+    pub boundary_committed: Option<Duration>,
+    /// Rejection finalization when last-known-good work remained active.
+    pub rejected: Option<Duration>,
+}
+
+impl LiveRevisionTimingSnapshot {
+    /// Derive adjacent phase durations without consulting a wall clock.
+    #[must_use]
+    pub fn phase_durations(&self) -> LiveRevisionPhaseDurations {
+        LiveRevisionPhaseDurations {
+            parse: self
+                .parse_complete
+                .and_then(|end| end.checked_sub(self.edit_accepted)),
+            schedule: ordered_difference(self.parse_complete, self.schedule_complete),
+            delta_preparation: ordered_difference(self.schedule_complete, self.delta_prepared),
+            admission: ordered_difference(self.delta_prepared, self.admitted),
+            boundary_commit: ordered_difference(self.admitted, self.boundary_committed),
+            total: self
+                .rejected
+                .or(self.boundary_committed)
+                .or(self.admitted)
+                .or(self.delta_prepared)
+                .or(self.schedule_complete)
+                .or(self.parse_complete)
+                .and_then(|end| end.checked_sub(self.edit_accepted)),
+        }
+    }
+}
+
+fn ordered_difference(start: Option<Duration>, end: Option<Duration>) -> Option<Duration> {
+    start
+        .zip(end)
+        .and_then(|(start, end)| end.checked_sub(start))
+}
+
+/// Adjacent and total phase durations derived from one timing snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveRevisionPhaseDurations {
+    /// Edit acceptance through parse completion.
+    pub parse: Option<Duration>,
+    /// Parse completion through schedule completion.
+    pub schedule: Option<Duration>,
+    /// Schedule completion through delta or reload preparation.
+    pub delta_preparation: Option<Duration>,
+    /// Preparation completion through runtime admission.
+    pub admission: Option<Duration>,
+    /// Runtime admission through the actual audio-boundary commit.
+    pub boundary_commit: Option<Duration>,
+    /// Edit acceptance through the last recorded phase.
+    pub total: Option<Duration>,
+}
+
+/// Deterministic nearest-rank p50 and p95 values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveRevisionPercentiles {
+    /// Nearest-rank 50th percentile.
+    pub p50: Duration,
+    /// Nearest-rank 95th percentile.
+    pub p95: Duration,
+}
+
+/// Per-phase percentile summaries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveRevisionPhaseSummary {
+    /// Parse latency summary.
+    pub parse: Option<LiveRevisionPercentiles>,
+    /// Schedule latency summary.
+    pub schedule: Option<LiveRevisionPercentiles>,
+    /// Delta or full-reload preparation latency summary.
+    pub delta_preparation: Option<LiveRevisionPercentiles>,
+    /// Runtime admission latency summary.
+    pub admission: Option<LiveRevisionPercentiles>,
+    /// Admission-to-boundary latency summary.
+    pub boundary_commit: Option<LiveRevisionPercentiles>,
+}
+
+/// Deterministic aggregate evidence across classified live revisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LiveRevisionTimingSummary {
+    /// Number of snapshots supplied.
+    pub samples: usize,
+    /// Number of rejected-last-known-good revisions.
+    pub rejected_last_known_good: usize,
+    /// Number of sparse revisions.
+    pub sparse: usize,
+    /// Number of full reloads.
+    pub full_reload: usize,
+    /// Edit-to-last-phase latency summary.
+    pub total: Option<LiveRevisionPercentiles>,
+    /// Adjacent phase latency summaries.
+    pub phases: LiveRevisionPhaseSummary,
+}
+
+impl LiveRevisionTimingSummary {
+    /// Summarize snapshots with deterministic nearest-rank percentiles.
+    #[must_use]
+    pub fn from_snapshots(snapshots: &[LiveRevisionTimingSnapshot]) -> Self {
+        let mut summary = Self {
+            samples: snapshots.len(),
+            ..Self::default()
+        };
+        let durations = snapshots
+            .iter()
+            .map(LiveRevisionTimingSnapshot::phase_durations)
+            .collect::<Vec<_>>();
+        for snapshot in snapshots {
+            match snapshot.classification {
+                LiveRevisionClassification::RejectedLastKnownGood => {
+                    summary.rejected_last_known_good += 1;
+                }
+                LiveRevisionClassification::Sparse => summary.sparse += 1,
+                LiveRevisionClassification::FullReload => summary.full_reload += 1,
+            }
+        }
+        summary.total = duration_percentiles(durations.iter().filter_map(|phase| phase.total));
+        summary.phases = LiveRevisionPhaseSummary {
+            parse: duration_percentiles(durations.iter().filter_map(|phase| phase.parse)),
+            schedule: duration_percentiles(durations.iter().filter_map(|phase| phase.schedule)),
+            delta_preparation: duration_percentiles(
+                durations.iter().filter_map(|phase| phase.delta_preparation),
+            ),
+            admission: duration_percentiles(durations.iter().filter_map(|phase| phase.admission)),
+            boundary_commit: duration_percentiles(
+                durations.iter().filter_map(|phase| phase.boundary_commit),
+            ),
+        };
+        summary
+    }
+}
+
+fn duration_percentiles(
+    samples: impl Iterator<Item = Duration>,
+) -> Option<LiveRevisionPercentiles> {
+    let mut samples = samples.collect::<Vec<_>>();
+    if samples.is_empty() {
+        return None;
+    }
+    samples.sort_unstable();
+    let p50 = samples[(samples.len() * 50).div_ceil(100) - 1];
+    let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
+    Some(LiveRevisionPercentiles { p50, p95 })
+}
 
 /// The exact event change for one named voice.
 #[derive(Clone, Debug, PartialEq)]
@@ -368,6 +847,115 @@ mod tests {
         assert_eq!(delta.changed_voices().collect::<Vec<_>>(), vec!["b"]);
         assert_eq!(delta.per_voice["b"].removed.events(), &[event(61)]);
         assert_eq!(delta.per_voice["b"].added.events(), &[event(62)]);
+    }
+
+    #[test]
+    fn live_revision_timing_enforces_phase_and_rejection_laws() {
+        let timing = LiveRevisionTiming::begin();
+        assert!(!timing.record_schedule_complete_at(Duration::from_millis(1)));
+        assert!(timing.record_parse_complete_at(Duration::from_millis(2)));
+        assert!(!timing.record_delta_prepared_at(Duration::from_millis(1)));
+        assert!(timing.record_schedule_complete_at(Duration::from_millis(5)));
+        assert!(timing.record_delta_prepared_at(Duration::from_millis(7)));
+        assert!(
+            timing
+                .record_admitted_at(LiveRevisionClassification::Sparse, Duration::from_millis(8),)
+        );
+        assert!(timing.record_boundary_committed_at(Duration::from_millis(10)));
+        assert!(!timing.record_boundary_committed_at(Duration::from_millis(11)));
+
+        let snapshot = timing.snapshot().expect("accepted evidence is classified");
+        assert_eq!(
+            snapshot.phase_durations(),
+            LiveRevisionPhaseDurations {
+                parse: Some(Duration::from_millis(2)),
+                schedule: Some(Duration::from_millis(3)),
+                delta_preparation: Some(Duration::from_millis(2)),
+                admission: Some(Duration::from_millis(1)),
+                boundary_commit: Some(Duration::from_millis(2)),
+                total: Some(Duration::from_millis(10)),
+            }
+        );
+
+        let rejected = LiveRevisionTiming::begin();
+        assert!(rejected.record_parse_complete_at(Duration::from_millis(3)));
+        assert!(rejected.record_rejected_at(Duration::from_millis(4)));
+        assert!(!rejected.record_boundary_committed_at(Duration::from_millis(5)));
+        let snapshot = rejected
+            .snapshot()
+            .expect("rejected evidence is classified");
+        assert_eq!(
+            snapshot.classification,
+            LiveRevisionClassification::RejectedLastKnownGood
+        );
+        assert_eq!(
+            snapshot.phase_durations().total,
+            Some(Duration::from_millis(4))
+        );
+    }
+
+    #[test]
+    fn live_revision_summary_has_deterministic_nearest_rank_percentiles() {
+        let mut snapshots = Vec::new();
+        for index in 1..=20 {
+            let timing = LiveRevisionTiming::begin();
+            let parse = Duration::from_millis(index);
+            let schedule = parse + Duration::from_millis(2);
+            let prepared = schedule + Duration::from_millis(3);
+            assert!(timing.record_parse_complete_at(parse));
+            assert!(timing.record_schedule_complete_at(schedule));
+            assert!(timing.record_delta_prepared_at(prepared));
+            if index == 20 {
+                assert!(timing.record_rejected_at(prepared + Duration::from_millis(9)));
+            } else {
+                let classification = if index == 19 {
+                    LiveRevisionClassification::FullReload
+                } else {
+                    LiveRevisionClassification::Sparse
+                };
+                assert!(
+                    timing.record_admitted_at(classification, prepared + Duration::from_millis(4),)
+                );
+                assert!(timing.record_boundary_committed_at(prepared + Duration::from_millis(9),));
+            }
+            snapshots.push(timing.snapshot().expect("fixture is classified"));
+        }
+
+        let summary = LiveRevisionTimingSummary::from_snapshots(&snapshots);
+        assert_eq!(summary.samples, 20);
+        assert_eq!(summary.sparse, 18);
+        assert_eq!(summary.full_reload, 1);
+        assert_eq!(summary.rejected_last_known_good, 1);
+        assert_eq!(
+            summary.total,
+            Some(LiveRevisionPercentiles {
+                p50: Duration::from_millis(24),
+                p95: Duration::from_millis(33),
+            })
+        );
+        assert_eq!(
+            summary.phases.parse,
+            Some(LiveRevisionPercentiles {
+                p50: Duration::from_millis(10),
+                p95: Duration::from_millis(19),
+            })
+        );
+        assert_eq!(
+            summary.phases.schedule.unwrap().p95,
+            Duration::from_millis(2)
+        );
+        assert_eq!(
+            summary.phases.delta_preparation.unwrap().p95,
+            Duration::from_millis(3)
+        );
+        assert_eq!(
+            summary.phases.admission.unwrap().p95,
+            Duration::from_millis(4)
+        );
+        assert_eq!(
+            summary.phases.boundary_commit.unwrap().p95,
+            Duration::from_millis(5)
+        );
     }
 
     #[test]

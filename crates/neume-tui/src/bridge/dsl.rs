@@ -42,9 +42,30 @@ pub struct LoadedProgram {
 /// and schedule failures surface as a structured [`Diagnostic`] so
 /// the host can render Rust-style errors with source spans.
 pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Error> {
+    load_source_observed(path, source, None)
+}
+
+/// Parse and schedule source while recording the existing compiler phase
+/// boundaries into one live-revision evidence value.
+pub(crate) fn load_source_with_timing(
+    path: &str,
+    source: &str,
+    timing: &neume_live::LiveRevisionTiming,
+) -> Result<LoadedProgram, anyhow::Error> {
+    load_source_observed(path, source, Some(timing))
+}
+
+fn load_source_observed(
+    path: &str,
+    source: &str,
+    timing: Option<&neume_live::LiveRevisionTiming>,
+) -> Result<LoadedProgram, anyhow::Error> {
     let program = match parse(source) {
         Ok(p) => p,
         Err(walk_err) => {
+            if let Some(timing) = timing {
+                timing.record_parse_complete_now();
+            }
             let diag = Diagnostic::from_walk_error(&walk_err, source, path);
             // Wrap the diagnostic in an anyhow error whose Display is
             // the rendered diagnostic. The TUI bridges from anyhow
@@ -59,20 +80,33 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
     // module search base; a scratch buffer with no imports resolves to
     // itself unchanged.
     let base = Path::new(path).parent().unwrap_or_else(|| Path::new("."));
-    let program = resolve_imports(&program, base)
-        .map_err(|e| anyhow::anyhow!("import resolution failed: {e}"))?;
-    let (sched, sched_err, sched_diag, constraint_violations) =
-        match neume_standard::schedule(&program) {
-            Ok(s) => {
-                let violations = neume_genres::rule_set("fux_species")
-                    .map_or_else(Vec::new, |rules| rules.check(&s.voices));
-                (Some(Arc::new(s)), None, None, violations)
+    let program = match resolve_imports(&program, base) {
+        Ok(program) => program,
+        Err(error) => {
+            if let Some(timing) = timing {
+                timing.record_parse_complete_now();
             }
-            Err(e) => {
-                let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
-                (None, Some(e.to_string()), Some(diag), Vec::new())
-            }
-        };
+            return Err(anyhow::anyhow!("import resolution failed: {error}"));
+        }
+    };
+    if let Some(timing) = timing {
+        timing.record_parse_complete_now();
+    }
+    let schedule_result = neume_standard::schedule(&program);
+    if let Some(timing) = timing {
+        timing.record_schedule_complete_now();
+    }
+    let (sched, sched_err, sched_diag, constraint_violations) = match schedule_result {
+        Ok(s) => {
+            let violations = neume_genres::rule_set("fux_species")
+                .map_or_else(Vec::new, |rules| rules.check(&s.voices));
+            (Some(Arc::new(s)), None, None, violations)
+        }
+        Err(e) => {
+            let diag = Diagnostic::from_schedule_error(&e, Some(&program), source, path);
+            (None, Some(e.to_string()), Some(diag), Vec::new())
+        }
+    };
     Ok(LoadedProgram {
         path: path.to_owned(),
         source: source.to_owned(),
@@ -131,6 +165,21 @@ mod tests {
         let p = load_source("scratch", src).unwrap();
         assert!(p.schedule.is_some());
         assert_eq!(p.path, "scratch");
+    }
+
+    #[test]
+    fn timed_load_marks_actual_parse_and_schedule_boundaries() {
+        let timing = neume_live::LiveRevisionTiming::begin();
+        let src = "voice kick on drums = \"bd ~ bd ~\"\n";
+
+        load_source_with_timing("scratch", src, &timing).expect("timed source loads");
+        assert!(timing.record_delta_prepared_now());
+        assert!(timing.record_sparse_noop_now());
+
+        let snapshot = timing.snapshot().expect("timing is classified");
+        assert!(snapshot.parse_complete.is_some());
+        assert!(snapshot.schedule_complete.is_some());
+        assert!(snapshot.schedule_complete >= snapshot.parse_complete);
     }
 
     #[test]

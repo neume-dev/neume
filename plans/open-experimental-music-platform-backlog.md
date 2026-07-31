@@ -253,7 +253,7 @@ The dependency order is:
 
 ### LIVE-001: Measure the complete edit-to-swap path
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Depends on:** APP-001.
 - **Extends:** `neume_tui::App::reparse`,
   `neume_live::swap`, `performance_regression.rs`,
@@ -265,6 +265,16 @@ The dependency order is:
 - **Acceptance:** deterministic fixtures report p50/p95 and phase breakdowns;
   CI guards sparse edit latency without weakening existing callback and
   topology-stable Tidal gates.
+- **Evidence:** one fixed-size `neume-live::LiveRevisionTiming` handle records
+  real parse/import, schedule, preparation, bounded admission, rejection, and
+  audio-boundary commit phases through the existing sparse and full-reload
+  carriers. Deterministic summaries cover rejected-last-known-good, sparse,
+  and full reloads. Release gates measured a 24-voice sparse edit at 275.042
+  microseconds p95 and retained the existing 109.875 microsecond callback p95
+  against its 5.333 millisecond deadline. Callback evidence recording
+  allocates zero bytes. Focused runtime tests prove sparse and full commit at
+  the actual callback boundary, while parse, schedule, capacity, and delivery
+  rejection cannot record a commit.
 
 ### LIVE-002: Add opt-in automatic and watched-file reparsing
 
