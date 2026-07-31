@@ -35,15 +35,15 @@ its remaining acceptance conditions until the named dependency lands.
 | LIVE-003 | Ready | APP-001 and LIVE-001 are complete; no structured full-reload transfer plan exists yet. |
 | LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
-| EXT-002 | Ready | EXT-001 is complete; the bounded Wasm host is ready to consume verified locked components through the application edge. |
-| EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
+| EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
+| EXT-003 | Active | Existing source, native-package, and WIT examples are being maintained as public scaffolds and projected into unopened-file workspace indexing. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
-| AUDIO-002 | Partial, active | Runtime-owned profile, precedence, negotiation, report, CPAL preparation, and project schema v2 binding are complete. Application wiring is active. |
-| AUDIO-003 | Dependency-blocked | CTRL-001 is complete; waits for AUDIO-002 application wiring. |
+| AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
+| AUDIO-003 | Ready | AUDIO-002 and CTRL-001 are complete; typed buses can now map to explicit physical channels. |
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
 | AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
-| CTRL-002 | Ready | CTRL-001 is complete; OSC remains output-only. |
+| CTRL-002 | Active | CTRL-001 is complete; bounded OSC input is extending the existing worker, endpoint projection, and runtime admission paths. |
 | CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
 | CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
 | CTRL-005 | Dependency-blocked | Waits for EXT-001; real provider evidence also needs separately licensed Link support. |
@@ -66,10 +66,12 @@ its remaining acceptance conditions until the named dependency lands.
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
 | GOV-001 | Repository policy complete, externally blocked | Four linked policies exist; monitored-contact verification and both dated tabletop exercises require maintainer participation. |
-| GOV-002 | Dependency-blocked | Waits for GOV-001. |
+| GOV-002 | Complete | Every bundled package has a deterministic scoped review record, and standard assembly rejects incomplete records without inventing consultation claims. |
 | ACC-001 | Dependency-blocked | Waits for PROJ-002, ABL-003, and REL-007. |
 
-No open item is complete or obsolete at this reconciliation point.
+Open items remain dependency-ready, dependency-blocked, or externally blocked
+as recorded above. Completed rows retain their evidence in the normative
+backlog.
 
 ## Ready and partial item ownership
 

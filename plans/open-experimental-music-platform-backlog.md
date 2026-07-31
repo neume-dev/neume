@@ -386,7 +386,7 @@ The dependency order is:
 
 ### EXT-002: Activate existing Wasm extensions in the application
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** EXT-001.
 - **Extends:** `neume-ext::{host, manifest, abi}`, transform/generator
   registries, the generic composition root.
@@ -399,6 +399,17 @@ The dependency order is:
 - **Acceptance:** an out-of-workspace sample project activates a transform and
   generator; output is deterministic; malformed, over-fuel, over-memory, and
   undeclared components fail using existing host limits.
+- **Evidence:** `neume-ext` verifies the exact project specification and lock,
+  rejects unsafe and symbolic-link paths, rehashes component and manifest
+  bytes, stages every host instance and exported name, and publishes frozen
+  transform and generator registries only after complete validation. The
+  generic `ApplicationCompositionRoot` accepts one caller-selected transform
+  registry, while `neume-standard` alone selects the built-in default. An
+  out-of-workspace fixture proves deterministic transform scheduling and
+  stateful generation plus malformed, ambient-import, fuel, memory, missing,
+  changed, undeclared, metadata-mismatch, and duplicate-name failures. The
+  extension, application, standard, downstream-fixture, mdBook, strict
+  Clippy, formatting, and dependency-direction checks pass.
 
 ### EXT-003: Turn existing extension examples into scaffolds and index them
 
@@ -446,7 +457,7 @@ The dependency order is:
 
 ### AUDIO-002: Persist and negotiate an explicit audio profile
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** AUDIO-001, EXT-001.
 - **Extends:** `RuntimeOptions`, project specification/lock,
   `AudioSink::open_on_device`, `AudioInput::open`.
@@ -464,8 +475,20 @@ The dependency order is:
   precedence and catalog negotiation, field-specific fallback evidence, fresh
   revalidation, paused CPAL preparation, and transactional duplex start.
   `neume-project` schema version 2 binds and locks one selected profile file
-  without parsing audio semantics. Runtime, CLI, and TUI application wiring is
-  still required before this item is complete.
+  without parsing audio semantics. Runtime, CLI, and TUI application wiring
+  remained for the completion phase.
+- **Completion evidence:** CLI and TUI application edges load explicit or
+  lock-verified profile bytes, parse them through the runtime-owned schema,
+  and pass semantic values into `neume-live`. Live startup enumerates once,
+  resolves source constraints, invocation overrides, profile intent, and
+  negotiated facts with per-field provenance, then prepares duplex streams
+  paused before transactional start. Exact reopen revalidates the retained
+  request and plan, rejects profile or hardware drift before transport, and
+  never substitutes a display-name match. Source channel minima survive
+  authorized fallback. Focused RT, project, live, CLI, TUI, documentation,
+  strict Clippy, and dependency-direction checks pass. Physical hardware
+  acceptance remains host-dependent and is not claimed by the synthetic
+  catalog and stream tests.
 
 ### AUDIO-003: Map typed buses to multichannel hardware I/O
 
@@ -982,7 +1005,7 @@ The dependency order is:
 
 ### GOV-002: Define package and cultural-model review
 
-- [ ] **Priority:** P2
+- [x] **Priority:** P2
 - **Depends on:** GOV-001.
 - **Extends:** `neume-package` source/modeling-limit metadata, downstream
   package fixture, contributor review process.
@@ -993,6 +1016,14 @@ The dependency order is:
 - **Acceptance:** every bundled package has a review record; the process
   permits correction or removal without presenting any package as a complete
   authority over a living tradition.
+- **Evidence:** `PackageContract` owns one deterministic review projection
+  covering provenance, modeling limits, scope, terminology, consultation
+  status, license, fixtures, maintainer responsibility, and correction or
+  removal paths. Every bundled package selected by the standard application
+  has a complete review record, and standard assembly rejects incomplete
+  review metadata. Records make no consultation claim where none is
+  represented. The contributor policy, package and standard tests, external
+  package fixture, strict Clippy, and prose checks pass.
 
 ### ACC-001: Audit accessibility across shipped interfaces
 
