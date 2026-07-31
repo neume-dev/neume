@@ -32,7 +32,7 @@ its remaining acceptance conditions until the named dependency lands.
 | APP-002 | Complete | Python uses the single frozen standard traced path and returns matching event and provenance identities for a bundled serial fixture. |
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
 | LIVE-002 | Complete | One TUI-owned generation and pending trigger coalesce opt-in buffer and watched-file changes through the existing reparse and swap paths. |
-| LIVE-003 | Ready | APP-001 and LIVE-001 are complete; no structured full-reload transfer plan exists yet. |
+| LIVE-003 | Active, partial | Scheduler generation cuts, pure deterministic state planning, and bounded launcher/mixer/effect/clip transfer seams are committed; the one atomic runtime transaction and TUI publication boundary are in progress. |
 | LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
@@ -62,6 +62,7 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-004 | Ready | XCH-003 is complete; existing VST3 streams and advertised CLAP state remain to be exposed through project persistence. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
+| BRIDGE-003 | Active | The narrow one-bar `ProgramView` hub is being replaced by capability-indexed semantic routes, beginning with native Lilypond and ABC score witnesses. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |

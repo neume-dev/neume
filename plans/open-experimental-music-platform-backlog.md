@@ -967,6 +967,47 @@ The dependency order is:
   Csound runner renders a golden example whose duration, pitch/tuning,
   controls, losses, failures, and exact executable version are checked.
 
+### BRIDGE-003: Replace the narrow program hub with semantic translation routes
+
+- [ ] **Priority:** P0
+- **Depends on:** TRUTH-001, BRIDGE-001.
+- **Extends:** Panproto grammar optics, `neume-core` compositions and annotated
+  events, typed buses, tonal values, transformation terms, parameter
+  automation, tuning owners, current language views, and structural
+  MusicXML/SMF/SCL lenses.
+- **Covers:** D07, D08.
+- **Work:** replace the tempo plus raw voice-body `ProgramView` hub with a
+  family of capability-indexed partial semantic lenses. Each route uses the
+  existing semantic owner for its focus: performed/annotated scores in
+  `neume-core`, routing in `neume-bus`, tonal spelling and harmony in
+  `neume-tonal`, automation in `neume-effect`, transformations in
+  `neume-transform`, and tuning in the existing tuning owners. `neume-foreign`
+  owns only language codecs, source and target complements, route selection,
+  target profiles, fidelity plans, and Panproto composition. A carrier that
+  is inert in the target is retained complement, never native semantics.
+  Default translation rejects loss; an explicit lossy policy reports every
+  discarded field. Add score routes for Lilypond, ABC, MusicXML, SMF, Csound,
+  SuperCollider, Neume, and the genuinely finite score subset of Tidal; add
+  separate pattern/transform routes for Neume, Tidal, and SuperCollider; keep
+  SCL on a tuning route only. Remove the old `ProgramView`, `VoiceView`,
+  `parse_view`, `emit_view`, and `translate` hub after route parity. Do not
+  preserve a compatibility facade in this prerelease workspace.
+- **Acceptance:** cross-language corpora cover arbitrary supported timing,
+  multiple bars and voices, chords, rests and silent extent, unequal
+  durations, meter and tempo, velocity/channel where native, pitch spelling,
+  selected articulations and bends, transformations, controls, routing, and
+  tuning according to each route. Every field is classified as native,
+  normalized, retained, rejected, or explicitly lossy. GetPut, PutGet,
+  PutPut, constructor projection, cross-target commutation, temporal
+  exactness, complement separation, no-silent-loss, deterministic emission,
+  identity stability, and route-composition laws pass for at least two
+  concrete witnesses per shared abstraction. Native edits propagate in both
+  directions. CLI and TUI expose only valid routes for the current document,
+  binary MusicXML/SMF I/O is supported, Tidal Mini remains pattern-only, and a
+  repository search finds no second parser, pretty-printer, target schema,
+  program hub, or compatibility adapter. Downstream grammar parse and actual
+  execution remain separately evidenced under BRIDGE-001/002.
+
 ## Operational and release evidence
 
 ### OPS-001: Run a real hardware/plugin/network stage soak
