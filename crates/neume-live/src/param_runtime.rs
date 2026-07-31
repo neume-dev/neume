@@ -57,7 +57,7 @@ pub enum ParamRuntimeError {
 }
 
 /// One compiled parameter-mapping declaration.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ParamMapping {
     /// Absolute track index that owns the plugin instrument.
     pub track_idx: usize,
@@ -76,7 +76,8 @@ pub struct ParamMapping {
 
 /// Drum-mod field selector. Identifies which entry of
 /// [`crate::track::DrumMods`] a [`DrumModMapping`] writes into.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DrumModField {
     /// `tune` / `tune_semis` / `pitch` - semitone offset.
     Tune,
@@ -132,7 +133,7 @@ impl DrumModField {
 }
 
 /// One compiled drum-mod mapping declaration.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DrumModMapping {
     /// Absolute track index of the drum-channel voice that owns this
     /// modifier.

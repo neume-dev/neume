@@ -50,6 +50,7 @@ pub mod project;
 pub mod routing;
 pub mod runtime;
 pub mod session;
+pub mod state_transfer;
 pub mod stems;
 pub mod swap;
 pub mod track;
@@ -92,6 +93,15 @@ pub use runtime::{
 pub use session::{
     ArrangementSection, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
     MidiClockSessionConfig, Scene, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
+};
+pub use state_transfer::{
+    AuthoredFingerprint, AuthoredPluginFormat, AuthoredState, EffectImplementation,
+    ManualLiveState, ManualOverrideField, ManualOverrideProvenance, ParameterMappingIdentity,
+    ParameterMappingState, PluginInstanceFingerprint, PluginInstanceIdentity,
+    PluginParameterIdentity, PluginParameterTransfer, PreparedStateTransfer, StateIdentityKind,
+    StateTransferCandidate, StateTransferEntry, StateTransferError, StateTransferOutcome,
+    StateTransferReason, StateTransferReport, StateTransferSide, StateTransferSource,
+    StateTransferSubject, prepare_state_transfer,
 };
 pub use stems::{
     OfflineStemRender, RenderedStem, StemDestination, StemError, StemManifest, StemManifestEntry,
