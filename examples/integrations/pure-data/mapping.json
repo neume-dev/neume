@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "integration_id": "pure-data-vanilla",
+  "pd_contract": {
+    "distribution": "Pure Data vanilla",
+    "version": "0.56-5",
+    "source_url": "https://github.com/pure-data/pure-data.git",
+    "source_commit": "f009fd8d7b537e209e09898d487fdf1bf547da2b",
+    "verification": "exact_source_build_loaded_patch_headlessly"
+  },
+  "network": {
+    "neume_osc_input": "127.0.0.1:9000",
+    "neume_oscquery_http": "127.0.0.1:5678",
+    "pd_event_input": "127.0.0.1:9011"
+  },
+  "discovery": {
+    "protocol": "OSCQuery 1.0",
+    "host_info_url": "http://127.0.0.1:5678/?HOST_INFO",
+    "namespace_url": "http://127.0.0.1:5678/",
+    "identity_policy": "canonical_owner_paths_only",
+    "pd_strategy": "checked_mapping"
+  },
+  "neume_to_pd": [
+    {
+      "osc_path": "/neume/events/pulse",
+      "source_bus": "pd_events",
+      "pd_route": ["neume", "events", "pulse"],
+      "arguments": [
+        {
+          "osc_type": "f",
+          "semantic": "normalized_velocity_gate",
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      ]
+    }
+  ],
+  "pd_to_neume": [
+    {
+      "control": "play",
+      "endpoint_path": "/transport/play",
+      "osc_type_tags": "",
+      "access": "write_only"
+    },
+    {
+      "control": "stop",
+      "endpoint_path": "/transport/stop",
+      "osc_type_tags": "",
+      "access": "write_only"
+    },
+    {
+      "control": "bpm",
+      "endpoint_path": "/transport/bpm",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    },
+    {
+      "control": "cutoff_hz",
+      "endpoint_path": "/synths/neume_voice/cutoff",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    },
+    {
+      "control": "pan",
+      "endpoint_path": "/tracks/neume_voice/pan",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    }
+  ],
+  "unsupported": [
+    {
+      "dimension": "event_pitch",
+      "status": "not_represented",
+      "reason": "The current Neume OSC event bus sends normalized velocity only so the Pd oscillator uses a fixed 220 Hz pitch."
+    },
+    {
+      "dimension": "timing",
+      "status": "not_represented",
+      "reason": "The Pd patch receives immediate OSC event messages and does not receive Neume beat positions or OSC bundle timetags."
+    },
+    {
+      "dimension": "tuning",
+      "status": "not_represented",
+      "reason": "The OSC event message has no tuning identifier cents offset frequency or pitch bend payload."
+    }
+  ],
+  "lifecycle": {
+    "pd_restart": "The fixed UDP listener rebinds port 9011 and the loadbang reconnects outbound UDP to port 9000.",
+    "neume_restart": "The edge host rebinds the same fixed ports and Pd UDP output resumes without remapping.",
+    "health_evidence": "The Pd event lamp and gate velocity box show incoming events. OSCQuery HOST_INFO and Neume snapshots provide edge health outside Pd."
+  },
+  "artifacts": {
+    "patch": "neume-vanilla.pd",
+    "patch_sha256": "734e5af3588badece9eec5e4f1eb9d733cb7b80432b60bf805c2794289f9823b",
+    "score": "score.neu",
+    "score_sha256": "8cf21a2ec83655d0cae100c17222357b4c3344897c0aa4397ea28a3bd623c33b"
+  }
+}

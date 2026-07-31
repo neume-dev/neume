@@ -189,6 +189,12 @@ voices the corresponding drum recipe exposes.
 
 ## `integrations/` - machine-specific hosts and devices
 
+- `integrations/pure-data/neume-vanilla.pd` - editable Pure Data vanilla
+  `0.56-5` patch driven by Neume's existing OSC event output
+- `integrations/pure-data/score.neu` - checked bidirectional OSC reference
+  score with exact endpoint identities and explicit loss reporting
+- `integrations/pure-data/mapping.json` - deterministic version, port,
+  identity, lifecycle, and unsupported-capability contract
 - `integrations/vst3/prophet5-fugue/score.neu` - the fugue material routed
   through three Arturia Prophet-5 V instances
 - `integrations/vst3/prophet5-fugue/parameters.txt` - captured Prophet-5 V

@@ -1,0 +1,21 @@
+@bpm 112
+@bars 4
+@meter 4/4
+@title 'Pure Data vanilla OSC integration pulse'
+
+# This bus is the existing Neume OSC event output. Its address is the
+# Neume-to-Pd identity recorded in mapping.json and routed literally by
+# neume-vanilla.pd.
+bus pd_events @ host='127.0.0.1', port=9011 : osc '/neume/events/pulse'
+
+# This built-in synth voice gives the Pd patch a continuous Neume control
+# target. Pd writes its canonical endpoint paths for cutoff and pan.
+bus local_synth : synth 'soft_lead'
+
+let pulse = "c3 ~ c3 [~ c3]" |> repeat(4)
+let answer = "c4 a3 g3 f3" |> repeat(4)
+
+voice pd_pulse on pd_events = pulse
+voice neume_voice on local_synth = answer
+
+section 'pd integration' bars 0..4 voices all

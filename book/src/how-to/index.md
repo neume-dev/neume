@@ -25,6 +25,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 
 - [Play through the built-in synth](./play-with-builtin-synth.md)
 - [Host CLAP and VST3 plugins](./host-plugins.md)
+- [Use Neume with Pure Data vanilla](./use-pure-data.md)
 - [Route events to external MIDI](./route-midi-out.md)
 - [Drive neume from external MIDI input](./route-midi-in.md)
 - [Synchronise to or from MIDI clock](./sync-midi-clock.md)
