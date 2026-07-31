@@ -1247,7 +1247,7 @@ mod tests {
         let specification = directory.path().join("piece.neume-spec.toml");
         std::fs::write(
             &specification,
-            "schema_version = 1\n[[components]]\nid = 'missing'\ncomponent = 'missing.wasm'\nmanifest = 'missing.toml'\nlicense = 'MIT'\n",
+            "schema_version = 2\n[[components]]\nid = 'missing'\ncomponent = 'missing.wasm'\nmanifest = 'missing.toml'\nlicense = 'MIT'\n",
         )
         .unwrap();
         let mut server = Server::new(empty_registry());

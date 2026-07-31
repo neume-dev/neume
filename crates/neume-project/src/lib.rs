@@ -13,10 +13,11 @@ mod model;
 mod resolve;
 
 pub use model::{
-    ComponentReference, ContentKind, ContentReference, FieldProvenance, LockedComponent,
-    LockedContent, LockedNativePackage, NativePackageReference, NativePackageSource,
-    PROJECT_LOCK_SCHEMA_VERSION, PROJECT_SPECIFICATION_SCHEMA_VERSION, ProjectLock,
-    ProjectLockStatus, ProjectMetadata, ProjectSpecification, ProvenanceSource, ResolvedField,
+    AudioProfileBinding, ComponentReference, ContentKind, ContentReference, FieldProvenance,
+    LockedAudioProfileBinding, LockedComponent, LockedContent, LockedNativePackage,
+    NativePackageReference, NativePackageSource, PROJECT_LOCK_SCHEMA_VERSION,
+    PROJECT_SPECIFICATION_SCHEMA_VERSION, ProjectLock, ProjectLockStatus, ProjectMetadata,
+    ProjectSpecification, ProvenanceSource, ResolvedField,
 };
 pub use resolve::{
     ProjectError, generate_lock, inspect_project, load_lock, load_specification, save_lock,

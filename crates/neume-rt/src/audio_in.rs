@@ -33,11 +33,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Sample, SampleFormat, Stream};
+use cpal::{BufferSize, Sample, SampleFormat, Stream, StreamConfig};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
 use crate::clip_player::{ClipError, ClipSource};
+use crate::{AudioDirection, AudioSampleFormat, PreparedAudioEndpoint};
 
 /// Errors raised by audio input setup.
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +68,7 @@ pub struct AudioInput {
     /// Whole frames dropped because the ring was full when they
     /// arrived. Read by callers to detect take truncation.
     dropped_frames: Arc<AtomicUsize>,
+    started: bool,
 }
 
 impl AudioInput {
@@ -83,10 +85,42 @@ impl AudioInput {
         let supported = device
             .default_input_config()
             .map_err(|e| AudioInError::NoConfig(e.to_string()))?;
-        let sample_rate = supported.sample_rate();
-        let channels = supported.channels();
         let format = supported.sample_format();
         let config = supported.config();
+
+        let (mut input, consumer) = Self::build_on_device(&device, &config, format, buffer_frames)?;
+        input.start()?;
+        Ok((input, consumer))
+    }
+
+    /// Build an input stream from a negotiated endpoint without playing it.
+    ///
+    /// Persistent identity and every selected configuration field are checked
+    /// immediately before construction. A caller can therefore prepare input
+    /// and output as one unit, discard both on any error, and only then start
+    /// transport-facing callbacks.
+    pub fn prepare_from_plan(
+        endpoint: &PreparedAudioEndpoint,
+        buffer_frames: usize,
+    ) -> Result<(Self, RingConsumer), AudioInError> {
+        if endpoint.direction != AudioDirection::Input {
+            return Err(AudioInError::NoConfig(
+                "prepared endpoint is not an input".to_owned(),
+            ));
+        }
+        let device = find_prepared_device(endpoint)?;
+        let (config, format) = prepared_input_config(&device, endpoint)?;
+        Self::build_on_device(&device, &config, format, buffer_frames)
+    }
+
+    fn build_on_device(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+        buffer_frames: usize,
+    ) -> Result<(Self, RingConsumer), AudioInError> {
+        let sample_rate = config.sample_rate;
+        let channels = config.channels;
 
         let channels_usize = usize::from(channels);
         let ring = HeapRb::<f32>::new(buffer_frames * channels_usize * 4);
@@ -100,7 +134,7 @@ impl AudioInput {
         let stream = match format {
             SampleFormat::F32 => device
                 .build_input_stream(
-                    &config,
+                    config,
                     move |buf: &[f32], _| {
                         push_block(
                             &mut prod,
@@ -116,7 +150,7 @@ impl AudioInput {
                 .map_err(|e| AudioInError::Cpal(e.to_string()))?,
             SampleFormat::I16 => device
                 .build_input_stream(
-                    &config,
+                    config,
                     move |buf: &[i16], _| {
                         push_block_from::<i16>(
                             &mut prod,
@@ -132,7 +166,7 @@ impl AudioInput {
                 .map_err(|e| AudioInError::Cpal(e.to_string()))?,
             SampleFormat::U16 => device
                 .build_input_stream(
-                    &config,
+                    config,
                     move |buf: &[u16], _| {
                         push_block_from::<u16>(
                             &mut prod,
@@ -148,10 +182,6 @@ impl AudioInput {
                 .map_err(|e| AudioInError::Cpal(e.to_string()))?,
             other => return Err(AudioInError::NoConfig(format!("unsupported {other:?}"))),
         };
-        stream
-            .play()
-            .map_err(|e| AudioInError::Cpal(e.to_string()))?;
-
         Ok((
             Self {
                 stream,
@@ -159,12 +189,35 @@ impl AudioInput {
                 sample_rate,
                 frame_clock,
                 dropped_frames,
+                started: false,
             },
             RingConsumer {
                 inner: cons,
                 channels,
             },
         ))
+    }
+
+    /// Start a successfully prepared input stream.
+    pub fn start(&mut self) -> Result<(), AudioInError> {
+        if !self.started {
+            self.stream
+                .play()
+                .map_err(|error| AudioInError::Cpal(error.to_string()))?;
+            self.started = true;
+        }
+        Ok(())
+    }
+
+    /// Pause a started input while retaining the prepared stream and ring.
+    pub fn pause(&mut self) -> Result<(), AudioInError> {
+        if self.started {
+            self.stream
+                .pause()
+                .map_err(|error| AudioInError::Cpal(error.to_string()))?;
+            self.started = false;
+        }
+        Ok(())
     }
 
     /// Input channel count.
@@ -190,6 +243,70 @@ impl AudioInput {
     #[must_use]
     pub fn dropped_frames(&self) -> usize {
         self.dropped_frames.load(Ordering::Relaxed)
+    }
+}
+
+fn find_prepared_device(endpoint: &PreparedAudioEndpoint) -> Result<cpal::Device, AudioInError> {
+    let host_id = cpal::available_hosts()
+        .into_iter()
+        .find(|host_id| host_id.to_string() == endpoint.device.backend)
+        .ok_or(AudioInError::NoDevice)?;
+    let host =
+        cpal::host_from_id(host_id).map_err(|error| AudioInError::Cpal(error.to_string()))?;
+    host.input_devices()
+        .map_err(|error| AudioInError::Cpal(error.to_string()))?
+        .find(|device| {
+            device
+                .id()
+                .is_ok_and(|id| id.to_string() == endpoint.device.backend_device_id)
+        })
+        .ok_or(AudioInError::NoDevice)
+}
+
+fn prepared_input_config(
+    device: &cpal::Device,
+    endpoint: &PreparedAudioEndpoint,
+) -> Result<(StreamConfig, SampleFormat), AudioInError> {
+    let format = cpal_format(endpoint.sample_format);
+    let supported = device
+        .supported_input_configs()
+        .map_err(|error| AudioInError::NoConfig(error.to_string()))?
+        .any(|range| {
+            range.channels() == endpoint.channels
+                && range.sample_format() == format
+                && (range.min_sample_rate()..=range.max_sample_rate())
+                    .contains(&endpoint.sample_rate_hz)
+                && endpoint
+                    .buffer_frames
+                    .is_none_or(|frames| match range.buffer_size() {
+                        cpal::SupportedBufferSize::Range { min, max } => {
+                            (*min..=*max).contains(&frames)
+                        }
+                        cpal::SupportedBufferSize::Unknown => false,
+                    })
+        });
+    if !supported {
+        return Err(AudioInError::NoConfig(
+            "prepared input configuration drifted".to_owned(),
+        ));
+    }
+    Ok((
+        StreamConfig {
+            channels: endpoint.channels,
+            sample_rate: endpoint.sample_rate_hz,
+            buffer_size: endpoint
+                .buffer_frames
+                .map_or(BufferSize::Default, BufferSize::Fixed),
+        },
+        format,
+    ))
+}
+
+fn cpal_format(format: AudioSampleFormat) -> SampleFormat {
+    match format {
+        AudioSampleFormat::F32 => SampleFormat::F32,
+        AudioSampleFormat::I16 => SampleFormat::I16,
+        AudioSampleFormat::U16 => SampleFormat::U16,
     }
 }
 

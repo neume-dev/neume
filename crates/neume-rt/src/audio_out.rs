@@ -19,11 +19,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Sample, SampleFormat, Stream};
+use cpal::{BufferSize, Sample, SampleFormat, Stream, StreamConfig};
 
 use neume_core::ticks::Ticks;
 
 use crate::audio_catalog::display_name_matches;
+use crate::audio_profile::{AudioSampleFormat, PreparedAudioEndpoint};
 use crate::transport::Transport;
 
 /// Active audio output stream.
@@ -50,6 +51,11 @@ pub struct AudioSink {
     /// side reads this before a must-deliver send to avoid enqueueing
     /// into a channel nothing consumes.
     stream_failed: Arc<AtomicBool>,
+    /// Control-side transport handle. Preparation does not change it; start
+    /// publishes the negotiated rate only after the stream starts successfully.
+    transport: Transport,
+    /// Whether this prepared stream has been started.
+    started: bool,
 }
 
 /// One lock-free sample of audio-callback health.
@@ -232,22 +238,57 @@ impl AudioSink {
         Self::open_on_device(&device, transport, block_fn, telemetry)
     }
 
+    /// Build an output stream from a negotiated endpoint without playing it.
+    ///
+    /// This method resolves the persistent backend device ID again and checks
+    /// every selected configuration field against CPAL immediately before
+    /// construction. Prepare input and output first, then call [`start`](Self::start)
+    /// on both only after every preparation succeeds.
+    pub fn prepare_from_plan(
+        endpoint: &PreparedAudioEndpoint,
+        transport: &Transport,
+        block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
+        if endpoint.direction != crate::AudioDirection::Output {
+            return Err(AudioError::NoConfig(
+                "prepared endpoint is not an output".to_owned(),
+            ));
+        }
+        let device = find_prepared_device(endpoint)?;
+        let (config, format) = prepared_output_config(&device, endpoint)?;
+        Self::build_on_device(&device, &config, format, transport, block_fn, telemetry)
+    }
+
     /// Open a callback on an already-resolved cpal device.
     fn open_on_device(
         device: &cpal::Device,
         transport: &Transport,
-        mut block_fn: BlockFn,
+        block_fn: BlockFn,
         telemetry: AudioTelemetry,
     ) -> Result<Self, AudioError> {
         let supported = device
             .default_output_config()
             .map_err(|e| AudioError::NoConfig(e.to_string()))?;
-        let sample_rate = supported.sample_rate();
-        let channels = supported.channels();
         let format = supported.sample_format();
         let config = supported.config();
 
-        transport.set_sample_rate(sample_rate);
+        let mut sink =
+            Self::build_on_device(device, &config, format, transport, block_fn, telemetry)?;
+        sink.start()?;
+        Ok(sink)
+    }
+
+    fn build_on_device(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+        transport: &Transport,
+        mut block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
+        let sample_rate = config.sample_rate;
+        let channels = config.channels;
 
         let muted = Arc::new(AtomicBool::new(false));
         let block_count = Arc::new(AtomicUsize::new(0));
@@ -276,7 +317,7 @@ impl AudioSink {
                 let mut scratch: Vec<f32> = Vec::new();
                 device
                     .build_output_stream(
-                        &config,
+                        config,
                         move |buf: &mut [f32], _info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
@@ -319,7 +360,7 @@ impl AudioSink {
                 let mut scratch: Vec<f32> = Vec::new();
                 device
                     .build_output_stream(
-                        &config,
+                        config,
                         move |buf: &mut [i16], _info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
@@ -358,7 +399,7 @@ impl AudioSink {
                 let mut scratch: Vec<f32> = Vec::new();
                 device
                     .build_output_stream(
-                        &config,
+                        config,
                         move |buf: &mut [u16], _info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
@@ -400,8 +441,6 @@ impl AudioSink {
             }
         };
 
-        stream.play().map_err(|e| AudioError::Cpal(e.to_string()))?;
-
         Ok(Self {
             stream,
             channels,
@@ -410,7 +449,33 @@ impl AudioSink {
             block_count,
             telemetry,
             stream_failed,
+            transport: transport.clone(),
+            started: false,
         })
+    }
+
+    /// Start a successfully prepared output stream.
+    pub fn start(&mut self) -> Result<(), AudioError> {
+        if !self.started {
+            self.stream
+                .play()
+                .map_err(|error| AudioError::Cpal(error.to_string()))?;
+            self.transport.set_sample_rate(self.sample_rate);
+            self.started = true;
+        }
+        Ok(())
+    }
+
+    /// Pause a started stream. Prepared streams remain prepared and can be
+    /// started again.
+    pub fn pause(&mut self) -> Result<(), AudioError> {
+        if self.started {
+            self.stream
+                .pause()
+                .map_err(|error| AudioError::Cpal(error.to_string()))?;
+            self.started = false;
+        }
+        Ok(())
     }
 
     /// Number of output channels.
@@ -466,6 +531,76 @@ impl AudioSink {
     #[must_use]
     pub fn stream_failed_flag(&self) -> Arc<AtomicBool> {
         self.stream_failed.clone()
+    }
+}
+
+fn find_prepared_device(endpoint: &PreparedAudioEndpoint) -> Result<cpal::Device, AudioError> {
+    let host_id = cpal::available_hosts()
+        .into_iter()
+        .find(|host_id| host_id.to_string() == endpoint.device.backend)
+        .ok_or_else(|| AudioError::DeviceNotFound {
+            name: endpoint.device.backend.clone(),
+        })?;
+    let host = cpal::host_from_id(host_id).map_err(|error| AudioError::Cpal(error.to_string()))?;
+    host.output_devices()
+        .map_err(|error| AudioError::Cpal(error.to_string()))?
+        .find(|device| {
+            device
+                .id()
+                .is_ok_and(|id| id.to_string() == endpoint.device.backend_device_id)
+        })
+        .ok_or_else(|| AudioError::DeviceNotFound {
+            name: format!(
+                "{}:{}",
+                endpoint.device.backend, endpoint.device.backend_device_id
+            ),
+        })
+}
+
+fn prepared_output_config(
+    device: &cpal::Device,
+    endpoint: &PreparedAudioEndpoint,
+) -> Result<(StreamConfig, SampleFormat), AudioError> {
+    let format = cpal_format(endpoint.sample_format);
+    let supported = device
+        .supported_output_configs()
+        .map_err(|error| AudioError::NoConfig(error.to_string()))?
+        .any(|range| {
+            range.channels() == endpoint.channels
+                && range.sample_format() == format
+                && (range.min_sample_rate()..=range.max_sample_rate())
+                    .contains(&endpoint.sample_rate_hz)
+                && endpoint
+                    .buffer_frames
+                    .is_none_or(|frames| match range.buffer_size() {
+                        cpal::SupportedBufferSize::Range { min, max } => {
+                            (*min..=*max).contains(&frames)
+                        }
+                        cpal::SupportedBufferSize::Unknown => false,
+                    })
+        });
+    if !supported {
+        return Err(AudioError::NoConfig(
+            "prepared output configuration drifted".to_owned(),
+        ));
+    }
+    Ok((
+        StreamConfig {
+            channels: endpoint.channels,
+            sample_rate: endpoint.sample_rate_hz,
+            buffer_size: endpoint
+                .buffer_frames
+                .map_or(BufferSize::Default, BufferSize::Fixed),
+        },
+        format,
+    ))
+}
+
+fn cpal_format(format: AudioSampleFormat) -> SampleFormat {
+    match format {
+        AudioSampleFormat::F32 => SampleFormat::F32,
+        AudioSampleFormat::I16 => SampleFormat::I16,
+        AudioSampleFormat::U16 => SampleFormat::U16,
     }
 }
 

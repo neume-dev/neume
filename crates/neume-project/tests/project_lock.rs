@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use neume_project::{
-    NativePackageSource, ProjectError, ProjectLockStatus, ProvenanceSource, generate_lock,
-    inspect_project, load_lock, load_specification, save_lock, verify_lock,
+    NativePackageSource, PROJECT_LOCK_SCHEMA_VERSION, PROJECT_SPECIFICATION_SCHEMA_VERSION,
+    ProjectError, ProjectLockStatus, ProvenanceSource, generate_lock, inspect_project, load_lock,
+    load_specification, save_lock, verify_lock,
 };
 use sha2::{Digest, Sha256};
 
@@ -49,7 +50,7 @@ fn specification(reverse: bool) -> String {
         "[[module_roots]]\nid = 'a'\npath = 'modules/a'\nlicense = 'MIT'\npermissions = ['read_source']\n\n[[module_roots]]\nid = 'z'\npath = 'modules/z'\nlicense = 'MIT'\npermissions = ['read_source']"
     };
     format!(
-        "schema_version = 1\n\n{modules}\n\n[[components]]\nid = 'transpose'\ncomponent = 'extensions/transpose.wasm'\nmanifest = 'extensions/transpose.toml'\nlicense = 'MIT'\npermissions = ['project_events', 'project_events']\n\n[[device_profile_roots]]\nid = 'devices'\npath = 'profiles/device'\nlicense = 'MIT'\n\n[[audio_profile_roots]]\nid = 'audio'\npath = 'profiles/audio'\nlicense = 'MIT'\n\n[[assets]]\nid = 'impulse'\npath = 'assets/impulse.wav'\nlicense = 'CC0-1.0'\n\n[[adapters]]\nid = 'supercollider'\npath = 'adapters/supercollider.toml'\nlicense = 'MIT'\npermissions = ['network_loopback']\n\n[[native_packages]]\nid = 'org.neume.tonal.western'\nversion = '0.1.0'\napplication_build_sha256 = '{}'\nlicense = 'MIT'\ncapabilities = ['realize', 'analyze', 'analyze']\npermissions = []\n",
+        "schema_version = 2\n\n{modules}\n\n[[components]]\nid = 'transpose'\ncomponent = 'extensions/transpose.wasm'\nmanifest = 'extensions/transpose.toml'\nlicense = 'MIT'\npermissions = ['project_events', 'project_events']\n\n[[device_profile_roots]]\nid = 'devices'\npath = 'profiles/device'\nlicense = 'MIT'\n\n[[audio_profile_roots]]\nid = 'audio'\npath = 'profiles/audio'\nlicense = 'MIT'\n\n[audio_profile]\nroot = 'audio'\nprofile = 'studio.toml'\n\n[[assets]]\nid = 'impulse'\npath = 'assets/impulse.wav'\nlicense = 'CC0-1.0'\n\n[[adapters]]\nid = 'supercollider'\npath = 'adapters/supercollider.toml'\nlicense = 'MIT'\npermissions = ['network_loopback']\n\n[[native_packages]]\nid = 'org.neume.tonal.western'\nversion = '0.1.0'\napplication_build_sha256 = '{}'\nlicense = 'MIT'\ncapabilities = ['realize', 'analyze', 'analyze']\npermissions = []\n",
         sha('a')
     )
 }
@@ -99,7 +100,7 @@ fn directory_digest_is_independent_of_creation_order() {
         }
         write(
             &root.join("tree.neume-spec.toml"),
-            "schema_version = 1\n[[module_roots]]\nid = 'tree'\npath = 'modules/tree'\nlicense = 'MIT'\n",
+            "schema_version = 2\n[[module_roots]]\nid = 'tree'\npath = 'modules/tree'\nlicense = 'MIT'\n",
         );
     }
     let first_lock = generate_lock(&first.path().join("tree.neume-spec.toml")).unwrap();
@@ -142,6 +143,105 @@ fn lock_records_component_contract_policy_and_field_provenance() {
         "native_packages[org.neume.tonal.western]"
     );
     assert_eq!(package.capabilities.value, ["analyze", "realize"]);
+
+    let audio = lock.audio_profile.as_ref().unwrap();
+    assert_eq!(audio.root.value, "audio");
+    assert_eq!(audio.profile.value, "studio.toml");
+    assert!(matches!(
+        audio.root.provenance.source,
+        ProvenanceSource::ProjectSpecification
+    ));
+    assert!(matches!(
+        audio.profile_sha256.provenance.source,
+        ProvenanceSource::LocalContent { ref path } if path == "profiles/audio/studio.toml"
+    ));
+}
+
+#[test]
+fn audio_profile_binding_rejects_unknown_roots_and_traversal() {
+    let (directory, path) = fixture();
+    let unknown = specification(false).replace("root = 'audio'", "root = 'missing'");
+    write(&path, unknown);
+    assert!(matches!(
+        load_specification(&path),
+        Err(ProjectError::InvalidField { ref field, .. }) if field == "audio_profile.root"
+    ));
+
+    let traversal = specification(false).replace(
+        "profile = 'studio.toml'",
+        "profile = '../device/controller.toml'",
+    );
+    write(&path, traversal);
+    assert!(matches!(
+        load_specification(&path),
+        Err(ProjectError::InvalidField { ref field, .. }) if field == "audio_profile.profile"
+    ));
+    drop(directory);
+}
+
+#[test]
+fn selected_audio_profile_digest_is_verified_directly() {
+    let (directory, specification_path) = fixture();
+    let lock = generate_lock(&specification_path).unwrap();
+    write(
+        &directory.path().join("profiles/audio/studio.toml"),
+        "device = 'changed'\n",
+    );
+    assert!(matches!(
+        verify_lock(&specification_path, &lock),
+        Err(ProjectError::ContentChanged { ref field, .. }) if field == "audio_profile.profile"
+    ));
+}
+
+#[test]
+fn prerelease_schema_break_rejects_version_one_artifacts() {
+    assert_eq!(PROJECT_SPECIFICATION_SCHEMA_VERSION, 2);
+    assert_eq!(PROJECT_LOCK_SCHEMA_VERSION, 2);
+    let (directory, path) = fixture();
+    write(
+        &path,
+        specification(false).replacen("schema_version = 2", "schema_version = 1", 1),
+    );
+    assert!(matches!(
+        load_specification(&path),
+        Err(ProjectError::SpecificationSchema { actual: 1, .. })
+    ));
+
+    write(&path, specification(false));
+    let mut lock = generate_lock(&path).unwrap();
+    lock.schema_version = 1;
+    let lock_path = directory.path().join("old.neume-lock.json");
+    write(&lock_path, serde_json::to_vec(&lock).unwrap());
+    assert!(matches!(
+        load_lock(&lock_path),
+        Err(ProjectError::LockSchema { actual: 1, .. })
+    ));
+}
+
+#[test]
+fn malicious_lock_cannot_traverse_outside_selected_audio_root() {
+    let (directory, specification_path) = fixture();
+    write(&directory.path().join("outside.toml"), "secret = true\n");
+    let mut lock = generate_lock(&specification_path).unwrap();
+    lock.audio_profile.as_mut().unwrap().profile.value = "../../outside.toml".to_owned();
+    let lock_path = directory.path().join("malicious.neume-lock.json");
+    write(&lock_path, serde_json::to_vec(&lock).unwrap());
+    assert!(matches!(
+        load_lock(&lock_path),
+        Err(ProjectError::InvalidField { ref field, .. }) if field == "audio_profile.profile"
+    ));
+    assert!(matches!(
+        verify_lock(&specification_path, &lock),
+        Err(ProjectError::InvalidField { ref field, .. }) if field == "audio_profile.profile"
+    ));
+
+    let mut poisoned_root = generate_lock(&specification_path).unwrap();
+    poisoned_root.audio_profile_roots[0].path.value = "../../".to_owned();
+    assert!(matches!(
+        verify_lock(&specification_path, &poisoned_root),
+        Err(ProjectError::LockMetadataChanged { ref field })
+            if field == "audio_profile_roots[audio].path"
+    ));
 }
 
 #[test]
@@ -180,7 +280,7 @@ fn metadata_only_inspection_does_not_require_component_or_profile_files() {
     let path = directory.path().join("missing.neume-spec.toml");
     write(
         &path,
-        "schema_version = 1\n[[components]]\nid = 'missing'\ncomponent = 'missing.wasm'\nmanifest = 'missing.toml'\nlicense = 'MIT'\n",
+        "schema_version = 2\n[[components]]\nid = 'missing'\ncomponent = 'missing.wasm'\nmanifest = 'missing.toml'\nlicense = 'MIT'\n",
     );
     let metadata = inspect_project(&path, None).unwrap();
     assert_eq!(metadata.lock_status, ProjectLockStatus::NotSupplied);
@@ -204,7 +304,7 @@ fn absolute_local_paths_are_rejected() {
     let path = directory.path().join("absolute.neume-spec.toml");
     write(
         &path,
-        "schema_version = 1\n[[assets]]\nid = 'bad'\npath = '/tmp/bad'\nlicense = 'MIT'\n",
+        "schema_version = 2\n[[assets]]\nid = 'bad'\npath = '/tmp/bad'\nlicense = 'MIT'\n",
     );
     assert!(matches!(
         load_specification(&path),

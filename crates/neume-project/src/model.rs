@@ -7,10 +7,23 @@ use serde::{Deserialize, Serialize};
 use crate::ProjectError;
 
 /// Current declarative project-specification schema.
-pub const PROJECT_SPECIFICATION_SCHEMA_VERSION: u32 = 1;
+pub const PROJECT_SPECIFICATION_SCHEMA_VERSION: u32 = 2;
 
 /// Current deterministic project-lock schema.
-pub const PROJECT_LOCK_SCHEMA_VERSION: u32 = 1;
+pub const PROJECT_LOCK_SCHEMA_VERSION: u32 = 2;
+
+/// Selection of one audio profile within a declared audio-profile root.
+///
+/// `neume-project` owns only this location binding. Profile contents remain
+/// owned, parsed, and negotiated by `neume-rt`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioProfileBinding {
+    /// Identity of an entry in `audio_profile_roots`.
+    pub root: String,
+    /// Safe path to one profile file, relative to that root.
+    pub profile: String,
+}
 
 /// One local tree or file referenced by the project specification.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +103,8 @@ pub struct ProjectSpecification {
     /// Audio-profile trees, interpreted by the audio owner.
     #[serde(default)]
     pub audio_profile_roots: Vec<ContentReference>,
+    /// Selected audio profile, when this project requires audio hardware.
+    pub audio_profile: Option<AudioProfileBinding>,
     /// Project assets interpreted by their consuming owner.
     #[serde(default)]
     pub assets: Vec<ContentReference>,
@@ -113,6 +128,7 @@ impl ProjectSpecification {
         normalize_components(&mut self.components)?;
         normalize_content("device_profile_roots", &mut self.device_profile_roots)?;
         normalize_content("audio_profile_roots", &mut self.audio_profile_roots)?;
+        normalize_audio_profile(&self.audio_profile_roots, self.audio_profile.as_mut())?;
         normalize_content("assets", &mut self.assets)?;
         normalize_content("adapters", &mut self.adapters)?;
         normalize_native_packages(&mut self.native_packages)?;
@@ -260,6 +276,21 @@ pub struct LockedNativePackage {
     pub permissions: ResolvedField<Vec<String>>,
 }
 
+/// Locked location and exact bytes of the selected audio profile.
+///
+/// Fields carry the existing project-lock provenance model. The runtime still
+/// owns profile parsing and all audio semantics.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockedAudioProfileBinding {
+    /// Selected `audio_profile_roots` identity.
+    pub root: ResolvedField<String>,
+    /// Safe path relative to the selected root.
+    pub profile: ResolvedField<String>,
+    /// SHA-256 of the exact selected profile file.
+    pub profile_sha256: ResolvedField<String>,
+}
+
 /// Deterministic lock for one project specification.
 ///
 /// Files conventionally use the `.neume-lock.json` suffix.
@@ -278,6 +309,8 @@ pub struct ProjectLock {
     pub device_profile_roots: Vec<LockedContent>,
     /// Locked audio-profile roots.
     pub audio_profile_roots: Vec<LockedContent>,
+    /// Locked selected audio profile, when configured.
+    pub audio_profile: Option<LockedAudioProfileBinding>,
     /// Locked project assets.
     pub assets: Vec<LockedContent>,
     /// Locked adapter configuration files.
@@ -338,6 +371,26 @@ fn normalize_content(
     }
     values.sort_by(|left, right| left.id.cmp(&right.id));
     reject_duplicate_ids(category, values.iter().map(|value| value.id.as_str()))
+}
+
+fn normalize_audio_profile(
+    roots: &[ContentReference],
+    binding: Option<&mut AudioProfileBinding>,
+) -> Result<(), ProjectError> {
+    let Some(binding) = binding else {
+        return Ok(());
+    };
+    validate_identity("audio_profile.root", &binding.root)?;
+    if !roots.iter().any(|root| root.id == binding.root) {
+        return Err(ProjectError::InvalidField {
+            field: "audio_profile.root".to_owned(),
+            detail: format!(
+                "unknown audio-profile root `{}`; declare it in `audio_profile_roots`",
+                binding.root
+            ),
+        });
+    }
+    validate_safe_descendant_path("audio_profile.profile", &binding.profile)
 }
 
 fn normalize_components(values: &mut [ComponentReference]) -> Result<(), ProjectError> {
@@ -429,6 +482,24 @@ fn validate_local_path(field: &str, value: &str) -> Result<(), ProjectError> {
         return Err(ProjectError::AbsolutePath {
             field: field.to_owned(),
             path: value.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_safe_descendant_path(field: &str, value: &str) -> Result<(), ProjectError> {
+    validate_local_path(field, value)?;
+    let path = Path::new(value);
+    if path.components().any(|component| {
+        matches!(
+            component,
+            Component::ParentDir | Component::CurDir | Component::Prefix(_) | Component::RootDir
+        )
+    }) {
+        return Err(ProjectError::InvalidField {
+            field: field.to_owned(),
+            detail: "path must stay within its selected root and use only normal components"
+                .to_owned(),
         });
     }
     Ok(())

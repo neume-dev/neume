@@ -23,6 +23,7 @@
 pub mod audio_catalog;
 pub mod audio_in;
 pub mod audio_out;
+pub mod audio_profile;
 pub mod clap_host;
 pub mod click;
 pub mod clip_player;
@@ -56,6 +57,17 @@ pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{
     AudioError, AudioSink, AudioTelemetry, AudioTelemetrySnapshot, BlockFn, BlockWindow,
     silent_block_fn,
+};
+pub use audio_profile::{
+    AUDIO_PROFILE_SCHEMA_VERSION, ActiveAudioIo, AudioChannelRole, AudioChannelRoleRequest,
+    AudioDeviceFallback, AudioDeviceIdentity, AudioEndpointOverrides, AudioFallbackAction,
+    AudioFallbackApplied, AudioFallbackPolicy, AudioFieldSource, AudioInputFallback,
+    AudioInvocationOverrides, AudioNegotiationReport, AudioOpenPlan, AudioPlanOpenError,
+    AudioProfile, AudioProfileError, AudioProfileField, AudioSampleFormat, AudioSourceIntent,
+    AudioStreamRequest, BufferSizeFallback, ChannelFallback, NegotiatedAudioConfiguration,
+    NegotiatedAudioEndpoint, PreparedAudioEndpoint, PreparedAudioIo, ResolvedAudioField,
+    ResolvedAudioRequest, ResolvedAudioStreamRequest, SampleFormatFallback, SampleRateFallback,
+    resolve_and_negotiate,
 };
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};

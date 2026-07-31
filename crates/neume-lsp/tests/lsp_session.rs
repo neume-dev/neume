@@ -214,13 +214,13 @@ fn out_of_process_session_exercises_every_advertised_feature() {
 
     let project_directory = tempfile::tempdir().expect("project metadata fixture");
     let specification = project_directory.path().join("piece.neume-spec.toml");
-    std::fs::write(&specification, "schema_version = 1\n").expect("write project specification");
+    std::fs::write(&specification, "schema_version = 2\n").expect("write project specification");
     let project = session.request(
         10,
         "neume/projectMetadata",
         &json!({"specification": specification}),
     );
-    assert_eq!(project["result"]["specification"]["schema_version"], 1);
+    assert_eq!(project["result"]["specification"]["schema_version"], 2);
     assert_eq!(project["result"]["lock_status"], "not_supplied");
 
     let shutdown = session.request(11, "shutdown", &Value::Null);

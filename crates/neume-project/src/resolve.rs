@@ -6,12 +6,12 @@ use neume_ext_contract::{COMPONENT_ABI_ID, Manifest, ManifestError};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-use crate::model::validate_sha256;
+use crate::model::{validate_safe_descendant_path, validate_sha256};
 use crate::{
-    ComponentReference, ContentKind, ContentReference, FieldProvenance, LockedComponent,
-    LockedContent, LockedNativePackage, NativePackageReference, NativePackageSource,
-    PROJECT_LOCK_SCHEMA_VERSION, ProjectLock, ProjectLockStatus, ProjectMetadata,
-    ProjectSpecification, ProvenanceSource, ResolvedField,
+    AudioProfileBinding, ComponentReference, ContentKind, ContentReference, FieldProvenance,
+    LockedAudioProfileBinding, LockedComponent, LockedContent, LockedNativePackage,
+    NativePackageReference, NativePackageSource, PROJECT_LOCK_SCHEMA_VERSION, ProjectLock,
+    ProjectLockStatus, ProjectMetadata, ProjectSpecification, ProvenanceSource, ResolvedField,
 };
 
 /// Failure to parse, resolve, lock, or verify a project specification.
@@ -205,6 +205,36 @@ pub fn verify_lock(specification_path: &Path, lock: &ProjectLock) -> Result<(), 
     }
 
     let base = specification_base(specification_path);
+    if let Some(binding) = &lock.audio_profile {
+        let root = lock
+            .audio_profile_roots
+            .iter()
+            .find(|root| root.id.value == binding.root.value)
+            .ok_or_else(|| ProjectError::LockMetadataChanged {
+                field: "audio_profile.root".to_owned(),
+            })?;
+        let specification_root = specification
+            .audio_profile_roots
+            .iter()
+            .find(|root| root.id == binding.root.value)
+            .ok_or_else(|| ProjectError::LockMetadataChanged {
+                field: "audio_profile.root".to_owned(),
+            })?;
+        if root.path.value != specification_root.path {
+            return Err(ProjectError::LockMetadataChanged {
+                field: format!("audio_profile_roots[{}].path", binding.root.value),
+            });
+        }
+        let relative = Path::new(&root.path.value).join(&binding.profile.value);
+        let relative = portable_path(&relative)?;
+        verify_content(
+            &base,
+            "audio_profile.profile",
+            &relative,
+            ContentKind::File,
+            &binding.profile_sha256.value,
+        )?;
+    }
     for (category, entries) in [
         ("module_roots", lock.module_roots.as_slice()),
         ("device_profile_roots", lock.device_profile_roots.as_slice()),
@@ -238,7 +268,6 @@ pub fn verify_lock(specification_path: &Path, lock: &ProjectLock) -> Result<(), 
             &component.manifest_sha256.value,
         )?;
     }
-
     let current = generate_lock_from_specification(specification_path, &specification)?;
     if &current != lock {
         return Err(ProjectError::LockMetadataChanged {
@@ -298,6 +327,11 @@ fn generate_lock_from_specification(
         "audio_profile_roots",
         &specification.audio_profile_roots,
     )?;
+    let audio_profile = specification
+        .audio_profile
+        .as_ref()
+        .map(|binding| lock_audio_profile(&base, specification, binding))
+        .transpose()?;
     let assets = lock_content_collection(&base, "assets", &specification.assets)?;
     let adapters = lock_content_collection(&base, "adapters", &specification.adapters)?;
     let native_packages = specification
@@ -313,9 +347,45 @@ fn generate_lock_from_specification(
         components,
         device_profile_roots,
         audio_profile_roots,
+        audio_profile,
         assets,
         adapters,
         native_packages,
+    })
+}
+
+fn lock_audio_profile(
+    base: &Path,
+    specification: &ProjectSpecification,
+    binding: &AudioProfileBinding,
+) -> Result<LockedAudioProfileBinding, ProjectError> {
+    let root = specification
+        .audio_profile_roots
+        .iter()
+        .find(|root| root.id == binding.root)
+        .ok_or_else(|| ProjectError::InvalidField {
+            field: "audio_profile.root".to_owned(),
+            detail: format!("unknown audio-profile root `{}`", binding.root),
+        })?;
+    let relative_path = Path::new(&root.path).join(&binding.profile);
+    let relative = portable_path(&relative_path)?;
+    let full_path = base.join(&relative_path);
+    let (kind, digest) = digest_local("audio_profile.profile", &full_path)?;
+    if kind != ContentKind::File {
+        return Err(ProjectError::UnsupportedContent {
+            field: "audio_profile.profile".to_owned(),
+            path: full_path,
+            detail: "an audio profile must be an ordinary file".to_owned(),
+        });
+    }
+    Ok(LockedAudioProfileBinding {
+        root: resolved_spec(binding.root.clone(), "audio_profile.root"),
+        profile: resolved_spec(binding.profile.clone(), "audio_profile.profile"),
+        profile_sha256: resolved(
+            digest,
+            ProvenanceSource::LocalContent { path: relative },
+            "bytes",
+        ),
     })
 }
 
@@ -688,6 +758,27 @@ fn validate_lock(lock: &ProjectLock) -> Result<(), ProjectError> {
             &format!("components[{}].manifest_sha256", component.id.value),
             &component.manifest_sha256.value,
         )?;
+    }
+    if let Some(binding) = &lock.audio_profile {
+        validate_sha256(
+            "audio_profile.profile_sha256",
+            &binding.profile_sha256.value,
+        )?;
+        validate_safe_descendant_path("audio_profile.profile", &binding.profile.value)?;
+        let root_matches = lock
+            .audio_profile_roots
+            .iter()
+            .filter(|root| root.id.value == binding.root.value)
+            .count();
+        if root_matches != 1 {
+            return Err(ProjectError::InvalidField {
+                field: "audio_profile.root".to_owned(),
+                detail: format!(
+                    "expected exactly one locked audio-profile root `{}`, found {root_matches}",
+                    binding.root.value
+                ),
+            });
+        }
     }
     for package in &lock.native_packages {
         validate_sha256(

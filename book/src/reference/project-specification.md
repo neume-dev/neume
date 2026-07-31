@@ -21,12 +21,12 @@ not versions of one schema.
 
 ## Specification schema
 
-The current `schema_version` is `1`. Unknown fields, unsupported versions,
+The current `schema_version` is `2`. Unknown fields, unsupported versions,
 duplicate identities, empty required strings, absolute paths, and paths with a
 root prefix are rejected.
 
 ```toml
-schema_version = 1
+schema_version = 2
 
 [[module_roots]]
 id = "composition-library"
@@ -50,6 +50,10 @@ license = "MIT"
 id = "studio"
 path = "profiles/audio"
 license = "MIT"
+
+[audio_profile]
+root = "studio"
+profile = "tracking-room.toml"
 
 [[assets]]
 id = "hall-impulse"
@@ -79,11 +83,12 @@ request.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `schema_version` | integer | Must be `1`. |
+| `schema_version` | integer | Must be `2`. |
 | `module_roots` | content references | Directories searched after an importing file's own directory by the project-aware `.neu` import resolver. |
 | `components` | component references | WebAssembly component bytes paired with separately owned manifests. |
 | `device_profile_roots` | content references | Roots interpreted by the external-device profile owner. |
 | `audio_profile_roots` | content references | Roots interpreted by the audio profile owner. |
+| `audio_profile` | optional audio-profile binding | Selects one safe relative profile file from a declared audio-profile root. |
 | `assets` | content references | Files or trees interpreted by their eventual consumer. |
 | `adapters` | content references | Configuration for external engines or protocol adapters. |
 | `native_packages` | native package requirements | Exact packages required from a selected application build. |
@@ -108,6 +113,26 @@ this shape:
 The specification references profile roots rather than duplicating profile
 fields. USB identity, MIDI port roles, channel layouts, current audio devices,
 and supported audio configurations remain external profile data.
+
+### Audio profile binding
+
+`audio_profile` selects a file without interpreting its contents:
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `root` | yes | An `id` declared in `audio_profile_roots`. Unknown roots fail normalization. |
+| `profile` | yes | A nonempty path relative to the selected root. Absolute paths, `.` components, and `..` traversal are rejected. |
+
+The lock records `root` and `profile` with project-specification provenance. It
+also records `profile_sha256` with local-content provenance naming the complete
+specification-relative path. Locking requires the selection to be an ordinary
+file. `neume-project` does not parse that file. `neume-rt` owns the strict
+audio-profile schema, source and invocation precedence, device negotiation,
+fallback policy, and physical open plan.
+
+This boundary lets a non-audio project omit `audio_profile`. When a binding is
+present, resolution never substitutes another root or profile. A missing file,
+directory, symlink, traversal attempt, or digest change is an error.
 
 ### Component references
 
@@ -143,7 +168,7 @@ root, then reporting missing or changed packages precisely.
 
 ## Canonical lock
 
-The lock is strict JSON with `schema_version = 1`. `ProjectLock` contains:
+The lock is strict JSON with `schema_version = 2`. `ProjectLock` contains:
 
 | Field | Meaning |
 | --- | --- |
@@ -152,6 +177,7 @@ The lock is strict JSON with `schema_version = 1`. `ProjectLock` contains:
 | `components` | Locked component and manifest digests, ABI, capabilities, license, and permissions. |
 | `device_profile_roots` | Locked device-profile root content. |
 | `audio_profile_roots` | Locked audio-profile root content. |
+| `audio_profile` | Locked root identity, safe relative profile path, and exact selected-file digest. |
 | `assets` | Locked asset content. |
 | `adapters` | Locked adapter configuration content. |
 | `native_packages` | Locked declarations of required build packages. |
