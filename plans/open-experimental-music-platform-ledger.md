@@ -54,8 +54,8 @@ its remaining acceptance conditions until the named dependency lands.
 | ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
 | HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
-| PROJ-001 | Partial, ready | Owner values exist; APP-001 is complete, so selective shared projection extraction can begin. |
-| PROJ-002 | Dependency-blocked | Waits for PROJ-001. |
+| PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
+| PROJ-002 | Partial, ready after LIVE-002 | Structural copies are deleted; TUI `Snapshot` still copies runtime health and its app overlap is serialized behind active LIVE-002 work. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Ready | APP-001 is complete; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
@@ -331,3 +331,28 @@ out-of-process protocol, fuzz, documentation inventory, and mdBook tests pass.
 Strict dependency searches and a five-owner executable boundary test prove
 that project specification, lock, component manifest, profiles, and
 `neume_live::Project` retain non-overlapping authority.
+
+### Completed PROJ-001 evidence
+
+`neume-structure` owns the analysis inspection projection, while
+`neume-realize` owns derivation, finalized-result, and frozen-revision
+projections. CLI inspection and TUI structure and realization surfaces consume
+those values directly. The TUI realization editor also consumes the existing
+ranked-candidate, manual-anchor, and rejection evidence instead of translating
+it into local semantic records.
+
+The migration deleted `AnalysisView`, `DerivationView`,
+`ConcreteRealizationView`, `RankedCandidate`, `ManualAnchor`, and the
+fabrication-only candidate setter. Region highlighting and the audition outbox
+remain interface-local because their laws are UI-specific. Tests prove
+canonical analysis identity ordering, preserved derivation order, sorted
+frozen plan bindings, field-for-field stable JSON, exact CLI occurrence order,
+and exact TUI equality for the same frozen revision. Focused structure, CLI,
+TUI, realization-editor, and cross-interface tests plus strict Clippy pass.
+
+PROJ-002 is partially complete. Its remaining delta is limited to replacing
+TUI `Snapshot`'s copied runtime-health fields with the existing
+`neume_live::RuntimeSnapshot` owner and deriving display-only ramp rows in the
+widgets. This edit overlaps LIVE-002 in `App::refresh_runtime_snapshot`, so it
+is intentionally serialized after that item rather than implemented through a
+second runtime projection.

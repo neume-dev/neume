@@ -7,14 +7,15 @@ use neume_cli::inspect::{InspectDetail, render_realization_inspection};
 use neume_core::{MidiEvent, Pattern};
 use neume_realize::{
     BoundedCandidateGenerator, CandidateGeneratorName, CandidateGeneratorRegistry,
-    ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord, ExactCost, ExactQuantity,
-    GeneratedCandidate, GeneratedLayer, HardConstraint, HardConstraintEvaluator,
-    HardConstraintKind, HardConstraintRegistry, InspectionPlanBinding, ManualAnchorEvidence,
-    MaterializationDraft, MaterializationError, MaterializationRegistry, Materializer,
-    MaterializerName, OutputProvenance, OutputReference, RealizationAnchor, RealizationEngine,
-    RealizationInspection, RealizationPolicy, RealizationRequest, RealizationRequestSpec,
-    RealizationResult, SoftPolicyEvaluator, SoftPolicyKind, SoftPolicyRegistry, SoftPolicyTerm,
-    StructuralOperation, StructuralProvenance,
+    CandidateTransition, ConstraintViolation, CorrespondenceBranch, CorrespondenceRecord,
+    ExactCost, ExactQuantity, GeneratedCandidate, GeneratedLayer, HardConstraint,
+    HardConstraintEvaluator, HardConstraintKind, HardConstraintRegistry, InspectionPlanBinding,
+    ManualAnchorEvidence, MaterializationDraft, MaterializationError, MaterializationRegistry,
+    Materializer, MaterializerName, OutputProvenance, OutputReference, RealizationAnchor,
+    RealizationEngine, RealizationInspection, RealizationPolicy, RealizationRequest,
+    RealizationRequestSpec, RealizationResult, RealizationResultInspectionProjection,
+    SoftPolicyEvaluator, SoftPolicyKind, SoftPolicyRegistry, SoftPolicyTerm, StructuralOperation,
+    StructuralProvenance, project_derivation,
 };
 use neume_structure::{
     Analysis, AnalysisAuthority, AnalysisFrameRef, AnalysisKind, AnalysisMethod, AnalysisOverlay,
@@ -345,13 +346,48 @@ fn fixture(package: &str) -> InspectionFixture {
         abstract_entity_id,
         anchored_entity_id,
     );
+    let transitions = [&expensive, &rejected, &cheap]
+        .into_iter()
+        .flat_map(|source| {
+            [&expensive, &rejected, &cheap]
+                .into_iter()
+                .map(move |target| {
+                    let source_entity = source.concrete().entities().next().unwrap().id();
+                    let target_entity = target.concrete().entities().next().unwrap().id();
+                    CandidateTransition::new(
+                        source.concrete(),
+                        target.concrete(),
+                        CorrespondenceRecord::new(
+                            source.concrete(),
+                            target.concrete(),
+                            [CorrespondenceBranch::new(
+                                source_entity,
+                                target_entity,
+                                ExtensionPayload::new(),
+                            )],
+                            provenance(package, "transition"),
+                        )
+                        .unwrap(),
+                        Vec::new(),
+                    )
+                    .unwrap()
+                })
+        })
+        .collect::<Vec<_>>();
     let mut generators = CandidateGeneratorRegistry::new();
     generators
         .register(
             BoundedCandidateGenerator::new(
                 CandidateGeneratorName::new("acceptance.generator").unwrap(),
                 3,
-                vec![GeneratedLayer::new(vec![expensive, rejected, cheap], Vec::new()).unwrap()],
+                vec![
+                    GeneratedLayer::new(
+                        vec![expensive.clone(), rejected.clone(), cheap.clone()],
+                        Vec::new(),
+                    )
+                    .unwrap(),
+                    GeneratedLayer::new(vec![expensive, rejected, cheap], transitions).unwrap(),
+                ],
             )
             .unwrap(),
         )
@@ -373,11 +409,13 @@ fn fixture(package: &str) -> InspectionFixture {
             ])),
         )
         .unwrap();
+    let requests = vec![request.clone(), request.clone()];
     let search = RealizationEngine::new(generators, hard, policies)
-        .realize(std::slice::from_ref(&request))
+        .realize(&requests)
         .unwrap();
     let selected = search.finalize(0, &request).unwrap();
     let alternative = search.finalize_ranked(0, 2, &request).unwrap();
+    let selected_second = search.finalize(1, &request).unwrap();
 
     let materializer_name = MaterializerName::new("acceptance.midi").unwrap();
     let mut materializers = MaterializationRegistry::new();
@@ -387,16 +425,22 @@ fn fixture(package: &str) -> InspectionFixture {
     let plan = materializers
         .materialize(&materializer_name, &selected)
         .unwrap();
+    let second_plan = materializers
+        .materialize(&materializer_name, &selected_second)
+        .unwrap();
     let inspection = RealizationInspection::new(
-        vec![request],
+        requests,
         search,
-        1,
+        2,
         vec![ManualAnchorEvidence::new(
             0,
             manual_anchor.clone(),
             provenance(package, "manual-anchor"),
         )],
-        vec![InspectionPlanBinding::from_plan(0, &plan)],
+        vec![
+            InspectionPlanBinding::from_plan(1, &second_plan),
+            InspectionPlanBinding::from_plan(0, &plan),
+        ],
     )
     .unwrap();
     InspectionFixture {
@@ -414,7 +458,7 @@ fn generic_cli_and_tui_inspection_is_package_agnostic_and_transport_safe() {
     for package in PACKAGES {
         let fixture = fixture(package);
         let rendered = render_realization_inspection(&fixture.inspection, InspectDetail::Expanded);
-        assert!(rendered.contains("frozen-prefix=1"));
+        assert!(rendered.contains("frozen-prefix=2"));
         assert!(rendered.contains("manual-anchors=1"));
         assert!(rendered.contains("rank=1"));
         assert!(rendered.contains("rank=2"));
@@ -426,17 +470,20 @@ fn generic_cli_and_tui_inspection_is_package_agnostic_and_transport_safe() {
         app.realization_editor
             .install_inspection(fixture.inspection, 0)
             .unwrap();
-        assert_eq!(app.realization_editor.frozen_prefix(), Some(1));
+        assert_eq!(app.realization_editor.frozen_prefix(), Some(2));
         assert_eq!(app.realization_editor.manual_anchors().len(), 1);
         assert_eq!(
-            app.realization_editor.manual_anchors()[0].constraint,
-            fixture.manual_anchor
+            app.realization_editor.manual_anchors()[0].constraint(),
+            &fixture.manual_anchor
         );
-        assert_eq!(app.realization_editor.rejected_candidates().len(), 1);
+        assert_eq!(app.realization_editor.rejected_candidates().len(), 2);
         assert_eq!(app.realization_editor.candidates().len(), 2);
         assert_eq!(
-            app.realization_editor.candidates()[0].result_id,
-            fixture.selected.id()
+            app.realization_editor.candidates()[0]
+                .candidate()
+                .concrete()
+                .id(),
+            fixture.selected.concrete().id()
         );
 
         app.realization_editor.select_next();
@@ -461,4 +508,71 @@ fn generic_cli_and_tui_inspection_is_package_agnostic_and_transport_safe() {
         assert!(app.snapshot.transport.playing);
         assert_eq!(app.snapshot.transport.tick, 1_920);
     }
+}
+
+#[test]
+fn cli_tui_and_json_share_the_frozen_owner_revision_in_position_order() {
+    neume_tui::widgets::instrument_picker::skip_plugin_scan_for_tests();
+
+    let fixture = fixture("org.neume.tonal.western");
+    let frozen = fixture.inspection.frozen_revision();
+    let plans = frozen.plans();
+    assert_eq!(
+        plans
+            .iter()
+            .map(|binding| binding.position())
+            .collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+
+    let stable_json = serde_json::to_value(&frozen).unwrap();
+    assert_eq!(
+        stable_json,
+        serde_json::json!({
+            "frozen_prefix": 2,
+            "plans": [
+                {
+                    "position": 0,
+                    "result_id": plans[0].result_id(),
+                    "plan_id": plans[0].plan_id(),
+                },
+                {
+                    "position": 1,
+                    "result_id": plans[1].result_id(),
+                    "plan_id": plans[1].plan_id(),
+                },
+            ],
+        })
+    );
+
+    let rendered = render_realization_inspection(&fixture.inspection, InspectDetail::Concise);
+    let cli_positions = plans
+        .iter()
+        .map(|binding| {
+            let witness = format!(
+                "selected position={} result={}",
+                binding.position(),
+                binding.result_id()
+            );
+            rendered
+                .find(&witness)
+                .unwrap_or_else(|| panic!("CLI omitted owner witness: {witness}"))
+        })
+        .collect::<Vec<_>>();
+    assert!(cli_positions.windows(2).all(|pair| pair[0] < pair[1]));
+    for binding in plans {
+        assert!(rendered.contains(&format!("plan={}", binding.plan_id())));
+    }
+
+    let selected_projection = RealizationResultInspectionProjection::from(&fixture.selected);
+    let derivation_projection = project_derivation(&fixture.selected);
+    let mut app = App::new();
+    app.structure_view
+        .refresh(&[], &[], Some(&fixture.selected));
+    assert_eq!(app.structure_view.realization(), Some(&selected_projection));
+    assert_eq!(app.structure_view.derivation(), derivation_projection);
+    app.realization_editor
+        .install_inspection(fixture.inspection, 0)
+        .unwrap();
+    assert_eq!(app.realization_editor.frozen_revision(), Some(&frozen));
 }

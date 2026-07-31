@@ -706,7 +706,7 @@ The dependency order is:
 
 ### PROJ-001: Extract owner-backed read projections
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001.
 - **Extends:** `crates/neume-cli/src/inspect.rs`,
   `neume-tui/src/structure_view.rs`, `realization_editor.rs`, runtime
@@ -721,6 +721,14 @@ The dependency order is:
   describe the same frozen revision; projection code contains no parser,
   scheduler, or realization implementation, and no new catch-all read-model
   crate owns copies of semantic records.
+- **Evidence:** `neume-structure` owns analysis inspection projections and
+  `neume-realize` owns derivation, result, and frozen-revision projections.
+  CLI and TUI witnesses share exact owner identities and ordering. A
+  deliberately reversed two-position plan fixture projects positions in
+  canonical order, matches CLI occurrence order and TUI retained state, and
+  has field-for-field stable JSON. Projection modules contain only pure reads
+  over immutable owner values. Focused structure, CLI, TUI, realization
+  editor, and cross-interface acceptance tests plus strict Clippy pass.
 
 ### PROJ-002: Migrate CLI and TUI to the owner-backed projections
 
@@ -735,6 +743,14 @@ The dependency order is:
 - **Acceptance:** existing inspect/TUI tests pass; stable JSON covers the same
   identities and evidence; a repository check finds only one owner for each
   migrated projection.
+- **Partial evidence:** CLI and TUI now consume owner-backed analysis,
+  derivation, realization-result, ranked-candidate, manual-anchor, rejection,
+  and frozen-revision values. Superseded TUI-local semantic copies and the
+  fabrication path are deleted, and stable JSON plus repository redundancy
+  checks pass for that migrated surface. The item remains open because TUI
+  `Snapshot` still copies runtime-health fields from
+  `neume_live::RuntimeSnapshot`; that final migration is serialized after
+  LIVE-002 because both change `App::refresh_runtime_snapshot`.
 
 ## Interchange and portability
 

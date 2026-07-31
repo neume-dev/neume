@@ -13,6 +13,7 @@ mod context;
 mod diagram;
 mod graph_view;
 mod ids;
+mod inspection_projection;
 mod reference;
 mod region;
 mod tuning;
@@ -43,6 +44,7 @@ pub use ids::{
     AnalysisId, ContextId, CorrespondenceId, DerivationNodeId, DiagramId, EntityId, ModelId,
     RealizationId, RegionId, RelationId, TheoryId, TransformStepId, TypedIdParseError,
 };
+pub use inspection_projection::{AnalysisInspectionProjection, project_analyses};
 pub use reference::{AnalysisFrameRef, PackageRef, ReferenceError, TheoryRef};
 pub use region::{
     CyclicSupport, DisjointSupport, FiniteInterval, HierarchyNode, MusicalRegion, RegionError,

@@ -152,7 +152,7 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                 )
             } else {
                 let selected = app.realization_editor.selected();
-                let auditioning = app.realization_editor.auditioning();
+                let auditioning = app.realization_editor.auditioning_rank();
                 let mut rows = Vec::new();
                 if let Some(frozen_prefix) = app.realization_editor.frozen_prefix() {
                     rows.push(Line::from(Span::styled(
@@ -161,8 +161,10 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                     )));
                 }
                 rows.extend(candidates.iter().enumerate().map(|(index, candidate)| {
-                    let quantity = candidate.cost.quantity();
-                    let marker = if auditioning == Some(candidate.result_id) {
+                    let quantity = candidate.local_total().quantity();
+                    let result = candidate.candidate();
+                    let provenance = result.correspondence().provenance();
+                    let marker = if auditioning == Some(candidate.rank()) {
                         "♪"
                     } else if index == selected {
                         "▶"
@@ -170,15 +172,16 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                         " "
                     };
                     Line::from(vec![
-                        Span::styled(format!("{marker} #{:<2} ", index + 1), active),
-                        Span::styled(short_id(&candidate.result_id), normal),
+                        Span::styled(format!("{marker} #{:<2} ", candidate.rank()), active),
+                        Span::styled(short_id(&result.concrete().id()), normal),
                         Span::styled(
                             format!(
-                                "  cost {}/{}  {} · {}",
+                                "  cost {}/{}  {}@{} · {}",
                                 quantity.numerator(),
                                 quantity.denominator(),
-                                candidate.package,
-                                candidate.operation
+                                provenance.package().key(),
+                                provenance.package().version(),
+                                provenance.operation().as_str()
                             ),
                             dim,
                         ),
@@ -195,11 +198,11 @@ fn lines(app: &App) -> Vec<Line<'static>> {
                     rows.push(Line::from(Span::styled(
                         format!(
                             "  anchor position={} {} -> {} via {}@{}",
-                            anchor.position,
-                            short_id(&anchor.constraint.abstract_entity()),
-                            short_id(&anchor.constraint.concrete_entity()),
-                            anchor.provenance.package().key(),
-                            anchor.provenance.package().version()
+                            anchor.position(),
+                            short_id(&anchor.constraint().abstract_entity()),
+                            short_id(&anchor.constraint().concrete_entity()),
+                            anchor.provenance().package().key(),
+                            anchor.provenance().package().version()
                         ),
                         dim,
                     )));

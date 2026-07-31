@@ -2,9 +2,8 @@
 
 use std::cell::RefCell;
 
-use crossterm::event::KeyCode;
 use neume_realize::{
-    ExactCost, ExactQuantity, LiveRealizationError, RealizationAnchor, RealizationPolicy,
+    LiveRealizationError, ManualAnchorEvidence, RealizationAnchor, RealizationPolicy,
     RealizationRequest, RealizationRequestSpec, StructuralOperation, StructuralProvenance,
 };
 use neume_structure::{
@@ -15,13 +14,9 @@ use neume_structure::{
     RealizationId, RealizationKind, RegionSupport, SourceReference, TemporalContext, TheoryRef,
 };
 use neume_transform::{TransformSort, TransformSortName, TransformSortRef, TransformTerm};
-use neume_tui::event::key;
 use neume_tui::realization_editor::{
-    FutureRealizationControl, ManualAnchor, RankedCandidate, RealizationEditorError,
-    RealizationEditorState,
+    FutureRealizationControl, RealizationEditorError, RealizationEditorState,
 };
-use neume_tui::structure_view::StructurePane;
-use neume_tui::{App, Focus};
 
 fn id<T>(bytes: &[u8]) -> T
 where
@@ -171,55 +166,12 @@ impl FutureRealizationControl for FakeControl {
     }
 }
 
-fn candidate(name: &[u8], numerator: u64) -> RankedCandidate {
-    RankedCandidate {
-        result_id: id(name),
-        diagram_id: id(&[b'd', name[0]]),
-        cost: ExactCost::new(ExactQuantity::new(numerator, 1).unwrap()),
-        package: "fixture.editor@1".to_owned(),
-        operation: "fixture.realize".to_owned(),
-    }
-}
-
-#[test]
-fn candidates_are_ranked_by_exact_cost_and_emit_typed_audition_requests() {
-    let mut editor = RealizationEditorState::default();
-    let expensive = candidate(b"expensive", 9);
-    let cheap = candidate(b"cheap", 2);
-    editor.set_candidates([expensive, cheap.clone()]);
-
-    assert_eq!(editor.candidates()[0], cheap);
-    let audition = editor.request_audition().unwrap();
-    assert_eq!(audition.rank, 1);
-    assert_eq!(audition.result_id, cheap.result_id);
-    assert_eq!(editor.take_pending_audition(), Some(audition));
-    assert_eq!(editor.take_pending_audition(), None);
-}
-
-#[test]
-fn ui_audition_selection_does_not_interrupt_transport() {
-    neume_tui::widgets::instrument_picker::skip_plugin_scan_for_tests();
-    let mut app = App::new();
-    app.realization_editor
-        .set_candidates([candidate(b"audition", 1)]);
-    app.structure_view.set_pane(StructurePane::Realization);
-    app.focus = Focus::Ast;
-    app.snapshot.transport.playing = true;
-    app.snapshot.transport.tick = 480;
-
-    app.handle_event(&key(KeyCode::Enter));
-
-    assert!(app.realization_editor.take_pending_audition().is_some());
-    assert!(app.snapshot.transport.playing);
-    assert_eq!(app.snapshot.transport.tick, 480);
-}
-
 #[test]
 fn manual_anchor_is_added_to_request_and_only_unfrozen_suffix_is_replaced() {
     let (request, abstract_entity) = request();
     let concrete_entity = id(b"concrete.voice");
     let anchor_provenance = provenance("manual-pin");
-    let manual = ManualAnchor::new(
+    let manual = ManualAnchorEvidence::new(
         3,
         RealizationAnchor::new(abstract_entity, concrete_entity),
         anchor_provenance.clone(),
@@ -241,7 +193,7 @@ fn manual_anchor_is_added_to_request_and_only_unfrozen_suffix_is_replaced() {
         replacements[0].1[0].anchors(),
         [RealizationAnchor::new(abstract_entity, concrete_entity)]
     );
-    assert_eq!(editor.manual_anchors()[0].provenance, anchor_provenance);
+    assert_eq!(editor.manual_anchors()[0].provenance(), &anchor_provenance);
 }
 
 #[test]
@@ -250,7 +202,7 @@ fn manual_anchor_cannot_rewrite_the_committed_prefix() {
         frozen: 4,
         ..FakeControl::default()
     };
-    let manual = ManualAnchor::new(
+    let manual = ManualAnchorEvidence::new(
         3,
         RealizationAnchor::new(id(b"abstract"), id(b"concrete")),
         provenance("manual-pin"),

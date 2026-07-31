@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 mod engine;
 mod inspection;
+mod inspection_projection;
 mod live;
 mod materialization_persistence;
 mod materialize;
@@ -41,7 +42,11 @@ pub use engine::{
     SelectionDerivation, SoftPolicyEvaluator, SoftPolicyRegistry,
 };
 pub use inspection::{
-    InspectionPlanBinding, ManualAnchorEvidence, RealizationInspection, RealizationInspectionError,
+    FrozenRealizationRevision, InspectionPlanBinding, ManualAnchorEvidence, RealizationInspection,
+    RealizationInspectionError,
+};
+pub use inspection_projection::{
+    DerivationInspectionProjection, RealizationResultInspectionProjection, project_derivation,
 };
 pub use live::{
     CommittedSelection, LiveRealizationError, LiveRealizationHandle, LiveRealizationSnapshot,

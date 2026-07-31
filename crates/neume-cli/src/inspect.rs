@@ -12,9 +12,12 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use neume_realize::{
     ExactCost, ExactQuantity, GeneratedCandidate, NamedCost, RealizationInspection,
-    RealizationResult, RealizationSearchResult, StructuralProvenance,
+    RealizationResult, RealizationResultInspectionProjection, RealizationSearchResult,
+    StructuralProvenance, project_derivation,
 };
-use neume_structure::{Analysis, EntityId, ExtensionPayload, MusicalDiagram};
+use neume_structure::{
+    Analysis, AnalysisInspectionProjection, EntityId, ExtensionPayload, MusicalDiagram,
+};
 use neume_transform::{TransformExplanationDetail, TransformExplanationError, TransformTraceIndex};
 use serde::de::DeserializeOwned;
 
@@ -165,15 +168,17 @@ pub fn render_realization_inspection(
     detail: InspectDetail,
 ) -> String {
     let mut out = String::new();
+    let frozen_revision = inspection.frozen_revision();
     let _ = writeln!(
         out,
         "audition positions={} frozen-prefix={} manual-anchors={} plans={}",
         inspection.requests().len(),
-        inspection.frozen_prefix(),
+        frozen_revision.frozen_prefix(),
         inspection.manual_anchors().len(),
         inspection.plans().len()
     );
     for (position, result) in inspection.finalized().iter().enumerate() {
+        let projected = RealizationResultInspectionProjection::from(result);
         let plan = inspection
             .plans()
             .iter()
@@ -183,10 +188,10 @@ pub fn render_realization_inspection(
             out,
             "selected position={} result={} diagram={} plan={} cost={}",
             position,
-            result.id(),
-            result.concrete().id(),
+            projected.id,
+            projected.diagram_id,
             plan.plan_id(),
-            exact_cost(*result.cost())
+            exact_fraction(projected.cost)
         );
         render_structural_provenance(&mut out, result.provenance(), "selected");
         for ranked in inspection
@@ -366,8 +371,9 @@ pub fn render_diagram(diagram: &MusicalDiagram, detail: InspectDetail, label: &s
 #[must_use]
 pub fn render_analysis(analysis: &Analysis, detail: InspectDetail) -> String {
     let mut out = String::new();
+    let projected = AnalysisInspectionProjection::from(analysis);
     let scope = analysis.scope();
-    let _ = writeln!(out, "analysis {}", analysis.id());
+    let _ = writeln!(out, "analysis {}", projected.id);
     let _ = writeln!(
         out,
         "scope theory={} model={} context={}",
@@ -379,32 +385,25 @@ pub fn render_analysis(analysis: &Analysis, detail: InspectDetail) -> String {
         out,
         "subject diagram={} region={}",
         analysis.diagram_id(),
-        analysis.region_id()
+        projected.region_id
     );
     let _ = writeln!(
         out,
-        "frame={}@{} kind={} status={:?} authority={:?}",
-        analysis.frame().key(),
-        analysis.frame().revision(),
-        analysis.kind().as_str(),
-        analysis.status(),
+        "frame={} kind={} status={:?} authority={:?}",
+        projected.frame,
+        projected.kind,
+        projected.status,
         analysis.authority()
     );
-    if let Some(confidence) = analysis.confidence() {
-        let _ = writeln!(
-            out,
-            "confidence={}/{}",
-            confidence.numerator(),
-            confidence.denominator()
-        );
+    if let Some((numerator, denominator)) = projected.confidence {
+        let _ = writeln!(out, "confidence={numerator}/{denominator}");
     }
     let provenance = analysis.provenance();
     let _ = writeln!(
         out,
-        "provenance method={} package={}@{} sources={}",
-        provenance.method().as_str(),
-        provenance.package().key(),
-        provenance.package().version(),
+        "provenance method={} package={} sources={}",
+        projected.method,
+        projected.package,
         provenance.sources().len()
     );
     if detail == InspectDetail::Expanded {
@@ -627,14 +626,15 @@ pub fn render_provenance(
     detail: InspectDetail,
 ) -> Result<String, TransformExplanationError> {
     let mut out = String::new();
+    let projected = RealizationResultInspectionProjection::from(result);
     let _ = writeln!(
         out,
         "realization {} request={} context={} concrete={} cost={}",
-        result.id(),
-        result.request_id(),
+        projected.id,
+        projected.request_id,
         result.context_id(),
-        result.concrete().id(),
-        exact_cost(*result.cost())
+        projected.diagram_id,
+        exact_fraction(projected.cost)
     );
     render_structural_provenance(&mut out, result.provenance(), "result");
     let transform_traces = result
@@ -652,10 +652,11 @@ pub fn render_provenance(
         render_entity_origin(&mut out, result, concrete_trace, detail);
         render_transform_explanation(&mut out, &index.explain_entity(entity_id, detail.into())?);
     } else {
+        let derivation = project_derivation(result);
         let _ = writeln!(
             out,
             "derivation-nodes={} concrete-origins={} assignments={}",
-            result.derivation().len(),
+            derivation.len(),
             result.traces().len(),
             result.assignments().len()
         );
@@ -774,6 +775,10 @@ fn exact_cost(cost: ExactCost) -> String {
 
 fn exact_quantity(quantity: ExactQuantity) -> String {
     format!("{}/{}", quantity.numerator(), quantity.denominator())
+}
+
+fn exact_fraction((numerator, denominator): (u64, u64)) -> String {
+    format!("{numerator}/{denominator}")
 }
 
 fn render_structural_provenance(out: &mut String, provenance: &StructuralProvenance, label: &str) {

@@ -66,6 +66,27 @@ pub struct InspectionPlanBinding {
     plan_id: RealizationId,
 }
 
+/// Identity-only view of the immutable prefix committed by one inspection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrozenRealizationRevision {
+    frozen_prefix: usize,
+    plans: Vec<InspectionPlanBinding>,
+}
+
+impl FrozenRealizationRevision {
+    /// Number of committed progression positions.
+    #[must_use]
+    pub const fn frozen_prefix(&self) -> usize {
+        self.frozen_prefix
+    }
+
+    /// Committed result and plan identities in progression order.
+    #[must_use]
+    pub fn plans(&self) -> &[InspectionPlanBinding] {
+        &self.plans
+    }
+}
+
 impl InspectionPlanBinding {
     /// Link a selected position to one validated event-bearing plan.
     #[must_use]
@@ -277,6 +298,22 @@ impl RealizationInspection {
     #[must_use]
     pub fn plans(&self) -> &[InspectionPlanBinding] {
         &self.plans
+    }
+
+    /// Project the committed prefix as ordered owner identities only.
+    #[must_use]
+    pub fn frozen_revision(&self) -> FrozenRealizationRevision {
+        let mut plans = self
+            .plans
+            .iter()
+            .copied()
+            .filter(|binding| binding.position < self.frozen_prefix)
+            .collect::<Vec<_>>();
+        plans.sort_by_key(|binding| binding.position);
+        FrozenRealizationRevision {
+            frozen_prefix: self.frozen_prefix,
+            plans,
+        }
     }
 
     /// Finalize a ranked candidate for temporary audition.
