@@ -4,8 +4,8 @@
 //!
 //! `emit` builds a single [`panproto_schema::AbstractSchema`] over
 //! the registered `haskell` grammar covering the entire Tidal
-//! program: the `setcps (N/60/4)` tempo preamble, every
-//! `p "neume_LEN_name__bus_bus" $ s "..."` binding, and runs it through
+//! program: the `setcps (N/60/4)` tempo preamble, every human-named
+//! `p "name" $ s "..."` binding, structural lens carriers, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! `format!`, no `push_str`. The Haskell grammar uses named-field
 //! edges (`constructor`/`argument` on `apply`,
@@ -41,10 +41,10 @@
 //!
 //! ## Round-trip
 //!
-//! The stateless view emits executable mini-notation bodies. Opaque Neume
-//! expressions and program complements return an explicit loss error. The
-//! cross-language suite checks the shared executable subset and rejection
-//! outside it.
+//! The stateless view emits executable mini-notation bodies. Structural
+//! comments retain identity and complement without owning musical bodies.
+//! Opaque Neume expressions return an explicit loss error. The cross-language
+//! suite checks the shared executable subset and rejection outside it.
 
 use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, Schema, SchemaBuilder};
@@ -52,10 +52,15 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder};
 use crate::bridges::tidal_full::{ChannelKind, TidalConnection, tidal_to_connections};
 use crate::registry::{Language, LanguageError, Registry};
 
+use super::foreign_common::{
+    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
+};
 use super::{ProgramView, VoiceView};
 
-const CHANNEL_PREFIX: &str = "neume_";
-const BUS_SEPARATOR: &str = "__bus_";
+const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
+    carrier_vertex_kinds: &["comment"],
+    carrier_prefixes: &["--"],
+};
 
 /// Emit a [`ProgramView`] as Tidal Cycles (Haskell-host) source via
 /// one SchemaBuilder → `pretty_with_protocol` pass.
@@ -70,15 +75,6 @@ pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
 }
 
 fn require_tidal_program(program: &ProgramView) -> Result<(), LanguageError> {
-    if !program.complement.is_empty() {
-        return Err(LanguageError::UnencodableComplement {
-            language: Language::Tidal,
-            detail: format!(
-                "{} program-level complement entries have no native representation",
-                program.complement.len()
-            ),
-        });
-    }
     for voice in &program.voices {
         if mini_string_inner(&voice.body).is_none() {
             return Err(LanguageError::UnencodableComplement {
@@ -150,6 +146,20 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
 
     // One top_splice per voice.
     for v in &pv.voices {
+        let comment = next_id(&mut counter);
+        b = b
+            .vertex(&comment, "comment", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .edge("decls", &comment, "child_of", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .constraint(
+                &comment,
+                "literal-value",
+                &format!(
+                    "-- {}\n",
+                    voice_marker(Language::Tidal, v).map_err(|error| error.to_string())?
+                ),
+            );
         let splice = next_id(&mut counter);
         b = b
             .vertex(&splice, "top_splice", None)
@@ -160,6 +170,22 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
         b = b
             .edge(&splice, &voice_root, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
+    }
+    for line in &pv.complement {
+        let comment = next_id(&mut counter);
+        b = b
+            .vertex(&comment, "comment", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .edge("decls", &comment, "child_of", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .constraint(
+                &comment,
+                "literal-value",
+                &format!(
+                    "-- {}\n",
+                    complement_marker(Language::Tidal, line).map_err(|error| error.to_string())?
+                ),
+            );
     }
 
     let schema = b.build_abstract().map_err(|e| format!("schema: {e}"))?;
@@ -349,7 +375,7 @@ fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -
         counter,
         ApplyArgs {
             function: AppFn::Variable("p"),
-            argument: AppArg::StringLit(quote(&encode_channel(v))),
+            argument: AppArg::StringLit(quote(&v.name)),
         },
     );
 
@@ -362,24 +388,6 @@ fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -
     );
 
     build_dollar_infix(b, counter, &p_apply, &source_apply)
-}
-
-fn encode_channel(voice: &VoiceView) -> String {
-    format!(
-        "{CHANNEL_PREFIX}{}_{}{BUS_SEPARATOR}{}",
-        voice.name.len(),
-        voice.name,
-        voice.bus
-    )
-}
-
-pub(super) fn decode_channel(channel: &str) -> Option<(String, String)> {
-    let encoded = channel.strip_prefix(CHANNEL_PREFIX)?;
-    let (length, payload) = encoded.split_once('_')?;
-    let length = length.parse::<usize>().ok()?;
-    let name = payload.get(..length)?;
-    let bus = payload.get(length..)?.strip_prefix(BUS_SEPARATOR)?;
-    Some((name.to_owned(), bus.to_owned()))
 }
 
 fn build_apply_owned(
@@ -576,6 +584,7 @@ pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     }
     let bytes = src.as_bytes();
     let schema = Registry::global().parse(Language::Tidal, bytes, "view.hs")?;
+    let metadata = metadata_from_schema(&schema, bytes, &METADATA_SPEC)?;
     pv.bpm = extract_setcps_bpm(&schema);
     let connections =
         tidal_to_connections(bytes).map_err(|e| LanguageError::Parse(format!("{e}")))?;
@@ -593,7 +602,7 @@ pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
             detail: "source contains no supported Tidal pattern connection".to_owned(),
         });
     }
-    Ok(pv)
+    merge_metadata(Language::Tidal, pv, metadata, true, false)
 }
 
 fn connection_to_voice(c: &TidalConnection) -> Result<VoiceView, LanguageError> {
@@ -610,7 +619,8 @@ fn connection_to_voice(c: &TidalConnection) -> Result<VoiceView, LanguageError> 
     let channel = match &c.channel_kind {
         ChannelKind::PName(n) | ChannelKind::Dn(n) => n.clone(),
     };
-    let (name, bus) = decode_channel(&channel).unwrap_or((channel, "drums".into()));
+    let name = channel;
+    let bus = "drums".to_owned();
     let body = format!(r#""{}""#, c.mini_source);
     Ok(VoiceView { name, bus, body })
 }
@@ -795,9 +805,10 @@ mod tests {
         assert!(text.contains("setcps"), "expected setcps in:\n{text}");
         // Real Tidal channel-binding shape.
         assert!(
-            text.contains(r#"p "neume_4_kick__bus_drums""#),
-            "expected encoded user-named `p` binding in:\n{text}",
+            text.contains(r#"p "kick""#),
+            "expected human-facing user-named `p` binding in:\n{text}",
         );
+        assert!(text.contains(r#"-- @neume voice kick on drums = """#));
         assert!(
             text.contains(r#"s "bd ~ bd ~""#),
             "expected `s \"bd ~ bd ~\"` (real mini-notation source) in:\n{text}",

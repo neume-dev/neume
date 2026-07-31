@@ -1,9 +1,10 @@
 //! ABC view over a native, executable notation subset.
 //!
 //! Every Neume voice becomes one ABC tune with real note and rest tokens.
-//! Tune titles carry voice identity, while an `N:` metadata field carries the
-//! bus because ABC has no native routing concept. Opaque Neume expressions are
-//! rejected instead of being disguised as successful translation.
+//! Tune titles carry human-facing voice names. An `N:` structural carrier
+//! retains independent bus identity and complement because ABC has no native
+//! routing or section concept. Opaque Neume expressions are rejected instead
+//! of being disguised as successful translation.
 
 use neume_core::MidiEvent;
 use panproto_parse::LayoutPolicy;
@@ -12,10 +13,14 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, Vertex};
 use crate::bridges::abc::abc_tune_to_pattern;
 use crate::registry::{Language, LanguageError, Registry};
 
-use super::native_pattern::{pattern_to_grid, require_native_program};
+use super::foreign_common::{ForeignViewSpec, merge_metadata, metadata_from_schema, voice_marker};
+use super::native_pattern::{pattern_to_grid, require_native_voices};
 use super::{ProgramView, VoiceView};
 
-const BUS_PREFIX: &str = "@neume-bus ";
+const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
+    carrier_vertex_kinds: &["noCommentText"],
+    carrier_prefixes: &[],
+};
 
 fn protocol() -> Protocol {
     Protocol {
@@ -30,10 +35,11 @@ fn protocol() -> Protocol {
 ///
 /// # Errors
 ///
-/// Returns an explicit loss error for opaque expressions or complement state,
-/// and a parse error if schema construction or canonical emission fails.
+/// Returns an explicit loss error for opaque expressions or invalid carrier
+/// identifiers, and a parse error if schema construction or canonical emission
+/// fails.
 pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
-    let patterns = require_native_program(Language::Abc, program)?;
+    let patterns = require_native_voices(Language::Abc, program)?;
     let mut builder = SchemaBuilder::new(&protocol())
         .vertex("root", "source_file", None)
         .map_err(schema_error)?
@@ -49,6 +55,7 @@ pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
             voice,
             pattern,
             program.bpm,
+            (index == 0).then_some(program.complement.as_slice()),
             &mut counter,
         )?;
     }
@@ -70,6 +77,7 @@ fn emit_tune(
     voice: &VoiceView,
     pattern: &neume_core::Pattern<MidiEvent>,
     bpm: Option<u32>,
+    complement: Option<&[String]>,
     counter: &mut usize,
 ) -> Result<SchemaBuilder, LanguageError> {
     let tune = next_id(counter, "tune");
@@ -120,9 +128,19 @@ fn emit_tune(
         &header,
         "notes",
         "N:",
-        &format!("{BUS_PREFIX}{}", voice.bus),
+        &voice_marker(Language::Abc, voice)?,
         counter,
     )?;
+    for line in complement.into_iter().flatten() {
+        builder = emit_header(
+            builder,
+            &header,
+            "notes",
+            "N:",
+            &super::foreign_common::complement_marker(Language::Abc, line)?,
+            counter,
+        )?;
+    }
     builder = emit_header(builder, &header, "key", "K:", "C", counter)?;
 
     let body = next_id(counter, "body");
@@ -272,6 +290,7 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
         return Ok(ProgramView::default());
     }
     let schema = Registry::global().parse(Language::Abc, source.as_bytes(), "view.abc")?;
+    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)?;
     let mut tunes = schema
         .vertices
         .values()
@@ -286,14 +305,11 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
             .iter()
             .find_map(|(kind, value)| (kind == "tune_title").then(|| value.trim().to_owned()))
             .unwrap_or_else(|| format!("voice_{}", index + 1));
-        let bus = fields
+        let bus = metadata
+            .voices
             .iter()
-            .find_map(|(kind, value)| {
-                (kind == "notes")
-                    .then(|| value.trim().strip_prefix(BUS_PREFIX).map(str::to_owned))
-                    .flatten()
-            })
-            .unwrap_or_else(|| "synth".to_owned());
+            .find(|identity| identity.name == name)
+            .map_or_else(|| "synth".to_owned(), |identity| identity.bus.clone());
         if bpm.is_none() {
             bpm = fields.iter().find_map(|(kind, value)| {
                 (kind == "tempo")
@@ -310,11 +326,12 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
         });
     }
     super::foreign_common::reject_error_nodes(&schema, Language::Abc, !voices.is_empty())?;
-    Ok(ProgramView {
+    let native = ProgramView {
         bpm,
         voices,
         complement: Vec::new(),
-    })
+    };
+    merge_metadata(Language::Abc, native, metadata, true, true)
 }
 
 fn tune_fields(schema: &Schema, tune: &Vertex) -> Vec<(String, String)> {

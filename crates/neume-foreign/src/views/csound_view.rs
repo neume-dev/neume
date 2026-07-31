@@ -1,8 +1,8 @@
 //! Csound view over executable instruments and score events.
 //!
-//! Each voice receives a named native oscillator instrument and each note
-//! becomes an `i` score statement. The instrument name carries the Neume voice
-//! and bus identities without relying on non-executable marker comments.
+//! Each voice receives a human-named native oscillator instrument and each
+//! note becomes an `i` score statement. Grammar-parsed comments retain lens
+//! bus identity and complement while score events remain the musical source.
 
 use neume_core::MidiEvent;
 use panproto_parse::LayoutPolicy;
@@ -10,13 +10,18 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, Vertex};
 
 use crate::registry::{Language, LanguageError, Registry};
 
+use super::foreign_common::{
+    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
+};
 use super::native_pattern::{
-    beats_to_ticks, events_to_body, require_native_program, ticks_to_beats,
+    beats_to_ticks, events_to_body, require_native_voices, ticks_to_beats,
 };
 use super::{ProgramView, VoiceView};
 
-const INSTRUMENT_PREFIX: &str = "neume_";
-const BUS_SEPARATOR: &str = "__bus_";
+const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
+    carrier_vertex_kinds: &["comment"],
+    carrier_prefixes: &[";"],
+};
 
 fn protocol() -> Protocol {
     Protocol {
@@ -31,10 +36,10 @@ fn protocol() -> Protocol {
 ///
 /// # Errors
 ///
-/// Returns an explicit loss error for opaque expressions or program-level
-/// complements, and a parse error for schema or pretty-print failures.
+/// Returns an explicit loss error for opaque expressions or invalid carrier
+/// identifiers, and a parse error for schema or pretty-print failures.
 pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
-    let patterns = require_native_program(Language::Csound, program)?;
+    let patterns = require_native_voices(Language::Csound, program)?;
     let mut builder = SchemaBuilder::new(&protocol())
         .vertex("root", "source_file", None)
         .map_err(schema_error)?
@@ -97,6 +102,22 @@ pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
         .map_err(schema_error)?
         .edge(&score_element, &score, "child_of", None)
         .map_err(schema_error)?;
+    for voice in &program.voices {
+        builder = emit_comment(
+            builder,
+            &score,
+            &voice_marker(Language::Csound, voice)?,
+            &mut counter,
+        )?;
+    }
+    for line in &program.complement {
+        builder = emit_comment(
+            builder,
+            &score,
+            &complement_marker(Language::Csound, line)?,
+            &mut counter,
+        )?;
+    }
     builder = leaf_under(
         builder,
         &score,
@@ -145,6 +166,21 @@ pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
         .pretty_with_protocol("csound", &schema, &policy)
         .map_err(|error| LanguageError::Parse(format!("pretty: {error}")))?;
     String::from_utf8(bytes).map_err(|error| LanguageError::Parse(error.to_string()))
+}
+
+fn emit_comment(
+    builder: SchemaBuilder,
+    parent: &str,
+    payload: &str,
+    counter: &mut usize,
+) -> Result<SchemaBuilder, LanguageError> {
+    let comment = next_id(counter, "metadata");
+    builder
+        .vertex(&comment, "comment", None)
+        .map_err(schema_error)?
+        .edge(parent, &comment, "child_of", None)
+        .map_err(schema_error)
+        .map(|builder| builder.constraint(&comment, "literal-value", &format!("; {payload}\n")))
 }
 
 fn emit_instrument(
@@ -341,6 +377,7 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
         return Ok(ProgramView::default());
     }
     let schema = Registry::global().parse(Language::Csound, source.as_bytes(), "view.csd")?;
+    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)?;
     let bpm = score_tempo(&schema);
     let mut grouped: Vec<(String, Vec<MidiEvent>)> = Vec::new();
     let mut statements = schema
@@ -361,8 +398,11 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
         let Some(pitch) = pfields.first().copied() else {
             continue;
         };
-        let (_, bus) = decode_instrument_name(&instrument)
-            .unwrap_or_else(|| (instrument.clone(), "synth".to_owned()));
+        let bus = metadata
+            .voices
+            .iter()
+            .find(|voice| voice.name == instrument)
+            .map_or_else(|| "synth".to_owned(), |voice| voice.bus.clone());
         let event = MidiEvent::new(
             beats_to_ticks(start),
             beats_to_ticks(duration).max(1),
@@ -403,20 +443,24 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
     let voices = grouped
         .into_iter()
         .map(|(instrument, events)| {
-            let (name, bus) = decode_instrument_name(&instrument)
-                .unwrap_or_else(|| (instrument, "synth".to_owned()));
+            let bus = metadata
+                .voices
+                .iter()
+                .find(|voice| voice.name == instrument)
+                .map_or_else(|| "synth".to_owned(), |voice| voice.bus.clone());
             VoiceView {
-                name,
+                name: instrument,
                 body: events_to_body(events, &bus),
                 bus,
             }
         })
         .collect();
-    Ok(ProgramView {
+    let native = ProgramView {
         bpm,
         voices,
         complement: Vec::new(),
-    })
+    };
+    merge_metadata(Language::Csound, native, metadata, true, true)
 }
 
 fn score_tempo(schema: &Schema) -> Option<u32> {
@@ -464,21 +508,7 @@ fn instrument_name(voice: &VoiceView) -> Result<String, LanguageError> {
             ),
         });
     }
-    Ok(format!(
-        "{INSTRUMENT_PREFIX}{}_{}{BUS_SEPARATOR}{}",
-        voice.name.len(),
-        voice.name,
-        voice.bus
-    ))
-}
-
-fn decode_instrument_name(instrument: &str) -> Option<(String, String)> {
-    let encoded = instrument.strip_prefix(INSTRUMENT_PREFIX)?;
-    let (length, payload) = encoded.split_once('_')?;
-    let length = length.parse::<usize>().ok()?;
-    let name = payload.get(..length)?;
-    let bus = payload.get(length..)?.strip_prefix(BUS_SEPARATOR)?;
-    Some((name.to_owned(), bus.to_owned()))
+    Ok(voice.name.clone())
 }
 
 fn is_identifier(value: &str) -> bool {
@@ -628,10 +658,10 @@ mod tests {
     fn emits_native_csd_and_round_trips_score_edits() {
         let source = emit(&sample()).expect("emit Csound");
         assert!(source.contains("<CsoundSynthesizer>"));
-        assert!(source.contains("instr neume_4_bass__bus_synth"));
+        assert!(source.contains("instr bass"));
         assert!(source.contains("oscili"));
         assert!(source.contains("i "));
-        assert!(!source.contains("@neume voice"));
+        assert!(source.contains("; @neume voice bass on synth = \"\""));
         assert_eq!(parse(&source).expect("parse Csound"), sample());
         let edited = source.replacen(" 36 ", " 38 ", 1);
         let parsed = parse(&edited).expect("parse edited Csound");

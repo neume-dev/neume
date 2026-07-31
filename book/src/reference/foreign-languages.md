@@ -53,18 +53,23 @@ The stateless full-language views currently share these fields:
 Voice bodies in this subset use quoted linear mini-notation, for example
 `"c2 ~ e2 g2"` or `"bd ~ sn ~"`. Nested mini-notation, probability,
 polyrhythm, target-specific effects, arbitrary Neume expressions, and
-program-level complement entries are outside this stateless subset.
+target-specific executable structures are outside this stateless subset.
+
+Full views retain voice and bus identity plus program-level complement in
+grammar-parsed structural carriers. A voice carrier always uses an empty Neume
+body such as `@neume voice bass on synth = ""`. Native notes, rests, timing,
+and pitches remain the sole musical authority.
 
 ## Capability matrix
 
 | View | Native output | Native edits read back | Important current boundary |
 | --- | --- | --- | --- |
 | Neume | Neume declarations and expressions | Yes | Owns opaque Neume expressions |
-| Lilypond | `\new Voice`, pitches, rests, durations, tempo | Yes | No opaque Neume expressions or complements |
+| Lilypond | `\new Voice`, pitches, rests, durations, tempo | Yes | No opaque Neume expressions |
 | ABC | Tunes, headers, notes, rests, accidentals, durations | Yes | No arbitrary ABC directives or ornaments in the hub |
 | SuperCollider | `TempoClock`, `Pdef`, `Pbind`, `Pseq`, `Rest` | Yes | No `SynthDef`, arbitrary functions, or pattern transforms in the hub |
 | Csound | Complete CSD, named instruments, oscillator, score `i` events | Yes | No arbitrary orchestra opcodes or score features in the hub |
-| Tidal Cycles | `setcps`, encoded `p` channel names, and `s` patterns | Yes | Full mini-notation is accepted; host-level transforms and controls are not |
+| Tidal Cycles | `setcps`, human-named `p` channels, and `s` patterns | Yes | Full mini-notation is accepted; host-level transforms and controls are not |
 | TidalMini | Bare mini-notation | Yes, with stateful projection | Source alone has no tempo, voice name, bus, or extra voices |
 
 ## Native forms
@@ -75,11 +80,14 @@ Each voice is a real Lilypond context:
 
 ```lilypond
 \tempo 4 = 120
-\new Voice = "neume_4_bass__bus_synth" { c,4 r4 e,4 g,4 }
+% @neume voice bass on synth = ""
+\new Voice = "bass" { c,4 r4 e,4 g,4 }
 ```
 
-The length-prefixed label encodes the voice and bus identities. Notes and rests are native
-music tokens. An opaque body such as `(line |> repeat(4))` is rejected.
+The label stays human-facing. The structural comment retains independent bus
+identity, while notes and rests remain native music tokens. An opaque body such
+as `(line |> repeat(4))` is rejected. A bare top-level block such as
+`{ c'4 d'4 e'4 }` projects to the documented default `voice_1` on `synth`.
 
 ### ABC
 
@@ -91,14 +99,14 @@ T:bass
 M:4/4
 L:1/4
 Q:1/4=120
-N:@neume-bus synth
+N: @neume voice bass on synth = ""
 K:C
 C, z E, G, |
 ```
 
-`T:` carries the voice name. `N:@neume-bus` carries bus identity because ABC
-has no execution bus concept. The body is still genuine ABC notation and can
-be rendered by ABC software. The bridge reads edits to notes, rests,
+`T:` carries the voice name. The `N:` structural carrier retains bus identity
+because ABC has no execution bus concept. Its body is empty. The genuine ABC
+body remains renderable, and the bridge reads edits to notes, rests,
 accidentals, octaves, and lengths from the parsed ABC tree.
 
 ### SuperCollider
@@ -107,6 +115,7 @@ Each voice is an executable pattern:
 
 ```supercollider
 TempoClock.default.tempo = 2;
+// @neume voice bass on synth = ""
 Pdef(\bass, Pbind(
     \dur, Pseq([1, 1, 1, 1], inf),
     \midinote, Pseq([36, 40, 43, 48], inf),
@@ -127,21 +136,23 @@ events:
 ```csound
 <CsoundSynthesizer>
 <CsInstruments>
-instr neume_4_bass__bus_synth
+instr bass
 out oscili(p5, cpsmidinn(p4))
 endin
 </CsInstruments>
 <CsScore>
+; @neume voice bass on synth = ""
 t 0 120
-i "neume_4_bass__bus_synth" 0 1 36 0.15748
-i "neume_4_bass__bus_synth" 2 1 40 0.15748
+i "bass" 0 1 36 0.15748
+i "bass" 2 1 40 0.15748
 </CsScore>
 </CsoundSynthesizer>
 ```
 
-The named instrument preserves voice and bus identity. Score `p4` is MIDI
-pitch and `p5` is amplitude. Editing `p4` changes the translated Neume pitch.
-An orchestra with no supported MIDI-pitch score events is rejected.
+The named instrument preserves the human-facing voice name. The structural
+comment retains its bus. Score `p4` is MIDI pitch and `p5` is amplitude.
+Editing `p4` changes the translated Neume pitch. An orchestra with no supported
+MIDI-pitch score events is rejected.
 
 ### Tidal Cycles
 
@@ -149,15 +160,17 @@ Each voice is a real Tidal connection:
 
 ```haskell
 setcps $ 120 / 60 / 4
-p "neume_4_bass__bus_synth" $ s "c2 ~ e2 g2"
+-- @neume voice bass on synth = ""
+p "bass" $ s "c2 ~ e2 g2"
 ```
 
-The generated `p` channel name carries voice and bus identity while remaining
-ordinary executable Tidal. The bridge recognizes `p` and numbered `d` channels
-plus the supported pattern source functions. Tidal emission accepts the full
-mini-notation language, including nested and repeated patterns. Host-level
-transforms and controls are rejected by the common view. A valid Haskell module
-with no supported Tidal connection is not treated as an empty composition.
+The generated `p` channel keeps the user's voice name. The structural comment
+retains its bus and complement without introducing a fake Tidal control. The
+bridge recognizes `p` and numbered `d` channels plus the supported pattern
+source functions. Tidal emission accepts the full mini-notation language,
+including nested and repeated patterns. Host-level transforms and controls are
+rejected by the common view. A valid Haskell module with no supported Tidal
+connection is not treated as an empty composition.
 
 ### TidalMini
 
@@ -177,9 +190,9 @@ voice with no external state.
 The following are explicit errors, not lossy success:
 
 - a target cannot execute an opaque Neume expression;
-- a target cannot represent one or more `ProgramView::complement` entries;
 - foreign source parses but contains no supported musical projection;
-- Csound voice or bus names cannot be encoded as identifiers;
+- a full carrier-backed view receives a voice or bus name that is not a valid
+  Neume identifier;
 - bare TidalMini would discard program-level state.
 
 Callers should show the `UnencodableComplement` detail to the user and leave

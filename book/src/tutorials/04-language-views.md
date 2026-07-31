@@ -49,17 +49,21 @@ Open `language_views.abc`. You will see two tunes. Each has headers like these:
 
 ```abc
 X:1
-T:kick
-M:4/4
-L:1/4
-Q:1/4=120
-N:@neume-bus drums
-K:C
+T: kick
+M: 4/4
+L: 1/4
+Q: 1/4=120
+N: @neume voice kick on drums = ""
+K: C
+C, zC, z |
 ```
 
-Below the headers are real ABC notes and rests. The bridge uses `T:` for voice
-identity and `N:@neume-bus` for bus identity. ABC renderers can render the
-musical body because the notes are not stored in comments.
+The carrier is a complete, grammar-valid Neume identity sentinel. `T:` keeps
+the human-facing voice name. The `N:` field retains bus identity
+and any program complement that ABC cannot express natively. Its empty body is
+intentional. The notes and rests below the headers are the sole musical
+authority, so ABC renderers play the real translated music and native edits
+cannot be overwritten by stale metadata.
 
 Edit the first sounding note in the bass tune, then translate back:
 
@@ -84,6 +88,7 @@ The generated source contains executable structures of this form:
 
 ```supercollider
 TempoClock.default.tempo = 2;
+// @neume voice bass on synth = ""
 Pdef(\bass, Pbind(
     \dur, Pseq([1, Rest(1), 1, 1], inf),
     \midinote, Pseq([36, 60, 40, 43], inf),
@@ -110,8 +115,8 @@ The bass body now begins with `d2`:
 voice bass on synth = "d2 ~ e2 g2"
 ```
 
-This edit came from the parsed `Pbind` tree. There is no hidden Neume voice
-comment to restore.
+This edit came from the parsed `Pbind` tree. The adjacent comment retains only
+voice and bus identity. Its empty body cannot restore or override music.
 
 ## Translate to Csound
 
@@ -128,15 +133,16 @@ The result is a complete Csound document. The bass portion has this shape:
 ```csound
 <CsoundSynthesizer>
 <CsInstruments>
-instr neume_4_bass__bus_synth
+instr bass
 out oscili(p5, cpsmidinn(p4))
 endin
 </CsInstruments>
 <CsScore>
+; @neume voice bass on synth = ""
 t 0 120
-i "neume_4_bass__bus_synth" 0 1 36 0.15748
-i "neume_4_bass__bus_synth" 2 1 40 0.15748
-i "neume_4_bass__bus_synth" 3 1 43 0.15748
+i "bass" 0 1 36 0.15748
+i "bass" 2 1 40 0.15748
+i "bass" 3 1 43 0.15748
 </CsScore>
 </CsoundSynthesizer>
 ```
@@ -167,16 +173,36 @@ cargo run -p neume-cli -- convert \
   -o language_views.tidal.hs
 ```
 
-Lilypond uses real voice blocks, pitches, rests, and durations. Tidal uses real
-`p` connections:
+Lilypond uses real voice blocks, pitches, rests, and durations:
+
+```lilypond
+% @neume voice bass on synth = ""
+\new Voice = "bass" { c,4 r4 e,4 g,4 }
+```
+
+Tidal uses real, human-named `p` connections:
 
 ```haskell
 setcps $ 120 / 60 / 4
-p "neume_4_kick__bus_drums" $ s "bd ~ bd ~"
-p "neume_4_bass__bus_synth" $ s "c2 ~ e2 g2"
+-- @neume voice kick on drums = ""
+p "kick" $ s "bd ~ bd ~"
+-- @neume voice bass on synth = ""
+p "bass" $ s "c2 ~ e2 g2"
 ```
 
 Both views read supported native note edits back into the common program view.
+Their structural comments carry bus identity and program complement only.
+
+You can also translate an ordinary anonymous Lilypond snippet from stdin:
+
+```sh
+printf "{ c'4 d'4 e'4 }\n" | cargo run -p neume-cli -- convert \
+  --from lilypond --to abc
+```
+
+A bare top-level Lilypond block has no native voice label. The bridge assigns
+the documented shared-view default `voice_1` on the `synth` bus, then emits a
+normal ABC tune with those notes.
 
 ## Switch views in the TUI
 

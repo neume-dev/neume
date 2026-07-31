@@ -51,19 +51,10 @@ pub(crate) fn body_to_pattern(
     Ok(pattern)
 }
 
-pub(crate) fn require_native_program(
+pub(crate) fn require_native_voices(
     language: Language,
     program: &super::ProgramView,
 ) -> Result<Vec<Pattern<MidiEvent>>, LanguageError> {
-    if !program.complement.is_empty() {
-        return Err(LanguageError::UnencodableComplement {
-            language,
-            detail: format!(
-                "{} program-level complement entries have no native representation",
-                program.complement.len()
-            ),
-        });
-    }
     program
         .voices
         .iter()

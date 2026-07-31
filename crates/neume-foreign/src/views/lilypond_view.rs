@@ -47,10 +47,16 @@ use crate::bridges::lilypond_emit::{midi_pitch_to_lilypond, ticks_to_lilypond_du
 use crate::bridges::tidal_mini::{pattern_to_mini_string_for_bus, tidal_mini_to_pattern};
 use crate::registry::{Language, LanguageError, Registry};
 
+use super::foreign_common::{
+    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
+};
+use super::native_pattern::require_native_voices;
 use super::{ProgramView, VoiceView};
 
-const LABEL_PREFIX: &str = "neume_";
-const BUS_SEPARATOR: &str = "__bus_";
+const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
+    carrier_vertex_kinds: &["comment"],
+    carrier_prefixes: &["%"],
+};
 
 /// The fixed Lilypond version string we emit in the preamble.
 const LILYPOND_VERSION: &str = "2.24.0";
@@ -73,7 +79,7 @@ fn lilypond_protocol() -> Protocol {
 /// Returns [`LanguageError::Parse`] when schema construction or the
 /// grammar's pretty pass fails.
 pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
-    super::native_pattern::require_native_program(Language::Lilypond, pv)?;
+    require_native_voices(Language::Lilypond, pv)?;
     emit_inner(pv).map_err(LanguageError::Parse)
 }
 
@@ -99,12 +105,20 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
 
     // Per-voice: named_context (\new Voice = "label") + expression_block ({music}).
     for v in &pv.voices {
-        let label = format!(
-            "{LABEL_PREFIX}{}_{}{BUS_SEPARATOR}{}",
-            v.name.len(),
-            v.name,
-            v.bus
-        );
+        let comment = next_id(&mut counter);
+        b = b
+            .vertex(&comment, "comment", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .edge("root", &comment, "child_of", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .constraint(
+                &comment,
+                "literal-value",
+                &format!(
+                    "% {}\n",
+                    voice_marker(Language::Lilypond, v).map_err(|error| error.to_string())?
+                ),
+            );
 
         let nc_id = next_id(&mut counter);
         b = b
@@ -115,7 +129,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
         b = emit_escaped_word(b, &nc_id, "\\new", &mut counter)?;
         b = emit_symbol(b, &nc_id, "Voice", &mut counter)?;
         b = emit_punctuation(b, &nc_id, "=", &mut counter)?;
-        b = emit_quoted_string(b, &nc_id, &label, &mut counter)?;
+        b = emit_quoted_string(b, &nc_id, &v.name, &mut counter)?;
 
         let blk_id = next_id(&mut counter);
         b = b
@@ -124,6 +138,23 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
             .edge("root", &blk_id, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
         b = emit_voice_music(b, &blk_id, &v.body, &mut counter)?;
+    }
+    for line in &pv.complement {
+        let comment = next_id(&mut counter);
+        b = b
+            .vertex(&comment, "comment", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .edge("root", &comment, "child_of", None)
+            .map_err(|e| format!("schema: {e}"))?
+            .constraint(
+                &comment,
+                "literal-value",
+                &format!(
+                    "% {}\n",
+                    complement_marker(Language::Lilypond, line)
+                        .map_err(|error| error.to_string())?
+                ),
+            );
     }
 
     let schema = b.build_abstract().map_err(|e| format!("schema: {e}"))?;
@@ -323,6 +354,8 @@ fn strip_quoted(s: &str) -> Option<&str> {
 
 /// Parse Lilypond source through the registered grammar and project
 /// the parsed Schema's voice blocks back into a [`ProgramView`].
+/// A bare top-level expression block becomes `voice_1` on the `synth` bus,
+/// which gives ordinary stdin snippets a stable shared-view identity.
 ///
 /// # Errors
 ///
@@ -335,13 +368,14 @@ pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     }
     let reg = Registry::global();
     let schema = reg.parse(Language::Lilypond, src.as_bytes(), "view.ly")?;
+    let metadata = metadata_from_schema(&schema, src.as_bytes(), &METADATA_SPEC)?;
     pv.bpm = extract_tempo_bpm(&schema);
-    pv.voices = extract_voices(&schema, src.as_bytes());
+    pv.voices = extract_voices(&schema, src.as_bytes(), &metadata.voices);
     // A recovered `ERROR` vertex is a real syntax error only when no
     // voice or tempo was recovered from the parse.
     let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
     super::foreign_common::reject_error_nodes(&schema, Language::Lilypond, recovered_content)?;
-    Ok(pv)
+    merge_metadata(Language::Lilypond, pv, metadata, true, false)
 }
 
 fn extract_tempo_bpm(schema: &Schema) -> Option<u32> {
@@ -375,7 +409,7 @@ fn extract_tempo_bpm(schema: &Schema) -> Option<u32> {
     None
 }
 
-fn extract_voices(schema: &Schema, src: &[u8]) -> Vec<VoiceView> {
+fn extract_voices(schema: &Schema, src: &[u8], identities: &[VoiceView]) -> Vec<VoiceView> {
     let Some(root_id) = root_program_id(schema) else {
         return Vec::new();
     };
@@ -388,30 +422,37 @@ fn extract_voices(schema: &Schema, src: &[u8]) -> Vec<VoiceView> {
         .collect();
     children.sort_by_key(|v| start_byte(schema, v.id.as_ref()).unwrap_or(0));
 
-    let mut out: Vec<VoiceView> = Vec::new();
-    let mut idx = 0;
-    while idx < children.len() {
-        let v = children[idx];
-        let k: &str = v.kind.as_ref();
-        if k != "named_context" {
-            idx += 1;
-            continue;
+    let mut out = Vec::new();
+    let mut pending_identity = None;
+    for child in children {
+        match child.kind.as_ref() {
+            "named_context" => {
+                let label = string_fragment_of(schema, child.id.as_ref(), src).unwrap_or_default();
+                pending_identity = Some(if label.is_empty() {
+                    (String::new(), "drums".to_owned())
+                } else {
+                    split_label(&label)
+                });
+            }
+            "string" => {
+                if let Some(identity) = pending_identity.as_mut()
+                    && let Some(label) = string_fragment_of(schema, child.id.as_ref(), src)
+                {
+                    *identity = split_label(&label);
+                }
+            }
+            "expression_block" => {
+                let (name, mut bus) = pending_identity
+                    .take()
+                    .unwrap_or_else(|| (format!("voice_{}", out.len() + 1), "synth".to_owned()));
+                if let Some(identity) = identities.get(out.len()) {
+                    bus.clone_from(&identity.bus);
+                }
+                let body = block_to_voice_body(schema, child, src, &bus);
+                out.push(VoiceView { name, bus, body });
+            }
+            _ => {}
         }
-        let label = string_fragment_of(schema, v.id.as_ref()).unwrap_or_default();
-        let (name, bus) = split_label(&label);
-        let block = children
-            .iter()
-            .skip(idx + 1)
-            .find(|c| {
-                let k: &str = c.kind.as_ref();
-                k == "expression_block"
-            })
-            .copied();
-        if let Some(block) = block {
-            let body = block_to_voice_body(schema, block, src, &bus);
-            out.push(VoiceView { name, bus, body });
-        }
-        idx += 1;
     }
     out
 }
@@ -426,23 +467,35 @@ fn root_program_id(schema: &Schema) -> Option<panproto_gat::Name> {
     None
 }
 
-fn string_fragment_of(schema: &Schema, parent: &str) -> Option<String> {
-    let pid = panproto_gat::Name::from(parent);
-    for e in schema.outgoing.get(&pid)? {
-        let tgt = schema.vertices.get(&e.tgt)?;
-        let tk: &str = tgt.kind.as_ref();
-        if tk == "string"
-            && let Some(inner) = schema.outgoing.get(&e.tgt)
-        {
-            for inner_edge in inner {
-                if let Some(frag) = schema.vertices.get(&inner_edge.tgt) {
-                    let fk: &str = frag.kind.as_ref();
-                    if fk == "string_fragment" {
-                        return literal_value(schema, frag.id.as_ref());
-                    }
+fn string_fragment_of(schema: &Schema, parent: &str, src: &[u8]) -> Option<String> {
+    let mut pending = schema
+        .outgoing
+        .get(&panproto_gat::Name::from(parent))?
+        .iter()
+        .map(|edge| edge.tgt.clone())
+        .collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        let vertex = schema.vertices.get(&id)?;
+        match vertex.kind.as_ref() {
+            "string_fragment" => return literal_value(schema, id.as_ref()),
+            "string" => {
+                if let Some(value) = literal_value(schema, id.as_ref()) {
+                    return Some(value.trim_matches('"').to_owned());
+                }
+                if let Some(value) = source_slice(src, schema, id.as_ref()) {
+                    return Some(value.trim_matches('"').to_owned());
                 }
             }
+            _ => {}
         }
+        pending.extend(
+            schema
+                .outgoing
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .map(|edge| edge.tgt.clone()),
+        );
     }
     None
 }
@@ -505,15 +558,7 @@ fn sub_schema_for_block(schema: &Schema, block: &panproto_schema::Vertex) -> Sch
 }
 
 pub(super) fn split_label(label: &str) -> (String, String) {
-    let decoded = || {
-        let encoded = label.strip_prefix(LABEL_PREFIX)?;
-        let (length, payload) = encoded.split_once('_')?;
-        let length = length.parse::<usize>().ok()?;
-        let name = payload.get(..length)?;
-        let bus = payload.get(length..)?.strip_prefix(BUS_SEPARATOR)?;
-        Some((name.to_owned(), bus.to_owned()))
-    };
-    decoded().unwrap_or_else(|| (label.to_owned(), "drums".to_owned()))
+    (label.to_owned(), "drums".to_owned())
 }
 
 fn literal_value(schema: &Schema, vid: &str) -> Option<String> {
@@ -582,13 +627,14 @@ mod tests {
         };
         let text = emit(&pv).expect("emit lilypond");
         eprintln!("EMITTED:\n{text}");
-        // The wrapper tokens (\new, =, encoded voice label) must
+        // The wrapper tokens (\new, =, human-facing voice label) must
         // surface; v0.50.0 of panproto-parse is where this became
         // possible.
         assert!(text.contains("\\new"));
         assert!(text.contains("Voice"));
         assert!(text.contains('='));
-        assert!(text.contains("neume_4_kick__bus_drums"));
+        assert!(text.contains("Voice = \"kick\""));
+        assert!(text.contains("% @neume voice kick on drums = \"\""));
         // The music tokens come out of the grammar too. The pretty
         // driver separates a pitch symbol from its octave-mark
         // punctuation with a space (`c ,`), so the assertion matches
@@ -624,6 +670,36 @@ mod tests {
         let text = emit(&pv).expect("emit lilypond");
         let recovered = parse(&text).expect("parse lilypond");
         assert_eq!(recovered, pv, "round-trip failed:\n{text}");
+    }
+
+    #[test]
+    fn native_voice_label_must_agree_with_identity_carrier() {
+        let pv = ProgramView {
+            bpm: Some(120),
+            voices: vec![VoiceView {
+                name: "kick".into(),
+                bus: "drums".into(),
+                body: r#""bd ~ bd ~""#.into(),
+            }],
+            complement: vec![],
+        };
+        let text = emit(&pv).expect("emit lilypond");
+        let renamed = text.replace("Voice = \"kick\"", "Voice = \"lead\"");
+
+        assert!(matches!(
+            parse(&renamed),
+            Err(LanguageError::Parse(detail))
+                if detail.contains("native voice `lead` disagrees with identity carrier `kick`")
+        ));
+    }
+
+    #[test]
+    fn bare_top_level_music_becomes_a_default_voice() {
+        let recovered = parse("{ c'4 d'4 e'4 }\n").expect("parse bare Lilypond music");
+        assert_eq!(recovered.voices.len(), 1);
+        assert_eq!(recovered.voices[0].name, "voice_1");
+        assert_eq!(recovered.voices[0].bus, "synth");
+        assert!(!recovered.voices[0].body.is_empty());
     }
 
     #[test]

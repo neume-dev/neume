@@ -1,8 +1,8 @@
 //! SuperCollider view over executable `Pdef` and `Pbind` structures.
 //!
 //! The bridge emits tempo and event streams as native SuperCollider code and
-//! reconstructs the shared view from those structures. It does not use Neume
-//! comments as a substitute for translation.
+//! reconstructs the music from those structures. Grammar-parsed comments
+//! retain lens identity and complement only. They never supply event bodies.
 
 use neume_core::MidiEvent;
 use panproto_parse::LayoutPolicy;
@@ -10,10 +10,18 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, Vertex};
 
 use crate::registry::{Language, LanguageError, Registry};
 
+use super::foreign_common::{
+    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
+};
 use super::native_pattern::{
-    beats_to_ticks, events_to_body, pattern_to_grid, require_native_program, ticks_to_beats,
+    beats_to_ticks, events_to_body, pattern_to_grid, require_native_voices, ticks_to_beats,
 };
 use super::{ProgramView, VoiceView};
+
+const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
+    carrier_vertex_kinds: &["line_comment"],
+    carrier_prefixes: &["//"],
+};
 
 fn protocol() -> Protocol {
     Protocol {
@@ -28,10 +36,10 @@ fn protocol() -> Protocol {
 ///
 /// # Errors
 ///
-/// Returns an explicit loss error for opaque expressions, complements, or
-/// identifiers that cannot be represented as SuperCollider symbols.
+/// Returns an explicit loss error for opaque expressions or identifiers that
+/// cannot be represented as SuperCollider symbols.
 pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
-    let patterns = require_native_program(Language::SuperCollider, program)?;
+    let patterns = require_native_voices(Language::SuperCollider, program)?;
     for voice in &program.voices {
         require_symbol(&voice.name)?;
         require_symbol(&voice.bus)?;
@@ -47,10 +55,22 @@ pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
             .map_err(schema_error)?;
     }
     for (voice, pattern) in program.voices.iter().zip(&patterns) {
+        builder = emit_comment(
+            builder,
+            &voice_marker(Language::SuperCollider, voice)?,
+            &mut counter,
+        )?;
         let call = emit_voice(&mut builder, voice, pattern, &mut counter)?;
         builder = builder
             .edge("root", &call, "child_of", None)
             .map_err(schema_error)?;
+    }
+    for line in &program.complement {
+        builder = emit_comment(
+            builder,
+            &complement_marker(Language::SuperCollider, line)?,
+            &mut counter,
+        )?;
     }
     let schema = builder.build_abstract().map_err(schema_error)?;
     let bytes = Registry::global()
@@ -58,6 +78,20 @@ pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
         .pretty_with_protocol("supercollider", &schema, &LayoutPolicy::default())
         .map_err(|error| LanguageError::Parse(format!("pretty: {error}")))?;
     String::from_utf8(bytes).map_err(|error| LanguageError::Parse(error.to_string()))
+}
+
+fn emit_comment(
+    builder: SchemaBuilder,
+    payload: &str,
+    counter: &mut usize,
+) -> Result<SchemaBuilder, LanguageError> {
+    let comment = next_id(counter, "metadata");
+    builder
+        .vertex(&comment, "line_comment", None)
+        .map_err(schema_error)?
+        .edge("root", &comment, "child_of", None)
+        .map_err(schema_error)
+        .map(|builder| builder.constraint(&comment, "literal-value", &format!("// {payload}\n")))
 }
 
 fn emit_tempo(
@@ -387,11 +421,13 @@ pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
         Language::SuperCollider,
         !voices.is_empty(),
     )?;
-    Ok(ProgramView {
+    let native = ProgramView {
         bpm,
         voices,
         complement: Vec::new(),
-    })
+    };
+    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)?;
+    merge_metadata(Language::SuperCollider, native, metadata, true, true)
 }
 
 fn extract_tempo(schema: &Schema) -> Option<u32> {
@@ -637,7 +673,7 @@ mod tests {
         assert!(source.contains("Pdef"));
         assert!(source.contains("Pbind"));
         assert!(source.contains("midinote"));
-        assert!(!source.contains("@neume voice"));
+        assert!(source.contains("// @neume voice bass on synth"));
         assert_eq!(parse(&source).expect("parse SuperCollider"), sample());
         let edited = source.replacen("36", "38", 1);
         let parsed = parse(&edited).expect("parse edited SuperCollider");

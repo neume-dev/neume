@@ -241,7 +241,7 @@ fn export_lilypond_emits_score_and_notes() {
 fn sample_neume_view() -> &'static str {
     "@bpm 124\n\
      voice kick on drums = \"bd ~ bd ~\"\n\
-     voice bass on synth = (bass_line |> repeat(32))\n"
+     voice bass on synth = \"c2 ~ g2 ~\"\n"
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn convert_neume_to_abc_round_trips_voice_bodies() {
             "voice kick on drums = \"bd ~ bd ~\"",
         ))
         .stdout(predicate::str::contains(
-            "voice bass on synth = (bass_line |> repeat(32))",
+            "voice bass on synth = \"c2 ~ g2 ~\"",
         ));
 }
 
@@ -316,7 +316,8 @@ fn convert_writes_to_output_file() {
         .success();
 
     let body = std::fs::read_to_string(&output).unwrap();
-    assert!(body.contains("@bpm 124"), "got: {body:?}");
+    assert!(body.contains("Q: 1/4=124"), "got: {body:?}");
+    assert!(body.contains("C, zC, z"), "got: {body:?}");
 }
 
 #[test]

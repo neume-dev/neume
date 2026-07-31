@@ -281,9 +281,9 @@ fn empty_program_emits_and_parses_for_every_view() {
 }
 
 #[test]
-fn voice_name_with_underscores_survives_lilypond_label_split() {
-    // Length-prefixed labels remain reversible even when both identifiers
-    // contain the separator text used by the readable suffix.
+fn voice_name_with_underscores_survives_lilypond_identity_carrier() {
+    // The native voice label remains readable while the structural carrier
+    // retains the independent bus identity.
     let pv = ProgramView {
         bpm: Some(120),
         voices: vec![VoiceView {
@@ -295,23 +295,67 @@ fn voice_name_with_underscores_survives_lilypond_label_split() {
     };
     let emitted = emit_view(Language::Lilypond, &pv).expect("emit lilypond");
     let recovered = parse_view(Language::Lilypond, &emitted).expect("parse lilypond");
-    // The encoded label is decoded before comparison.
+    assert!(emitted.contains("Voice = \"kick__main\""));
+    assert!(!emitted.contains("neume_10_kick"));
     assert_eq!(recovered.voices.len(), 1);
     assert_eq!(recovered.voices[0].name, "kick__main");
     assert_eq!(recovered.voices[0].bus, "drum__bus");
 }
 
 #[test]
-fn tidal_emission_uses_real_music_syntax_not_smuggled_comments() {
+fn tidal_emission_combines_real_music_syntax_with_structural_identity() {
     let pv = single_mini_voice();
     let emitted = emit_view(Language::Tidal, &pv).expect("emit tidal");
-    // Real Tidal Cycles binding. Voice and bus identity use the valid `p`
-    // channel name, with no workspace-only control function.
+    // Real Tidal Cycles binding. The channel keeps its human-facing name and
+    // structural carrier metadata retains the bus without a fake control.
     assert!(
-        emitted.contains(r#"p "neume_4_kick__bus_drums" $ s "bd ~ bd ~""#),
+        emitted.contains(r#"p "kick" $ s "bd ~ bd ~""#),
         "Tidal emission should be real `p $ s` syntax, got:\n{emitted}",
     );
+    assert!(emitted.contains(r#"-- @neume voice kick on drums = """#));
+    assert!(!emitted.contains(r#"@neume voice kick on drums = "bd"#));
     assert!(!emitted.contains("# bus"));
+}
+
+#[test]
+fn structural_carriers_round_trip_exact_complement_without_owning_music() {
+    let mut pv = single_mini_voice();
+    pv.complement = vec!["section 'A' bars 0..4 voices [kick]".into()];
+    for language in [
+        Language::Lilypond,
+        Language::Abc,
+        Language::SuperCollider,
+        Language::Csound,
+        Language::Tidal,
+    ] {
+        let emitted = emit_view(language, &pv).expect("emit carrier-backed view");
+        assert!(emitted.contains("@neume voice kick on drums = \"\""));
+        assert!(!emitted.contains("@neume voice kick on drums = \"bd"));
+        assert!(emitted.contains("@neume-complement section 'A'"));
+        assert_eq!(
+            parse_view(language, &emitted).expect("parse carrier-backed view"),
+            pv,
+            "carrier round-trip failed for {language:?}\n{emitted}",
+        );
+    }
+}
+
+#[test]
+fn structural_carriers_reject_multiline_payloads() {
+    let mut pv = single_mini_voice();
+    pv.complement = vec!["section 'A'\nvoice injected on drums = \"bd\"".into()];
+    for language in [
+        Language::Lilypond,
+        Language::Abc,
+        Language::SuperCollider,
+        Language::Csound,
+        Language::Tidal,
+    ] {
+        assert!(
+            emit_view(language, &pv).is_err(),
+            "{language:?} allowed a multiline carrier payload",
+        );
+    }
 }
 
 #[test]
@@ -483,20 +527,20 @@ fn abc_supercollider_and_csound_emit_native_executable_structures() {
     assert!(abc.contains("X:"));
     assert!(abc.contains("K:"));
     assert!(abc.contains('C'));
-    assert!(!abc.contains("@neume voice"));
+    assert!(abc.contains("N: @neume voice bass on synth = \"\""));
 
     let sc = emit_view(Language::SuperCollider, &pv).expect("emit SuperCollider");
     assert!(sc.contains("Pdef"));
     assert!(sc.contains("Pbind"));
     assert!(sc.contains("\\midinote"));
-    assert!(!sc.contains("@neume voice"));
+    assert!(sc.contains("// @neume voice bass on synth = \"\""));
 
     let csound = emit_view(Language::Csound, &pv).expect("emit Csound");
     assert!(csound.contains("<CsoundSynthesizer>"));
-    assert!(csound.contains("instr neume_4_bass__bus_synth"));
+    assert!(csound.contains("instr bass"));
     assert!(csound.contains("out oscili"));
-    assert!(csound.contains("i \"neume_4_bass__bus_synth\""));
-    assert!(!csound.contains("@neume voice"));
+    assert!(csound.contains("i \"bass\""));
+    assert!(csound.contains("; @neume voice bass on synth = \"\""));
 }
 
 #[test]

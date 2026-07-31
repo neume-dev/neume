@@ -27,8 +27,9 @@ const NEUME_PROGRAM: &str = "@bpm 124\n\
 voice kick on drums = \"bd ~ bd ~\"\n\
 voice snare on drums = \"~ sn ~ sn\"\n\
 voice hat on drums = \"hh hh hh hh\"\n\
-voice bass on synth = \"c2 ~ g2 ~\"\n\
-section 'A' bars 0..4 voices [kick, snare, hat, bass]\n";
+voice bass on synth = \"c2 ~ g2 ~\"\n";
+
+const SECTION: &str = "section 'A' bars 0..4 voices [kick, snare, hat, bass]";
 
 /// Replace the textarea contents with `text` line-by-line, bypassing
 /// the keymap so `:`, `#`, and quoted strings land verbatim instead
@@ -111,6 +112,32 @@ fn assert_edit_round_trips_through(target: Language, find: &str, replace: &str) 
     );
 }
 
+fn assert_native_edit_round_trips(
+    target: Language,
+    edit: impl FnOnce(&str) -> String,
+    expected_neume: &str,
+) {
+    let mut h = fresh_with_neume();
+    switch_to(&mut h, target);
+    let foreign = source_text(&h);
+    let edited = edit(&foreign);
+    assert_ne!(
+        edited, foreign,
+        "native edit did not change {target:?} source"
+    );
+    set_source(&mut h, &edited);
+    switch_to(&mut h, LanguageView::Neume);
+    let neume = source_text(&h);
+    assert!(
+        neume.contains(expected_neume),
+        "native {target:?} edit did not propagate; got:\n{neume}",
+    );
+    assert!(
+        neume.contains("voice snare on drums = \"~ sn ~ sn\""),
+        "untouched snare was lost after {target:?} edit; got:\n{neume}",
+    );
+}
+
 #[test]
 fn edit_through_lilypond_view_round_trips_to_neume() {
     // Lilypond's emit translates neume mini-notation into real
@@ -139,17 +166,29 @@ fn edit_through_lilypond_view_round_trips_to_neume() {
 
 #[test]
 fn edit_through_abc_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(Language::Abc, "= \"bd ~ bd ~\"", "= \"bd bd bd bd\"");
+    assert_native_edit_round_trips(
+        Language::Abc,
+        |source| source.replacen("C, zC, z", "D, zC, z", 1),
+        "voice kick on drums = \"sn ~ bd ~\"",
+    );
 }
 
 #[test]
 fn edit_through_supercollider_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(Language::SuperCollider, "\"bd ~ bd ~\"", "\"bd bd bd bd\"");
+    assert_native_edit_round_trips(
+        Language::SuperCollider,
+        |source| source.replacen("[36,60,36,60]", "[38,60,36,60]", 1),
+        "voice kick on drums = \"sn ~ bd ~\"",
+    );
 }
 
 #[test]
 fn edit_through_csound_view_round_trips_to_neume() {
-    assert_edit_round_trips_through(Language::Csound, "= \"bd ~ bd ~\"", "= \"bd bd bd bd\"");
+    assert_native_edit_round_trips(
+        Language::Csound,
+        |source| source.replacen(" 36 ", " 38 ", 1),
+        "voice kick on drums = \"sn ~ bd ~\"",
+    );
 }
 
 #[test]
@@ -206,10 +245,7 @@ fn neume_edit_propagates_to_lilypond_view() {
     switch_to(&mut h, Language::Lilypond);
     let foreign_text = source_text(&h);
     // Find the kick voice block and check it has no `r 4` rest.
-    let kick_block = foreign_text
-        .split("Voice = \"kick__drums\"")
-        .nth(1)
-        .unwrap_or("");
+    let kick_block = foreign_text.split("Voice = \"kick\"").nth(1).unwrap_or("");
     let kick_body = kick_block.split('}').next().unwrap_or("");
     assert!(
         !kick_body.contains("r 4"),
@@ -225,17 +261,35 @@ fn neume_edit_propagates_to_lilypond_view() {
 
 #[test]
 fn neume_edit_propagates_to_abc_view() {
-    assert_neume_edit_propagates_to(Language::Abc);
+    let mut h = fresh_with_neume();
+    let edited = source_text(&h).replace("\"bd ~ bd ~\"", "\"bd bd bd bd\"");
+    set_source(&mut h, &edited);
+    switch_to(&mut h, Language::Abc);
+    let foreign = source_text(&h);
+    let kick_tune = foreign.split("X:2").next().unwrap_or("");
+    assert_eq!(kick_tune.matches("C,").count(), 4, "{kick_tune}");
+    assert!(!kick_tune.contains('z'), "{kick_tune}");
 }
 
 #[test]
 fn neume_edit_propagates_to_supercollider_view() {
-    assert_neume_edit_propagates_to(Language::SuperCollider);
+    let mut h = fresh_with_neume();
+    let edited = source_text(&h).replace("\"bd ~ bd ~\"", "\"bd bd bd bd\"");
+    set_source(&mut h, &edited);
+    switch_to(&mut h, Language::SuperCollider);
+    let foreign = source_text(&h);
+    assert!(foreign.contains("[1,1,1,1]"), "{foreign}");
+    assert!(foreign.contains("[36,36,36,36]"), "{foreign}");
 }
 
 #[test]
 fn neume_edit_propagates_to_csound_view() {
-    assert_neume_edit_propagates_to(Language::Csound);
+    let mut h = fresh_with_neume();
+    let edited = source_text(&h).replace("\"bd ~ bd ~\"", "\"bd bd bd bd\"");
+    set_source(&mut h, &edited);
+    switch_to(&mut h, Language::Csound);
+    let foreign = source_text(&h);
+    assert_eq!(foreign.matches("i \"kick\"").count(), 4, "{foreign}");
 }
 
 #[test]
@@ -285,12 +339,12 @@ fn full_bidirectional_chain_neume_to_tidal_to_neume_to_lilypond_to_neume_back_to
     switch_to(&mut h, LanguageView::Lilypond);
     let lily = source_text(&h);
     assert!(
-        lily.contains("Voice = \"snare__drums\""),
+        lily.contains("Voice = \"snare\""),
         "Lilypond view missing snare voice block; got:\n{lily}",
     );
     // Replace the snare voice's body (4 events: `r 4 d , 4 r 4 d , 4`)
     // with four hits.
-    let snare_open = lily.find("Voice = \"snare__drums\"").unwrap();
+    let snare_open = lily.find("Voice = \"snare\"").unwrap();
     let body_open = lily[snare_open..].find('{').unwrap() + snare_open + 1;
     let body_close = lily[body_open..].find('}').unwrap() + body_open;
     let mut edited_lily = String::with_capacity(lily.len());
@@ -354,19 +408,12 @@ fn complement_section_survives_every_view_chain() {
     // The neume `section 'A' ...` declaration cannot be expressed in
     // any foreign view; it must round-trip via complement entries.
     //
-    // Excluded languages, with the technical reason:
-    //   * `Lilypond` and `Tidal`: current emit/parse paths
-    //     transcribe to real notation / canonical Tidal idioms and
-    //     do not yet carry complement lines through comment markers
-    //     (a future enhancement of those views).
     // TidalMini preserves complement through its checked stateful projection.
-    // SC, Csound, and ABC carry complement through their respective comment
-    // markers via `foreign_common`.
+    // Full foreign views carry it through grammar-parsed metadata alongside
+    // their executable native music.
     let mut h = fresh_with_neume();
+    set_source(&mut h, &format!("{NEUME_PROGRAM}{SECTION}\n"));
     for lang in Language::grammar_all() {
-        if matches!(lang, Language::Lilypond | Language::Tidal) {
-            continue;
-        }
         switch_to(&mut h, lang);
     }
     switch_to(&mut h, LanguageView::Neume);

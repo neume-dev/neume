@@ -27,7 +27,7 @@
 //!   binding range; per-event spans tokenise that mini-string and
 //!   shift the offsets to absolute byte positions.
 //! * **Lilypond**: walk the lilypond AST for every
-//!   `\new Voice = "encoded-label" { music }` block. Per-event spans
+//!   `\new Voice = "name" { music }` block. Per-event spans
 //!   cover each non-rest `symbol` (pitch letter) plus its octave
 //!   punctuation and duration integer, in source order.
 
@@ -39,6 +39,22 @@ use panproto_schema::Schema;
 use crate::registry::{Language, Registry};
 
 use super::neume_view;
+
+const ABC_METADATA: super::foreign_common::ForeignViewSpec =
+    super::foreign_common::ForeignViewSpec {
+        carrier_vertex_kinds: &["noCommentText"],
+        carrier_prefixes: &[],
+    };
+const SC_METADATA: super::foreign_common::ForeignViewSpec =
+    super::foreign_common::ForeignViewSpec {
+        carrier_vertex_kinds: &["line_comment"],
+        carrier_prefixes: &["//"],
+    };
+const CSOUND_METADATA: super::foreign_common::ForeignViewSpec =
+    super::foreign_common::ForeignViewSpec {
+        carrier_vertex_kinds: &["comment"],
+        carrier_prefixes: &[";"],
+    };
 
 /// Fine-grained per-event source spans, keyed by voice name. The
 /// inner `Vec<SourceSpan>` is parallel to the voice's pattern events
@@ -162,6 +178,17 @@ fn native_voice_spans(language: Language, src: &str) -> Vec<(String, SourceSpan)
     let Ok(schema) = Registry::global().parse(language, src.as_bytes(), "spans") else {
         return Vec::new();
     };
+    let metadata = match language {
+        Language::Abc => Some(&ABC_METADATA),
+        Language::SuperCollider => Some(&SC_METADATA),
+        Language::Csound => Some(&CSOUND_METADATA),
+        _ => None,
+    }
+    .map(|spec| super::foreign_common::voice_marker_spans(&schema, src.as_bytes(), spec))
+    .unwrap_or_default();
+    if !metadata.is_empty() {
+        return metadata;
+    }
     match language {
         Language::Abc => abc_native_spans(&schema),
         Language::SuperCollider => supercollider_native_spans(&schema),
@@ -348,7 +375,7 @@ fn csound_native_spans(schema: &Schema) -> Vec<(String, SourceSpan)> {
         let Some(span) = vertex_span(schema, statement) else {
             continue;
         };
-        let name = decode_csound_voice(&instrument);
+        let name = instrument;
         if let Some((_, start, end)) = grouped.iter_mut().find(|(seen, _, _)| seen == &name) {
             *start = (*start).min(span.byte_start);
             *end = (*end).max(span.byte_end);
@@ -378,23 +405,9 @@ fn csound_native_event_spans(schema: &Schema) -> VoiceEventSpans {
         else {
             continue;
         };
-        out.entry(decode_csound_voice(&instrument))
-            .or_default()
-            .push(pitch);
+        out.entry(instrument).or_default().push(pitch);
     }
     out
-}
-
-fn decode_csound_voice(instrument: &str) -> String {
-    let decoded = || {
-        let encoded = instrument.strip_prefix("neume_")?;
-        let (length, payload) = encoded.split_once('_')?;
-        let length = length.parse::<usize>().ok()?;
-        let name = payload.get(..length)?;
-        payload.get(length..)?.strip_prefix("__bus_")?;
-        Some(name.to_owned())
-    };
-    decoded().unwrap_or_else(|| instrument.to_owned())
 }
 
 fn call_receiver_name(schema: &Schema, call: &panproto_schema::Vertex) -> Option<String> {
@@ -601,9 +614,7 @@ fn tidal_bindings(src: &str) -> Option<Vec<TidalBinding>> {
         let name = match &a.kind {
             BindingKind::Dn(s) => s.clone(),
             BindingKind::PNamed => match first_string_in_range(&schema, src_bytes, range) {
-                Some((_, _, body)) => {
-                    super::tidal_view::decode_channel(&body).map_or(body.clone(), |(name, _)| name)
-                }
+                Some((_, _, body)) => body,
                 None => continue,
             },
         };
@@ -776,11 +787,11 @@ fn name_occurrences(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> 
 }
 
 // ---------------------------------------------------------------
-// Lilypond: `\new Voice = "encoded-label" { music }` blocks.
+// Lilypond native fallback: `\new Voice = "name" { music }` blocks.
 //
-// Lilypond's view does not carry voice markers in comments: it
-// transcribes neume mini-notation into real notation. The block
-// shape is canonical though: `\new Voice = "encoded-label" { tokens }`
+// Emitted views normally use structural carriers for identity spans. This
+// fallback keeps highlighting useful for ordinary Lilypond source without
+// carriers. Its canonical block shape is `\new Voice = "name" { tokens }`
 // where `tokens` is a stream of `symbol` vertices (pitch letters,
 // rests) optionally followed by `punctuation` (octave shifts) and
 // `unsigned_integer` (duration). Each non-rest pitch symbol is one
@@ -836,7 +847,7 @@ fn lilypond_voice_blocks(src: &str) -> Option<Vec<LilypondVoiceBlock>> {
         }
     })?;
     // Walk the root's children in source order; pair each
-    // `named_context` (the `\new Voice = "encoded-label"` head) with the
+    // `named_context` (the `\new Voice = "name"` head) with the
     // next sibling `expression_block` (its `{ music }`).
     let mut children: Vec<&panproto_schema::Vertex> = schema
         .outgoing
@@ -855,9 +866,30 @@ fn lilypond_voice_blocks(src: &str) -> Option<Vec<LilypondVoiceBlock>> {
             idx += 1;
             continue;
         }
-        let label = lilypond_string_fragment(&schema, head.id.as_ref()).unwrap_or_default();
+        let following = children
+            .iter()
+            .skip(idx + 1)
+            .take_while(|child| {
+                let kind: &str = child.kind.as_ref();
+                kind != "named_context"
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        let label = lilypond_string_fragment(&schema, head.id.as_ref(), src.as_bytes())
+            .or_else(|| {
+                following
+                    .iter()
+                    .find(|child| {
+                        let kind: &str = child.kind.as_ref();
+                        kind == "string"
+                    })
+                    .and_then(|string| {
+                        lilypond_string_fragment(&schema, string.id.as_ref(), src.as_bytes())
+                    })
+            })
+            .unwrap_or_default();
         let (name, _bus) = lilypond_split_label(&label);
-        let block_opt = children.iter().skip(idx + 1).find_map(|c| {
+        let block_opt = following.iter().find_map(|c| {
             let k: &str = c.kind.as_ref();
             if k == "expression_block" {
                 Some(*c)
@@ -897,32 +929,40 @@ fn lilypond_voice_blocks(src: &str) -> Option<Vec<LilypondVoiceBlock>> {
     Some(out)
 }
 
-fn lilypond_string_fragment(schema: &Schema, parent: &str) -> Option<String> {
-    let pid = panproto_gat::Name::from(parent);
-    for e in schema.outgoing.get(&pid)? {
-        let tgt = schema.vertices.get(&e.tgt)?;
-        let tk: &str = tgt.kind.as_ref();
-        if tk != "string" {
-            continue;
-        }
-        for ie in schema.outgoing.get(&e.tgt).into_iter().flatten() {
-            let frag = schema.vertices.get(&ie.tgt)?;
-            let fk: &str = frag.kind.as_ref();
-            if fk == "string_fragment" {
-                return schema
-                    .constraints
-                    .get(frag.id.as_ref())?
-                    .iter()
-                    .find_map(|c| {
-                        let s: &str = c.sort.as_ref();
-                        if s == "literal-value" {
-                            Some(c.value.clone())
-                        } else {
-                            None
-                        }
-                    });
+fn lilypond_string_fragment(schema: &Schema, parent: &str, source: &[u8]) -> Option<String> {
+    let mut pending = schema
+        .outgoing
+        .get(&panproto_gat::Name::from(parent))?
+        .iter()
+        .map(|edge| edge.tgt.clone())
+        .collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        let vertex = schema.vertices.get(&id)?;
+        match vertex.kind.as_ref() {
+            "string_fragment" => return literal_of(schema, id.as_ref()),
+            "string" => {
+                if let Some(value) = literal_of(schema, id.as_ref()) {
+                    return Some(value.trim_matches('"').to_owned());
+                }
+                let start = usize::try_from(byte_of(schema, &id, "start-byte")?).ok()?;
+                let end = usize::try_from(byte_of(schema, &id, "end-byte")?).ok()?;
+                return Some(
+                    std::str::from_utf8(source.get(start..end)?)
+                        .ok()?
+                        .trim_matches('"')
+                        .to_owned(),
+                );
             }
+            _ => {}
         }
+        pending.extend(
+            schema
+                .outgoing
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .map(|edge| edge.tgt.clone()),
+        );
     }
     None
 }
@@ -1069,8 +1109,7 @@ mod tests {
         assert_eq!(spans[0].0, "kick");
         assert_eq!(spans[1].0, "snare");
         let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
-        assert!(kick_slice.contains("Pdef"));
-        assert!(kick_slice.contains("\\kick"));
+        assert!(kick_slice.contains("@neume voice kick"));
     }
 
     #[test]
@@ -1102,8 +1141,8 @@ mod tests {
     #[test]
     fn lilypond_voice_spans_track_each_new_voice_block() {
         let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"neume_4_kick__bus_drums\" { c, 4 r 4 c, 4 r 4 }\n\
-                   \\new Voice = \"neume_5_snare__bus_drums\" { r 4 d, 4 r 4 d, 4 }\n";
+                   \\new Voice = \"kick\" { c, 4 r 4 c, 4 r 4 }\n\
+                   \\new Voice = \"snare\" { r 4 d, 4 r 4 d, 4 }\n";
         let spans = extract_voice_spans_for_language(Language::Lilypond, src);
         let names: Vec<&str> = spans.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["kick", "snare"]);
@@ -1112,7 +1151,7 @@ mod tests {
     #[test]
     fn lilypond_per_event_spans_skip_rests_and_cover_each_pitch_token() {
         let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"neume_4_kick__bus_drums\" { c, 4 r 4 c, 4 r 4 }\n";
+                   \\new Voice = \"kick\" { c, 4 r 4 c, 4 r 4 }\n";
         let map = extract_voice_event_spans_for_language(Language::Lilypond, src);
         let kick = map.get("kick").expect("kick spans");
         assert_eq!(kick.len(), 2, "two `c, 4` notes; rests skipped");
