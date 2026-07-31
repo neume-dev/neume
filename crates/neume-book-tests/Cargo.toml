@@ -32,8 +32,8 @@ neume-panproto = { path = "../neume-panproto" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe = { path = "../neume-recipe" }
-neume-serial = { path = "../neume-serial" }
 neume-spectral = { path = "../neume-spectral" }
+neume-standard = { path = "../neume-standard" }
 neume-stoch = { path = "../neume-stoch" }
 neume-structure = { path = "../neume-structure" }
 neume-synth = { path = "../neume-synth" }

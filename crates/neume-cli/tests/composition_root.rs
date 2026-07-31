@@ -15,8 +15,7 @@ fn walking_bass() -> PathBuf {
 #[test]
 fn gis_walk_reaches_schedule_and_live_session_through_one_root() {
     let loaded = neume_cli::source::load_program(&gis_walk()).expect("GIS example loads");
-    let schedule =
-        neume_cli::composition::schedule(&loaded.program).expect("typed PLR plan schedules");
+    let schedule = neume_standard::schedule(&loaded.program).expect("typed PLR plan schedules");
     let materialization = schedule
         .materializations
         .get("keyboard_plan")
@@ -45,8 +44,7 @@ fn gis_walk_reaches_schedule_and_live_session_through_one_root() {
 fn walking_bass_uses_the_package_figuration_boundary() {
     let loaded =
         neume_cli::source::load_program(&walking_bass()).expect("walking-bass example loads");
-    let schedule =
-        neume_cli::composition::schedule(&loaded.program).expect("walking-bass plan schedules");
+    let schedule = neume_standard::schedule(&loaded.program).expect("walking-bass plan schedules");
     let materialization = schedule
         .materializations
         .get("bass_plan")

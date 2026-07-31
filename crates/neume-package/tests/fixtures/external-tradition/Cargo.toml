@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+neume-app = { path = "../../../../neume-app" }
+neume-dsl = { path = "../../../../neume-dsl" }
 neume-package = { path = "../../.." }
 
 [workspace]

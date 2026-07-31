@@ -258,7 +258,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     // Schedule once before runtime start so we can surface metadata
     // and feature counts in the banner. The runtime re-schedules
     // internally; this is a cheap second pass over the same program.
-    let sched = crate::composition::schedule(&program).ok();
+    let sched = neume_standard::schedule(&program).ok();
     let file_bpm = sched.as_ref().map_or(0.0, |s| s.bpm);
     // Parse `--midi-route` expressions by re-using the DSL parser on
     // a synthetic single-statement program.

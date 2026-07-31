@@ -12,7 +12,7 @@ The implementation preserved reusable prerelease crates such as
 `neume-effect`, `neume-constraint`, `neume-recipe`,
 `neume-pattern-transform`, `neume-hierarchy`, `neume-ornament`, and
 `neume-foreign`, then wired them into the generalized owners instead of
-deleting working abstractions. The current 43-crate inventory and dependency
+deleting working abstractions. The current 45-crate inventory and dependency
 roles are maintained in the book’s
 [`crate-map.md`](../book/src/reference/crate-map.md). The target boundaries
 below remain the dependency rule; an entry that proposed deleting one of
@@ -358,11 +358,17 @@ The runtime family consumes materialized performance plans:
 `neume-package`, `neume-realize`, `neume-panproto`, `neume-view`, or
 `neume-output`.
 
-Top-level hosts are the only composition roots:
+The application hierarchy has one composition root type:
 
-- `neume-cli`, `neume-tui`, and `neume-py` construct the bundled registry,
-  invoke `neume-dsl`, optionally project through `neume-panproto`, select
-  views or exporters, and hand the compiled plan to `neume-live`;
+- `neume-app` owns `ApplicationCompositionRoot`, complete package
+  installations, deterministic assembly, and package-aware scheduling;
+- `neume-standard` constructs that root type with the repository's six
+  package selections and realization adapters;
+- `neume-cli`, `neume-tui`, and `neume-lsp` consume the process-wide standard
+  assembly instead of defining host-specific roots;
+- custom applications assemble the same `neume-app` root directly;
+- `neume-py` remains on its existing package-free scheduling behavior until
+  the separately tracked Python package-awareness work is implemented;
 - `neume-history` and `neume-olog` consume `neume-panproto`, not
   `neume-dsl`;
 - `neume-corpus` consumes analysis, views, history, and output as an
@@ -481,7 +487,9 @@ utilities must not become hidden runtime boundaries.
 | `neume-history` | retain as a `neume-panproto` consumer; remove DSL dependency |
 | `neume-olog` | retain as a `neume-panproto` consumer |
 | `neume-ext`, `neume-steer`, `neume-corpus`, `neume-py` | top-level consumers; migrate after semantic boundaries stabilize |
-| `neume-cli`, `neume-tui` | application composition roots |
+| new `neume-app` | own the single generic application composition root |
+| new `neume-standard` | construct the repository package selection through `neume-app` |
+| `neume-cli`, `neume-tui`, `neume-lsp` | consume `neume-standard`; define no root type |
 
 ## Migration sequence
 

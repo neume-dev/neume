@@ -12,7 +12,7 @@ const TUTORIAL_ANCHORS: &[&str] = &["modal_framework", "modal_route", "modal_tar
 
 fn scheduled_study() -> neume_dsl::Schedule {
     let program = parse(SOURCE).expect("directional modal tutorial source parses");
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let expanded =
         elaborate(&program, root.packages()).expect("directional modal tutorial elaborates");
     assert!(

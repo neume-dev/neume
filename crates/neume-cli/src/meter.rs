@@ -91,7 +91,7 @@ fn run_analyze(
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     // Compute render length from the arrangement or fall back to 32 s.
-    let bpm = crate::composition::schedule(&program).map_or(120.0, |schedule| schedule.bpm);
+    let bpm = neume_standard::schedule(&program).map_or(120.0, |schedule| schedule.bpm);
     let seconds = if let Some(s) = user_seconds {
         s.max(0.1)
     } else if !session.arrangement.is_empty() {

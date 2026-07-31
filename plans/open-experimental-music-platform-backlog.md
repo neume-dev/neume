@@ -45,8 +45,8 @@ rebuilding capabilities that are already present.
 
 ### FND-002: Package-aware application composition
 
-- [x] Retain `neume_cli::composition::ApplicationCompositionRoot`,
-  `assemble`, `schedule`, and `schedule_traced`.
+- [x] Retain `neume_app::ApplicationCompositionRoot`, `assemble`, `schedule`,
+  and `schedule_traced`, with the repository selection in `neume-standard`.
 - Evidence: CLI/TUI use and package-aware composition tests.
 - Consequence: APP-001 extracts ownership; it does not design another
   composition root.
@@ -199,7 +199,7 @@ The dependency order is:
 
 ### APP-001: Extract the generic kernel and standard application assembly
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Depends on:** TRUTH-001.
 - **Extends:** `crates/neume-cli/src/composition.rs`,
   `ApplicationCompositionRoot`, CLI/TUI/LSP crate dependencies.
@@ -223,6 +223,17 @@ The dependency order is:
   standard assembly alone selects concrete packages. `cargo tree` proves LSP
   and Python can consume the standard assembly without the live audio/plugin
   stack; the external fixture proves a custom assembly uses the same root.
+- **Evidence:** `neume-app` owns the only `ApplicationCompositionRoot` and
+  declares only `neume-dsl`, `neume-package`, and `thiserror`; the concrete
+  six-package selection and realization adapters live in `neume-standard`.
+  The old CLI module was deleted without a facade. Five generic root-law tests,
+  six standard-package tests, the external custom-assembly fixture, 122 CLI
+  library tests, the 70/70 matrix, 229 TUI tests, LSP tests, book tests,
+  documentation inventory, strict Clippy, formatting, and dependency searches
+  pass. The standard and LSP trees contain no live, runtime, CPAL, Wasmtime,
+  CLI, or UI stack. `neume-dsl` still has its pre-existing transitive tonal and
+  genre dependencies; APP-001 did not misrepresent that separate language
+  boundary as application package selection.
 
 ### APP-002: Make Python package-aware
 

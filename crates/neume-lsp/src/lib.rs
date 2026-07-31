@@ -8,7 +8,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, BufReader, Read, Write};
 
-use neume_cli::composition::ApplicationCompositionRoot;
 use neume_dsl::{CompileDiagnostic, CompileLint, ExpandedProgram, Program, Span, Stmt};
 use neume_package::{
     CompletionApplicability, CompletionQuery, PackageId, ParameterValueKind, RegistrySnapshot,
@@ -58,7 +57,7 @@ const DECLARATION_KINDS: [&str; 21] = [
 ///
 /// Returns an I/O error if protocol framing fails or the output stream closes.
 pub fn run_stdio() -> io::Result<()> {
-    let composition = ApplicationCompositionRoot::new().map_err(|error| {
+    let composition = neume_standard::standard().map_err(|error| {
         io::Error::other(format!("package registry initialization failed: {error}"))
     })?;
     let mut server = Server::new(composition.packages().clone());

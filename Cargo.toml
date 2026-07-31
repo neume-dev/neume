@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/neume-analysis",
+    "crates/neume-app",
     "crates/neume-cat",
     "crates/neume-constraint",
     "crates/neume-corpus",
@@ -35,6 +36,7 @@ members = [
     "crates/neume-rt",
     "crates/neume-solve",
     "crates/neume-spectral",
+    "crates/neume-standard",
     "crates/neume-steer",
     "crates/neume-stoch",
     "crates/neume-structure",

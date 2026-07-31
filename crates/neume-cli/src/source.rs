@@ -88,7 +88,7 @@ pub fn render_schedule(
     source: &str,
     path_label: &str,
 ) -> Result<neume_dsl::Schedule, CliError> {
-    match crate::composition::schedule(program) {
+    match neume_standard::schedule(program) {
         Ok(sched) => Ok(sched),
         Err(e) => {
             let diag = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
@@ -110,7 +110,7 @@ pub fn render_schedule_traced(
     source: &str,
     path_label: &str,
 ) -> Result<neume_dsl::TracedSchedule, CliError> {
-    match crate::composition::schedule_traced(program) {
+    match neume_standard::schedule_traced(program) {
         Ok(traced) => Ok(traced),
         Err(error) => {
             let diagnostic = neume_dsl::diagnostic::Diagnostic::from_schedule_error(
@@ -136,7 +136,7 @@ pub fn session_from_program(
     program: &neume_dsl::Program,
     name: &str,
 ) -> Result<neume_live::Session, neume_live::FromProgramError> {
-    neume_live::from_program_with_scheduler(program, name, crate::composition::schedule)
+    neume_live::from_program_with_scheduler(program, name, neume_standard::schedule)
 }
 
 #[cfg(test)]
@@ -225,7 +225,7 @@ mod tests {
         );
         // The host voice references the imported binding; the program
         // schedules with `subj` in scope.
-        crate::composition::schedule(&loaded.program).expect("resolved program schedules");
+        neume_standard::schedule(&loaded.program).expect("resolved program schedules");
     }
 
     #[test]

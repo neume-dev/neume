@@ -16,7 +16,7 @@ fn source() -> String {
 fn cycle_flower_crosses_the_generic_application_boundary() {
     let source = source();
     let program = parse(&source).expect("cycle flower source parses");
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let expanded = elaborate(&program, root.packages()).expect("cycle flower elaborates");
     assert!(
         expanded

@@ -1,8 +1,9 @@
 #![allow(missing_docs)]
 
+use neume_app::ApplicationCompositionRoot;
 use neume_core::{MidiEvent, Pattern};
-use neume_dsl::{ExpandedProgram, NamedMaterialization, Program, schedule_with_realization};
-use neume_package::{ComponentRequest, PackageValue, RegistrySnapshot, StableKey};
+use neume_dsl::{ExpandedProgram, NamedMaterialization, Program};
+use neume_package::PackageValue;
 use neume_realize::{
     ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord, DerivationStep, ExactCost,
     MaterializationDraft, MaterializationPlan, OutputProvenance, OutputReference,
@@ -26,11 +27,9 @@ pub(crate) struct EchoScheduleEvidence {
     pub realization: RealizationResult,
 }
 
-pub(crate) fn schedule(program: &Program, packages: &RegistrySnapshot) -> EchoScheduleEvidence {
-    let realization = fixture_result();
-    let boundary_result = realization.clone();
-    let registry = packages.clone();
-    let boundary = move |expanded: &ExpandedProgram| {
+pub(crate) fn boundary() -> impl neume_dsl::StructuralRealizationBoundary + Send + Sync + 'static {
+    let boundary_result = fixture_result();
+    move |expanded: &ExpandedProgram| {
         let value = expanded
             .definitions
             .iter()
@@ -44,15 +43,23 @@ pub(crate) fn schedule(program: &Program, packages: &RegistrySnapshot) -> EchoSc
                     .to_owned()
                     .into_boxed_str()
             })?;
-        let realized = registry
-            .invoke(&key("fixture.echo.realize"), &ComponentRequest::new(value))
-            .map_err(|error| error.to_string().into_boxed_str())?;
-        let pattern = echo_pattern(&realized)?;
+        let pattern = echo_pattern(&value)?;
         let plan = materialization(&boundary_result, pattern)?;
         Ok(vec![NamedMaterialization::new("call", plan)])
-    };
-    let scheduled = schedule_with_realization(program, packages, &boundary)
-        .expect("downstream realization enters the generic scheduler");
+    }
+}
+
+pub(crate) fn schedule(
+    program: &Program,
+    root: &ApplicationCompositionRoot,
+) -> EchoScheduleEvidence {
+    let scheduled = root
+        .schedule(program)
+        .expect("downstream realization enters the application scheduler");
+    let realization = scheduled.materializations["call"].segments()[0]
+        .plan()
+        .realization()
+        .clone();
     EchoScheduleEvidence {
         pattern: scheduled
             .voices
@@ -64,20 +71,17 @@ pub(crate) fn schedule(program: &Program, packages: &RegistrySnapshot) -> EchoSc
 }
 
 fn echo_pattern(value: &PackageValue) -> Result<Pattern<MidiEvent>, Box<str>> {
-    let PackageValue::List(events) = value else {
-        return Err("echo realizer did not return an event list".into());
+    let PackageValue::List(cells) = value else {
+        return Err("echo call did not retain its response-cell list".into());
     };
-    let events = events
+    let events = cells
         .iter()
         .enumerate()
-        .map(|(index, event)| {
-            let PackageValue::Record(fields) = event else {
-                return Err("echo event is not a record".into());
-            };
-            let onset = match fields.get(&key("onset")) {
-                Some(PackageValue::Integer(value)) => *value,
-                _ => return Err("echo onset is not an integer".into()),
-            };
+        .map(|(index, cell)| {
+            if !matches!(cell, PackageValue::Text(_)) {
+                return Err("echo response cell is not text".into());
+            }
+            let onset = i64::try_from(index).map_err(|_| "echo fixture is too long")?;
             MidiEvent::new(
                 onset.saturating_mul(480),
                 360,
@@ -309,8 +313,4 @@ fn midi_payload(event: &MidiEvent) -> ExtensionPayload {
         ),
     ])
     .expect("MIDI payload is valid")
-}
-
-fn key(value: &str) -> StableKey {
-    StableKey::new(value).expect("fixture key is valid")
 }

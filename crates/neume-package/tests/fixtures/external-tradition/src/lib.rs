@@ -4,10 +4,11 @@
 
 use std::collections::BTreeMap;
 
+use neume_app::{ApplicationCompositionRoot, BundledPackage, CompositionRootError};
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
     Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId,
-    PackageValue, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
+    PackageValue, PackageVersion, Provenance, RegistryId, SourceReference, StableKey, Vocabulary,
 };
 
 const SORT: &str = "fixture.echo.call";
@@ -104,6 +105,17 @@ pub fn definition() -> PackageDefinition {
         .with_component(Reverse)
         .with_component(Realizer)
         .with_component(Diagnostic)
+}
+
+/// Assemble this downstream package through the same generic application root
+/// used by first-party hosts.
+pub fn application(
+    realization: impl neume_dsl::StructuralRealizationBoundary + Send + Sync + 'static,
+) -> Result<ApplicationCompositionRoot, CompositionRootError> {
+    ApplicationCompositionRoot::assemble(
+        RegistryId::new("org.example.echo.application").expect("fixture registry id is valid"),
+        [BundledPackage::new(definition()).with_realization(realization)],
+    )
 }
 
 struct Constructor;
@@ -242,5 +254,17 @@ mod tests {
             PackageRegistry::new(RegistryId::new("fixture.registry").expect("valid id"));
         let snapshot = registry.register(definition()).expect("fixture registers");
         assert_eq!(snapshot.revision(), 1);
+    }
+
+    #[test]
+    fn assembles_through_the_public_application_root() {
+        let root = application(|_program: &neume_dsl::ExpandedProgram| Ok(Vec::new()))
+            .expect("fixture application assembles");
+        assert_eq!(root.packages().revision(), 1);
+        assert!(
+            root.packages()
+                .package(&PackageId::new("org.example.echo").expect("package id is valid"))
+                .is_some()
+        );
     }
 }

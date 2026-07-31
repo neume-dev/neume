@@ -18,7 +18,7 @@ fn schedule_file(path: impl AsRef<Path>) -> neume_dsl::Schedule {
         .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
     let program =
         parse(&source).unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-    neume_cli::composition::schedule(&program)
+    neume_standard::schedule(&program)
         .unwrap_or_else(|error| panic!("realize and schedule {}: {error}", path.display()))
 }
 

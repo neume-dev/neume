@@ -1,6 +1,6 @@
 # Architecture
 
-Neume is a 43-crate prerelease workspace with two connected systems:
+Neume is a 45-crate prerelease workspace with two connected systems:
 
 1. a control-side compiler that turns `.neu` source into checked structure,
    realization evidence, immutable materialization plans, and generic event
@@ -119,17 +119,19 @@ inspection.
 
 ## Application composition
 
-`neume-cli` currently owns the bundled application composition root. It
-constructs the package registry, freezes a deterministic snapshot, and
-injects application-selected realization boundaries into `neume-dsl`.
-`neume-lsp` consumes that same frozen snapshot for package-aware completion
-and help. It does not maintain an editor-only package catalog.
+`neume-app` owns the single generic `ApplicationCompositionRoot` type.
+`neume-standard` constructs that root with the repository's six package
+selections, freezes a deterministic snapshot, and injects their realization
+boundaries into `neume-dsl`. CLI, TUI, and LSP consume the same process-wide
+standard assembly. LSP does not depend on the CLI or maintain an editor-only
+package catalog.
 
 This placement is deliberate. A reusable language crate cannot decide which
 traditions, models, targets, or policies an application wants to install.
-Downstream applications can construct their own registry and boundary without
-editing the scheduler. The cross-theory external-package fixture proves that
-path across all ten acceptance surfaces.
+Downstream applications can construct the same root type with their own
+registry identity, packages, and boundaries without editing the scheduler.
+The cross-theory external-package fixture proves that path across all ten
+acceptance surfaces.
 
 The bundled composition root installs and exercises each supported package
 without package-name dispatch in universal crates. The external-package

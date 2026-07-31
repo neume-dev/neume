@@ -22,7 +22,6 @@ path = "src/lib.rs"
 
 [dependencies]
 neume-constraint = { path = "../neume-constraint" }
-neume-cli    = { path = "../neume-cli" }
 neume-core   = { path = "../neume-core" }
 neume-dsl    = { path = "../neume-dsl" }
 neume-dsp    = { path = "../neume-dsp" }
@@ -35,6 +34,7 @@ neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 neume-structure = { path = "../neume-structure" }
+neume-standard = { path = "../neume-standard" }
 neume-foreign = { path = "../neume-foreign" }
 neume-grammar = { path = "../neume-grammar" }
 neume-rt      = { path = "../neume-rt" }
@@ -56,5 +56,6 @@ anyhow               = { workspace = true }
 clap                 = { workspace = true }
 
 [dev-dependencies]
+neume-cli = { path = "../neume-cli" }
 neume-transform = { path = "../neume-transform" }
 tempfile = "3"

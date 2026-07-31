@@ -127,11 +127,10 @@ dependency-heavy application monolith. LSP and Python must not pull the live
 audio/plugin stack merely to compile or inspect a composition.
 
 This deliberately reconciles two older architectural statements with the
-implemented repository. The crate-boundary ADR says each top-level host
-constructs the bundled registry, but the completed application work already
-centralized that construction in `neume_cli::composition`; APP-001 preserves
-the single construction and moves it to a non-interface owner rather than
-reintroducing per-host roots. The same ADR's phrase that `neume-devices` owns
+implemented repository. The crate-boundary ADR once said each top-level host
+constructed the bundled registry. `neume-app` now owns the single generic
+root type, while `neume-standard` owns the repository package selection and
+process-wide assembly. The same ADR's phrase that `neume-devices` owns
 device discovery is narrowed by the crate's implemented boundary and README:
 `neume-devices` owns pure external-hardware profiles/capabilities, while
 runtime I/O owns discovery. APP-001 and AUDIO-001 must update that ADR when
@@ -211,12 +210,12 @@ these implementations and may not create parallel replacements.
 | --- | --- | --- |
 | Theory-neutral structure, typed transforms, realization, correspondence, provenance, and materialization plans | `neume-structure`, `neume-transform`, `neume-realize`, and the implemented generalized architecture ADR | no kernel redesign |
 | Certified package contracts and immutable registry snapshots | `neume-package`; downstream fixture in `crates/neume-package/tests/fixtures/external-tradition` | project-level activation and tooling |
-| Bundled tonal, counterpoint, serial, spectral, modal, and cyclic packages through one generic root | `neume_cli::composition::ApplicationCompositionRoot`; 70/70 cross-theory acceptance matrix | move application ownership out of the CLI crate if required for embedding |
-| Package-aware scheduling with retained structural results | `ApplicationCompositionRoot::schedule_traced`; CLI/TUI provenance inspection | expose the same root to Python and headless clients |
+| Bundled tonal, counterpoint, serial, spectral, modal, and cyclic packages through one generic root | `neume_app::ApplicationCompositionRoot`, `neume-standard`; 70/70 cross-theory acceptance matrix | expose the same root to Python and headless clients |
+| Package-aware scheduling with retained structural results | `ApplicationCompositionRoot::schedule_traced`; CLI/TUI/LSP use `neume-standard` | expose the same root to Python and headless clients |
 
-The application root is already public and shared by the TUI and LSP through a
-dependency on `neume-cli`. The problem is ownership, not absence: a command-line
-crate is an awkward reusable application boundary.
+The application root is public from `neume-app`. CLI, TUI, and LSP consume the
+standard selection without interface-crate dependency cycles. Python migration
+remains separately tracked.
 
 ### Live editing and real-time runtime
 
@@ -424,7 +423,7 @@ where that backlog still implied greenfield work over an existing foundation.
 
 | Proposed area | Existing implementation found | Disposition |
 | --- | --- | --- |
-| composition/application layer | public `ApplicationCompositionRoot`, already used by CLI, TUI, and LSP | move ownership and migrate Python; do not create a second compiler/root |
+| composition/application layer | public `neume_app::ApplicationCompositionRoot`, with the repository selection in `neume-standard` | migrate Python; do not create a second compiler or root |
 | prior project-manifest and composition-root plans | the language ADR already promises one project manifest/lock; the crate ADR's per-host-root and device-discovery wording predates the implemented centralized root and current `neume-devices` boundary | fulfill and reconcile those promises in APP-001/EXT-001/AUDIO-001; do not create a second project descriptor, restore per-host assembly, or move runtime discovery into profile data |
 | live replacement | last-known-good TUI reparse, sparse `ScheduleDelta`, swap policies, full session replacement | add automatic triggers, measurement, and state transfer to the same path |
 | replay | `neume-live::perf_log`, `neume replay`, and deterministic headless command application | extend the logged event vocabulary and fixtures; do not build another replay engine |
@@ -491,7 +490,7 @@ Only these deltas are in scope for the companion backlog.
 | ID | Remaining weakness | Existing implementation to strengthen |
 | --- | --- | --- |
 | D01 | Live source changes are safe but normally manual; full reloads do not have a documented state-transfer contract | TUI `reparse`, `ScheduleDelta`, `SwapPolicy`, `Project` apply logic |
-| D02 | Application composition is shared through `neume-cli`, and Python bypasses the bundled package-aware root | `ApplicationCompositionRoot`, TUI/LSP dependencies, `neume-py` |
+| D02 | Python bypasses the package-aware root now owned by `neume-app` and assembled by `neume-standard` | `ApplicationCompositionRoot`, `neume-standard`, `neume-py` |
 | D03 | Local reuse, native packages, and Wasm extensions exist but do not form a project-level activation workflow | DSL import resolver, `neume-package`, `neume-ext`, device profile directories |
 | D04 | External control has strong typed routing, mapping, MIDI, and clock pieces but OSC is output-only and no discoverable namespace exists | `neume-bus`, `neume-devices`, DSL mappings, `OscSink`, `PulseClock` |
 | D05 | Dedicated synthesis and plugins are strong, but Pure Data/SuperCollider are not live partners and Csound lacks actual executable evidence | existing bus targets, foreign views, OSC output, plugin adapter conventions |
@@ -809,7 +808,7 @@ performs an invisible series of partially applied endpoint calls.
 
 | Responsibility | Existing owner | Planned delta |
 | --- | --- | --- |
-| package-aware application assembly | `neume-cli::composition` | extract generic root mechanics from the standard bundled assembly; both use one root, and neither absorbs semantic values or live dependencies |
+| package-aware application assembly | `neume-app`, `neume-standard` | migrate Python and headless consumers to the existing one-root hierarchy without adding live dependencies |
 | sparse live update | `neume-live`, orchestrated in `neume-tui::App` | keep runtime mechanics; share planning as an application use case |
 | full-reload state transfer | project apply logic plus TUI reload | reuse name/identity matching; add explicit transfer report |
 | local modules | `neume-dsl::resolver` | add project roots/lock integration and LSP project indexing |

@@ -22,7 +22,7 @@ pub(crate) fn modal_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/directional-yaman/pedagogical-opening.neu");
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("directional modal source parses")
     });
@@ -181,7 +181,7 @@ pub(crate) fn cyclic_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/cyclic-interlocking/cycle-flower.neu");
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("cycle flower source parses")
     });

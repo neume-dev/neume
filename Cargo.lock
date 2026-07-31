@@ -1657,6 +1657,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-app"
+version = "0.1.0"
+dependencies = [
+ "neume-dsl",
+ "neume-package",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-book-tests"
 version = "0.1.0"
 dependencies = [
@@ -1678,8 +1687,8 @@ dependencies = [
  "neume-pattern-transform",
  "neume-realize",
  "neume-recipe",
- "neume-serial",
  "neume-spectral",
+ "neume-standard",
  "neume-stoch",
  "neume-structure",
  "neume-synth",
@@ -1722,6 +1731,7 @@ dependencies = [
  "ctrlc",
  "hound",
  "midly",
+ "neume-app",
  "neume-cat",
  "neume-constraint",
  "neume-core",
@@ -1741,8 +1751,7 @@ dependencies = [
  "neume-recipe",
  "neume-rt",
  "neume-serial",
- "neume-spectral",
- "neume-stoch",
+ "neume-standard",
  "neume-structure",
  "neume-synth",
  "neume-tonal",
@@ -2037,11 +2046,10 @@ dependencies = [
 name = "neume-lsp"
 version = "0.1.0"
 dependencies = [
- "neume-cli",
  "neume-dsl",
  "neume-grammar",
  "neume-package",
- "serde",
+ "neume-standard",
  "serde_json",
  "tree-sitter",
 ]
@@ -2262,6 +2270,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-standard"
+version = "0.1.0"
+dependencies = [
+ "neume-app",
+ "neume-core",
+ "neume-cyclic",
+ "neume-dsl",
+ "neume-genres",
+ "neume-modal",
+ "neume-package",
+ "neume-pattern-transform",
+ "neume-realize",
+ "neume-serial",
+ "neume-spectral",
+ "neume-stoch",
+ "neume-structure",
+ "neume-tonal",
+ "neume-transform",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-steer"
 version = "0.1.0"
 dependencies = [
@@ -2362,6 +2392,7 @@ dependencies = [
  "neume-realize",
  "neume-recipe",
  "neume-rt",
+ "neume-standard",
  "neume-structure",
  "neume-transform",
  "ratatui",

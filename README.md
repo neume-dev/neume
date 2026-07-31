@@ -100,7 +100,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 43 workspace crates:
+Development is organized across 45 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -156,6 +156,9 @@ Development is organized across 43 workspace crates:
 
 ### Runtime and applications
 
+- `crates/neume-app`: generic immutable application composition root.
+- `crates/neume-standard`: the repository's six-package standard assembly and
+  realization adapters.
 - `crates/neume-bus`: typed routing and colored-operad substitution.
 - `crates/neume-rt`: sample-accurate transport, scheduling, I/O, and plugin
   hosting.

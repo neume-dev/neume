@@ -31,7 +31,7 @@ struct SatbRealization {
 
 fn realize_evening_canticle() -> Result<SatbRealization, Box<dyn std::error::Error>> {
     let program = parse(CANTICLE_SOURCE)?;
-    let root = neume_cli::composition::standard()?;
+    let root = neume_standard::standard()?;
     let expanded = elaborate(&program, root.packages())
         .map_err(|diagnostics| format!("counterpoint elaboration failed: {diagnostics:#?}"))?;
     assert!(

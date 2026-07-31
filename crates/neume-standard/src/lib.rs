@@ -1,14 +1,15 @@
-//! Production composition root for the bundled Neume application.
+//! Standard package assembly for Neume applications.
 //!
 //! `neume-dsl` deliberately has no knowledge of particular musical
-//! traditions. This module is the host-level seam that selects the packages
-//! shipped by the CLI, freezes their public registry, and injects their
-//! realization boundaries into the generic scheduler.
+//! traditions. This crate selects the six packages shipped by the repository,
+//! installs their existing realization adapters into `neume-app`'s single
+//! root type, and exposes one process-wide immutable assembly.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::sync::{Arc, OnceLock};
+#![doc(html_root_url = "https://docs.rs/neume-standard/0.1.0")]
 
+use std::sync::OnceLock;
+
+use neume_app::{ApplicationCompositionRoot, BundledPackage};
 use neume_core::ticks::{Meter, PPQ};
 use neume_core::{HarmonicContext, MidiEvent, Pattern, Ticks};
 use neume_cyclic::{
@@ -18,8 +19,7 @@ use neume_cyclic::{
 };
 use neume_dsl::{
     CoreForm, DslType, ExpandedProgram, NamedMaterialization, NamedMaterializationSegment, Program,
-    Schedule, ScheduleError, TracedSchedule, schedule_traced_with_realization,
-    schedule_with_realization,
+    Schedule, ScheduleError, TracedSchedule,
 };
 use neume_genres::{
     COUNTERPOINT_PACKAGE_ID, COUNTERPOINT_PACKAGE_VERSION, COUNTERPOINT_PLAN_SORT,
@@ -31,10 +31,7 @@ use neume_modal::{
     ModalPackageError, ModalRealizationPlan, decode_modal_realization_plan,
     modal_package_definition,
 };
-use neume_package::{
-    PackageDefinition, PackageId, PackageRegistry, PackageRegistryError, RegistryId,
-    RegistrySnapshot,
-};
+use neume_package::RegistryId;
 use neume_pattern_transform::{PatternTransformContext, realize_cell};
 use neume_realize::{
     CandidateGeneratorRegistry, ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord,
@@ -73,14 +70,14 @@ use neume_transform::{
     TransformSortRef, TransformTerm, TransformTraceStep,
 };
 
-const REGISTRY_ID: &str = "org.neume.application.cli";
+const REGISTRY_ID: &str = "org.neume.application.standard";
 const KEYBOARD_POSITION_TICKS: i64 = 1_920;
 const KEYBOARD_VELOCITY: u8 = 76;
 const KEYBOARD_CHANNEL: u8 = 0;
 
-/// Failure to assemble the CLI's immutable bundled package registry.
+/// Failure to assemble Neume's standard immutable package registry.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum CompositionRootError {
+pub enum StandardAssemblyError {
     /// A built-in registry identity violated the stable-key contract.
     #[error("invalid bundled registry identity: {0}")]
     RegistryIdentity(String),
@@ -102,243 +99,41 @@ pub enum CompositionRootError {
     /// The bundled cyclic package could not be constructed.
     #[error("could not construct bundled cyclic package: {0}")]
     CyclicPackage(#[from] CyclicPackageError),
-    /// A bundled package could not be registered atomically.
-    #[error("could not register bundled package: {0}")]
-    PackageRegistry(#[from] PackageRegistryError),
-    /// Two bundle entries claimed the same package identity.
-    #[error("bundled package `{package}` was supplied more than once")]
-    DuplicatePackage {
-        /// Repeated package identity.
-        package: PackageId,
-    },
-    /// A package declared realization components without an application adapter.
-    #[error("bundled package `{package}` declares realizers but has no structural boundary")]
-    MissingRealizationBoundary {
-        /// Incomplete package identity.
-        package: PackageId,
-    },
+    /// The generic application root rejected the standard installation.
+    #[error("could not assemble standard application: {0}")]
+    Application(#[from] neume_app::CompositionRootError),
 }
 
-type SharedRealizationBoundary =
-    Arc<dyn neume_dsl::StructuralRealizationBoundary + Send + Sync + 'static>;
-
-/// One complete package installation selected by an application.
-///
-/// The package definition owns notation, constructors, transforms, analyses,
-/// constraints, policies, realizers, and diagnostics. The optional structural
-/// boundary adapts realized package values to the generic scheduling carrier.
-/// Packages that declare a realizer must supply that boundary.
-pub struct BundledPackage {
-    definition: PackageDefinition,
-    realization: Option<SharedRealizationBoundary>,
-}
-
-impl BundledPackage {
-    /// Start one application installation from a complete package definition.
-    #[must_use]
-    pub fn new(definition: PackageDefinition) -> Self {
-        Self {
-            definition,
-            realization: None,
-        }
-    }
-
-    /// Install the package's structural realization and materialization seam.
-    #[must_use]
-    pub fn with_realization(
-        mut self,
-        realization: impl neume_dsl::StructuralRealizationBoundary + Send + Sync + 'static,
-    ) -> Self {
-        self.realization = Some(Arc::new(realization));
-        self
-    }
-}
-
-impl fmt::Debug for BundledPackage {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BundledPackage")
-            .field("package", &self.definition.contract().id)
-            .field("version", &self.definition.contract().version)
-            .field("has_realization", &self.realization.is_some())
-            .finish()
-    }
-}
-
-#[derive(Clone, Default)]
-struct BundledRealizationBoundary {
-    boundaries: BTreeMap<PackageId, SharedRealizationBoundary>,
-}
-
-impl fmt::Debug for BundledRealizationBoundary {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BundledRealizationBoundary")
-            .field("packages", &self.boundaries.keys().collect::<Vec<_>>())
-            .finish()
-    }
-}
-
-impl neume_dsl::StructuralRealizationBoundary for BundledRealizationBoundary {
-    fn realize(&self, program: &ExpandedProgram) -> Result<Vec<NamedMaterialization>, Box<str>> {
-        let mut materializations = Vec::new();
-        for (package, boundary) in &self.boundaries {
-            let realized = boundary.realize(program).map_err(|error| {
-                format!("bundled package `{package}` realization failed: {error}").into_boxed_str()
-            })?;
-            materializations.extend(realized);
-        }
-        Ok(materializations)
-    }
-}
-
-/// Immutable package and realization assembly used by CLI applications.
-///
-/// Constructing this value performs all package certification and registry
-/// validation on the control thread. Clones share the frozen registry state.
-#[derive(Clone, Debug)]
-pub struct ApplicationCompositionRoot {
-    packages: RegistrySnapshot,
-    realization: BundledRealizationBoundary,
-}
-
-impl ApplicationCompositionRoot {
-    /// Build and freeze the package registry distributed with the CLI.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`CompositionRootError`] if a built-in package contract or
-    /// registry identity is invalid.
-    pub fn new() -> Result<Self, CompositionRootError> {
-        Self::assemble(
-            RegistryId::new(REGISTRY_ID)
-                .map_err(|error| CompositionRootError::RegistryIdentity(error.to_string()))?,
-            [
-                BundledPackage::new(counterpoint_package_definition()?)
-                    .with_realization(CounterpointRealizationBoundary),
-                BundledPackage::new(cyclic_package_definition()?)
-                    .with_realization(CyclicRealizationBoundary),
-                BundledPackage::new(modal_package_definition()?)
-                    .with_realization(ModalRealizationBoundary),
-                BundledPackage::new(serial_package_definition()?)
-                    .with_realization(SerialRealizationBoundary),
-                BundledPackage::new(spectral_package_definition()?)
-                    .with_realization(SpectralRealizationBoundary),
-                BundledPackage::new(tonal_package_definition()?)
-                    .with_realization(TonalRealizationBoundary),
-            ],
-        )
-    }
-
-    /// Certify and freeze a caller-selected deterministic package bundle.
-    ///
-    /// Definitions are installed in stable dependency order, independent of
-    /// the iterator order supplied by the caller. Duplicate packages,
-    /// incomplete component definitions, unsatisfied dependencies, and
-    /// missing realization boundaries are rejected during assembly, before
-    /// any source reaches the scheduler.
-    pub fn assemble(
-        registry_id: RegistryId,
-        bundled: impl IntoIterator<Item = BundledPackage>,
-    ) -> Result<Self, CompositionRootError> {
-        let mut pending = BTreeMap::new();
-        for package in bundled {
-            let id = package.definition.contract().id.clone();
-            if pending.insert(id.clone(), package).is_some() {
-                return Err(CompositionRootError::DuplicatePackage { package: id });
-            }
-        }
-        for (id, package) in &pending {
-            if !package.definition.contract().realizers.is_empty() && package.realization.is_none()
-            {
-                return Err(CompositionRootError::MissingRealizationBoundary {
-                    package: id.clone(),
-                });
-            }
-        }
-
-        let mut registry = PackageRegistry::new(registry_id);
-        let mut installed = BTreeSet::new();
-        let mut boundaries = BTreeMap::new();
-        while !pending.is_empty() {
-            let ready = pending
-                .iter()
-                .find(|(_, package)| {
-                    package
-                        .definition
-                        .contract()
-                        .dependencies
-                        .iter()
-                        .all(|dependency| {
-                            installed.contains(&dependency.package)
-                                || !pending.contains_key(&dependency.package)
-                        })
-                })
-                .map_or_else(
-                    || {
-                        pending
-                            .keys()
-                            .next()
-                            .expect("non-empty pending bundle has a first package")
-                            .clone()
-                    },
-                    |(id, _)| id.clone(),
-                );
-            let package = pending
-                .remove(&ready)
-                .expect("selected bundled package remains pending");
-            let BundledPackage {
-                definition,
-                realization,
-            } = package;
-            registry.register(definition)?;
-            installed.insert(ready.clone());
-            if let Some(realization) = realization {
-                boundaries.insert(ready, realization);
-            }
-        }
-        Ok(Self {
-            packages: registry.snapshot(),
-            realization: BundledRealizationBoundary { boundaries },
-        })
-    }
-
-    /// Borrow the frozen public package registry.
-    #[must_use]
-    pub const fn packages(&self) -> &RegistrySnapshot {
-        &self.packages
-    }
-
-    /// Elaborate against bundled packages, realize their typed structure, and
-    /// produce the generic event schedule consumed by playback and export.
-    ///
-    /// # Errors
-    ///
-    /// Returns the ordinary typed scheduling diagnostics, including
-    /// package-aware elaboration and realization failures.
-    pub fn schedule(&self, program: &Program) -> Result<Schedule, ScheduleError> {
-        schedule_with_realization(program, &self.packages, &self.realization)
-    }
-
-    /// Schedule like [`Self::schedule`] while retaining the semantic render
-    /// trace used by exporters and inspection tools.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same typed diagnostics as [`Self::schedule`].
-    pub fn schedule_traced(&self, program: &Program) -> Result<TracedSchedule, ScheduleError> {
-        schedule_traced_with_realization(program, &self.packages, &self.realization)
-    }
+fn assemble_standard() -> Result<ApplicationCompositionRoot, StandardAssemblyError> {
+    ApplicationCompositionRoot::assemble(
+        RegistryId::new(REGISTRY_ID)
+            .map_err(|error| StandardAssemblyError::RegistryIdentity(error.to_string()))?,
+        [
+            BundledPackage::new(counterpoint_package_definition()?)
+                .with_realization(CounterpointRealizationBoundary),
+            BundledPackage::new(cyclic_package_definition()?)
+                .with_realization(CyclicRealizationBoundary),
+            BundledPackage::new(modal_package_definition()?)
+                .with_realization(ModalRealizationBoundary),
+            BundledPackage::new(serial_package_definition()?)
+                .with_realization(SerialRealizationBoundary),
+            BundledPackage::new(spectral_package_definition()?)
+                .with_realization(SpectralRealizationBoundary),
+            BundledPackage::new(tonal_package_definition()?)
+                .with_realization(TonalRealizationBoundary),
+        ],
+    )
+    .map_err(StandardAssemblyError::from)
 }
 
 /// Return the process-wide immutable bundled composition root.
 ///
 /// Certification and package registration run at most once. A failed
 /// construction is cached and returned deterministically to every caller.
-pub fn standard() -> Result<&'static ApplicationCompositionRoot, CompositionRootError> {
-    static ROOT: OnceLock<Result<ApplicationCompositionRoot, CompositionRootError>> =
+pub fn standard() -> Result<&'static ApplicationCompositionRoot, StandardAssemblyError> {
+    static ROOT: OnceLock<Result<ApplicationCompositionRoot, StandardAssemblyError>> =
         OnceLock::new();
-    match ROOT.get_or_init(ApplicationCompositionRoot::new) {
+    match ROOT.get_or_init(assemble_standard) {
         Ok(root) => Ok(root),
         Err(error) => Err(error.clone()),
     }
@@ -368,7 +163,7 @@ pub fn schedule_traced(program: &Program) -> Result<TracedSchedule, ScheduleErro
         .schedule_traced(program)
 }
 
-fn composition_schedule_error(error: &CompositionRootError) -> ScheduleError {
+fn composition_schedule_error(error: &StandardAssemblyError) -> ScheduleError {
     ScheduleError::Internal {
         detail: format!("application composition root: {error}"),
     }
@@ -2570,31 +2365,9 @@ fn boundary_error(binding: &str, error: impl std::fmt::Display) -> Box<str> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use neume_package::{PackageContract, PackageDependency, PackageVersion};
-
-    fn empty_package(id: &str) -> PackageDefinition {
-        PackageDefinition::new(PackageContract::new(
-            PackageId::new(id).expect("test package id is valid"),
-            PackageVersion::new(1, 0, 0),
-            "Test-only application package",
-        ))
-    }
-
-    fn dependent_package(id: &str, dependency: &str) -> PackageDefinition {
-        let mut contract = PackageContract::new(
-            PackageId::new(id).expect("test package id is valid"),
-            PackageVersion::new(1, 0, 0),
-            "Test-only dependent application package",
-        );
-        contract.dependencies.push(PackageDependency {
-            package: PackageId::new(dependency).expect("test dependency id is valid"),
-            version: PackageVersion::new(1, 0, 0),
-        });
-        PackageDefinition::new(contract)
-    }
 
     fn two_named_plans() -> Program {
         neume_dsl::parse(
@@ -2611,8 +2384,8 @@ mod tests {
 
     #[test]
     fn discovers_every_typed_plan_without_binding_conventions() {
-        let schedule = ApplicationCompositionRoot::new()
-            .expect("bundled packages assemble")
+        let schedule = standard()
+            .expect("standard packages assemble")
             .schedule(&two_named_plans())
             .expect("typed plans schedule");
 
@@ -2627,91 +2400,6 @@ mod tests {
         let first = standard().expect("standard root assembles");
         let second = standard().expect("standard root remains available");
         assert!(std::ptr::eq(first, second));
-    }
-
-    #[test]
-    fn test_package_activates_through_bundle_without_scheduler_changes() {
-        let invoked = Arc::new(AtomicBool::new(false));
-        let observed = Arc::clone(&invoked);
-        let root = ApplicationCompositionRoot::assemble(
-            RegistryId::new("test.application.bundle").expect("registry id is valid"),
-            [
-                BundledPackage::new(empty_package("org.example.application")).with_realization(
-                    move |_program: &ExpandedProgram| {
-                        observed.store(true, Ordering::SeqCst);
-                        Ok(Vec::new())
-                    },
-                ),
-            ],
-        )
-        .expect("test package assembles");
-        let program =
-            neume_dsl::parse("bus synth : synth 'default'\nvoice lead on synth = \"60\"\n")
-                .expect("fixture parses");
-
-        root.schedule(&program)
-            .expect("generic scheduler accepts the application bundle");
-
-        assert!(invoked.load(Ordering::SeqCst));
-        assert!(
-            root.packages()
-                .package(&PackageId::new("org.example.application").expect("package id is valid"))
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn bundle_order_is_dependency_stable_and_not_input_order() {
-        let root = ApplicationCompositionRoot::assemble(
-            RegistryId::new("test.application.order").expect("registry id is valid"),
-            [
-                BundledPackage::new(dependent_package(
-                    "org.example.application.second",
-                    "org.example.application.first",
-                )),
-                BundledPackage::new(empty_package("org.example.application.first")),
-            ],
-        )
-        .expect("dependency-sorted bundle assembles");
-
-        assert_eq!(
-            root.packages()
-                .packages()
-                .map(|package| package.id.as_str())
-                .collect::<Vec<_>>(),
-            [
-                "org.example.application.first",
-                "org.example.application.second"
-            ]
-        );
-    }
-
-    #[test]
-    fn duplicate_and_incomplete_bundles_fail_during_assembly() {
-        let duplicate = ApplicationCompositionRoot::assemble(
-            RegistryId::new("test.application.duplicate").expect("registry id is valid"),
-            [
-                BundledPackage::new(empty_package("org.example.application")),
-                BundledPackage::new(empty_package("org.example.application")),
-            ],
-        )
-        .expect_err("duplicate packages must fail before scheduling");
-        assert!(matches!(
-            duplicate,
-            CompositionRootError::DuplicatePackage { .. }
-        ));
-
-        let incomplete = ApplicationCompositionRoot::assemble(
-            RegistryId::new("test.application.incomplete").expect("registry id is valid"),
-            [BundledPackage::new(
-                tonal_package_definition().expect("tonal definition builds"),
-            )],
-        )
-        .expect_err("realizer packages require an application boundary");
-        assert!(matches!(
-            incomplete,
-            CompositionRootError::MissingRealizationBoundary { .. }
-        ));
     }
 
     #[test]
@@ -2736,7 +2424,7 @@ mod tests {
              voice ensemble on choir = realized\n",
         )
         .expect("counterpoint source parses");
-        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let root = standard().expect("standard packages assemble");
         let expanded = neume_dsl::elaborate(&program, root.packages())
             .expect("counterpoint package components elaborate");
         assert!(
@@ -2783,7 +2471,7 @@ mod tests {
              voice line on keys = realized\n",
         )
         .expect("serial realization source parses");
-        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let root = standard().expect("standard packages assemble");
         let expanded = neume_dsl::elaborate(&program, root.packages())
             .expect("serial target components elaborate");
         assert!(
@@ -2818,7 +2506,7 @@ mod tests {
     fn spectral_plan_selects_midi_without_discarding_exact_ratios() {
         let source = include_str!("../../../examples/book/spectral/inharmonic-breath.neu");
         let program = neume_dsl::parse(source).expect("spectral realization source parses");
-        let root = ApplicationCompositionRoot::new().expect("bundled packages assemble");
+        let root = standard().expect("standard packages assemble");
         let expanded = neume_dsl::elaborate(&program, root.packages())
             .expect("spectral package components elaborate");
         assert!(
@@ -2843,23 +2531,6 @@ mod tests {
         assert_eq!(result.traces().len(), 6);
         assert_eq!(result.correspondence().branches().len(), 6);
         assert_eq!(result.provenance().package().key(), SPECTRAL_PACKAGE_ID);
-        let inspection = crate::inspect::render_provenance(
-            result,
-            None,
-            crate::inspect::InspectDetail::Expanded,
-        )
-        .expect("spectral provenance inspects");
-        for evidence in [
-            "frequency_ratio",
-            "signed_error_millicents",
-            "midi_12edo_approximation",
-            "nearest_twelve_edo_semitone",
-        ] {
-            assert!(
-                inspection.contains(evidence),
-                "spectral inspection omitted `{evidence}`:\n{inspection}"
-            );
-        }
         let ratio_key = ExtensionKey::new("frequency_ratio").unwrap();
         let voice_key = ExtensionKey::new("voice").unwrap();
         let numerator_key = ExtensionKey::new("numerator").unwrap();

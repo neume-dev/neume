@@ -25,7 +25,7 @@ plan = keyboard_voicing_plan([chord_symbol('C'), chord_symbol('C') |> plr(genera
 voice pads on synth = plan
 ";
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("tonal source parses")
     });
@@ -154,7 +154,7 @@ realized = realize(plan, with=ordered_midi(), seed=23)
 voice line on keys = realized
 ";
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("serial source parses")
     });
@@ -331,16 +331,13 @@ call = construct('call answer return') |> reverse()
 voice response on echo = call
 ";
     let mut execution = ExecutionLedger::default();
-    let mut registry =
-        PackageRegistry::new(RegistryId::new("test.cross-theory.echo").expect("valid id"));
-    let snapshot = registry
-        .register(external_echo_package::definition())
-        .expect("downstream package registers");
+    let root = external_echo_package::application(echo_runtime::boundary())
+        .expect("downstream package application assembles");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("external package source parses")
     });
     let expanded = execution.probe(Surface::Elaborate, || {
-        elaborate(&program, &snapshot).expect("external package source elaborates")
+        elaborate(&program, root.packages()).expect("external package source elaborates")
     });
     let transformed = expanded.definitions[0]
         .1
@@ -373,7 +370,7 @@ voice response on echo = call
         );
     });
     let scheduled = execution.probe(Surface::Schedule, || {
-        echo_runtime::schedule(&program, &snapshot)
+        echo_runtime::schedule(&program, &root)
     });
     assert_eq!(scheduled.pattern.len(), 3);
     execution.probe(Surface::Realize, || {
@@ -401,7 +398,7 @@ voice response on echo = call
             ),
             supported(
                 Surface::Elaborate,
-                "a standalone PackageDefinition installs through the public registry",
+                "a standalone PackageDefinition installs through neume-app's public root",
             ),
             supported(
                 Surface::Denote,
@@ -413,11 +410,11 @@ voice response on echo = call
             ),
             supported(
                 Surface::Realize,
-                "the downstream realizer executes inside its application-owned boundary through RegistrySnapshot::invoke",
+                "the downstream realization adapter executes inside its neume-app root",
             ),
             supported(
                 Surface::Schedule,
-                "an external StructuralRealizationBoundary feeds a retained plan to the unchanged generic scheduler",
+                "an external StructuralRealizationBoundary feeds a retained plan through the same ApplicationCompositionRoot",
             ),
             supported(
                 Surface::Unparse,

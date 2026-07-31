@@ -17,7 +17,7 @@ const TUTORIAL_ANCHORS: &[&str] = &[
 
 fn scheduled_study() -> neume_dsl::Schedule {
     let program = parse(SOURCE).expect("cycle flower parses");
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let expanded = elaborate(&program, root.packages()).expect("cycle flower elaborates");
     assert!(
         expanded

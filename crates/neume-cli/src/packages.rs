@@ -7,7 +7,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use neume_package::{ComponentContract, ComponentKind, PackageContract, PackageId};
 use serde_json::{Value, json};
 
-use crate::{CliError, composition, source};
+use crate::{CliError, source};
 
 /// Arguments shared by package-discovery actions.
 #[derive(Args, Debug)]
@@ -97,7 +97,7 @@ pub fn run(args: &PackagesArgs) -> Result<(), CliError> {
 
 /// Run package discovery into a caller-selected output sink.
 pub fn run_into<W: std::io::Write>(args: &PackagesArgs, out: &mut W) -> Result<(), CliError> {
-    let snapshot = composition::standard()
+    let snapshot = neume_standard::standard()
         .map_err(|error| CliError::Runtime(format!("package registry: {error}")))?
         .packages();
     let active = active_package_ids(args.source.as_deref())?;

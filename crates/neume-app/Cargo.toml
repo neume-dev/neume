@@ -1,0 +1,19 @@
+[package]
+name = "neume-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Generic application composition root for explicit Neume package assemblies."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-dsl = { path = "../neume-dsl" }
+neume-package = { path = "../neume-package" }
+thiserror = { workspace = true }

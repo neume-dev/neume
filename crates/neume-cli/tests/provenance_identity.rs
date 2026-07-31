@@ -37,7 +37,7 @@ const PRESERVED_EXPORT_KINDS: [&str; 6] = [
 
 #[test]
 fn formatting_and_view_changes_preserve_elaborated_core_identity() {
-    let root = at_stage("composition-root", neume_cli::composition::standard());
+    let root = at_stage("composition-root", neume_standard::standard());
     let original_program = at_stage("parse/original", parse(SOURCE));
     let original_core = at_stage(
         "elaboration/original",
@@ -117,7 +117,7 @@ fn formatting_and_view_changes_preserve_elaborated_core_identity() {
 
 #[test]
 fn realization_scheduling_and_export_preserve_one_provenance_lineage() {
-    let root = at_stage("composition-root", neume_cli::composition::standard());
+    let root = at_stage("composition-root", neume_standard::standard());
     let variants = identity_variants();
     let original = at_stage("parse/original", parse(SOURCE));
     let baseline = at_stage("realization/original", root.schedule(&original));

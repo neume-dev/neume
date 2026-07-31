@@ -361,7 +361,7 @@
         {
           "surface": "elaborate",
           "status": "supported",
-          "evidence": "a standalone PackageDefinition installs through the public registry"
+          "evidence": "a standalone PackageDefinition installs through neume-app's public root"
         },
         {
           "surface": "denote",
@@ -376,12 +376,12 @@
         {
           "surface": "realize",
           "status": "supported",
-          "evidence": "the downstream realizer executes inside its application-owned boundary through RegistrySnapshot::invoke"
+          "evidence": "the downstream realization adapter executes inside its neume-app root"
         },
         {
           "surface": "schedule",
           "status": "supported",
-          "evidence": "an external StructuralRealizationBoundary feeds a retained plan to the unchanged generic scheduler"
+          "evidence": "an external StructuralRealizationBoundary feeds a retained plan through the same ApplicationCompositionRoot"
         },
         {
           "surface": "unparse",

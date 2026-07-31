@@ -35,13 +35,12 @@ neume-package = { path = "../neume-package" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 neume-serial  = { path = "../neume-serial" }
-neume-spectral = { path = "../neume-spectral" }
+neume-standard = { path = "../neume-standard" }
 panproto-gat  = { workspace = true }
 panproto-vcs  = { workspace = true }
 neume-output  = { path = "../neume-output" }
 neume-rt      = { path = "../neume-rt" }
 neume-structure = { path = "../neume-structure" }
-neume-stoch   = { path = "../neume-stoch" }
 neume-synth   = { path = "../neume-synth" }
 neume-tonal   = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }
@@ -57,5 +56,6 @@ thiserror     = { workspace = true }
 [dev-dependencies]
 assert_cmd = "2"
 midly      = { workspace = true }
+neume-app  = { path = "../neume-app" }
 predicates = "3"
 tempfile   = "3"

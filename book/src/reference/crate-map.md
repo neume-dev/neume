@@ -79,6 +79,16 @@ The audio thread plus everything it needs to make sound.
 | [`neume-live`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live) | Session-view live runtime: tracks × scenes matrix, mixer, launch quantization, undo, project save / load, plugin host wiring, runtime command channel, MIDI clock master / slave. |
 | [`neume-devices`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-devices) | External device profiles: USB identity, port roles, channel layouts, CC tables, capability projection, and default-mediated profile merge. |
 
+## Application assembly
+
+The generic root and repository package selection are separate from command,
+editor, and runtime hosts.
+
+| Crate | One-line role |
+| --- | --- |
+| [`neume-app`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-app) | The single generic `ApplicationCompositionRoot`, complete package installations, deterministic assembly, immutable registry snapshots, and ordinary or traced scheduling. |
+| [`neume-standard`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-standard) | The concrete six-package repository selection and its realization adapters, assembled through `neume-app` without defining another root type. |
+
 ## Foreign and output
 
 Cross-language bridges and file-format writers.
@@ -122,6 +132,8 @@ The principal semantic boundaries follow this direction:
 | `neume-package` | The external package contract and explicit registry. |
 | `neume-tonal`, `neume-serial`, `neume-spectral`, `neume-modal`, `neume-cyclic` | Bundled opt-in musical models and composer-facing ergonomics. |
 | `neume-dsl` | Parsing, resolution, type checking, expansion, formatting, and semantic compilation against an injected registry. |
+| `neume-app` | One generic immutable application root assembled from complete caller-selected packages. |
+| `neume-standard` | The repository's concrete package selection and realization adapters. |
 | `neume-panproto` | The generalized structural bridge into Panproto for identities, contexts, diagrams, regions, analyses, typed transforms, realization evidence, and package contracts. Purpose-specific core schemas, denotation, history, foreign-language, effect, and olog integrations remain in their owning crates. |
 | Package-owned view modules plus `neume-foreign` | Bidirectional structural and notation views with explicit complements. |
 | `neume-output` | One-way concrete file exports. |

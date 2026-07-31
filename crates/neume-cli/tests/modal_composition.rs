@@ -15,7 +15,7 @@ fn source() -> String {
 fn directional_modal_source_crosses_the_generic_application_boundary() {
     let source = source();
     let program = parse(&source).expect("directional modal source parses");
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let expanded =
         elaborate(&program, root.packages()).expect("directional modal source elaborates");
     assert!(
@@ -84,7 +84,7 @@ fn directional_modal_source_crosses_the_generic_application_boundary() {
 
 #[test]
 fn package_discovery_exposes_directional_modal_components() {
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let package = root
         .packages()
         .package(

@@ -17,7 +17,7 @@ realized = realize(plan, with=satb(), seed=17)
 voice ensemble on choir = realized
 ";
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("counterpoint source parses")
     });
@@ -156,7 +156,7 @@ pub(crate) fn spectral_row() -> ExecutedFixtureRow {
     const SOURCE: &str =
         include_str!("../../../../../examples/book/spectral/inharmonic-breath.neu");
     let mut execution = ExecutionLedger::default();
-    let root = neume_cli::composition::standard().expect("bundled composition root builds");
+    let root = neume_standard::standard().expect("bundled composition root builds");
     let program = execution.probe(Surface::Parse, || {
         parse(SOURCE).expect("spectral source parses")
     });

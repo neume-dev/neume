@@ -8,7 +8,6 @@
 
 pub mod check;
 pub mod completions;
-pub mod composition;
 pub mod convert;
 pub mod diff_project;
 pub mod ergonomics;

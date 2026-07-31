@@ -62,7 +62,7 @@ pub fn load_source(path: &str, source: &str) -> Result<LoadedProgram, anyhow::Er
     let program = resolve_imports(&program, base)
         .map_err(|e| anyhow::anyhow!("import resolution failed: {e}"))?;
     let (sched, sched_err, sched_diag, constraint_violations) =
-        match neume_cli::composition::schedule(&program) {
+        match neume_standard::schedule(&program) {
             Ok(s) => {
                 let violations = neume_genres::rule_set("fux_species")
                     .map_or_else(Vec::new, |rules| rules.check(&s.voices));

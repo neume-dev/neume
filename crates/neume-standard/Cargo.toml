@@ -1,0 +1,32 @@
+[package]
+name = "neume-standard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Neume's standard six-package application assembly and realization adapters."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-app = { path = "../neume-app" }
+neume-core = { path = "../neume-core" }
+neume-cyclic = { path = "../neume-cyclic" }
+neume-dsl = { path = "../neume-dsl" }
+neume-genres = { path = "../neume-genres" }
+neume-modal = { path = "../neume-modal" }
+neume-package = { path = "../neume-package" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
+neume-realize = { path = "../neume-realize" }
+neume-serial = { path = "../neume-serial" }
+neume-spectral = { path = "../neume-spectral" }
+neume-stoch = { path = "../neume-stoch" }
+neume-structure = { path = "../neume-structure" }
+neume-tonal = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
+thiserror = { workspace = true }

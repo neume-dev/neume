@@ -6,14 +6,15 @@ application owns the bundled registry.
 
 ## Application owner
 
-`neume_cli::composition::ApplicationCompositionRoot` installs the bundled
-packages, freezes a deterministic `RegistrySnapshot`, and injects structural
+`neume_app::ApplicationCompositionRoot` is the single generic root type.
+`neume-standard` installs the repository's bundled packages into that root,
+freezes a deterministic `RegistrySnapshot`, and injects structural
 realization boundaries into `neume-dsl`. The language crate does not install
 musical packages by itself.
 
-An embedding application may construct a different root from public
-`PackageDefinition` values and realization boundaries. The matrix's
-`external_echo` fixture exercises that route.
+An embedding application may construct the same root type from different
+public `PackageDefinition` values and realization boundaries. The matrix's
+`external_echo` fixture exercises that route through `neume-app`.
 
 ## Required surfaces
 

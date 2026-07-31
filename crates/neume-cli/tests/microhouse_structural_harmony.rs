@@ -14,7 +14,7 @@ fn program() -> neume_dsl::Program {
 }
 
 fn schedule() -> neume_dsl::Schedule {
-    neume_cli::composition::schedule(&program())
+    neume_standard::schedule(&program())
         .unwrap_or_else(|error| panic!("realize and schedule microhouse: {error}"))
 }
 

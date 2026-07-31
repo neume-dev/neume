@@ -18,11 +18,10 @@ name = "neume-lsp"
 path = "src/main.rs"
 
 [dependencies]
-neume-cli = { path = "../neume-cli" }
 neume-dsl = { path = "../neume-dsl" }
 neume-grammar = { path = "../neume-grammar" }
 neume-package = { path = "../neume-package" }
-serde = { workspace = true }
+neume-standard = { path = "../neume-standard" }
 serde_json = { workspace = true }
 tree-sitter = { workspace = true }
 

@@ -44,7 +44,7 @@ fn every_canonical_book_example_executes_through_the_production_root() {
             .map_err(|error| format!("read: {error}"))
             .and_then(|source| parse(&source).map_err(|error| format!("parse: {error}")))
             .and_then(|program| {
-                neume_cli::composition::schedule(&program)
+                neume_standard::schedule(&program)
                     .map(|_| program)
                     .map_err(|error| format!("realize and schedule: {error}"))
             })

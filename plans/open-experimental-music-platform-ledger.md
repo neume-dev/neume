@@ -28,13 +28,13 @@ its remaining acceptance conditions until the named dependency lands.
 | Item | Status | Current evidence or blocker |
 | --- | --- | --- |
 | TRUTH-001 | Complete | Target-specific docs and the checked capability inventory agree with exporter code and tests. |
-| APP-001 | Ready | The extraction decision below fixes the generic and standard owners; the one root still belongs to `neume-cli`. |
-| APP-002 | Dependency-blocked | Waits for APP-001; Python calls `neume_dsl::schedule` directly. |
-| LIVE-001 | Dependency-blocked | Waits for APP-001; no complete edit-to-boundary timing trace. |
+| APP-001 | Complete | `neume-app` owns the one generic root, `neume-standard` owns the concrete selection, and the CLI facade was deleted. |
+| APP-002 | Ready | Python still calls `neume_dsl::schedule` directly; APP-001 now supplies the standard traced path. |
+| LIVE-001 | Ready | APP-001 is complete; no complete edit-to-boundary timing trace exists yet. |
 | LIVE-002 | Dependency-blocked | Waits for LIVE-001; no watcher, debounce, or revision coalescing. |
 | LIVE-003 | Dependency-blocked | Waits for APP-001 and LIVE-001; no structured full-reload transfer plan. |
 | LIVE-004 | Dependency-blocked | Waits for LIVE-002/003; existing replay has no live-revision events. |
-| EXT-001 | Dependency-blocked | Waits for APP-001; component manifest and live snapshot exist, project specification and lock do not. |
+| EXT-001 | Ready | APP-001 is complete; component manifest and live snapshot exist, but project specification and lock do not. |
 | EXT-002 | Dependency-blocked | Waits for EXT-001; bounded Wasm host exists but application activation does not. |
 | EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
@@ -54,10 +54,10 @@ its remaining acceptance conditions until the named dependency lands.
 | ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
 | HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
-| PROJ-001 | Partial, dependency-blocked | Owner values exist; waits for APP-001 before selective shared projection extraction. |
+| PROJ-001 | Partial, ready | Owner values exist; APP-001 is complete, so selective shared projection extraction can begin. |
 | PROJ-002 | Dependency-blocked | Waits for PROJ-001. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
-| XCH-002 | Dependency-blocked | Waits for APP-001; one renderer exists and is ready for optional taps. |
+| XCH-002 | Ready | APP-001 is complete; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
 | XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
@@ -242,3 +242,39 @@ The dependency audit fixes the extraction before implementation spreads it:
 - The old `neume-cli::composition` module is deleted. There is no facade,
   re-export, alias, or second package registry. The crate-boundary ADR is
   amended in the same slice.
+
+### Completed APP-001 evidence
+
+`neume-app` now owns the only `ApplicationCompositionRoot`, complete caller
+selected package installations, deterministic assembly, and ordinary and
+traced scheduling. `neume-standard` owns the repository's six-package
+selection and the existing realization adapters. CLI, TUI, LSP, book tests,
+and application tests consume the standard assembly, while the downstream
+fixture constructs the same generic root directly. The old 2,903-line CLI
+composition module was deleted with no facade.
+
+Focused evidence includes five generic root-law tests, six standard assembly
+tests, two standalone downstream fixture tests, 122 CLI library tests, the
+70/70 cross-theory matrix, 229 TUI library tests, full LSP tests, book tests,
+15 documentation-inventory tests, formatting, and strict Clippy across all
+affected application crates. Dependency searches find no live, runtime, CPAL,
+Wasmtime, CLI, TUI, or LSP stack under `neume-standard` or the LSP. The
+generic root's declared dependencies are only `neume-dsl`, `neume-package`,
+and `thiserror`. `neume-dsl` retains older transitive tonal and genre
+dependencies, which are recorded honestly as an existing language-layer
+boundary rather than a second application package selection.
+
+## Second dependency-ready wave
+
+The next collision-free implementation wave is:
+
+1. APP-002 in `neume-py`, consuming `neume-standard` without creating a
+   Python-owned package list.
+2. LIVE-001 in the existing TUI reparse and `neume-live` swap/performance
+   path, without introducing another revision or reload system.
+3. XCH-002 in the existing offline render and `MixDown` traversal, isolated
+   from live-edit instrumentation.
+
+EXT-001 and PROJ-001 are also ready. They remain queued so the orchestrator
+can first fix their shared owner, witness, law, and file boundaries and avoid
+collisions with the active wave.
