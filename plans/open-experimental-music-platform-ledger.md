@@ -43,23 +43,23 @@ its remaining acceptance conditions until the named dependency lands.
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
 | AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
-| CTRL-002 | Active | CTRL-001 is complete; bounded OSC input is extending the existing worker, endpoint projection, and runtime admission paths. |
-| CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
+| CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
+| CTRL-003 | Ready | CTRL-001/002 are complete; no OSCQuery protocol adapter exists yet. |
 | CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
-| CTRL-005 | Dependency-blocked | Waits for EXT-001; real provider evidence also needs separately licensed Link support. |
+| CTRL-005 | Locally ready, externally blocked | EXT-001 is complete; documentation/build automation can proceed, but two-peer evidence needs a separately licensed Link provider. |
 | ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
 | ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
-| HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
+| HOST-002 | Locally ready, externally blocked | EXT-001 and CTRL-001/002 are complete; SuperCollider integration artifacts can proceed, but executable evidence needs an installed `sclang`/`scsynth`. |
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
 | PROJ-002 | Complete | CLI and TUI retain owner projections directly, including one complete `neume_live::RuntimeSnapshot` for TUI runtime health. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Complete | Optional taps copy existing mixer buffers during one frozen offline traversal and emit one aligned canonical manifest. |
-| XCH-003 | Ready | EXT-001 and XCH-002 are complete; the packaging envelope can now include exact project owners and optional stems. |
-| XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
+| XCH-003 | Complete | One deterministic bounded streaming envelope preserves exact owner documents and distributable bytes, reports omitted host requirements, and renders sample-identically after a moved-host unpack. |
+| XCH-004 | Ready | XCH-003 is complete; existing VST3 streams and advertised CLAP state remain to be exposed through project persistence. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
@@ -434,6 +434,57 @@ writes resolve the current owner before calling typed `LiveRuntime` methods.
 Eight focused tests, the complete live suite, strict Clippy, formatting, and
 redundancy searches pass.
 
+### Completed CTRL-002 evidence
+
+`neume-rt` extends the existing OSC worker module with a bounded UDP receive
+edge. Loopback is the default. A non-loopback or wildcard bind requires an
+explicit exact-IP allow list. Per-source datagram admission occurs before
+decode, while packet count, bundle depth, datagram size, decoded-message rate,
+source-table size, and decoded queue capacity all have hard ceilings and
+observable rejection counters.
+
+`neume-live` consumes that queue on a control worker, validates each message
+against the exact immutable `EndpointNamespace` supplied by the application,
+and lowers through typed nonblocking `LiveRuntime` methods. Future bundle
+timetags use the existing `PulseClock` tempo and beat authority and one fixed
+pending store. Session count-in plus play is one callback command, and absolute
+mute, solo, and arm writes remain idempotent under delayed delivery. No socket,
+decoder, protocol value, clock copy, or new command type enters the callback.
+
+Validation includes the complete 352-test live unit suite and all live
+integration targets, 20 focused runtime OSC tests, five control-admission
+tests, eight endpoint projection tests, an arbitrary-datagram fuzz target,
+strict Clippy, and executable book checks. The assembled loopback test sends
+an immediate BPM write and a future OSC bundle through UDP, endpoint
+validation, the existing bounded runtime queue, and an advancing physical
+audio callback.
+
+### Completed XCH-003 evidence
+
+`neume-bundle` owns only deterministic transport framing, safe publication
+paths, finite resource limits, checksums, and external-requirement reporting.
+The project specification/lock and `neume_live::Project` retain their distinct
+schemas and authority. Native package requirements come from the verified
+lock; plugin and device requirements are explicit and their binaries are never
+bundled.
+
+Packing owner-preflights specification, lock, and snapshot sizes before their
+parsers run. It verifies the lock, checks the snapshot's relative source
+binding, walks ordinary files and directories without accepting symbolic
+links, verifies again, then reopens and rehashes every file while streaming to
+a temporary archive. Inspect and unpack enforce hard ceilings before payload
+work, stream-hash all payloads, parse only bounded owner documents, report all
+missing host requirements before staging, rehash extraction, verify the staged
+lock, and publish the staging directory with one rename.
+
+The 11 bundle tests prove canonical path rejection, deterministic byte-identical
+packs, hard-limit failures, digest drift detection, existing-destination
+refusal, missing requirements before publication, exact owner bytes, empty
+directories, optional stems, and exact nonzero sample equality through the
+existing parser, session builder, and offline renderer after moved-host unpack.
+Seven focused CLI tests, strict Clippy, formatting, mdBook tests/build, and
+dependency/prose audits also pass.
+
 ### AUDIO-002 Phase 1 evidence
 
 `neume-rt` owns a strict audio-profile schema, persistent device identity,
@@ -455,12 +506,14 @@ policy checks pass. Physical device tests remain explicitly hardware-bound.
 
 | Owner | Backlog item | Collision boundary |
 | --- | --- | --- |
-| `audit_app_projection` | AUDIO-002 Phase 2 | Live runtime options and audio lifecycle plus CLI/TUI consumers; no extension or endpoint implementation |
-| `audit_ext_xch_bridge` | EXT-002 | Wasm activation, existing transform/generator registries, and generic-root injection; no live/audio/UI stack |
-| `audit_live_audio_control` | translation regression cleanup | Foreign grammar-backed views and their integration fixtures; no project, audio, endpoint, or extension owner |
-| root orchestrator | integration | Diff review, plans, isolated commits, dependency recomputation, and cross-feature validation |
+| `live3_state_model` | LIVE-003 state model | `neume-live` project/session/parameter files only; no runtime, launcher, routing, or `neume-rt` edits |
+| `live3_transfer_seams` | LIVE-003 transfer seams | `neume-live` launcher/routing files only; no project, session, runtime, or `neume-rt` edits |
+| `live3_scheduler_generation` | LIVE-003 scheduler invalidation | `neume-rt` engine/scheduler files only; no `neume-live` edits |
+| root orchestrator | LIVE-003 integration | Review, plans, commits, and later runtime/TUI integration after all three foundations land |
 
-The next ready items are LIVE-003, CTRL-002, CTRL-004, and XCH-003. They stay
-queued because LIVE-003 and CTRL-002 share live runtime surfaces with active
-audio wiring, while XCH-003 shares application and project edges with both
-active tasks. EXT-003 becomes ready after EXT-002 lands.
+LIVE-003 is the active wave because its three audited foundations have
+separate owners and files. CTRL-003/004, AUDIO-003, and XCH-004 are also ready,
+but they remain queued because their live, routing, runtime, or plugin-host
+surfaces would collide with the state-transfer integration center. HOST-002
+and CTRL-005 can advance locally after this wave, while their executable
+acceptance evidence remains externally blocked.

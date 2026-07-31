@@ -578,7 +578,7 @@ The dependency order is:
 
 ### CTRL-002: Add bounded OSC input
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** CTRL-001.
 - **Extends:** `crates/neume-rt/src/osc_out.rs`, runtime command queues,
   endpoint namespace.
@@ -589,6 +589,15 @@ The dependency order is:
 - **Acceptance:** loopback is default; unauthorized non-loopback binding is
   explicit; fuzz/overload tests show malformed or flooding input cannot block,
   allocate in, or grow work on the audio callback.
+- **Evidence:** `neume-rt` extends the existing OSC worker module with exact-IP
+  authorization, pre-decode source limits, bounded structural decode, a fixed
+  source table, a fixed decoded queue, and monotonic overload counters.
+  `neume-live` validates the current immutable endpoint projection, translates
+  timetags through the existing `PulseClock`, retains future writes in a fixed
+  store, and lowers them through typed nonblocking runtime methods. Fuzz and
+  overload tests cover malformed, oversized, deep, wide, rate-limited, and
+  queue-saturating input. An assembled loopback test proves immediate and
+  future-bundle writes reach the existing physical audio callback.
 
 ### CTRL-003: Serve OSCQuery-compatible discovery
 
@@ -877,7 +886,7 @@ The dependency order is:
 
 ### XCH-003: Pack and verify a portable project archive
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** EXT-001, XCH-002.
 - **Extends:** `neume_live::Project`, CLI save/load project, takes/assets,
   project lock.
@@ -892,6 +901,16 @@ The dependency order is:
   requirements are reported before playback; unpacking recovers byte-equivalent
   specification, lock, and project-snapshot documents rather than translated
   copies.
+- **Evidence:** `neume-bundle` is a bounded streaming envelope over the exact
+  specification, lock, live snapshot, source, locked content, takes, and
+  optional stems. It derives native requirements from the verified lock and
+  records explicit plugin/device requirements without copying binaries.
+  Canonical paths, hard resource ceilings, repeated digest checks, staged owner
+  verification, and one final rename protect publication. Tests prove
+  byte-identical deterministic packs, traversal and symlink rejection, digest
+  failure, missing requirements before staging, exact owner bytes, empty
+  directories, and exact nonzero offline-render sample equality after moving
+  the archive outside its authoring workspace.
 
 ### XCH-004: Expose existing plugin state paths to project persistence
 
