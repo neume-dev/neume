@@ -27,9 +27,15 @@
 #![forbid(unsafe_code)]
 
 pub mod bus;
+pub mod endpoint;
 pub mod port;
 pub mod schema;
 
 pub use bus::{TypeError, TypedBus, TypedBusOperad};
+pub use endpoint::{
+    EndpointAccess, EndpointDescriptor, EndpointMetadataError, EndpointNamespace,
+    EndpointNamespaceError, EndpointPath, EndpointPathError, EndpointRange, EndpointUnit,
+    EndpointValue, EndpointValueKind, EndpointWriteError,
+};
 pub use port::{PORT_KIND_VARIANTS, Port, PortKind};
 pub use schema::{neume_bus_protocol, port_schema, typed_bus_schema};
