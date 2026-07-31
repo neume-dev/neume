@@ -28,6 +28,20 @@ const PYTHON_METADATA: &str = include_str!("../../neume-py/pyproject.toml");
 const VSCODE_METADATA: &str = include_str!("../../../editors/vscode/package.json");
 const CROSS_THEORY_MATRIX: &str =
     include_str!("../../neume-cli/tests/fixtures/cross_theory_acceptance.json");
+const CLI_REFERENCE: &str = include_str!("../../../book/src/reference/cli.md");
+const FILE_FORMAT_REFERENCE: &str = include_str!("../../../book/src/reference/file-formats.md");
+const RENDER_GUIDE: &str = include_str!("../../../book/src/how-to/render-to-files.md");
+const MICROHOUSE_PERFORMING: &str =
+    include_str!("../../../book/src/tutorials/03-microhouse/07-performing.md");
+const OUTPUT_README: &str = include_str!("../../neume-output/README.md");
+const CLI_EXPORT_SOURCE: &str = include_str!("../../neume-cli/src/export.rs");
+const MIDI_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/midi.rs");
+const MPE_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/mpe.rs");
+const MUSICXML_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/musicxml.rs");
+const RPP_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/rpp.rs");
+const LILYPOND_VIEW_SOURCE: &str = include_str!("../../neume-foreign/src/views/lilypond_view.rs");
+const FOREIGN_TRANSLATION_TESTS: &str =
+    include_str!("../../neume-foreign/tests/e2e_translation.rs");
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -258,6 +272,174 @@ fn activation_docs_match_the_executable_matrix() {
             "tutorial index omits executable contract `{tutorial_contract}`"
         );
     }
+}
+
+#[test]
+fn export_capability_inventory_links_documentation_to_executable_owners() {
+    struct Capability<'a> {
+        claim: &'a str,
+        command: &'a str,
+        api: &'a str,
+        test: &'a str,
+        implementation: &'a str,
+        tests: &'a str,
+    }
+
+    let capabilities = [
+        Capability {
+            claim: "Multi-voice MIDI is Type 1 with one track per voice",
+            command: "neume export -f midi",
+            api: "write_multi_voice_midi",
+            test: "export_neu_multi_voice_midi_writes_type1_track_per_voice",
+            implementation: MIDI_OUTPUT_SOURCE,
+            tests: CLI_EXPORT_SOURCE,
+        },
+        Capability {
+            claim: "MPE combines scheduled notes in one Type 0 MPE track",
+            command: "neume export -f mpe",
+            api: "write_mpe_with_metadata",
+            test: "export_named_tuning_as_mpe_emits_nonzero_per_note_bend",
+            implementation: MPE_OUTPUT_SOURCE,
+            tests: CLI_EXPORT_SOURCE,
+        },
+        Capability {
+            claim: "Multi-voice MusicXML has one part per voice",
+            command: "neume export -f musicxml",
+            api: "write_multi_voice_musicxml",
+            test: "export_neu_multi_voice_musicxml_writes_part_per_voice",
+            implementation: MUSICXML_OUTPUT_SOURCE,
+            tests: CLI_EXPORT_SOURCE,
+        },
+        Capability {
+            claim: "Reaper export has one track per voice",
+            command: "neume export -f rpp",
+            api: "write_rpp",
+            test: "export_neu_multi_voice_rpp_writes_track_per_voice",
+            implementation: RPP_OUTPUT_SOURCE,
+            tests: CLI_EXPORT_SOURCE,
+        },
+        Capability {
+            claim: "CLI Lilypond needs a selected voice for multi-voice input",
+            command: "neume export -f lilypond --track-name VOICE",
+            api: "pattern_to_lilypond",
+            test: "export_neu_multi_voice_lilypond_requires_track_name",
+            implementation: CLI_EXPORT_SOURCE,
+            tests: CLI_EXPORT_SOURCE,
+        },
+        Capability {
+            claim: "The separate Lilypond language view supports multiple voice blocks",
+            command: "neume convert --to lilypond",
+            api: "lilypond_view::emit",
+            test: "multi_voice_program_round_trips_through_every_lossless_view",
+            implementation: LILYPOND_VIEW_SOURCE,
+            tests: FOREIGN_TRANSLATION_TESTS,
+        },
+    ];
+
+    for capability in capabilities {
+        for evidence in [
+            capability.claim,
+            capability.command,
+            capability.api,
+            capability.test,
+        ] {
+            assert!(
+                FILE_FORMAT_REFERENCE.contains(evidence),
+                "file-format capability inventory omits `{evidence}`"
+            );
+        }
+        assert!(
+            capability
+                .implementation
+                .contains(capability.api.split("::").last().unwrap()),
+            "documented API `{}` is absent from its implementation owner",
+            capability.api
+        );
+        assert!(
+            capability.tests.contains(capability.test),
+            "documented executable evidence `{}` is absent",
+            capability.test
+        );
+    }
+
+    let multi_voice_dispatch = CLI_EXPORT_SOURCE
+        .split("fn emit_multi(")
+        .nth(1)
+        .and_then(|source| source.split("fn scaled_cycle(").next())
+        .expect("multi-voice export dispatch remains identifiable");
+    assert!(
+        multi_voice_dispatch.contains("let degree_events = voices.iter().flat_map"),
+        "MPE documentation requires one combined degree-event stream"
+    );
+    assert_eq!(
+        multi_voice_dispatch
+            .matches("write_mpe_with_metadata(")
+            .count(),
+        1,
+        "multi-voice MPE dispatch must use one writer call"
+    );
+    assert!(
+        MPE_OUTPUT_SOURCE.contains("Header::new(Format::SingleTrack"),
+        "MPE documentation requires the writer's Type 0 single-track header"
+    );
+
+    for document in [CLI_REFERENCE, FILE_FORMAT_REFERENCE, RENDER_GUIDE] {
+        for target in ["midi", "mpe", "musicxml", "rpp", "lilypond"] {
+            assert!(
+                document.contains(target),
+                "target-specific export documentation omits `{target}`"
+            );
+        }
+    }
+
+    for document in [
+        CLI_REFERENCE,
+        FILE_FORMAT_REFERENCE,
+        RENDER_GUIDE,
+        MICROHOUSE_PERFORMING,
+    ] {
+        assert!(
+            document.contains("--track-name"),
+            "export documentation must explain the voice-selection boundary"
+        );
+    }
+
+    for stale_claim in [
+        "Each invocation exports exactly one voice",
+        "The `neume export` CLI always calls the single-part",
+        "Velocity becomes `<dynamics>`",
+        "`--title`, `--composer` flags",
+        "Lilypond exports a partwise score",
+    ] {
+        assert!(
+            !CLI_REFERENCE.contains(stale_claim)
+                && !FILE_FORMAT_REFERENCE.contains(stale_claim)
+                && !RENDER_GUIDE.contains(stale_claim)
+                && !MICROHOUSE_PERFORMING.contains(stale_claim)
+                && !OUTPUT_README.contains(stale_claim),
+            "public export documentation repeats stale claim `{stale_claim}`"
+        );
+    }
+
+    for evidence in [
+        "multi_tempo_timeline_emits_a_meta_per_point",
+        "meter_metadata_emits_matching_time_signature",
+        "composer_and_album_emit_copyright_meta_at_tick_zero",
+    ] {
+        assert!(
+            MIDI_OUTPUT_SOURCE.contains(evidence),
+            "MIDI metadata claim lacks executable evidence `{evidence}`"
+        );
+    }
+    assert!(
+        MUSICXML_OUTPUT_SOURCE.contains("six_eight_meter_emits_matching_time_signature")
+            && MUSICXML_OUTPUT_SOURCE.contains("Slurs, dynamics, articulations"),
+        "MusicXML meter and omission claims must remain source-backed"
+    );
+    assert!(
+        RPP_OUTPUT_SOURCE.contains("Device chains, automation, and routing are out of scope"),
+        "Reaper limitation claim must remain source-backed"
+    );
 }
 
 #[test]

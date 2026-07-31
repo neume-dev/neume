@@ -27,8 +27,8 @@ its remaining acceptance conditions until the named dependency lands.
 
 | Item | Status | Current evidence or blocker |
 | --- | --- | --- |
-| TRUTH-001 | Partial, ready | Export tests contradict stale single-voice and format claims in public docs. |
-| APP-001 | Dependency-blocked | TRUTH-001 must land first; the one root still belongs to `neume-cli`. |
+| TRUTH-001 | Complete | Target-specific docs and the checked capability inventory agree with exporter code and tests. |
+| APP-001 | Ready | The extraction decision below fixes the generic and standard owners; the one root still belongs to `neume-cli`. |
 | APP-002 | Dependency-blocked | Waits for APP-001; Python calls `neume_dsl::schedule` directly. |
 | LIVE-001 | Dependency-blocked | Waits for APP-001; no complete edit-to-boundary timing trace. |
 | LIVE-002 | Dependency-blocked | Waits for LIVE-001; no watcher, debounce, or revision coalescing. |
@@ -56,11 +56,11 @@ its remaining acceptance conditions until the named dependency lands.
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
 | PROJ-001 | Partial, dependency-blocked | Owner values exist; waits for APP-001 before selective shared projection extraction. |
 | PROJ-002 | Dependency-blocked | Waits for PROJ-001. |
-| XCH-001 | Partial, dependency-blocked | Multi-part exporters exist; waits for TRUTH-001 before adding the report envelope. |
+| XCH-001 | Partial, ready | Multi-part exporters and truthful target documentation exist; the common report envelope remains. |
 | XCH-002 | Dependency-blocked | Waits for APP-001; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
 | XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
-| BRIDGE-001 | Partial, dependency-blocked | Evidence revision 6 exists; waits for TRUTH-001 before adding downstream claims. |
+| BRIDGE-001 | Partial, in progress | Evidence revision 6 exists; downstream parse and execute claims are being added without changing optic evidence. |
 | BRIDGE-002 | Dependency-blocked | Waits for BRIDGE-001 and XCH-001; downstream executables are not installed. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
@@ -168,6 +168,15 @@ No open item is complete or obsolete at this reconciliation point.
 
 ## First dependency-ready wave
 
+Active implementation owners:
+
+| Owner | Backlog item | Files and collision boundary |
+| --- | --- | --- |
+| `audit_app_projection` | TRUTH-001 | Export documentation and documentation-inventory tests only; no exporter or foreign-view code |
+| `audit_live_audio_control` | AUDIO-001 | `neume-rt` audio catalog and existing CLI device-list projection; no project profile, endpoint, or book work |
+| `audit_ext_xch_bridge` | BRIDGE-001 | Foreign evidence schema, built-in claims, and focused evidence tests only; no export-report or adapter-health work |
+| root orchestrator | integration | Ledger, diff review, dependency and redundancy checks, focused and cross-feature validation |
+
 1. TRUTH-001, documentation and checked capability inventory only.
 2. AUDIO-001, runtime-owned catalog and interface projection, with no project
    profile or endpoint namespace work.
@@ -180,3 +189,33 @@ contacts are not invented and documentation collision remains small.
 After TRUTH-001 lands, APP-001, XCH-001, and BRIDGE-001 become dependency
 ready in separate collision clusters. APP-001 then unlocks LIVE-001,
 EXT-001, PROJ-001, and XCH-002.
+
+### Completed Wave 1 evidence
+
+TRUTH-001 completed with 15 documentation-inventory tests, focused CLI and
+writer export tests, `mdbook test`, `mdbook build`, formatting, link and prose
+checks, and a clean diff check. It changed documentation and documentation
+contracts only. Exporter behavior and the later XCH-001 report surface remain
+unchanged.
+
+## APP-001 extraction decision
+
+The dependency audit fixes the extraction before implementation spreads it:
+
+- `neume-app` owns the existing generic `ApplicationCompositionRoot`,
+  `BundledPackage`, deterministic `assemble`, and schedule methods. Its normal
+  dependencies are limited to `neume-dsl` and `neume-package`.
+- `neume-standard` owns the current concrete package list, six package
+  realization adapters, process-wide standard assembly, and convenience
+  scheduling through that assembly. It constructs `neume-app`'s root and
+  defines no second root type.
+- CLI, TUI, LSP, Python, book tests, and repository integration tests consume
+  `neume-standard` when they want the repository package selection. An
+  external fixture consumes `neume-app` directly to prove custom assembly.
+- The shared laws are one immutable registry snapshot, deterministic package
+  ordering independent of input order, assembly-time rejection of duplicate
+  packages and missing realization boundaries, identical scheduling through
+  the root, and stable traced scheduling.
+- The old `neume-cli::composition` module is deleted. There is no facade,
+  re-export, alias, or second package registry. The crate-boundary ADR is
+  amended in the same slice.

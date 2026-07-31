@@ -181,7 +181,7 @@ The dependency order is:
 
 ### TRUTH-001: Correct capability documentation
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Extends:** `crates/neume-cli/src/export.rs`, `crates/neume-output`, CLI
   reference, crate READMEs, architecture documents.
 - **Covers:** D07, D10.
@@ -191,6 +191,11 @@ The dependency order is:
 - **Acceptance:** docs state that MIDI, MPE, MusicXML, and Reaper support
   multiple voices and accurately scope LilyPond; a documentation check links
   every major capability claim to a command, public API, or test.
+- **Evidence:** the CLI reference, file-format reference, render guide,
+  microhouse performance tutorial, and `neume-output` README now state the
+  target-specific behavior. `documentation_inventory` checks every major
+  claim against its command, public writer, implementation path, and focused
+  executable evidence.
 
 ### APP-001: Extract the generic kernel and standard application assembly
 

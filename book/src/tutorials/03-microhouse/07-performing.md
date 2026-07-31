@@ -81,12 +81,16 @@ The export commands that matter today:
 
 ```text
 :export midi      /tmp/microhouse.mid
-:export lilypond  /tmp/microhouse.ly
+:export lilypond  /tmp/microhouse-pad.ly --voice pad
 :export musicxml  /tmp/microhouse.xml
 :export rpp       /tmp/microhouse.rpp
 ```
 
-Each writes the named file. MIDI exports a Type-0 Standard MIDI File (the engine writes one merged track of every voice's MIDI events with the bus assignment encoded in the channel). Lilypond exports a partwise score, one Voice block per neume voice. MusicXML exports a `score-partwise` 4.0 document. Reaper RPP exports a Reaper project file with one track per bus.
+Each writes the named file. MIDI exports a Type 1 Standard MIDI File with a
+conductor track and one track per voice. MusicXML exports a
+`score-partwise` 4.0 document with one part per voice. Reaper RPP exports one
+track per voice. Lilypond score export is single-voice, so the example selects
+the pad and writes one notation block.
 
 The shape is `:export <format> <path> [--voice NAME] [--bpm N] [--ppq N]`. The optional `--voice NAME` arg restricts the export to a single voice (useful when you want to render the kick alone, or the pad alone, for sound-design iteration).
 
@@ -100,7 +104,8 @@ A few other useful ex-commands:
 
 ## Exporting from the shell
 
-The same exports run from the shell against the file directly, without opening the TUI:
+The same target-specific exports run from the shell against the file directly,
+without opening the TUI:
 
 ```text
 cargo run --release -p neume-cli -- export -i examples/work/microhouse.neu -o /tmp/microhouse.mid -f midi
@@ -109,7 +114,25 @@ cargo run --release -p neume-cli -- export -i examples/work/microhouse.neu -o /t
 cargo run --release -p neume-cli -- export -i examples/work/microhouse.neu -o /tmp/microhouse.rpp -f rpp
 ```
 
-The `--track-name pad` example selects just the pad voice for the Lilypond export. Without it, the exporter writes every voice into one document (one Voice block per neume voice for Lilypond, one part per voice for MusicXML, one track per voice for Reaper RPP).
+The `--track-name pad` example is required because the CLI Lilypond score
+export accepts only one selected voice from a multi-voice source. Without a
+filter, MIDI writes one track per voice behind its conductor, MusicXML writes
+one part per voice, and Reaper writes one track per voice.
+
+For a multi-voice Lilypond language projection, use the separate conversion
+view:
+
+```text
+cargo run --release -p neume-cli -- convert \
+  --from neume --to lilypond examples/work/microhouse.neu \
+  --output /tmp/microhouse-view.ly
+```
+
+That view emits multiple encoded `\new Voice` blocks where every voice body
+belongs to the view's executable common subset. The full microhouse source
+contains richer expressions, so conversion can reject it rather than silently
+discarding structure. Score export remains available for any selected,
+scheduled voice.
 
 ## Rendering to WAV
 

@@ -1,20 +1,46 @@
 # File formats
 
-`neume export -i FILE -o PATH -f FORMAT` writes the program to one of four output formats. The writers live in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) and (for Lilypond) in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
+`neume export -i FILE -o PATH -f FORMAT` writes the program to one of five output formats. The writers live in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) and, for Lilypond, in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
 
 ## Standard MIDI File
 
 ```text
-neume export -i FILE -o out.mid -f midi --track-name VOICE
+neume export -i FILE -o out.mid -f midi
+neume export -i FILE -o one-voice.mid -f midi --track-name VOICE
 ```
 
 Module: [`crates/neume-output/src/midi.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/midi.rs).
 
-Writes a Type-0 Standard MIDI File (one merged track) by default. The MIDI events are the materialised `Pattern<MidiEvent>` of the named voice. Bus assignment encodes into the MIDI channel: drum bus (channel 10) gets channel 10 messages; other voices get their bus's pinned channel.
+For a multi-voice `.neu` source without `--track-name`, the CLI calls
+`write_multi_voice_midi` and writes a Type 1 Standard MIDI File. It contains a
+conductor track followed by one named MIDI track per voice. A single-voice
+source, or an explicit `--track-name`, uses the Type 0 single-track writer.
+Scheduled MIDI channels are retained in the note and controller messages.
 
-The MIDI clock division uses the program's `@ppq` directive (default 480). A single tempo meta event is written at tick 0 from the program's BPM; the writer does not emit tempo automation, so there is no per-point tempo ramp. A `TimeSignature` meta is written at tick 0 from the `@meter` directive (defaulting to 4/4), and when `@composer` or `@album` is present a `Copyright` meta carrying that text is written at tick 0. No section or marker meta events are written.
+The MIDI clock division uses the program's `@ppq` directive, defaulting to
+480. The conductor or single track carries the initial tempo and a
+`TimeSignature` derived from `@meter`. A program tempo timeline emits later
+tempo metas too; ramps are sampled into a beat-spaced staircase. `@composer`
+and `@album` share a `Copyright` meta when either is present. A grouped cycle
+adds marker metas at its group onsets. Source sections are not emitted as MIDI
+section markers.
 
 Note-on and note-off pairs are emitted for every event. Velocity 0 is treated as note-off per convention.
+
+## MPE MIDI
+
+```text
+neume export -i FILE -o out-mpe.mid -f mpe
+```
+
+Module: [`crates/neume-output/src/mpe.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/mpe.rs).
+
+The current multi-voice CLI path combines every scheduled voice into one
+tuning-relative degree pattern, combines their control streams, and writes a
+Type 0 MPE file through `write_mpe_with_metadata`. Each overlapping note gets
+an exclusive lower-zone member channel and channel-local pitch bend. The one
+MPE track does not retain source voices as separate tracks. `--track-name`
+restricts the input to one voice before MPE realization.
 
 ## MusicXML 4.0
 
@@ -24,28 +50,47 @@ neume export -i FILE -o out.xml -f musicxml
 
 Module: [`crates/neume-output/src/musicxml.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/musicxml.rs).
 
-Writes a `<score-partwise>` MusicXML 4.0 document. One `<part>` per voice. Measure boundaries follow the `@meter` bar length; pitch and duration are written as `<note>` elements with `<pitch>`, `<duration>`, and `<voice>` sub-elements, and simultaneous notes (sharing a start tick) are written as a `<chord>` group. The per-measure `<attributes>` block writes a fixed 4/4 time signature and treble clef. Dynamics, articulations, slurs, and tempo are not emitted.
+Writes a `<score-partwise>` MusicXML 4.0 document. Without `--track-name`, a
+multi-voice source becomes one `<part>` per voice. Measure boundaries and the
+first measure's time signature follow `@meter`; the clef is always treble.
+Pitch and duration are written as `<note>` elements with `<pitch>`,
+`<duration>`, and `<voice>` children, and simultaneous notes become a chord
+group. Dynamics, velocity, articulations, slurs, tempo, key changes, and time
+signature changes are not emitted.
 
 The writer has two entry points:
 
 - `write_musicxml_with_composer(pattern, path, opts, composer)`: a single-part document for one voice's pattern, adding an `<identification><creator type="composer">` block when `composer` is non-empty. `write_musicxml` is the same call with an empty composer.
 - `write_multi_voice_musicxml(voices, path, opts)`: a multi-part document, one `<part>` per voice.
 
-The `neume export` CLI always calls the single-part `write_musicxml_with_composer` path: it exports exactly one selected voice per invocation. A multi-voice `.neu` file without `--track-name` fails with an ambiguous-voice error rather than emitting every part.
+The CLI uses `write_multi_voice_musicxml` for an unfiltered multi-voice source
+and `write_musicxml_with_composer` for one selected voice.
 
-`MusicXmlOptions` carries the part name, part id, divisions, PPQ, bar length, and `work_title`. The composer name is a separate argument to `write_musicxml_with_composer`; there is no software-identifier field.
+`MusicXmlOptions` carries the part name, part id, divisions, PPQ, bar length,
+meter, and `work_title`. The composer name is a separate argument to the
+single-part `write_musicxml_with_composer` API. The export command obtains
+title and composer metadata from source directives; it has no `--title` or
+`--composer` flag and the multi-part writer does not emit composer credit.
 
 ## Lilypond
 
 ```text
-neume export -i FILE -o out.ly -f lilypond
+neume export -i FILE -o out.ly -f lilypond --track-name VOICE
 ```
 
 Module: [`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) plus emission helpers in [`crates/neume-foreign/src/bridges/lilypond_emit.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/lilypond_emit.rs).
 
-The export goes through the foreign-language Lilypond view: it builds a panproto-schema `SchemaBuilder` over the registered Lilypond grammar and runs it through the grammar's `pretty_with_protocol` driver. The output is real Lilypond source: `\version "2.24.0"`, optional `\tempo 4 = N`, and one `\new Voice = "encoded-label" { music }` block per voice.
+The CLI export path selects one scheduled pattern and passes it to
+`pattern_to_lilypond`. The grammar-driven result is one Lilypond expression
+block containing pitches, rests, and durations. It does not carry the source
+tempo, metadata, bus label, or multiple voice blocks. A multi-voice source
+without `--track-name` is rejected as ambiguous.
 
-Bus assignment encodes in the voice label with `__` as separator (parsed back on the reverse lens).
+This is narrower than the program-level Lilypond language view used by
+`neume convert` and TUI language switching. That separate view emits a
+`\version "2.24.0"` preamble, optional tempo, and one encoded `\new Voice`
+block per translatable voice. It is a semantic language projection, not the
+score-export command.
 
 ## Reaper RPP
 
@@ -55,7 +100,11 @@ neume export -i FILE -o out.rpp -f rpp
 
 Module: [`crates/neume-output/src/rpp.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/rpp.rs).
 
-Writes a Reaper `.rpp` project file. One track per voice; each track holds a MIDI item with the voice's events. The track's name carries the voice name; the channel routing is set per voice.
+Writes a Reaper `.rpp` project file. Without `--track-name`, it contains one
+named track and one in-project MIDI item per voice. MIDI event channels remain
+inside each item. The project header carries one constant tempo and project
+title. Device chains, automation, sends, explicit track routing, and tempo
+automation are not emitted.
 
 Useful for handing the composition to a Reaper-using collaborator for final mix work or to load on a different system for live performance.
 
@@ -81,20 +130,36 @@ Module: [`crates/neume-output/src/control.rs`](https://github.com/aaronstevenwhi
 
 ## Format compatibility matrix
 
-| Feature | MIDI | MusicXML | Lilypond | Reaper RPP |
-| --- | --- | --- | --- | --- |
-| Pitched notes | yes | yes | yes | yes |
-| Drum notes | yes (ch 10) | as pitched notes | as `c,` line on drum staff | yes |
-| Velocity | yes | not emitted | as `\f` `\mf` etc. | yes |
-| Tempo | yes (meta) | not emitted | as `\tempo 4 = N` | yes (project header) |
-| Tempo automation | not emitted (single tempo meta) | not emitted | not emitted | not emitted |
-| Articulations | not emitted | not emitted | as `\staccato` etc. | not emitted |
-| Bus / channel | MIDI channel | part assignment | voice label suffix | track |
-| Transform chains | lost | lost | rejected by the stateless language view | lost |
-| Sections | not emitted | not emitted | named `\score { }` blocks | not emitted |
-| Sends / FX | not emitted | not emitted | not emitted | not emitted |
+| Feature | MIDI | MPE | MusicXML | CLI Lilypond | Reaper RPP |
+| --- | --- | --- | --- | --- | --- |
+| Multi-voice source without a filter | Type 1, one track per voice | One combined Type 0 track | One part per voice | Rejected, select a voice | One track per voice |
+| Pitched notes | Yes | Yes, tuning-relative | Yes | Yes | Yes |
+| Velocity | Yes | Yes | Not emitted | Not emitted | Yes |
+| Initial tempo | Tempo meta | Tempo meta | Not emitted | Not emitted | Project header |
+| Tempo automation | Tempo-meta staircase | Tempo-meta staircase | Not emitted | Not emitted | Not emitted |
+| Meter | Time-signature meta | Time-signature meta | Initial time signature | Not emitted | Fixed 4/4 header |
+| MIDI channel | Retained | Reassigned to MPE members | Not emitted | Not emitted | Retained in MIDI events |
+| Source title | Track/conductor name | Track name | Work title | Not emitted | Project title |
+| Sends and effects | Not emitted | Not emitted | Not emitted | Not emitted | Not emitted |
 
-Reaper RPP and MIDI carry the note data plus per-track routing and tempo; MIDI has the highest cross-DAW portability; Lilypond has the best human readability.
+MIDI and Reaper preserve note data and voice separation. MPE preserves
+continuous tuning but intentionally uses member channels rather than
+source-voice tracks. MusicXML preserves score parts. CLI Lilypond export is a
+single selected notation block.
+
+## Capability evidence inventory
+
+This inventory makes the major public claims above traceable to the command,
+public API, or executable test that owns them.
+
+| Claim | Command or public API | Executable evidence |
+| --- | --- | --- |
+| Multi-voice MIDI is Type 1 with one track per voice | `neume export -f midi`; `write_multi_voice_midi` | `export_neu_multi_voice_midi_writes_type1_track_per_voice` |
+| MPE combines scheduled notes in one Type 0 MPE track | `neume export -f mpe`; `write_mpe_with_metadata` | The `Format::Mpe` multi-voice dispatch flattens `voices.iter()` into one writer call; `export_named_tuning_as_mpe_emits_nonzero_per_note_bend` separately verifies bend realization |
+| Multi-voice MusicXML has one part per voice | `neume export -f musicxml`; `write_multi_voice_musicxml` | `export_neu_multi_voice_musicxml_writes_part_per_voice` |
+| Reaper export has one track per voice | `neume export -f rpp`; `write_rpp` | `export_neu_multi_voice_rpp_writes_track_per_voice` |
+| CLI Lilypond needs a selected voice for multi-voice input | `neume export -f lilypond --track-name VOICE`; `pattern_to_lilypond` | `export_neu_multi_voice_lilypond_requires_track_name` |
+| The separate Lilypond language view supports multiple voice blocks | `neume convert --to lilypond`; `lilypond_view::emit` | `multi_voice_program_round_trips_through_every_lossless_view` |
 
 ## See also
 

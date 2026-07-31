@@ -4,7 +4,7 @@
 neume export -i FILE.neu -o OUT.PATH -f FORMAT [--track-name VOICE] [--bpm N] [--ppq N]
 ```
 
-`FORMAT` is one of `midi`, `lilypond`, `musicxml`, `rpp`.
+`FORMAT` is one of `midi`, `mpe`, `lilypond`, `musicxml`, `rpp`.
 
 ## MIDI
 
@@ -13,7 +13,23 @@ neume export -i microhouse.neu -o /tmp/microhouse.mid -f midi
 neume export -i microhouse.neu -o /tmp/kick.mid       -f midi --track-name kick
 ```
 
-Writes a Type-0 Standard MIDI File. `--track-name` restricts the export to one voice (useful for sound-design iteration); without it, every voice writes to the merged track with the bus channel as the MIDI channel.
+For a multi-voice source, the first command writes a Type 1 Standard MIDI File
+with a conductor track and one track per voice. `--track-name` restricts the
+export to one voice and writes the single-track Type 0 form. The MIDI output
+includes the source meter, cycle markers, and a tempo-meta staircase when the
+composition has a tempo timeline.
+
+## MPE
+
+```text
+neume export -i microhouse.neu -o /tmp/microhouse-mpe.mid -f mpe
+neume export -i microhouse.neu -o /tmp/pad-mpe.mid -f mpe --track-name pad
+```
+
+Without a filter, Neume combines all scheduled notes and controls into one
+Type 0 MPE track. Overlapping notes receive exclusive member channels and
+channel-local pitch bends under the active tuning. Use `--track-name` when
+you need one source voice rather than the combined MPE performance.
 
 ## MusicXML
 
@@ -21,23 +37,36 @@ Writes a Type-0 Standard MIDI File. `--track-name` restricts the export to one v
 neume export -i microhouse.neu -o /tmp/microhouse.xml -f musicxml
 ```
 
-Writes a partwise MusicXML 4.0 document. One `<part>` per voice; measure boundaries follow `@meter`. Velocity becomes `<dynamics>`, tempo becomes `<sound tempo="...">`.
-
-`MusicXmlOptions` allows setting work title, composer, software identifier via the CLI's `--title`, `--composer` flags (when implemented; check `--help` for the build's options).
+Writes a partwise MusicXML 4.0 document with one `<part>` per voice. Measure
+boundaries and the initial time signature follow `@meter`. Notes, rests,
+durations, and simultaneous chord groups are retained. Velocity, dynamics,
+articulations, slurs, tempo, and later meter changes are not emitted. The CLI
+reads work-title metadata from the source; there are no `--title` or
+`--composer` export flags.
 
 ## Lilypond
 
 ```text
-neume export -i microhouse.neu -o /tmp/microhouse.ly -f lilypond
+neume export -i microhouse.neu -o /tmp/microhouse-pad.ly -f lilypond --track-name pad
 ```
 
-Goes through the foreign-language Lilypond view ([`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs)). The output is real Lilypond source: `\version "2.24.0"`, `\tempo 4 = N`, and one `\new Voice = "encoded-label" { music }` block per voice.
+The score-export command writes one selected scheduled pattern as a Lilypond
+expression block with pitches, rests, and durations. A multi-voice source
+requires `--track-name`; tempo, metadata, bus labels, and other voices are not
+included.
+
+This differs from the program-level Lilypond language view
+([`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs)).
+`neume convert --from neume --to lilypond` can emit a translatable program as
+several encoded `\new Voice` blocks with a version preamble and optional
+tempo. Use `convert` for a multi-voice language projection and `export` for a
+single scheduled score pattern.
 
 Pipe to `lilypond` to render a PDF:
 
 ```text
-neume export -i microhouse.neu -o /tmp/microhouse.ly -f lilypond
-lilypond /tmp/microhouse.ly
+neume export -i microhouse.neu -o /tmp/microhouse-pad.ly -f lilypond --track-name pad
+lilypond /tmp/microhouse-pad.ly
 ```
 
 ## Reaper RPP

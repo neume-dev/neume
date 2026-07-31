@@ -190,12 +190,22 @@ periodic newline-delimited updates.
 ### `neume export -i FILE -o PATH -f FORMAT [--track-name NAME]`
 
 Format is one of `midi`, `mpe`, `lilypond`, `musicxml`, `rpp`. `mpe`
-realizes the selected voice through its active tuning with one member channel
-per overlapping note and a channel-local pitch bend. Each invocation exports
-exactly one voice. For a multi-voice `.neu` input, `--track-name` selects which
-voice to export; without it, a single-voice file auto-selects its lone voice
-while a multi-voice file fails with an ambiguous-voice error that lists the
-available voices.
+realizes notes through the active tuning with one member channel per
+overlapping note and a channel-local pitch bend. `--track-name` restricts any
+format to one named voice. Without it, a single-voice source selects its lone
+voice. A multi-voice source has target-specific behavior:
+
+- `midi` writes a Type 1 Standard MIDI File with a conductor track and one
+  track per voice.
+- `mpe` combines every voice's notes and controls into one Type 0 MPE track.
+  MPE member channels express simultaneous notes, not source-voice identity.
+- `musicxml` writes one MusicXML part per voice.
+- `rpp` writes one Reaper track per voice.
+- `lilypond` reports an ambiguous-voice error and requires `--track-name`.
+
+The program-level Lilypond language view used by `neume convert` and the TUI
+is a separate interface that can represent several `\new Voice` blocks. The
+`export -f lilypond` command instead writes one selected scheduled pattern.
 
 Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
 
