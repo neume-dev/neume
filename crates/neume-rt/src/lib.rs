@@ -89,7 +89,11 @@ pub use midi_in::{
     MidiInError, MidiInput, MidiInputEvent, MidiMessage as MidiInputMessage, list_input_ports,
 };
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
-pub use osc_out::{OscError, OscSink};
+pub use osc_out::{
+    DecodedOscMessage, OscDatagramError, OscDecodeLimits, OscError, OscIngressMessage, OscInput,
+    OscInputAuthorization, OscInputConfig, OscInputLimits, OscInputMonitor, OscInputOpenError,
+    OscInputReceiveError, OscInputSnapshot, OscSink, decode_osc_datagram,
+};
 pub use plugin::{
     PluginError, clap_load_entry, default_clap_search_paths, default_search_paths,
     default_vst3_search_paths, discover_plugins, scan_directory, vst3_load_entry,

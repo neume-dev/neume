@@ -15,7 +15,8 @@ audio blocks with bounded callback work.
 
 - Atomic transport with tempo, meter, tick, and frame clocks.
 - Tick-sorted scheduling with sub-block frame offsets.
-- Audio, MIDI, OSC, Link, click-track, and clip-player support.
+- Audio, MIDI, Link, click-track, and clip-player support.
+- Authorized, rate-limited OSC input and bounded OSC output workers.
 - CLAP and VST3 discovery, hosting, parameters, MIDI input, and native windows.
 - Fixed-capacity callback data paths and source-boundary safety tests.
 
@@ -36,4 +37,5 @@ and file I/O stay off the audio callback.
 ## Documentation
 
 See [Scheduling and real-time safety](../../book/src/explanation/scheduling-and-rt-safety.md)
-and the [crate map](../../book/src/reference/crate-map.md).
+and the [OSC control input](../../book/src/reference/osc-control-input.md) and
+[crate map](../../book/src/reference/crate-map.md) references.

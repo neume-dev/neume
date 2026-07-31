@@ -216,6 +216,10 @@ fn deliver_command(
     }
 }
 
+fn try_admit_nudge(tx: &Sender<Command>, cmd: Command) -> bool {
+    tx.try_send(cmd).is_ok()
+}
+
 /// Configuration knobs for [`LiveRuntime::start`].
 #[derive(Clone, Debug)]
 pub struct RuntimeOptions {
@@ -2120,29 +2124,40 @@ impl LiveRuntime {
         }
     }
 
-    /// Start the transport. Honors any `@count-in N bars` stored on
-    /// the session by arming the transport's count-in before the
-    /// `Play` command lands on the audio thread.
+    /// Start the transport. The audio thread handles any session-authored
+    /// count-in and the transport start as one admitted `Play` command.
     pub fn play(&self) {
-        let bars = if let Ok(g) = self.world.lock() {
-            g.session.count_in_bars
-        } else {
-            0
-        };
-        if bars > 0 {
-            self.nudge(Command::ArmCountIn(bars));
-        }
-        self.nudge(Command::Play);
+        let _ = self.try_play();
+    }
+
+    /// Try to admit a transport start to the bounded command channel.
+    ///
+    /// Returns `false` without blocking when the channel is saturated.
+    #[must_use]
+    pub fn try_play(&self) -> bool {
+        self.nudge(Command::Play)
     }
 
     /// Stop the transport.
     pub fn stop(&self) {
-        self.nudge(Command::Stop);
+        let _ = self.try_stop();
+    }
+
+    /// Try to admit a transport stop without blocking.
+    #[must_use]
+    pub fn try_stop(&self) -> bool {
+        self.nudge(Command::Stop)
     }
 
     /// Stop and rewind to tick 0.
     pub fn rewind(&self) {
-        self.nudge(Command::Rewind);
+        let _ = self.try_rewind();
+    }
+
+    /// Try to admit a transport rewind without blocking.
+    #[must_use]
+    pub fn try_rewind(&self) -> bool {
+        self.nudge(Command::Rewind)
     }
 
     /// Stop and jump the transport to the start of `bar`. Re-arms
@@ -2208,7 +2223,13 @@ impl LiveRuntime {
 
     /// Set BPM. Collapses the active tempo map to a constant.
     pub fn set_bpm(&self, bpm: f64) {
-        self.nudge(Command::SetBpm(bpm));
+        let _ = self.try_set_bpm(bpm);
+    }
+
+    /// Try to admit a BPM change without blocking.
+    #[must_use]
+    pub fn try_set_bpm(&self, bpm: f64) -> bool {
+        self.nudge(Command::SetBpm(bpm))
     }
 
     /// Replace the active tempo automation map. The audio thread
@@ -2220,7 +2241,13 @@ impl LiveRuntime {
 
     /// Enable or disable the click track.
     pub fn set_click_enabled(&self, enabled: bool) {
-        self.nudge(Command::SetClickEnabled(enabled));
+        let _ = self.try_set_click_enabled(enabled);
+    }
+
+    /// Try to admit a click-enable change without blocking.
+    #[must_use]
+    pub fn try_set_click_enabled(&self, enabled: bool) -> bool {
+        self.nudge(Command::SetClickEnabled(enabled))
     }
 
     /// Set the click volume in dB.
@@ -2249,7 +2276,13 @@ impl LiveRuntime {
     /// instruments are armed for a soft silence on their next process
     /// block; the play-head keeps rolling.
     pub fn midi_panic(&self) {
-        self.nudge(Command::MidiPanic);
+        let _ = self.try_midi_panic();
+    }
+
+    /// Try to admit an all-notes-off gesture without blocking.
+    #[must_use]
+    pub fn try_midi_panic(&self) -> bool {
+        self.nudge(Command::MidiPanic)
     }
 
     /// Launch a single clip.
@@ -2264,7 +2297,13 @@ impl LiveRuntime {
 
     /// Stop a track.
     pub fn stop_track(&self, track: usize) {
-        self.nudge(Command::StopTrack { track });
+        let _ = self.try_stop_track(track);
+    }
+
+    /// Try to admit a track stop without blocking.
+    #[must_use]
+    pub fn try_stop_track(&self, track: usize) -> bool {
+        self.nudge(Command::StopTrack { track })
     }
 
     /// Set the time signature.
@@ -2282,13 +2321,24 @@ impl LiveRuntime {
 
     /// Select the beat authority used for launch quantization.
     pub fn set_clock_authority(&self, authority: ClockAuthority) {
-        self.nudge(Command::SetClockAuthority(authority));
+        let _ = self.try_set_clock_authority(authority);
+    }
+
+    /// Try to admit a beat-authority change without blocking.
+    #[must_use]
+    pub fn try_set_clock_authority(&self, authority: ClockAuthority) -> bool {
+        self.nudge(Command::SetClockAuthority(authority))
     }
 
     /// Return the currently selected beat authority.
     #[must_use]
     pub fn clock_authority(&self) -> ClockAuthority {
         self.pulse.authority()
+    }
+
+    /// Clone the existing beat authority for bounded edge adapters.
+    pub(crate) fn pulse_clock(&self) -> Arc<PulseClock> {
+        Arc::clone(&self.pulse)
     }
 
     /// Enable the installed Link provider and select it as beat authority.
@@ -2306,7 +2356,13 @@ impl LiveRuntime {
 
     /// Set the beat quantum used by Link and launch quantization.
     pub fn set_clock_quantum(&self, quantum: f64) {
-        self.nudge(Command::SetClockQuantum(quantum));
+        let _ = self.try_set_clock_quantum(quantum);
+    }
+
+    /// Try to admit a beat-quantum change without blocking.
+    #[must_use]
+    pub fn try_set_clock_quantum(&self, quantum: f64) -> bool {
+        self.nudge(Command::SetClockQuantum(quantum))
     }
 
     /// Stage a sparse schedule edit without replacing the live session.
@@ -2389,27 +2445,78 @@ impl LiveRuntime {
 
     /// Toggle a track's mute flag.
     pub fn toggle_mute(&self, track: usize) {
-        self.nudge(Command::ToggleMute { track });
+        let _ = self.try_toggle_mute(track);
+    }
+
+    /// Try to admit a track mute toggle without blocking.
+    #[must_use]
+    pub fn try_toggle_mute(&self, track: usize) -> bool {
+        self.nudge(Command::ToggleMute { track })
+    }
+
+    /// Try to admit an absolute track mute value without blocking.
+    ///
+    /// Unlike a gesture toggle, repeated or concurrently delayed writes are
+    /// idempotent at the audio-thread boundary.
+    #[must_use]
+    pub fn try_set_mute(&self, track: usize, mute: bool) -> bool {
+        self.nudge(Command::SetMute { track, mute })
     }
 
     /// Toggle a track's solo flag.
     pub fn toggle_solo(&self, track: usize) {
-        self.nudge(Command::ToggleSolo { track });
+        let _ = self.try_toggle_solo(track);
+    }
+
+    /// Try to admit a track solo toggle without blocking.
+    #[must_use]
+    pub fn try_toggle_solo(&self, track: usize) -> bool {
+        self.nudge(Command::ToggleSolo { track })
+    }
+
+    /// Try to admit an absolute track solo value without blocking.
+    #[must_use]
+    pub fn try_set_solo(&self, track: usize, solo: bool) -> bool {
+        self.nudge(Command::SetSolo { track, solo })
     }
 
     /// Toggle a track's record-arm flag.
     pub fn toggle_arm(&self, track: usize) {
-        self.nudge(Command::ToggleArm { track });
+        let _ = self.try_toggle_arm(track);
+    }
+
+    /// Try to admit a track record-arm toggle without blocking.
+    #[must_use]
+    pub fn try_toggle_arm(&self, track: usize) -> bool {
+        self.nudge(Command::ToggleArm { track })
+    }
+
+    /// Try to admit an absolute track record-arm value without blocking.
+    #[must_use]
+    pub fn try_set_arm(&self, track: usize, arm: bool) -> bool {
+        self.nudge(Command::SetArm { track, arm })
     }
 
     /// Set a track's volume in dB.
     pub fn set_volume(&self, track: usize, db: f32) {
-        self.nudge(Command::SetVolume { track, db });
+        let _ = self.try_set_volume(track, db);
+    }
+
+    /// Try to admit a track-volume change without blocking.
+    #[must_use]
+    pub fn try_set_volume(&self, track: usize, db: f32) -> bool {
+        self.nudge(Command::SetVolume { track, db })
     }
 
     /// Set a track's pan.
     pub fn set_pan(&self, track: usize, pan: f32) {
-        self.nudge(Command::SetPan { track, pan });
+        let _ = self.try_set_pan(track, pan);
+    }
+
+    /// Try to admit a track-pan change without blocking.
+    #[must_use]
+    pub fn try_set_pan(&self, track: usize, pan: f32) -> bool {
+        self.nudge(Command::SetPan { track, pan })
     }
 
     /// Append a send slot routing `track` to `target` at `amount_db`.
@@ -2560,10 +2667,16 @@ impl LiveRuntime {
 
     /// Re-assign the synth preset on a MIDI channel.
     pub fn set_synth_program(&self, channel: u8, preset: impl Into<String>) {
+        let _ = self.try_set_synth_program(channel, preset);
+    }
+
+    /// Try to admit a synth-program change without blocking.
+    #[must_use]
+    pub fn try_set_synth_program(&self, channel: u8, preset: impl Into<String>) -> bool {
         self.nudge(Command::SetSynthProgram {
             channel,
             preset: preset.into(),
-        });
+        })
     }
 
     /// Re-assign a resolved synth tuning table on a MIDI channel.
@@ -2739,11 +2852,17 @@ impl LiveRuntime {
     /// `set_param` on the live host. No-op when the track has no
     /// plugin instrument.
     pub fn set_plugin_param(&self, track_idx: usize, param_id: u32, value: f32) {
+        let _ = self.try_set_plugin_param(track_idx, param_id, value);
+    }
+
+    /// Try to admit a plugin-parameter change without blocking.
+    #[must_use]
+    pub fn try_set_plugin_param(&self, track_idx: usize, param_id: u32, value: f32) -> bool {
         self.nudge(Command::SetPluginParam {
             track_idx,
             param_id,
             value,
-        });
+        })
     }
 
     /// Install (or replace) a compiled parameter-mapping evaluator on
@@ -2926,12 +3045,15 @@ impl LiveRuntime {
     /// be worse than dropping one idempotent nudge. Correctness-critical
     /// bursts and undo inverses use [`Self::send`] / [`Self::deliver`]
     /// instead, which block briefly and surface a typed error.
-    fn nudge(&self, cmd: Command) {
+    fn nudge(&self, cmd: Command) -> bool {
         let logged = LoggedCommand::from_command(&cmd);
         // Droppable by design: single interactive gesture, user repeats
         // if the channel is transiently full.
-        if self.cmd_tx.try_send(cmd).is_ok() {
+        if try_admit_nudge(&self.cmd_tx, cmd) {
             self.record_delivered_command(logged);
+            true
+        } else {
+            false
         }
     }
 
@@ -5801,7 +5923,15 @@ fn apply_command(
     metrics: &Metrics,
 ) {
     match cmd {
-        Command::Play => transport.play(),
+        Command::Play => {
+            // Session-authored count-in and transport start are one callback
+            // command, so bounded admission cannot arm without playing. An
+            // explicitly queued `ArmCountIn` remains authoritative.
+            if transport.count_in_total_frames() == 0 && session.count_in_bars > 0 {
+                transport.arm_count_in(session.count_in_bars);
+            }
+            transport.play();
+        }
         Command::Stop => {
             transport.stop();
             if let Some(s) = synth {
@@ -7249,6 +7379,39 @@ mod tests {
     }
 
     #[test]
+    fn play_arms_session_count_in_atomically_and_preserves_explicit_arm() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        transport.set_sample_rate(48_000);
+        let mut session = two_track_session();
+        session.count_in_bars = 2;
+        apply_command(
+            Command::Play,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert!(transport.is_playing());
+        assert!(transport.count_in_total_frames() > 0);
+
+        transport.stop();
+        transport.arm_count_in(1);
+        let explicitly_armed = transport.count_in_total_frames();
+        apply_command(
+            Command::Play,
+            &transport,
+            &engine,
+            &mut launcher,
+            &mut session,
+            None,
+            &metrics,
+        );
+        assert_eq!(transport.count_in_total_frames(), explicitly_armed);
+    }
+
+    #[test]
     fn stop_halts_transport_and_silences_synth() {
         let (transport, engine, mut launcher, metrics) = rig();
         let mut session = two_track_session();
@@ -8044,6 +8207,51 @@ mod tests {
     }
 
     #[test]
+    fn set_track_flags_are_absolute_and_idempotent() {
+        let (transport, engine, mut launcher, metrics) = rig();
+        let mut session = two_track_session();
+        for command in [
+            Command::SetMute {
+                track: 0,
+                mute: true,
+            },
+            Command::SetMute {
+                track: 0,
+                mute: true,
+            },
+            Command::SetSolo {
+                track: 0,
+                solo: true,
+            },
+            Command::SetSolo {
+                track: 0,
+                solo: true,
+            },
+            Command::SetArm {
+                track: 0,
+                arm: true,
+            },
+            Command::SetArm {
+                track: 0,
+                arm: true,
+            },
+        ] {
+            apply_command(
+                command,
+                &transport,
+                &engine,
+                &mut launcher,
+                &mut session,
+                None,
+                &metrics,
+            );
+        }
+        assert!(session.tracks[0].mute);
+        assert!(session.tracks[0].solo);
+        assert!(session.tracks[0].armed);
+    }
+
+    #[test]
     fn set_volume_updates_track_and_sends_cc7() {
         let (transport, engine, mut launcher, metrics) = rig();
         let mut session = two_track_session();
@@ -8467,6 +8675,19 @@ mod tests {
             Err(AudioProfileError::InvalidField { field, .. })
                 if field == "reopen.output.sample_rate_hz"
         ));
+    }
+
+    #[test]
+    fn play_nudge_is_one_atomic_bounded_queue_entry() {
+        let (tx, rx) = bounded::<Command>(1);
+        assert!(try_admit_nudge(&tx, Command::Play));
+        assert!(matches!(rx.try_recv(), Ok(Command::Play)));
+        assert!(rx.try_recv().is_err());
+
+        assert!(try_admit_nudge(&tx, Command::Stop));
+        assert!(!try_admit_nudge(&tx, Command::Play));
+        assert!(matches!(rx.try_recv(), Ok(Command::Stop)));
+        assert!(rx.try_recv().is_err());
     }
 
     // ---- Must-deliver command channel (LIVE-05) ----

@@ -18,6 +18,7 @@ logs.
 - Mixer, groups, submixes, sends, automation, and undo.
 - Runtime command channel over `neume-rt`.
 - Project snapshots and recorded performance replay.
+- Bounded OSC control input over the owner-backed endpoint namespace.
 - Offline and live rendering through built-in or hosted instruments.
 - Sample-aligned offline stem taps from exact mixer stages, captured during
   the existing master traversal.
@@ -44,3 +45,6 @@ See [Arrangement versus session](../../book/src/explanation/arrangement-vs-sessi
 and [Save and load a project](../../book/src/how-to/save-load-project.md).
 The [offline stem reference](../../book/src/reference/offline-stems.md) defines
 every capture stage, the manifest, and the nonlinear recombination boundary.
+The [OSC control input reference](../../book/src/reference/osc-control-input.md)
+defines network authorization, type mapping, timetags, fixed limits, and
+overload telemetry.

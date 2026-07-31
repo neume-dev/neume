@@ -26,6 +26,7 @@ The targets are deliberately narrow:
 | `panproto_decoders` | Strict structural Panproto value decoders |
 | `project_json` | Strict `.neume-project` JSON |
 | `extension_manifest` | Untrusted extension manifest TOML |
+| `osc_input` | Bounded OSC message and bundle datagrams |
 
 Crashes and timeouts belong in `fuzz/artifacts/<target>/`. Keep minimized
 regressions as ordinary tests in the crate that owns the affected parser.

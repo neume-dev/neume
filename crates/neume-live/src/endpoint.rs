@@ -166,6 +166,9 @@ pub enum EndpointAdapterError {
     /// A writable projected endpoint has no lowering implementation.
     #[error("writable endpoint `{0}` has no live-runtime lowering")]
     UnsupportedWrite(EndpointPath),
+    /// The existing bounded runtime command channel rejected the write.
+    #[error("live runtime command channel is saturated for endpoint `{0}`")]
+    RuntimeSaturated(EndpointPath),
 }
 
 /// Project a canonical endpoint namespace from immutable owner facts.
@@ -211,49 +214,70 @@ pub fn write_endpoint(
     value: &EndpointValue,
 ) -> Result<(), EndpointAdapterError> {
     let namespace = project_endpoint_namespace(facts)?;
+    write_endpoint_in_namespace(runtime, &namespace, path, value)
+}
+
+/// Validate against an existing immutable projection and lower one write.
+///
+/// This is the protocol-adapter entry point when a caller already owns the
+/// exact [`EndpointNamespace`] it exposed to a client. It does not introduce
+/// a registry or retain values. Runtime owner identities are still resolved
+/// at the time of the write.
+///
+/// # Errors
+///
+/// Returns [`EndpointAdapterError`] for an unknown or invalid endpoint,
+/// missing current owner, unsupported lowering, or bounded command-channel
+/// saturation.
+pub fn write_endpoint_in_namespace(
+    runtime: &LiveRuntime,
+    namespace: &EndpointNamespace,
+    path: &EndpointPath,
+    value: &EndpointValue,
+) -> Result<(), EndpointAdapterError> {
     let descriptor = namespace
         .get(path)
         .ok_or_else(|| EndpointAdapterError::UnknownEndpoint(path.clone()))?;
     descriptor.validate_write(value)?;
 
     let segments = path.segments();
-    match (segments, value) {
+    let admitted = match (segments, value) {
         ([family, operation], EndpointValue::Trigger) if family == "transport" => {
             match operation.as_str() {
-                "play" => runtime.play(),
-                "stop" => runtime.stop(),
-                "rewind" => runtime.rewind(),
-                "midi_panic" => runtime.midi_panic(),
+                "play" => runtime.try_play(),
+                "stop" => runtime.try_stop(),
+                "rewind" => runtime.try_rewind(),
+                "midi_panic" => runtime.try_midi_panic(),
                 _ => return Err(EndpointAdapterError::UnsupportedWrite(path.clone())),
             }
         }
         ([family, field], EndpointValue::Float(value))
             if family == "transport" && field == "bpm" =>
         {
-            runtime.set_bpm(*value);
+            runtime.try_set_bpm(*value)
         }
         ([family, field], EndpointValue::Boolean(value))
             if family == "transport" && field == "click_enabled" =>
         {
-            runtime.set_click_enabled(*value);
+            runtime.try_set_click_enabled(*value)
         }
         ([family, field], EndpointValue::Enum(value))
             if family == "clock" && field == "authority" =>
         {
-            runtime.set_clock_authority(match value.as_str() {
+            runtime.try_set_clock_authority(match value.as_str() {
                 "internal" => ClockAuthority::Internal,
                 "midi_clock" => ClockAuthority::MidiClock,
                 "link" => ClockAuthority::Link,
                 _ => return Err(EndpointAdapterError::UnsupportedWrite(path.clone())),
-            });
+            })
         }
         ([family, field], EndpointValue::Float(value))
             if family == "clock" && field == "quantum" =>
         {
-            runtime.set_clock_quantum(*value);
+            runtime.try_set_clock_quantum(*value)
         }
         ([family, track_name, field], endpoint_value) if family == "tracks" => {
-            write_track(runtime, track_name, field, endpoint_value, path)?;
+            return write_track(runtime, track_name, field, endpoint_value, path);
         }
         ([family, track_name, field], EndpointValue::Enum(preset))
             if family == "synths" && field == "program" =>
@@ -265,7 +289,7 @@ pub fn write_endpoint(
                     identity: track_name.clone(),
                 });
             }
-            runtime.set_synth_program(owner.midi_channel, preset.clone());
+            runtime.try_set_synth_program(owner.midi_channel, preset.clone())
         }
         ([family, track_name, field_name], EndpointValue::Float(value)) if family == "synths" => {
             let owner = resolve_runtime_track(runtime, track_name)?;
@@ -275,7 +299,14 @@ pub fn write_endpoint(
                     identity: format!("{track_name}.{field_name}"),
                 });
             }
-            write_runtime_parameter(runtime, owner.index, track_name, field_name, *value)?;
+            return write_runtime_parameter(
+                runtime,
+                owner.index,
+                track_name,
+                field_name,
+                *value,
+                path,
+            );
         }
         ([family, track_name, parameter_id], EndpointValue::Float(value))
             if family == "plugins" =>
@@ -284,11 +315,18 @@ pub fn write_endpoint(
             let parameter_id = parameter_id
                 .parse()
                 .map_err(|_| EndpointAdapterError::UnsupportedWrite(path.clone()))?;
-            write_runtime_parameter_by_id(runtime, owner.index, track_name, parameter_id, *value)?;
+            return write_runtime_parameter_by_id(
+                runtime,
+                owner.index,
+                track_name,
+                parameter_id,
+                *value,
+                path,
+            );
         }
         _ => return Err(EndpointAdapterError::UnsupportedWrite(path.clone())),
-    }
-    Ok(())
+    };
+    require_runtime_admission(path, admitted)
 }
 
 fn validate_owner_identities(
@@ -910,9 +948,6 @@ where
 struct RuntimeTrack {
     index: usize,
     midi_channel: u8,
-    mute: bool,
-    solo: bool,
-    armed: bool,
     output: String,
 }
 
@@ -942,9 +977,6 @@ fn resolve_runtime_track(
             Ok(RuntimeTrack {
                 index,
                 midi_channel: track.midi_channel,
-                mute: track.mute,
-                solo: track.solo,
-                armed: track.armed,
                 output: track.output.to_string(),
             })
         })
@@ -959,30 +991,18 @@ fn write_track(
     path: &EndpointPath,
 ) -> Result<(), EndpointAdapterError> {
     let owner = resolve_runtime_track(runtime, track_name)?;
-    match (field, value) {
+    let admitted = match (field, value) {
         ("volume_db", EndpointValue::Float(value)) => {
-            runtime.set_volume(owner.index, to_f32(*value)?);
+            runtime.try_set_volume(owner.index, to_f32(*value)?)
         }
-        ("pan", EndpointValue::Float(value)) => runtime.set_pan(owner.index, to_f32(*value)?),
-        ("mute", EndpointValue::Boolean(desired)) => {
-            if owner.mute != *desired {
-                runtime.toggle_mute(owner.index);
-            }
-        }
-        ("solo", EndpointValue::Boolean(desired)) => {
-            if owner.solo != *desired {
-                runtime.toggle_solo(owner.index);
-            }
-        }
-        ("arm", EndpointValue::Boolean(desired)) => {
-            if owner.armed != *desired {
-                runtime.toggle_arm(owner.index);
-            }
-        }
-        ("stop", EndpointValue::Trigger) => runtime.stop_track(owner.index),
+        ("pan", EndpointValue::Float(value)) => runtime.try_set_pan(owner.index, to_f32(*value)?),
+        ("mute", EndpointValue::Boolean(desired)) => runtime.try_set_mute(owner.index, *desired),
+        ("solo", EndpointValue::Boolean(desired)) => runtime.try_set_solo(owner.index, *desired),
+        ("arm", EndpointValue::Boolean(desired)) => runtime.try_set_arm(owner.index, *desired),
+        ("stop", EndpointValue::Trigger) => runtime.try_stop_track(owner.index),
         _ => return Err(EndpointAdapterError::UnsupportedWrite(path.clone())),
-    }
-    Ok(())
+    };
+    require_runtime_admission(path, admitted)
 }
 
 fn write_runtime_parameter(
@@ -991,6 +1011,7 @@ fn write_runtime_parameter(
     track_name: &str,
     parameter: &str,
     value: f64,
+    path: &EndpointPath,
 ) -> Result<(), EndpointAdapterError> {
     let parameter_id = runtime
         .plugin_lookup_param_id(track_index, parameter)
@@ -998,8 +1019,10 @@ fn write_runtime_parameter(
             track: track_name.to_owned(),
             parameter: parameter.to_owned(),
         })?;
-    runtime.set_plugin_param(track_index, parameter_id, to_f32(value)?);
-    Ok(())
+    require_runtime_admission(
+        path,
+        runtime.try_set_plugin_param(track_index, parameter_id, to_f32(value)?),
+    )
 }
 
 fn write_runtime_parameter_by_id(
@@ -1008,6 +1031,7 @@ fn write_runtime_parameter_by_id(
     track_name: &str,
     parameter_id: u32,
     value: f64,
+    path: &EndpointPath,
 ) -> Result<(), EndpointAdapterError> {
     let matches = runtime
         .plugin_params(track_index)
@@ -1033,8 +1057,21 @@ fn write_runtime_parameter_by_id(
             });
         }
     }
-    runtime.set_plugin_param(track_index, parameter_id, to_f32(value)?);
-    Ok(())
+    require_runtime_admission(
+        path,
+        runtime.try_set_plugin_param(track_index, parameter_id, to_f32(value)?),
+    )
+}
+
+fn require_runtime_admission(
+    path: &EndpointPath,
+    admitted: bool,
+) -> Result<(), EndpointAdapterError> {
+    if admitted {
+        Ok(())
+    } else {
+        Err(EndpointAdapterError::RuntimeSaturated(path.clone()))
+    }
 }
 
 fn to_f32(value: f64) -> Result<f32, EndpointAdapterError> {

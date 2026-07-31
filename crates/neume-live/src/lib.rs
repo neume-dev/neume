@@ -43,6 +43,7 @@ pub mod launcher;
 pub mod live_plugins;
 pub mod mixer;
 pub mod monitors;
+pub mod osc_input;
 pub mod param_runtime;
 pub mod perf_log;
 pub mod project;
@@ -60,6 +61,7 @@ pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_k
 pub use endpoint::{
     EndpointAdapterError, EndpointOwnerFacts, EndpointProjectionError, NamedTypedBus,
     PluginParameterOwner, ResolvedDeviceOwner, project_endpoint_namespace, write_endpoint,
+    write_endpoint_in_namespace,
 };
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use kernel_runtime::RuntimeKernel;
@@ -70,6 +72,9 @@ pub use monitors::{
     DEFAULT_AUDIO_RING_SAMPLES, DEFAULT_MIDI_RING_EVENTS, MonitorEvent, MonitorReaders,
     MonitorTaps, pair as monitor_pair, pair_with_capacity as monitor_pair_with_capacity,
     resolve_event_source,
+};
+pub use osc_input::{
+    OscControlInput, OscControlInputConfig, OscControlInputError, OscControlInputSnapshot,
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use perf_log::{
