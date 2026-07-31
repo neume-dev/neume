@@ -60,6 +60,18 @@ grammar-parsed structural carriers. A voice carrier always uses an empty Neume
 body such as `@neume voice bass on synth = ""`. Native notes, rests, timing,
 and pitches remain the sole musical authority.
 
+The two retained fields have different semantics:
+
+| Carrier field | Purpose | Foreign runtime effect |
+| --- | --- | --- |
+| Empty voice sentinel | Neume voice identity and bus metadata | None; the native voice supplies the music |
+| `@neume-complement` entry | One unselected Neume program line | None; it is restored by the inverse bridge |
+
+A nonempty complement is accepted when every entry fits safely on one source
+line. This preserves the whole `ProgramView` as data, but only the selected
+common subset has equivalent foreign behavior. This is distinct from
+TidalMini, whose typed complement lives outside its bare source text.
+
 ## Capability matrix
 
 | View | Native output | Native edits read back | Important current boundary |
@@ -193,6 +205,10 @@ The following are explicit errors, not lossy success:
 - foreign source parses but contains no supported musical projection;
 - a full carrier-backed view receives a voice or bus name that is not a valid
   Neume identifier;
+- a native voice name or bus representation disagrees with its structural
+  carrier;
+- a program-complement entry contains a line break and cannot remain one
+  carrier node;
 - bare TidalMini would discard program-level state.
 
 Callers should show the `UnencodableComplement` detail to the user and leave
@@ -207,8 +223,9 @@ programs in the source language.
 
 The executable common subset is tested across every full-language pair in
 [`e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs).
-The same suite verifies that opaque expressions and full compositions with
-unrepresented declarations fail explicitly.
+The same suite verifies native pitch edits, content-free voice sentinels,
+one-line program-complement retention, multiline-carrier rejection, and
+explicit failure for opaque voice expressions.
 
 ## Playback spans
 

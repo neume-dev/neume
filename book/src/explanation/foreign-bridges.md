@@ -41,7 +41,10 @@ to emit code that actually plays or renders:
 - Csound receives instruments and score events;
 - Tidal receives pattern connections.
 
-No target receives a comment pretending to be the musical result.
+Full targets also receive structural carriers for identity, routing metadata,
+and unselected program complement. Those carriers are not the musical result.
+Every selected note, rest, duration, pitch, and pattern connection comes from
+native executable or renderable target syntax.
 
 ## Partial lenses
 
@@ -87,9 +90,9 @@ the selected `ProgramView`.
 
 ## Why marker transport was wrong
 
-An earlier implementation put the original Neume body in foreign comments or
-sentinel calls. That made `parse(emit(program))` appear equal even when the
-foreign runtime never saw equivalent music.
+An earlier implementation put the original Neume voice body in foreign
+comments or sentinel calls. That made `parse(emit(program))` appear equal even
+when the foreign runtime never saw equivalent music.
 
 For example, this is storage, not translation:
 
@@ -98,11 +101,13 @@ For example, this is storage, not translation:
 ```
 
 The comment does not schedule a note. The same problem occurs when arbitrary
-Neume expressions are hidden in a Lilypond command or a made-up Tidal function.
-Such carriers can be valid complements in a stateful editor projection, but
-they cannot justify a claim of executable cross-language translation.
+Neume expressions are hidden in a Lilypond command or a made-up Tidal
+function. A structural carrier may retain identity or unselected complement,
+but it cannot justify a claim that its payload executes as foreign music.
 
-The stateless full-language views now reject this case.
+The full-language views now emit every supported voice body as native music.
+Their voice sentinels always contain `""`, and the inverse bridge always takes
+the body from the native AST. Opaque Neume voice expressions are rejected.
 
 ## A program that translates fully
 
@@ -190,21 +195,29 @@ The Tidal parser recognizes more structure than the linear common subset can
 currently preserve. Parsing support is therefore broader than pairwise
 translation support.
 
-## Complements still have a role
+## Two complement forms
 
-A complement is appropriate when the operation is explicitly stateful. The
-TidalMini projection is the clearest example: the visible mini-notation text
+The full views serialize `ProgramView.complement` inside grammar-parsed target
+carriers. Each entry must fit on one source line. The inverse bridge restores
+it unchanged, but the target runtime does not execute it. A translation with a
+nonempty complement therefore provides native equivalence for the selected
+musical view and retention for the unselected source state. It does not claim
+whole-program behavioral equivalence.
+
+The TidalMini projection uses a different form. Its visible mini-notation text
 cannot contain tempo, voice identity, extra voices, or declarations. The
-projection stores those fields in a typed complement while the user edits one
-visible pattern.
+stateful projection stores those fields in a typed complement outside the
+source while the user edits one visible pattern.
 
 That stateful lens does not imply that copied bare mini-notation contains the
 whole composition. Standalone TidalMini emission rejects any state it would
 discard.
 
 The same distinction guides future richer views. A target-specific editor can
-retain unselected source state in a typed complement. A stateless translation
-command must either encode equivalent native behavior or report that it cannot.
+retain unselected source state in a typed external complement. A self-contained
+full view can serialize inert complement state while still requiring native
+target behavior for every selected musical body. It must report any body or
+carrier state that it cannot represent safely.
 
 ## Why the subset should grow through types
 
@@ -239,8 +252,9 @@ formatter repairs must be driven by schema structure and reparsed.
 The executable pairwise corpus lives in
 [`e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs).
 It checks every full-language pair on linear mini-notation, native output
-shapes, native pitch edits, explicit rejection of opaque expressions, and
-explicit rejection of full compositions with unrepresented declarations.
+shapes, native pitch edits, content-free identity carriers, program-complement
+retention, multiline-carrier rejection, and explicit rejection of opaque voice
+expressions.
 
 Dedicated MusicXML, SMF, and Scala codecs expose separate typed structural
 lenses. Their evidence names the selected view and retained complement rather

@@ -53,8 +53,11 @@
 //! through the grammar's pretty driver: no `format!`, no
 //! `push_str`, no string-level wrapper assembly. The other foreign
 //! views build native target structures through the same schema path.
-//! Stateless emission rejects opaque Neume expressions and unrepresented
-//! complements instead of carrying them in comments or sentinels.
+//! Stateless emission rejects opaque Neume voice expressions instead of
+//! carrying musical bodies in comments or sentinels. Full views use
+//! content-free sentinels for identity and routing metadata and may serialize
+//! one-line unselected program state as inert complement carriers. Native
+//! target AST structures remain the sole authority for selected music.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

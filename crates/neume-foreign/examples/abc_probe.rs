@@ -1,4 +1,7 @@
 //! Print one grammar-driven ABC emission for manual inspection.
+//!
+//! The emitted tune owns every note and rest. Its structural carriers retain
+//! only voice identity, bus metadata, and the unselected section declaration.
 
 fn main() {
     use neume_foreign::views::{ProgramView, VoiceView, abc_view::emit};
@@ -16,7 +19,7 @@ fn main() {
                 body: "\"~ sn ~ sn\"".into(),
             },
         ],
-        complement: vec![],
+        complement: vec!["section 'A' bars 0..4 voices [kick, snare]".into()],
     };
     let emitted = emit(&p).expect("abc emit");
     println!("--EMITTED--\n{emitted}\n----");

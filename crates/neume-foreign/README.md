@@ -20,8 +20,10 @@ MIDI Files, and Scala tunings through registered structural protocols.
   artifact provenance when a real external check exists.
 - Native executable output for the shared linear-pattern subset in Lilypond,
   ABC, SuperCollider, Csound, and Tidal.
-- Explicit `UnencodableComplement` errors outside that subset instead of
-  comment or sentinel payload transport.
+- Content-free voice identity carriers and one-line program-complement
+  carriers that never own musical bodies.
+- Explicit `UnencodableComplement` errors when a voice body lacks native
+  target behavior or a complement cannot be carried safely.
 - Stateful TidalMini projection with a typed complement and explicit
   standalone-loss warnings.
 - Typed structural lenses for MusicXML, SMF, and Scala, with notation limits
@@ -45,9 +47,11 @@ cargo test -p neume-foreign
 Bridges walk parsed schemas; they do not pattern-match source text. Grammar
 coverage is broader than semantic translation coverage. The stateless
 translator accepts the executable common subset and rejects opaque expressions,
-unrepresented complements, and foreign programs without a supported musical
-projection. Native source emission and Panproto optic evidence do not prove that
-an external tool parses or executes the result. The built-in evidence currently
+unsafe carrier payloads, and foreign programs without a supported musical
+projection. Full views may serialize unselected program state as inert
+complement carriers, but only native target structures own the selected music.
+Native source emission and Panproto optic evidence do not prove that an
+external tool parses or executes the result. The built-in evidence currently
 records those downstream checks as not run until pinned runners produce
 reproducible artifacts.
 

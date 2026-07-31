@@ -28,9 +28,33 @@ pub struct ProgramView {
 }
 ```
 
-`complement` records program structure outside the selected view. Stateless
-full-language emission rejects a nonempty complement. The stateful TidalMini
-projection retains a typed complement while one visible pattern is edited.
+`complement` records program structure outside the selected musical view. The
+full ABC, Lilypond, SuperCollider, Csound, and Tidal views serialize each
+single-line complement entry into a grammar-parsed structural carrier. That
+carrier preserves the entry for the inverse bridge, but it does not execute in
+the foreign runtime. Multiline entries are rejected because they cannot remain
+one carrier node.
+
+This serialized complement differs from the stateful TidalMini complement.
+Bare Tidal mini-notation has nowhere to store program state, so
+`TidalMiniProjection` retains a typed complement outside the visible source
+while one pattern is edited.
+
+## Native music and structural carriers
+
+Full foreign views combine two independently parsed projections:
+
+1. Native notes, rests, durations, pitches, tempo, and pattern connections are
+   the sole authority for the selected musical body.
+2. Content-free voice sentinels retain Neume identity and routing metadata,
+   and complement carriers retain unselected program state.
+
+A voice sentinel has an empty body, for example
+`@neume voice bass on synth = ""`. The inverse bridge never reads notes from
+that body. It reconstructs notes from the native ABC tune, Lilypond block,
+SuperCollider pattern, Csound score, or Tidal connection. Where a native name
+or bus representation exists, it must agree with the carrier. This prevents a
+stale comment from overriding a real native edit.
 
 ## Semantic domain
 
@@ -58,8 +82,10 @@ $$
 $$
 
 where $\mathit{voices}'$ are executable foreign-language projections of the
-Neume voices. The operation returns an error when $c$ is nonempty or a voice
-body has no representation in the target.
+Neume voices. The operation emits $c$ as inert structural carriers. It returns
+an error when a voice body has no native representation in the target, a
+carrier identity is invalid, or a complement entry cannot fit safely in one
+carrier node.
 
 Symmetrically:
 
@@ -68,7 +94,8 @@ $$
 $$
 
 where $\mathit{voices}''$ are the back-projection of supported native foreign
-structures.
+structures. The native music supplies every reconstructed body. Structural
+carriers supply identity, routing metadata, and the unchanged complement.
 
 ## The round-trip laws
 
@@ -92,6 +119,9 @@ The registered evidence records three different results:
 - Semantic `ProgramView` round trips are positive on the named executable
   common-subset corpus. TidalMini carries metadata and additional voices in a
   separately checked typed state complement.
+- Full-view tests separately check that one-line program complements survive
+  grammar-parsed carriers, that voice carriers contain no music, and that
+  multiline carrier payloads fail.
 - Dedicated MusicXML, SMF, and Scala codecs check typed structural views
   independently of Panproto grammar optics. Each reports notation limits and
   current implementation losses in separate evidence fields.
@@ -131,7 +161,7 @@ stale, or mismatched optic and capability evidence before exposing either
 bridge. The evidence names its corpus, case count or counterexample, and exact
 equivalence relation.
 
-The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs) runs every full-language pair on the executable common subset. It also checks explicit rejection outside that subset.
+The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs) runs every full-language pair on the executable common subset. It checks native pitch edits, content-free identity carriers, complement retention, multiline-carrier rejection, and explicit rejection outside the native musical subset.
 
 ## What is intentionally not modelled
 
@@ -140,11 +170,17 @@ The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`]
   token edits reuse unaffected projections, while structural edits fall back
   to the complete schema walkers. This changes editor work, not the registered
   optic corpus or equivalence relation.
-- **Symmetric-lens framing**: bridges are asymmetric; the complement lives on the destination side. Symmetric lenses (where both source and destination have complements) would handle bridges where neither language can fully represent the other.
+- **Symmetric-lens framing**: the current full views serialize one
+  `ProgramView` complement into the target source. They do not model
+  independent source-side and target-side complements. Symmetric lenses would
+  be needed when both languages have distinct unselected state that must
+  survive edits.
 - **Layer-specific representation**: TidalMini source displays one pattern,
   while its state-based complement preserves additional voices and program
-  metadata. ABC's beam-boundary repair and full Tidal's Haskell-application
-  repair are part of the canonical grammar section and have positive evidence.
+  metadata outside the source. Full views instead place content-free voice
+  identity and one-line program complement in grammar-parsed target carriers.
+  ABC's beam-boundary repair and full Tidal's Haskell-application repair are
+  part of the canonical grammar section and have positive evidence.
 
 ## See also
 
