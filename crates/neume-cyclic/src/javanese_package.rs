@@ -1,9 +1,10 @@
 //! Open package contract for the corpus-bounded Javanese teaching adapter.
 
 use neume_package::{
-    ComponentContract, ComponentKind, Documentation, ModelingLimit, ObjectSort, PackageContract,
-    PackageDependency, PackageId, PackageVersion, Provenance, SourceReference, StableKey,
-    Vocabulary,
+    ComponentContract, ComponentKind, Consultation, CorrectionPolicy, Documentation,
+    MaintainerResponsibility, ModelingLimit, ObjectSort, PackageContract, PackageDependency,
+    PackageId, PackageReview, PackageVersion, Provenance, SourceReference, StableKey,
+    TerminologyNote, Vocabulary,
 };
 
 use crate::{CYCLIC_PACKAGE_ID, CYCLIC_PACKAGE_VERSION};
@@ -301,7 +302,47 @@ pub fn javanese_pathet_teaching_package_contract()
         })
     })
     .collect::<Result<Vec<_>, JavanesePathetPackageError>>()?;
+    contract.review = Some(PackageReview {
+        model_scope: "Only the named slendro sanga teaching coordinate, finite Sukamso and Drummond source corpus, directional teaching route, and original Returning Light electronic transition declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "pathet".to_owned(),
+                usage: "Used only as the exact cited teaching identity `central_javanese.slendro.sanga`; the package rejects claims outside its finite corpus.".to_owned(),
+            },
+            TerminologyNote {
+                term: "slendro".to_owned(),
+                usage: "Names the package's explicit software tuning coordinate and cited scope, not a standard tuning or measured instrument set.".to_owned(),
+            },
+            TerminologyNote {
+                term: "Returning Light".to_owned(),
+                usage: "An original electronic teaching-transition label internal to Neume, not a named irama level or authenticated kendhang practice.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct practitioner or community consultation is represented by this review. Attribution remains with the named authors and teachers in the cited publications, and the software model remains open to evidence-backed correction or removal.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-cyclic/src/javanese_package.rs".to_owned(),
+            "crates/neume-book-tests/tests/javanese_transition_tutorial.rs".to_owned(),
+            "book/src/tutorials/07-javanese-gamelan/01-point-the-cycle.md".to_owned(),
+            "book/src/tutorials/07-javanese-gamelan/03-tempo-density-and-irama.md".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep the exact corpus, terminology, attribution, citations, scope rejections, modeling limits, and executable witnesses aligned; prioritize evidence-backed correction; remove the package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, and executable witnesses together after review under PACKAGE_REVIEW.md, and identify any affected attribution or terminology explicitly.".to_owned(),
+        removal: "Remove the package from bundled use when material harm, unsupported claims, inadequate attribution, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -367,6 +408,7 @@ mod tests {
         assert!(contract.summary.contains(JAVANESE_PATHET_CORPUS_ID));
         assert_eq!(contract.provenance.sources.len(), 5);
         assert_eq!(contract.modeling_limits.len(), 8);
+        contract.review_record().expect("review record is complete");
     }
 
     #[test]

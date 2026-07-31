@@ -7,9 +7,10 @@ use neume_core::{CycleForm, MidiEvent, Pattern, StrokeClass};
 use neume_hierarchy::FreeHierarchy;
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentParameter,
-    ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition,
-    PackageId, PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference,
-    StableKey, Vocabulary,
+    ComponentRequest, Consultation, CorrectionPolicy, Documentation, MaintainerResponsibility,
+    ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId, PackageReview,
+    PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference, StableKey,
+    TerminologyNote, Vocabulary,
 };
 
 use crate::{
@@ -358,7 +359,43 @@ pub fn cyclic_package_contract() -> Result<PackageContract, CyclicPackageError> 
             "The package realizes finite authored hierarchies; open live negotiation requires separate interaction models.",
         )?,
     ];
+    contract.review = Some(PackageReview {
+        model_scope: "The generic pointed-cycle, hierarchy, density, complementary-onset, punctuation, and finite global-realization relationships declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "density".to_owned(),
+                usage: "An exact package-local ratio over a fixed cycle, not a named tradition-specific tempo or elaboration category.".to_owned(),
+            },
+            TerminologyNote {
+                term: "complementarity".to_owned(),
+                usage: "Disjoint attack ownership in this finite role model; it does not imply idiomatic damping, resonance, embodiment, or interpersonal timing.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct practitioner or community consultation is represented by this review. The generic model is limited to cited relational ideas and must not authenticate a living tradition.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-cyclic/src/package.rs".to_owned(),
+            "crates/neume-cyclic/tests/global_realization.rs".to_owned(),
+            "crates/neume-cyclic/tests/model_laws.rs".to_owned(),
+            "book/src/tutorials/16-cyclic-interlocking/index.md".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep generic relationship claims, terminology, sources, limits, and executable witnesses aligned; reject tradition equivalence claims; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 /// Build the complete installable cyclic package.
@@ -1432,6 +1469,7 @@ mod tests {
         assert_eq!(contract.id.as_str(), CYCLIC_PACKAGE_ID);
         assert_eq!(contract.provenance.sources.len(), 4);
         assert_eq!(contract.modeling_limits.len(), 5);
+        contract.review_record().expect("review record is complete");
         assert_eq!(contract.realizers.len(), 1);
         assert_eq!(contract.analyses.len(), 2);
         assert!(

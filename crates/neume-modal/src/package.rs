@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentParameter,
-    ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition,
-    PackageId, PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference,
-    StableKey, Vocabulary,
+    ComponentRequest, Consultation, CorrectionPolicy, Documentation, MaintainerResponsibility,
+    ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId, PackageReview,
+    PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference, StableKey,
+    TerminologyNote, Vocabulary,
 };
 
 use crate::{
@@ -186,7 +187,41 @@ pub fn modal_package_contract() -> Result<PackageContract, ModalPackageError> {
             description: "Continuous gesture intent may be discarded only by an explicitly selected approximation policy.".to_owned(),
         },
     ];
+    contract.review = Some(PackageReview {
+        model_scope: "The finite cited Yaman teaching framework, its direction-sensitive route carrier, and the package's explicit equal-step MIDI approximation policy.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "Yaman".to_owned(),
+                usage: "The name of the specific cited pedagogical framework encoded by this package, not a complete or authoritative raga grammar.".to_owned(),
+            },
+            TerminologyNote {
+                term: "22-step coordinate".to_owned(),
+                usage: "The package's structural coordinate for direction, register, and tuning identity; fixed MIDI output is an explicitly named approximation.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct practitioner or community consultation is represented by this review. The built-in model remains limited to its cited teaching sources and correction process.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-modal/tests/modal_package.rs".to_owned(),
+            "book/src/tutorials/15-directional-yaman/index.md".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep citations, terminology, scope checks, approximation evidence, limits, and fixtures aligned; evaluate corrections; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 /// Build the complete installable package definition.
@@ -780,4 +815,17 @@ fn component_error(error: impl ToString) -> ComponentError {
         key_infallible("neume.modal.diagnostic.invalid_request"),
         detail,
     )
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_contract_has_a_complete_review_record() {
+        modal_package_contract()
+            .unwrap()
+            .review_record()
+            .expect("modal review record is complete");
+    }
 }

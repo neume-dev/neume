@@ -43,6 +43,12 @@ musician workflow, also read:
 - [Open experimental music platform architecture](plans/open-experimental-music-platform-architecture.md)
 - [Open experimental music platform backlog](plans/open-experimental-music-platform-backlog.md)
 
+Before adding a package to a repository-owned assembly or changing a package's
+substantive musical model, follow the
+[Package and Cultural Model Review](PACKAGE_REVIEW.md). The review must travel
+with the existing `PackageContract`; do not add a parallel metadata file or a
+central tradition list.
+
 In a change description, answer:
 
 1. Which backlog item does this complete?
@@ -50,6 +56,10 @@ In a change description, answer:
 3. Which obsolete implementation, syntax, fixture, or document does it delete?
 4. Which laws, round trips, examples, and real-time boundaries verify the new
    behavior?
+
+For a package-model change, also identify the affected scope, provenance,
+terminology, consultation status, license, fixtures, maintainer responsibility,
+and correction or removal path.
 
 If a change cannot yet delete the path it supersedes, it has not completed the
 backlog item. Record the deletion as part of the same implementation slice,

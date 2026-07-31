@@ -278,6 +278,80 @@ pub struct Provenance {
     pub sources: Vec<SourceReference>,
 }
 
+/// One package term whose meaning or scope requires explicit review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminologyNote {
+    /// Term as it appears in the package surface or documentation.
+    pub term: String,
+    /// Exact package-local meaning and any usage qualification.
+    pub usage: String,
+}
+
+/// Evidence about practitioner or community consultation for one review.
+///
+/// `NotRecorded` is an explicit limitation, not evidence that consultation
+/// was unnecessary. A package cannot silently imply consultation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Consultation {
+    /// No consultation decision has been reviewed yet.
+    #[default]
+    Unreviewed,
+    /// No direct consultation is represented by this review.
+    NotRecorded {
+        /// Why the review remains bounded to other named evidence.
+        rationale: String,
+    },
+    /// Consultation is represented by one or more reviewable notes.
+    Documented {
+        /// Scoped notes identifying what informed the package and its limits.
+        notes: Vec<String>,
+    },
+}
+
+/// Person or group accountable for maintaining one reviewed package model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaintainerResponsibility {
+    /// Maintainer identity or repository role.
+    pub maintainer: String,
+    /// Concrete review, correction, and removal responsibility.
+    pub responsibility: String,
+}
+
+/// Correction and removal process for a reviewed package model.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CorrectionPolicy {
+    /// Public repository route for raising a non-confidential concern.
+    pub route: String,
+    /// How evidence-backed corrections are evaluated and applied.
+    pub correction: String,
+    /// When and how the package can be removed from the bundled set.
+    pub removal: String,
+}
+
+/// Contributor review metadata for one scoped package model.
+///
+/// This record supplements, rather than duplicates, [`Provenance`] and
+/// [`ModelingLimit`]. A complete review is a bounded software-model review. It
+/// is never a claim of complete scholarly, practitioner, community, or
+/// cultural authority.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageReview {
+    /// Positive statement of the exact software model under review.
+    pub model_scope: String,
+    /// Package-local terminology and qualifications.
+    pub terminology: Vec<TerminologyNote>,
+    /// Recorded consultation evidence or an explicit absence statement.
+    pub consultation: Consultation,
+    /// License governing the package implementation and bundled data.
+    pub license: String,
+    /// Executable fixtures or tests that witness the reviewed scope.
+    pub fixtures: Vec<String>,
+    /// People or roles responsible for maintaining the reviewed record.
+    pub maintainers: Vec<MaintainerResponsibility>,
+    /// Evidence-backed correction and removal process.
+    pub correction_policy: CorrectionPolicy,
+}
+
 /// Complete structural package contract.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageContract {
@@ -319,6 +393,8 @@ pub struct PackageContract {
     pub documentation: Documentation,
     /// Explicit modeling limitations.
     pub modeling_limits: Vec<ModelingLimit>,
+    /// Contributor review metadata for packages that assert a substantive model.
+    pub review: Option<PackageReview>,
 }
 
 impl PackageContract {
@@ -345,6 +421,7 @@ impl PackageContract {
             provenance: Provenance::default(),
             documentation: Documentation::default(),
             modeling_limits: Vec::new(),
+            review: None,
         }
     }
 

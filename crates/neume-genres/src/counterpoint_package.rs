@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentParameter,
-    ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition,
-    PackageId, PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference,
-    StableKey, Vocabulary,
+    ComponentRequest, Consultation, CorrectionPolicy, Documentation, MaintainerResponsibility,
+    ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId, PackageReview,
+    PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference, StableKey,
+    TerminologyNote, Vocabulary,
 };
 
 use crate::counterpoint::{
@@ -233,7 +234,41 @@ pub fn counterpoint_package_contract() -> Result<PackageContract, CounterpointPa
         key: key("neume.counterpoint.limit.satb_pedagogy")?,
         description: "Passing the registered rules does not establish historical authenticity, singability, textual prosody, or stylistic completeness.".to_owned(),
     }];
+    contract.review = Some(PackageReview {
+        model_scope: "The finite four-voice SATB and species-counterpoint teaching constraints, explicit authorship anchors, bounded search, and MIDI materialization declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "SATB".to_owned(),
+                usage: "Four stable software voice identities and explicit ranges in this pedagogical package, not a universal vocal or ensemble arrangement.".to_owned(),
+            },
+            TerminologyNote {
+                term: "species counterpoint".to_owned(),
+                usage: "The package's opt-in rule family derived from the cited pedagogical source; rule satisfaction does not establish historical or stylistic authenticity.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct singer, teacher, scholar, or practitioner consultation is represented by this review. The model is bounded to cited pedagogical sources, executable fixtures, and explicit limitations.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-genres/tests/counterpoint_realization.rs".to_owned(),
+            "book/src/tutorials/18-satb-counterpoint/index.md".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep pedagogical rules, terminology, attribution, model limits, authorship behavior, and executable witnesses aligned; evaluate corrections; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, constraints, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 /// Build the complete public component implementation.
@@ -833,6 +868,9 @@ mod tests {
             .register(counterpoint_package_definition().unwrap())
             .unwrap();
         assert_eq!(snapshot.packages().len(), 1);
+        snapshot
+            .review_records()
+            .expect("bundled counterpoint review is complete");
         let plan =
             CounterpointPlan::new(
                 vec![CounterpointHarmony::prescribed([0, 4, 7]).unwrap()],

@@ -12,8 +12,8 @@ use neume_cat::registration::{DeclaredAvailability, RegistryReadyModel};
 use crate::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
     FailedModelEvidence, ModelEvidenceFingerprint, PackageContract, PackageDependency, PackageId,
-    PackageValue, PackageVersion, ParameterValueKind, RegistryId, StableKey,
-    ready_model_fingerprint,
+    PackageReviewError, PackageReviewRecord, PackageValue, PackageVersion, ParameterValueKind,
+    RegistryId, StableKey, ready_model_fingerprint,
 };
 
 /// Complete package implementation submitted to a registry.
@@ -263,6 +263,17 @@ impl RegistrySnapshot {
                 .collect(),
         }
     }
+
+    /// Validate and project review records for every installed package.
+    ///
+    /// Package order is the snapshot's canonical package-id order. This is an
+    /// exhaustive view: one missing or incomplete record rejects the entire
+    /// projection instead of silently omitting that package.
+    pub fn review_records(&self) -> Result<Vec<PackageReviewRecord>, PackageReviewError> {
+        self.packages()
+            .map(PackageContract::review_record)
+            .collect()
+    }
 }
 
 impl fmt::Debug for RegistrySnapshot {
@@ -354,6 +365,14 @@ impl PackageRegistry {
             });
         }
         validate_text("package summary", &contract.summary)?;
+        if contract.review.is_some() {
+            contract.review_record().map_err(|source| {
+                PackageRegistryError::InvalidPackageReview {
+                    package: contract.id.clone(),
+                    source,
+                }
+            })?;
+        }
         validate_dependencies(&contract, &self.packages)?;
         validate_component_shape(&contract)?;
         if let Some(key) = duplicate_implementations.into_iter().next() {
@@ -918,6 +937,13 @@ pub enum PackageRegistryError {
         /// Field name.
         field: &'static str,
     },
+    /// A declared package review was incomplete or internally inconsistent.
+    InvalidPackageReview {
+        /// Package containing the invalid review.
+        package: PackageId,
+        /// Exact review failure.
+        source: PackageReviewError,
+    },
     /// A package id was already installed; replacement is never implicit.
     PackageConflict {
         /// Conflicting identity.
@@ -1147,6 +1173,7 @@ impl Error for PackageRegistryError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::ComponentInvocation { source, .. } => Some(source),
+            Self::InvalidPackageReview { source, .. } => Some(source),
             _ => None,
         }
     }

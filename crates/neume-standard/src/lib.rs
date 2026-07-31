@@ -31,7 +31,7 @@ use neume_modal::{
     ModalPackageError, ModalRealizationPlan, decode_modal_realization_plan,
     modal_package_definition,
 };
-use neume_package::RegistryId;
+use neume_package::{PackageReviewError, RegistryId};
 use neume_pattern_transform::{PatternTransformContext, PatternTransformRegistry, realize_cell};
 use neume_realize::{
     CandidateGeneratorRegistry, ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord,
@@ -102,6 +102,9 @@ pub enum StandardAssemblyError {
     /// The generic application root rejected the standard installation.
     #[error("could not assemble standard application: {0}")]
     Application(#[from] neume_app::CompositionRootError),
+    /// A selected bundled package lacked a complete review record.
+    #[error("could not verify bundled package reviews: {0}")]
+    PackageReview(#[from] PackageReviewError),
 }
 
 fn assemble_standard() -> Result<ApplicationCompositionRoot, StandardAssemblyError> {
@@ -116,7 +119,7 @@ fn assemble_standard() -> Result<ApplicationCompositionRoot, StandardAssemblyErr
 pub fn assemble_with_transform_registry(
     transforms: Arc<PatternTransformRegistry>,
 ) -> Result<ApplicationCompositionRoot, StandardAssemblyError> {
-    ApplicationCompositionRoot::assemble(
+    let root = ApplicationCompositionRoot::assemble(
         RegistryId::new(REGISTRY_ID)
             .map_err(|error| StandardAssemblyError::RegistryIdentity(error.to_string()))?,
         [
@@ -135,7 +138,9 @@ pub fn assemble_with_transform_registry(
         ],
         transforms,
     )
-    .map_err(StandardAssemblyError::from)
+    .map_err(StandardAssemblyError::from)?;
+    root.packages().review_records()?;
+    Ok(root)
 }
 
 /// Return the process-wide immutable bundled composition root.
@@ -2412,6 +2417,11 @@ mod tests {
         let first = standard().expect("standard root assembles");
         let second = standard().expect("standard root remains available");
         assert!(std::ptr::eq(first, second));
+        let records = first
+            .packages()
+            .review_records()
+            .expect("the actual standard selection has complete reviews");
+        assert_eq!(records.len(), first.packages().packages().len());
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! Open package contract and research provenance.
 
 use neume_package::{
-    ComponentContract, ComponentKind, ComponentParameter, Documentation, ModelingLimit, ObjectSort,
-    PackageContract, PackageDefinition, PackageId, PackageVersion, ParameterValueKind, Provenance,
-    SourceReference, StableKey, Vocabulary,
+    ComponentContract, ComponentKind, ComponentParameter, Consultation, CorrectionPolicy,
+    Documentation, MaintainerResponsibility, ModelingLimit, ObjectSort, PackageContract,
+    PackageDefinition, PackageId, PackageReview, PackageVersion, ParameterValueKind, Provenance,
+    SourceReference, StableKey, TerminologyNote, Vocabulary,
 };
 
 use crate::dsl::{
@@ -238,7 +239,43 @@ pub fn spectral_package_contract() -> Result<PackageContract, SpectralPackageErr
             description: "Partial amplitudes are exact positive linear ratios; phase, noise, bandwidth, envelopes, and room acoustics are outside this package.".to_owned(),
         },
     ];
+    contract.review = Some(PackageReview {
+        model_scope: "The exact finite ratio-lattice, partial-spectrum, cardinality-stable retuning, capability-sensitive realization, and named nearest-12-EDO approximation model declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "spectral".to_owned(),
+                usage: "The package's finite exact partial and ratio structures informed by the cited sources, not a complete definition of spectral composition or perception.".to_owned(),
+            },
+            TerminologyNote {
+                term: "exact ratio".to_owned(),
+                usage: "Mathematical equality in the package carrier; it does not assert perceptual equivalence, consonance, or tuning preference.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct composer, acoustician, or practitioner consultation is represented by this review. The model remains bounded to cited publications, law-checked carriers, executable fixtures, and stated limits.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-spectral/tests/spectral_package.rs".to_owned(),
+            "crates/neume-spectral/tests/realization.rs".to_owned(),
+            "crates/neume-spectral/tests/editable_views.rs".to_owned(),
+            "book/src/tutorials/14-spectral/index.md".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep mathematical claims, terminology, citations, capability boundaries, approximation evidence, limits, and executable witnesses aligned; evaluate corrections; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, categorical checks, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 fn component(
@@ -349,5 +386,6 @@ mod tests {
         }));
         assert_eq!(contract.provenance.sources.len(), 3);
         assert_eq!(contract.modeling_limits.len(), 4);
+        contract.review_record().expect("review record is complete");
     }
 }

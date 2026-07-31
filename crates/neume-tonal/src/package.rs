@@ -7,8 +7,9 @@ use neume_cat::registration::{
 };
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentRequest,
-    Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId,
-    PackageValue, PackageVersion, Provenance, SourceReference, StableKey, Vocabulary,
+    Consultation, CorrectionPolicy, Documentation, MaintainerResponsibility, ModelingLimit,
+    ObjectSort, PackageContract, PackageDefinition, PackageId, PackageReview, PackageValue,
+    PackageVersion, Provenance, SourceReference, StableKey, TerminologyNote, Vocabulary,
     ready_model_requirement,
 };
 use neume_pattern_transform::{FigurationCell, VelMap};
@@ -389,7 +390,42 @@ fn contract_for(
                     .to_owned(),
         },
     ];
+    contract.review = Some(PackageReview {
+        model_scope: "The spelling-aware 12-TET chord, explicit analysis, triadic-transform, and bounded keyboard-realization model declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "chord symbol".to_owned(),
+                usage: "A package notation for the explicitly documented Western lead-sheet vocabulary, not a universal sonority notation.".to_owned(),
+            },
+            TerminologyNote {
+                term: "PLR".to_owned(),
+                usage: "The package's cited neo-Riemannian transformations over undecorated major and minor triads only.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct practitioner or community consultation is represented by this review. The model is bounded to the cited publications, executable fixtures, and explicit limitations.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-tonal/tests/tonal_package.rs".to_owned(),
+            "crates/neume-tonal/tests/tonal_transform.rs".to_owned(),
+            "crates/neume-tonal/tests/keyboard_voicing.rs".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep sources, terminology, model scope, limits, and executable witnesses aligned; evaluate corrections; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 fn component(
@@ -1964,4 +2000,17 @@ fn component_error(detail: impl Into<String>) -> ComponentError {
 
 fn wire_error<T>(message: impl Into<String>) -> Result<T, TonalPackageError> {
     Err(TonalPackageError::Wire(message.into()))
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_contract_has_a_complete_review_record() {
+        tonal_package_contract()
+            .unwrap()
+            .review_record()
+            .expect("tonal review record is complete");
+    }
 }

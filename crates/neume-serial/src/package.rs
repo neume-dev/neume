@@ -18,9 +18,10 @@ use neume_cat::registration::{
 };
 use neume_package::{
     ComponentContract, ComponentError, ComponentImplementation, ComponentKind, ComponentParameter,
-    ComponentRequest, Documentation, ModelingLimit, ObjectSort, PackageContract, PackageDefinition,
-    PackageId, PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference,
-    StableKey, Vocabulary, ready_model_requirement,
+    ComponentRequest, Consultation, CorrectionPolicy, Documentation, MaintainerResponsibility,
+    ModelingLimit, ObjectSort, PackageContract, PackageDefinition, PackageId, PackageReview,
+    PackageValue, PackageVersion, ParameterValueKind, Provenance, SourceReference, StableKey,
+    TerminologyNote, Vocabulary, ready_model_requirement,
 };
 
 /// Canonical package identity.
@@ -402,7 +403,42 @@ fn contract_for(
                     .to_owned(),
         },
     ];
+    contract.review = Some(PackageReview {
+        model_scope: "The root-free twelve-pitch-class set analyses, ordered affine series operations, and explicit finite MIDI realization plan declared by this contract.".to_owned(),
+        terminology: vec![
+            TerminologyNote {
+                term: "prime form".to_owned(),
+                usage: "The package's documented packed-left Tn/TnI canonicalization, not a silent alias for every historical catalog convention.".to_owned(),
+            },
+            TerminologyNote {
+                term: "row".to_owned(),
+                usage: "An ordered pitch-class series whose aggregate completeness is explicit; register, rhythm, spelling, and orchestration remain separate targets.".to_owned(),
+            },
+        ],
+        consultation: Consultation::NotRecorded {
+            rationale: "No direct composer, analyst, or practitioner consultation is represented by this review. The package is bounded to its cited analytical sources, formal laws, fixtures, and explicit limitations.".to_owned(),
+        },
+        license: "MIT".to_owned(),
+        fixtures: vec![
+            "crates/neume-serial/tests/serial_package.rs".to_owned(),
+            "crates/neume-serial/tests/typed_registry.rs".to_owned(),
+            "crates/neume-serial/tests/editable_views.rs".to_owned(),
+        ],
+        maintainers: vec![MaintainerResponsibility {
+            maintainer: "The Neume maintainers".to_owned(),
+            responsibility: "Keep formal claims, source attribution, terminology, scope, laws, limits, and executable witnesses aligned; evaluate corrections; remove the bundled package if responsible maintenance cannot continue.".to_owned(),
+        }],
+        correction_policy: bundled_correction_policy(),
+    });
     Ok(contract)
+}
+
+fn bundled_correction_policy() -> CorrectionPolicy {
+    CorrectionPolicy {
+        route: "SUPPORT.md#where-to-ask".to_owned(),
+        correction: "Submit a focused issue or pull request with evidence. Update the contract, documentation, formal law checks, and executable witnesses together after review under PACKAGE_REVIEW.md.".to_owned(),
+        removal: "Remove the package from the bundled assembly when material harm, unsupported claims, or lost maintenance make a timely correction insufficient.".to_owned(),
+    }
 }
 
 /// Encode an unordered set at the package boundary.
@@ -1442,4 +1478,17 @@ fn certification_error(
 
 const fn group_action_assignment_count(group: usize, space: usize) -> usize {
     group * group * group + 4 * group + space + space * group * group
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn bundled_contract_has_a_complete_review_record() {
+        serial_package_contract()
+            .unwrap()
+            .review_record()
+            .expect("serial review record is complete");
+    }
 }
