@@ -20,7 +20,7 @@ The complete first program is:
 Run it:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/son-clave/01-son-clave-3-2.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/01-son-clave-3-2.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen in four passes:
@@ -89,7 +89,7 @@ Now run the companion program:
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/son-clave/02-son-clave-2-3.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/02-son-clave-2-3.neu --audio-profile /path/to/studio.toml
 ```
 
 Do not compare only the first clave hit. The bass path, guajeo guide, and

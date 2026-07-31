@@ -56,12 +56,25 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         }
     }
     if let Some(runtime) = app.runtime.as_ref() {
-        let sr = runtime.sample_rate();
+        let output = &runtime.audio_report().negotiated.output;
         let active = app.snapshot.runtime.voice_count;
         spans.push(Span::styled(
-            format!(" audio {sr} Hz "),
+            format!(
+                " audio {} Hz {}ch {}:{} ",
+                output.sample_rate_hz,
+                output.channels,
+                output.device.backend,
+                output.device.backend_device_id
+            ),
             theme.style(Role::Clock),
         ));
+        let fallback_count = runtime.audio_report().fallbacks.len();
+        if fallback_count > 0 {
+            spans.push(Span::styled(
+                format!(" {fallback_count} audio fallback(s) "),
+                theme.style(Role::Error),
+            ));
+        }
         let ports = runtime.external_midi_ports();
         let source = if ports.is_empty() {
             " synth ".to_owned()

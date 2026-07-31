@@ -12,7 +12,7 @@ the retained event result to a voice.
 Play it from the workspace root:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/cyclic-interlocking/cycle-flower.neu
+cargo run --release -p neume-cli -- play examples/book/cyclic-interlocking/cycle-flower.neu --audio-profile /path/to/studio.toml
 ```
 
 The language example uses the built-in `fm_bell` synth so that the density arc

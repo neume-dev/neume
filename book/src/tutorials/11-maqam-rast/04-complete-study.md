@@ -8,7 +8,7 @@ acoustic Arab ensemble simulation.
 ## Play the finished composition
 
 ```text
-cargo run -p neume-cli -- play examples/book/maqam-rast/04-complete-study.neu
+cargo run -p neume-cli -- play examples/book/maqam-rast/04-complete-study.neu --audio-profile /path/to/studio.toml
 ```
 
 For a fixed comparison render:

@@ -14,7 +14,7 @@ phrasing audible.
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/03-additive-grouping.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/03-additive-grouping.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for the final three-unit group. It should feel like an expanded unit

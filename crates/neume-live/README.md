@@ -27,7 +27,7 @@ logs.
 Most users enter through the CLI or TUI:
 
 ```sh
-cargo run -p neume-cli -- play examples/modal_dorian.neu
+cargo run -p neume-cli -- play examples/modal_dorian.neu --audio-profile /path/to/studio.toml
 cargo run -p neume-cli -- play examples/golden/synth_groups.neu \
   --output renders/master.wav --stems renders/stems
 cargo test -p neume-live

@@ -68,9 +68,9 @@ partition itself is the music.
 From the repository root:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/balinese/01-polos-sangsih.neu
-cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu
-cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/01-polos-sangsih.neu --audio-profile /path/to/studio.toml
+cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu --audio-profile /path/to/studio.toml
+cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu --audio-profile /path/to/studio.toml
 ```
 
 The bright presets can be fatiguing at high volume. Start quietly. Listen for

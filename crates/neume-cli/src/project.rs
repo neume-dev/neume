@@ -27,13 +27,21 @@ pub enum ProjectCommand {
         after_help = "EXAMPLES:\n  neume project metadata piece.neume-spec.toml\n  neume project metadata piece.neume-spec.toml --lock piece.neume-lock.json"
     )]
     Metadata(ProjectMetadataArgs),
+    /// Verify and inspect the selected audio profile at the application edge.
+    #[command(
+        name = "audio-profile",
+        after_help = "EXAMPLES:\n  neume project audio-profile piece.neume-spec.toml --lock piece.neume-lock.json"
+    )]
+    AudioProfile(ProjectAudioProfileArgs),
     /// Capture a `.neu` file's default project state.
     #[command(
         after_help = "EXAMPLES:\n  neume project save song.neu\n  neume project save song.neu --output song.neume-project"
     )]
     Save(crate::save_project::SaveProjectArgs),
     /// Load and apply a `.neume-project` file.
-    #[command(after_help = "EXAMPLES:\n  neume project load song.neume-project")]
+    #[command(
+        after_help = "EXAMPLES:\n  neume project load song.neume-project --audio-profile studio.toml"
+    )]
     Load(crate::load_project::LoadProjectArgs),
     /// Print a human-readable diff between two project files.
     #[command(
@@ -62,6 +70,16 @@ pub struct ProjectMetadataArgs {
     pub lock: Option<PathBuf>,
 }
 
+/// Arguments for lock-verified audio-profile inspection.
+#[derive(Args, Debug)]
+pub struct ProjectAudioProfileArgs {
+    /// Declarative `.neume-spec.toml` file.
+    pub specification: PathBuf,
+    /// Required `.neume-lock.json` file proving the selected bytes.
+    #[arg(long)]
+    pub lock: PathBuf,
+}
+
 /// Dispatch a grouped project action.
 pub fn run(args: &ProjectArgs) -> Result<(), CliError> {
     match &args.action {
@@ -79,6 +97,35 @@ pub fn run(args: &ProjectArgs) -> Result<(), CliError> {
             let metadata =
                 neume_project::inspect_project(&args.specification, args.lock.as_deref())?;
             println!("{}", serde_json::to_string_pretty(&metadata)?);
+            Ok(())
+        }
+        ProjectCommand::AudioProfile(args) => {
+            let verified =
+                neume_project::load_verified_audio_profile(&args.specification, &args.lock)?
+                    .ok_or_else(|| {
+                        CliError::Usage(format!(
+                            "project specification `{}` has no selected audio profile",
+                            args.specification.display()
+                        ))
+                    })?;
+            let source = std::str::from_utf8(&verified.bytes).map_err(|error| {
+                CliError::Runtime(format!(
+                    "verified audio profile `{}` is not UTF-8: {error}",
+                    verified.path.display()
+                ))
+            })?;
+            let profile = neume_rt::AudioProfile::from_toml(source)
+                .map_err(|error| CliError::Runtime(error.to_string()))?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "path": verified.path,
+                    "sha256": verified.sha256,
+                    "byte_length": verified.bytes.len(),
+                    "profile_id": profile.id,
+                    "schema_version": profile.schema_version,
+                }))?
+            );
             Ok(())
         }
         ProjectCommand::Save(args) => crate::save_project::run(args),

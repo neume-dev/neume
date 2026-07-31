@@ -42,7 +42,9 @@ cargo run --release -p neume-cli -- midi list-inputs
 
 ## Runtime opening
 
-`neume play FILE.neu --midi-in 'keys=KeyStep@1'` opens an additional input at runtime without declaring it in the file. The flag value is `<name>=<port_substr>[@channel]`.
+`neume play FILE.neu --audio-profile PROFILE.toml --midi-in 'keys=KeyStep@1'`
+opens an additional MIDI input at runtime without declaring it in the file. The
+flag value is `<name>=<port_substr>[@channel]`.
 
 ## Inspect MIDI activity
 

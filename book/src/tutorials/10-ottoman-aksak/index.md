@@ -35,7 +35,7 @@ The checked files form one progression:
 Play the final piece now:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu --audio-profile /path/to/studio.toml
 ```
 
 Press Ctrl-C to stop the loop.

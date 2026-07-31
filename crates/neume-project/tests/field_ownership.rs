@@ -9,8 +9,11 @@ use std::collections::BTreeMap;
 const PROJECT_MODEL: &str = include_str!("../src/model.rs");
 const COMPONENT_CONTRACT: &str = include_str!("../../neume-ext-contract/src/lib.rs");
 const DEVICE_PROFILE: &str = include_str!("../../neume-devices/src/profile.rs");
-const AUDIO_PROFILE_OWNER: &str = include_str!("../../neume-rt/src/audio_catalog.rs");
+const AUDIO_PROFILE_OWNER: &str = include_str!("../../neume-rt/src/audio_profile.rs");
 const LIVE_PROJECT: &str = include_str!("../../neume-live/src/project.rs");
+const PROJECT_MANIFEST: &str = include_str!("../Cargo.toml");
+const LIVE_MANIFEST: &str = include_str!("../../neume-live/Cargo.toml");
+const CLI_MANIFEST: &str = include_str!("../../neume-cli/Cargo.toml");
 
 fn struct_body<'a>(source: &'a str, name: &str) -> &'a str {
     let marker = format!("pub struct {name} {{");
@@ -48,7 +51,7 @@ fn artifact_schemas_keep_non_overlapping_authority() {
     let lock = struct_body(PROJECT_MODEL, "ProjectLock");
     let component = struct_body(COMPONENT_CONTRACT, "Manifest");
     let device_profile = struct_body(DEVICE_PROFILE, "DeviceProfile");
-    let audio_profile = struct_body(AUDIO_PROFILE_OWNER, "AudioDeviceCatalog");
+    let audio_profile = struct_body(AUDIO_PROFILE_OWNER, "AudioProfile");
     let live_project = struct_body(LIVE_PROJECT, "Project");
 
     let authority = BTreeMap::from([
@@ -76,7 +79,14 @@ fn artifact_schemas_keep_non_overlapping_authority() {
         ("component manifest", &["transforms", "generator"][..]),
         (
             "device and audio profiles",
-            &["identity", "ports", "channel_layout", "devices", "issues"][..],
+            &[
+                "identity",
+                "ports",
+                "channel_layout",
+                "output",
+                "input",
+                "fallback",
+            ][..],
         ),
         (
             "neume_live::Project",
@@ -123,7 +133,11 @@ fn artifact_schemas_keep_non_overlapping_authority() {
         "device profile",
         &["identity", "ports", "channel_layout"],
     );
-    assert_fields(audio_profile, "audio profile owner", &["devices", "issues"]);
+    assert_fields(
+        audio_profile,
+        "audio profile owner",
+        &["output", "input", "fallback"],
+    );
     assert_fields(
         live_project,
         "neume_live::Project",
@@ -164,4 +178,20 @@ fn artifact_schemas_keep_non_overlapping_authority() {
     assert_absent(device_profile, "device profile", &declarative_project);
     assert_absent(audio_profile, "audio profile owner", &declarative_project);
     assert_absent(live_project, "neume_live::Project", &declarative_project);
+}
+
+#[test]
+fn audio_profile_dependency_direction_stays_at_application_edges() {
+    assert!(
+        !PROJECT_MANIFEST.contains("neume-rt"),
+        "neume-project must verify opaque selected bytes without parsing audio profiles"
+    );
+    assert!(
+        !LIVE_MANIFEST.contains("neume-project"),
+        "neume-live must orchestrate parsed values without selecting project content"
+    );
+    assert!(
+        CLI_MANIFEST.contains("neume-project") && CLI_MANIFEST.contains("neume-rt"),
+        "the CLI application edge must compose project verification with audio-profile parsing"
+    );
 }

@@ -52,7 +52,7 @@ cargo test -p neume-book-tests --test satb_counterpoint_tutorial -- --nocapture
 To audition the package-authored source directly with the built-in choir:
 
 ```text
-cargo run -p neume-cli -- play examples/book/satb-counterpoint/evening-canticle.neu
+cargo run -p neume-cli -- play examples/book/satb-counterpoint/evening-canticle.neu --audio-profile /path/to/studio.toml
 ```
 
 To keep playable artifacts:

@@ -29,7 +29,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `olog` | Inspect the workspace olog (categorical knowledge graph of schemas / theories / transforms): emit DOT or list concept names. |
 | `midi` | MIDI port helpers (`list-inputs`, `list-outputs`). |
 | `plugin` | Inspect plugin bundles: `list`, `params`. |
-| `project` | Manage `.neume-project` snapshots: `save`, `load`, `diff`. |
+| `project` | Manage declarative specifications and locks plus `.neume-project` performance snapshots. |
 | `gui` | Open the native plugin GUI for one track of a `.neu` session. |
 | `replay` | Replay a recorded performance log and write a deterministic MIDI rendering. |
 | `completions` | Generate a completion script for Bash, Zsh, Fish, PowerShell, or Elvish. |
@@ -179,7 +179,19 @@ structural validation.
 
 ### `neume play FILE [OPTIONS]`
 
-Loads the file, builds a live runtime, opens the default audio output via cpal, and pumps audio. Supports `--bpm`, `--no-synth`, `--output PATH`, `--seconds N`, `--list-devices`, `--scene NAME`, `--loop`, `--no-loop`, `--click`, `--no-click`, `--count-in N`. Audition mode (Arrangement / Session / Audition) is auto-detected from the file.
+Loads the file, builds a live runtime, resolves an explicit physical audio
+profile, and pumps audio. Live playback requires either `--audio-profile PATH`
+or the verified pair `--project-specification SPEC --project-lock LOCK`.
+Per-field output overrides are `--audio-device`, `--audio-rate`,
+`--audio-buffer`, `--audio-format`, `--audio-channels`, and repeated
+`--audio-role CHANNEL=ROLE`. Input has corresponding `--audio-input-*` flags,
+plus `--audio-input` and `--no-audio-input`.
+
+`--project PATH` remains the separate `.neume-project` performance snapshot
+option. It does not select physical audio. `--output PATH` is offline and
+requires no profile. `--list-devices --json` prints the factual catalog used to
+author profiles. The CLI reports exact negotiated input and output facts and
+every fallback applied. Audition mode is detected from the file.
 
 The `--output` (`-o`) flag writes a 16-bit stereo 48 kHz WAV instead of
 opening a device. With `--seconds`, this is the offline-render path used by
@@ -305,11 +317,18 @@ Without `--lock`, referenced files do not need to exist and `lock_status` is
 `not_supplied`. With `--lock`, the command verifies the complete lock and emits
 it with `lock_status` set to `verified`.
 
+### `neume project audio-profile SPECIFICATION --lock LOCK`
+
+Verifies the project and exact selected profile bytes, parses those bytes with
+the runtime audio schema at the CLI application edge, and prints the path,
+digest, byte length, profile identity, and schema version as JSON. It does not
+enumerate devices or start audio.
+
 ### `neume project save FILE --output PROJECT.json`
 
 Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), and writes it to `PROJECT.json`. The `--output` flag also accepts `-o`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
 
-### `neume project load PROJECT.json`
+### `neume project load PROJECT.json --audio-profile PROFILE.toml`
 
 Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr if the recorded source SHA does not match the file on disk and continues, boots a runtime, and applies the project's overrides. Useful for restoring a live-set state.
 

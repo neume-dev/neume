@@ -3,7 +3,7 @@
 Play the gallery and count five four-bar hearings:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/fugue/03-midi-effects-gallery.neu
+cargo run --release -p neume-cli -- play examples/book/fugue/03-midi-effects-gallery.neu --audio-profile /path/to/studio.toml
 ```
 
 The first is dry. Each later hearing isolates a different family.

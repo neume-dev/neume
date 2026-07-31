@@ -394,7 +394,11 @@ fn inspection(t: &crate::theme::Theme) -> Vec<Line<'static>> {
         kv(":macros", "declared `macro` decls", t),
         kv(":theory-overrides", "section-scope theory overrides", t),
         kv(":genres / :recipes", "library browser overlay", t),
-        kv(":audio-device list", "available cpal output devices", t),
+        kv(
+            ":audio-profile ACTION",
+            "status, list, reopen, or select PATH",
+            t,
+        ),
         blank(),
         header("Snapshots", t),
         kv(

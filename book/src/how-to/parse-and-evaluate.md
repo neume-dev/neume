@@ -11,7 +11,7 @@ Output: a one-screen summary of declarations, theory annotations, and metadata. 
 ## Inspect the schedule
 
 ```text
-cargo run --release -p neume-tui -- FILE.neu
+cargo run --release -p neume-tui -- FILE.neu --audio-profile PROFILE.toml
 ```
 
 Open the TUI; press `:` and type `schedule` to dump the resolved `Pattern<MidiEvent>` per voice. Useful for confirming that transform chains and combinators produced what you expect.

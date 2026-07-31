@@ -90,7 +90,7 @@ target/book/ordered-crossing-lines.mid
 You can also play the source directly:
 
 ```text
-cargo run -p neume-cli -- play examples/book/serial/ordered-crossing-lines.neu
+cargo run -p neume-cli -- play examples/book/serial/ordered-crossing-lines.neu --audio-profile /path/to/studio.toml
 ```
 
 The source assigns `fm_epiano` to the primary forms and `fm_marimba` to the

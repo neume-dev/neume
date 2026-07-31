@@ -255,6 +255,12 @@ pub struct App {
     /// Live runtime hosting the audio output, built-in synth, and any
     /// external MIDI sinks. `None` until the user opens a program.
     pub runtime: Option<LiveRuntime>,
+    /// Application-selected explicit audio profile. The TUI reloads and
+    /// parses this path before every runtime start or restart, then passes the
+    /// semantic value into `neume-live`.
+    pub audio_profile_path: Option<PathBuf>,
+    /// Highest-precedence audio invocation fields selected by the TUI.
+    pub audio_overrides: neume_rt::AudioInvocationOverrides,
     /// Most recent live-revision latency evidence. A clone travels through
     /// the runtime so this view observes the eventual audio-boundary commit.
     /// It is diagnostic evidence, never authoritative application state.
@@ -462,6 +468,8 @@ impl App {
             commands: tx,
             command_rx: rx,
             runtime: None,
+            audio_profile_path: None,
+            audio_overrides: neume_rt::AudioInvocationOverrides::default(),
             last_live_revision_timing: None,
             auto_reparse_delay: None,
             watch_source_file: false,
@@ -977,6 +985,13 @@ impl App {
             self.snapshot
                 .push_message(format!("plugin: {}", diag.summary()), true);
         }
+        let audio_profile = match self.load_audio_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                self.snapshot.push_message(error, true);
+                return;
+            }
+        };
         // Drop the prior runtime before starting a new one so the audio
         // device is released first.
         self.runtime = None;
@@ -989,11 +1004,8 @@ impl App {
         let options = RuntimeOptions {
             auto_start_arrangement: arrangement_len > 0,
             loop_arrangement: false,
-            // Open the audio input so `:rec arm TRACK` can capture.
-            // Failure to open the input is non-fatal at runtime
-            // start; LiveRuntime falls back to a silent no-op
-            // recorder.
-            enable_audio_input: true,
+            audio_profile: Some(audio_profile),
+            audio_overrides: self.audio_overrides.clone(),
             ..RuntimeOptions::default()
         };
         let start_result = if let Some(handle) = self.window_manager.clone() {
@@ -1034,6 +1046,26 @@ impl App {
                 self.snapshot.push_message(format!("runtime: {err}"), true);
             }
         }
+    }
+
+    /// Select the explicit profile loaded by this application edge.
+    pub fn set_audio_profile_path(&mut self, path: impl Into<PathBuf>) {
+        self.audio_profile_path = Some(path.into());
+    }
+
+    pub(crate) fn load_audio_profile(&self) -> Result<neume_rt::AudioProfile, String> {
+        let path = self.audio_profile_path.as_ref().ok_or_else(|| {
+            "runtime: select an audio profile with --audio-profile PATH or :audio-profile PATH"
+                .to_owned()
+        })?;
+        let source = std::fs::read_to_string(path).map_err(|error| {
+            format!(
+                "runtime: could not read audio profile `{}`: {error}",
+                path.display()
+            )
+        })?;
+        neume_rt::AudioProfile::from_toml(&source)
+            .map_err(|error| format!("runtime: audio profile `{}`: {error}", path.display()))
     }
 
     /// Stop the live runtime.
@@ -3695,10 +3727,6 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
         Command::ClosePluginGui { track } => {
             runtime.close_plugin_gui(track);
         }
-        Command::SwitchAudioDevice(name) => match runtime.switch_audio_device(&name) {
-            Ok(()) => snapshot.push_message(format!("switched audio device to '{name}'"), false),
-            Err(err) => snapshot.push_message(format!("audio-device switch failed: {err}"), true),
-        },
         Command::SetClickEnabled(enabled) => runtime.set_click_enabled(enabled),
         Command::SetClickVolume(db) => runtime.set_click_volume(db),
         Command::SetClickFrequency { regular, accent } => {
@@ -3849,6 +3877,43 @@ mod tests {
         let program = Arc::new(neume_dsl::parse(source).unwrap());
         let schedule = Arc::new(neume_dsl::schedule(program.as_ref()).unwrap());
         (program, schedule)
+    }
+
+    #[test]
+    fn application_edge_reloads_and_parses_selected_audio_profile() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("studio.toml");
+        let profile = neume_rt::AudioProfile {
+            schema_version: neume_rt::AUDIO_PROFILE_SCHEMA_VERSION,
+            id: "studio".to_owned(),
+            output: neume_rt::AudioStreamRequest {
+                device: neume_rt::AudioDeviceIdentity {
+                    backend: "test".to_owned(),
+                    backend_device_id: "persistent-main".to_owned(),
+                },
+                sample_rate_hz: 48_000,
+                buffer_frames: 256,
+                sample_format: neume_rt::AudioSampleFormat::F32,
+                channels: 2,
+                roles: Vec::new(),
+            },
+            input: None,
+            fallback: neume_rt::AudioFallbackPolicy {
+                device: neume_rt::AudioDeviceFallback::Reject,
+                sample_rate: neume_rt::SampleRateFallback::Reject,
+                buffer_size: neume_rt::BufferSizeFallback::Reject,
+                sample_format: neume_rt::SampleFormatFallback::Reject,
+                channels: neume_rt::ChannelFallback::Reject,
+                input: neume_rt::AudioInputFallback::Reject,
+            },
+        };
+        std::fs::write(&path, profile.to_canonical_toml().unwrap()).unwrap();
+        let mut app = App::new();
+        app.set_audio_profile_path(&path);
+        assert_eq!(app.load_audio_profile().unwrap(), profile);
+
+        std::fs::write(&path, "not a profile").unwrap();
+        assert!(app.load_audio_profile().is_err());
     }
 
     #[test]

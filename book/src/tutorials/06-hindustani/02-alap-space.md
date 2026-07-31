@@ -7,7 +7,7 @@ simulation of alap.
 ## Play the opening
 
 ```text
-cargo run -p neume-cli -- play examples/book/hindustani/02-alap-space.neu
+cargo run -p neume-cli -- play examples/book/hindustani/02-alap-space.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for the long arc: approach Ga from below, dwell around Ga and tivra Ma,

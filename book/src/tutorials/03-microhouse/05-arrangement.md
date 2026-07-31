@@ -74,7 +74,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 The summary should now report eleven sections. The runtime now has enough information to play the piece end-to-end with the section name showing in the status line:
 
 ```text
-cargo run -p neume-cli -- play examples/work/microhouse.neu
+cargo run -p neume-cli -- play examples/work/microhouse.neu --audio-profile /path/to/studio.toml
 ```
 
 You should hear the whole arrangement from intro through outro, with the kit building up over the first 48 bars, the first breakdown, the main section with cowbell and ride entering at bar 64, the second breakdown, the rebuild, and the outro fading everything out. The piece is musically complete.

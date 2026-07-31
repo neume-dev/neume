@@ -1,0 +1,46 @@
+schema_version = 1
+id = "studio"
+
+[output]
+sample_rate_hz = 48000
+buffer_frames = 256
+sample_format = "f32"
+channels = 2
+
+[output.device]
+backend = "coreaudio"
+backend_device_id = "AppleUSBAudioEngine:StudioInterface:0001"
+
+[[output.roles]]
+channel = 0
+role = "left"
+
+[[output.roles]]
+channel = 1
+role = "right"
+
+[input]
+sample_rate_hz = 48000
+buffer_frames = 256
+sample_format = "f32"
+channels = 2
+
+[input.device]
+backend = "coreaudio"
+backend_device_id = "AppleUSBAudioEngine:StudioInterface:0001"
+
+[[input.roles]]
+channel = 0
+role = "microphone_left"
+
+[[input.roles]]
+channel = 1
+role = "microphone_right"
+
+[fallback]
+device = "reject"
+sample_rate = "reject"
+buffer_size = "reject"
+sample_format = "reject"
+channels = "reject"
+input = "reject"

@@ -45,7 +45,7 @@ cross-theory acceptance matrix.
 ## Play it
 
 ```text
-cargo run -p neume-cli -- play examples/book/spectral/inharmonic-breath.neu
+cargo run -p neume-cli -- play examples/book/spectral/inharmonic-breath.neu --audio-profile /path/to/studio.toml
 ```
 
 To keep a MIDI artifact, run:

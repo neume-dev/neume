@@ -30,6 +30,9 @@ pub struct GuiArgs {
     pub file: PathBuf,
     /// Name (or 0-based index) of the track whose plugin GUI to open.
     pub track: String,
+    /// Explicit audio profile used by the live plugin host.
+    #[arg(long = "audio-profile", value_name = "PATH")]
+    pub audio_profile: PathBuf,
 }
 
 /// Dispatch entry point.
@@ -37,10 +40,16 @@ pub fn run(args: &GuiArgs) -> Result<(), CliError> {
     // Clone into owned values so the worker closure is `'static`.
     let file = args.file.clone();
     let track = args.track.clone();
-    run_main_thread(move |handle| worker(handle, &file, &track))
+    let audio_profile = args.audio_profile.clone();
+    run_main_thread(move |handle| worker(handle, &file, &track, &audio_profile))
 }
 
-fn worker(handle: WindowManagerHandle, file: &Path, track: &str) -> Result<(), CliError> {
+fn worker(
+    handle: WindowManagerHandle,
+    file: &Path,
+    track: &str,
+    audio_profile_path: &Path,
+) -> Result<(), CliError> {
     let program = crate::source::load_program(file)?.program;
     let session_name = file
         .file_stem()
@@ -56,6 +65,7 @@ fn worker(handle: WindowManagerHandle, file: &Path, track: &str) -> Result<(), C
     let plugins = live_plugins_from_program(&program, &mut session);
     let options = RuntimeOptions {
         auto_start_arrangement: !session.arrangement.is_empty(),
+        audio_profile: Some(crate::load_explicit_audio_profile(audio_profile_path)?),
         ..RuntimeOptions::default()
     };
     let runtime = LiveRuntime::start_with_plugins_and_windows(session, plugins, &options, handle)

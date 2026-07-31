@@ -34,7 +34,7 @@ Run:
 
 ```text
 cargo run -p neume-cli -- parse examples/book/javanese/02-fixed-cycle-density.neu
-cargo run --release -p neume-cli -- play examples/book/javanese/02-fixed-cycle-density.neu
+cargo run --release -p neume-cli -- play examples/book/javanese/02-fixed-cycle-density.neu --audio-profile /path/to/studio.toml
 ```
 
 First follow `middle_line`; it contains rests, unequal activity from bar to

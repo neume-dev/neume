@@ -83,7 +83,7 @@ Validate, then play:
 
 ```text
 cargo run -p neume-cli -- parse examples/book/javanese/01-colotomic-cycle.neu
-cargo run --release -p neume-cli -- play examples/book/javanese/01-colotomic-cycle.neu
+cargo run --release -p neume-cli -- play examples/book/javanese/01-colotomic-cycle.neu --audio-profile /path/to/studio.toml
 ```
 
 On the first pass, follow only the lowest punctuation. On the second, follow

@@ -15,7 +15,7 @@ as a short composition rather than looped as a single technical idea.
 Run:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/son-clave/04-onset-map.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/04-onset-map.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for the transition at cycle 5:

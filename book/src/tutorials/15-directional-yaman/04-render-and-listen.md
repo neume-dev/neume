@@ -28,7 +28,7 @@ not a claim about Hindustani intonation.
 From the workspace root:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/directional-yaman/pedagogical-opening.neu
+cargo run --release -p neume-cli -- play examples/book/directional-yaman/pedagogical-opening.neu --audio-profile /path/to/studio.toml
 ```
 
 The `basic_neum` synth keeps the line direct and relatively uncolored. To

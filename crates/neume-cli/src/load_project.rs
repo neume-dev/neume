@@ -19,6 +19,9 @@ use crate::CliError;
 pub struct LoadProjectArgs {
     /// Path to a `.neume-project` JSON file.
     pub project: PathBuf,
+    /// Explicit audio profile used while applying the performance snapshot.
+    #[arg(long = "audio-profile", value_name = "PATH")]
+    pub audio_profile: PathBuf,
 }
 
 /// Dispatch entry point.
@@ -66,6 +69,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let options = neume_live::RuntimeOptions {
         auto_start_arrangement: false,
         enable_builtin_synth: true,
+        audio_profile: Some(crate::load_explicit_audio_profile(&args.audio_profile)?),
         ..neume_live::RuntimeOptions::default()
     };
     let runtime = neume_live::LiveRuntime::start_with_plugins(session, plugins, &options)

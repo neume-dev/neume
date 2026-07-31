@@ -20,6 +20,6 @@ pub use model::{
     ProjectSpecification, ProvenanceSource, ResolvedField,
 };
 pub use resolve::{
-    ProjectError, generate_lock, inspect_project, load_lock, load_specification, save_lock,
-    verify_lock,
+    ProjectError, VerifiedAudioProfile, generate_lock, inspect_project, load_lock,
+    load_specification, load_verified_audio_profile, save_lock, verify_lock,
 };

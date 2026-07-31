@@ -34,7 +34,7 @@ Run:
 
 ```text
 cargo run -p neume-cli -- parse examples/book/balinese/01-polos-sangsih.neu
-cargo run --release -p neume-cli -- play examples/book/balinese/01-polos-sangsih.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/01-polos-sangsih.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen first to the center: `core_path` moves only twice per bar and returns

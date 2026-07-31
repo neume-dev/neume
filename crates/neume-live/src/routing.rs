@@ -865,7 +865,7 @@ impl MixDown {
 
     /// Resize the master limiter when the sample rate is known to have
     /// changed. The current runtime sets sample rate at open and never
-    /// changes it, but this hook exists for the planned `:audio-device`
+    /// changes it, but this hook exists for audio-profile reconfiguration
     /// live-switch path.
     pub fn set_sample_rate(&mut self, sr: f32) {
         if (sr - self.sample_rate).abs() < f32::EPSILON {

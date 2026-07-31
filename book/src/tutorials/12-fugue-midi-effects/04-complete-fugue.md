@@ -3,7 +3,9 @@
 The final program extends the exposition to 24 bars:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/fugue/04-complete-fugue.neu
+cargo run --release -p neume-cli -- play \
+  examples/book/fugue/04-complete-fugue.neu \
+  --audio-profile /path/to/studio.toml
 ```
 
 ```neume
@@ -59,7 +61,8 @@ cargo run --release -p neume-cli -- play \
 You can also open the same executable source in the TUI:
 
 ```text
-cargo run --release -p neume-tui -- examples/book/fugue/04-complete-fugue.neu
+cargo run --release -p neume-tui -- examples/book/fugue/04-complete-fugue.neu \
+  --audio-profile /path/to/studio.toml
 ```
 
 Use the source pane to relate each entry to its named phrase and the schedule

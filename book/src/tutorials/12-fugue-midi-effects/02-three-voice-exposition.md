@@ -3,7 +3,7 @@
 Play the second stage:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/fugue/02-three-voice-exposition.neu
+cargo run --release -p neume-cli -- play examples/book/fugue/02-three-voice-exposition.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for entries at bars 0, 4, and 8.

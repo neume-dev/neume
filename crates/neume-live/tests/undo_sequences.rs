@@ -358,7 +358,7 @@ fn large_command_payload_does_not_explode_memory() {
 
 #[test]
 fn command_with_no_inverse_falls_to_visibility() {
-    // Quit / SwitchAudioDevice are not modelled in `UndoableCommand`;
+    // Quit and application-level audio reconfiguration are not modelled in `UndoableCommand`;
     // they live on the visibility lane. Recording them must not
     // disturb the undo chain.
     let mut m = UndoManager::new();

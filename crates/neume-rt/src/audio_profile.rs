@@ -326,6 +326,9 @@ pub struct ResolvedAudioStreamRequest {
     pub sample_format: ResolvedAudioField<AudioSampleFormat>,
     /// Channel count and provenance.
     pub channels: ResolvedAudioField<u16>,
+    /// Source-owned lower bound retained independently of the requested
+    /// channel count so fallback negotiation cannot erase source intent.
+    pub minimum_channels: ResolvedAudioField<u16>,
     /// Role assignments and provenance.
     pub roles: ResolvedAudioField<Vec<AudioChannelRole>>,
 }
@@ -547,6 +550,23 @@ impl PreparedAudioIo {
     ) -> Result<Self, AudioPlanOpenError> {
         let fresh_catalog = crate::enumerate_audio_devices();
         plan.revalidate(&fresh_catalog)?;
+        Self::prepare_negotiated(plan, transport, block_fn, telemetry, input_ring_frames)
+    }
+
+    /// Build every stream from a plan negotiated against the caller's single
+    /// catalog snapshot, while leaving each stream paused.
+    ///
+    /// Physical device IDs and configurations are still revalidated directly
+    /// through CPAL by each endpoint builder. This variant avoids a second
+    /// catalog enumeration when the caller has just produced `plan` with
+    /// [`resolve_and_negotiate`].
+    pub fn prepare_negotiated(
+        plan: &AudioOpenPlan,
+        transport: &crate::Transport,
+        block_fn: crate::BlockFn,
+        telemetry: crate::AudioTelemetry,
+        input_ring_frames: usize,
+    ) -> Result<Self, AudioPlanOpenError> {
         let output =
             crate::AudioSink::prepare_from_plan(&plan.output, transport, block_fn, telemetry)
                 .map_err(AudioPlanOpenError::Output)?;
@@ -899,6 +919,12 @@ fn resolve_stream(
             "sample_format",
         ),
         channels,
+        minimum_channels: ResolvedAudioField {
+            value: minimum_channels,
+            source: AudioFieldSource::SourceIntent {
+                field: format!("minimum_{name}_channels"),
+            },
+        },
         roles,
     };
     validate_resolved_stream(name, &resolved)?;
@@ -979,7 +1005,8 @@ fn negotiate_endpoint(
         .iter()
         .map(|role| role.channel.saturating_add(1))
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .max(request.minimum_channels.value);
     let mut candidates = device
         .configurations
         .iter()
@@ -1189,6 +1216,14 @@ fn unsupported_diagnostic(
         .iter()
         .filter(|config| direction_matches(config.direction, direction))
         .collect::<Vec<_>>();
+    let required_channels = request
+        .roles
+        .value
+        .iter()
+        .map(|role| role.channel.saturating_add(1))
+        .max()
+        .unwrap_or(0)
+        .max(request.minimum_channels.value);
     let (field, requested) = if !configs.iter().any(|config| {
         config.sample_format == request.sample_format.value.catalog_name()
             || policy.sample_format == SampleFormatFallback::FirstSupported
@@ -1200,14 +1235,7 @@ fn unsupported_diagnostic(
     } else if !configs.iter().any(|config| {
         config.channels == request.channels.value
             || (policy.channels == ChannelFallback::SmallestSupportingRoles
-                && config.channels
-                    >= request
-                        .roles
-                        .value
-                        .iter()
-                        .map(|role| role.channel.saturating_add(1))
-                        .max()
-                        .unwrap_or(0))
+                && config.channels >= required_channels)
     }) {
         (
             AudioProfileField::Channels,
@@ -1340,6 +1368,12 @@ fn validate_resolved_stream(
     field: &str,
     stream: &ResolvedAudioStreamRequest,
 ) -> Result<(), AudioProfileError> {
+    if stream.minimum_channels.value > stream.channels.value {
+        return invalid(
+            &format!("{field}.minimum_channels"),
+            "source minimum exceeds the resolved channel count",
+        );
+    }
     let mut raw = AudioStreamRequest {
         device: stream.device.value.clone(),
         sample_rate_hz: stream.sample_rate_hz.value,
@@ -1516,6 +1550,14 @@ mod tests {
     }
 
     #[test]
+    fn documented_audio_profile_example_parses_and_round_trips() {
+        let source = include_str!("../../../examples/audio/studio.example.toml");
+        let profile = AudioProfile::from_toml(source).unwrap();
+        let canonical = profile.to_canonical_toml().unwrap();
+        assert_eq!(AudioProfile::from_toml(&canonical).unwrap(), profile);
+    }
+
+    #[test]
     fn exact_selection_is_deterministic_and_does_not_mutate_profile() {
         let profile = profile();
         let before = profile.clone();
@@ -1626,6 +1668,79 @@ mod tests {
                 AudioFallbackAction::BackendDefaultBuffer
             ]
         );
+    }
+
+    #[test]
+    fn output_channel_fallback_preserves_source_minimum_without_roles() {
+        let mut profile = profile();
+        profile.output.channels = 8;
+        profile.output.roles.clear();
+        profile.fallback.channels = ChannelFallback::SmallestSupportingRoles;
+        let intent = AudioSourceIntent {
+            minimum_output_channels: 2,
+            ..AudioSourceIntent::default()
+        };
+        let plan = resolve_and_negotiate(
+            &intent,
+            &profile,
+            &AudioInvocationOverrides::default(),
+            &catalog(vec![device(
+                "main",
+                false,
+                vec![
+                    config("f32", 1, 48_000, 48_000),
+                    config("f32", 2, 48_000, 48_000),
+                ],
+            )]),
+        )
+        .unwrap();
+        assert_eq!(plan.requested.output.minimum_channels.value, 2);
+        assert_eq!(plan.output.channels, 2);
+    }
+
+    #[test]
+    fn input_channel_fallback_preserves_source_minimum_without_roles() {
+        let mut profile = profile();
+        profile.input = Some(request("capture"));
+        let input_request = profile.input.as_mut().unwrap();
+        input_request.channels = 8;
+        input_request.roles.clear();
+        profile.fallback.channels = ChannelFallback::SmallestSupportingRoles;
+
+        let output = device("main", false, vec![config("f32", 2, 48_000, 48_000)]);
+        let mut input = device(
+            "capture",
+            false,
+            vec![
+                config("f32", 1, 48_000, 48_000),
+                config("f32", 2, 48_000, 48_000),
+            ],
+        );
+        input.direction = AudioDirection::Input;
+        for configuration in &mut input.configurations {
+            configuration.direction = AudioDirection::Input;
+        }
+        let intent = AudioSourceIntent {
+            minimum_input_channels: 2,
+            ..AudioSourceIntent::default()
+        };
+        let plan = resolve_and_negotiate(
+            &intent,
+            &profile,
+            &AudioInvocationOverrides::default(),
+            &catalog(vec![output, input]),
+        )
+        .unwrap();
+        assert_eq!(
+            plan.requested
+                .input
+                .as_ref()
+                .unwrap()
+                .minimum_channels
+                .value,
+            2
+        );
+        assert_eq!(plan.input.as_ref().unwrap().channels, 2);
     }
 
     #[test]

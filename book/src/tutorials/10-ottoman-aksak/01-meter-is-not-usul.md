@@ -18,7 +18,7 @@ and grouping, but not the full darb sequence or the behavior of a melody.
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen in three passes:

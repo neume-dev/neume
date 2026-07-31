@@ -7,7 +7,7 @@ scale diagnostic.
 ## Play the phrase
 
 ```text
-cargo run -p neume-cli -- play examples/book/maqam-rast/01-frame.neu
+cargo run -p neume-cli -- play examples/book/maqam-rast/01-frame.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for three relationships:

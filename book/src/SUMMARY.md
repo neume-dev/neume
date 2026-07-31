@@ -139,6 +139,7 @@
 - [Project file (`.neume-project`)](reference/project-format.md)
 - [Release artifacts](reference/release-artifacts.md)
 - [Device profiles](reference/device-profiles.md)
+- [Audio profiles](reference/audio-profiles.md)
 - [Crate map](reference/crate-map.md)
 - [Generative music surfaces](reference/generative-surfaces.md)
 - [Continuous pitch gestures](reference/pitch-gestures.md)

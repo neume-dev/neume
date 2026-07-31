@@ -49,6 +49,73 @@ pub struct PlayArgs {
     /// Emit the audio device catalog as JSON. Requires `--list-devices`.
     #[arg(long = "json", requires = "list_devices")]
     pub device_json: bool,
+    /// Explicit audio profile for live playback. Offline rendering does not
+    /// require a physical audio profile.
+    #[arg(
+        long = "audio-profile",
+        value_name = "PATH",
+        conflicts_with_all = ["project_specification", "render_to"]
+    )]
+    pub audio_profile: Option<PathBuf>,
+    /// Declarative project specification selecting the live audio profile.
+    /// Requires a lock so project-selected bytes are verified before parsing.
+    #[arg(
+        long = "project-specification",
+        value_name = "PATH",
+        requires = "project_lock",
+        conflicts_with_all = ["audio_profile", "render_to"]
+    )]
+    pub project_specification: Option<PathBuf>,
+    /// Deterministic project lock paired with `--project-specification`.
+    #[arg(
+        long = "project-lock",
+        value_name = "PATH",
+        requires = "project_specification",
+        conflicts_with_all = ["audio_profile", "render_to"]
+    )]
+    pub project_lock: Option<PathBuf>,
+    /// Override the persistent output identity as `BACKEND:BACKEND_DEVICE_ID`.
+    #[arg(long = "audio-device", value_name = "BACKEND:ID")]
+    pub audio_device: Option<String>,
+    /// Override the output sample rate.
+    #[arg(long = "audio-rate", value_name = "HZ")]
+    pub audio_rate: Option<u32>,
+    /// Override the fixed output buffer size.
+    #[arg(long = "audio-buffer", value_name = "FRAMES")]
+    pub audio_buffer: Option<u32>,
+    /// Override the output sample format: `f32`, `i16`, or `u16`.
+    #[arg(long = "audio-format", value_name = "FORMAT")]
+    pub audio_format: Option<String>,
+    /// Override the output channel count.
+    #[arg(long = "audio-channels", value_name = "COUNT")]
+    pub audio_channels: Option<u16>,
+    /// Replace output roles with repeated zero-based `CHANNEL=ROLE` entries.
+    #[arg(long = "audio-role", value_name = "CHANNEL=ROLE")]
+    pub audio_roles: Vec<String>,
+    /// Explicitly enable the profile's input stream.
+    #[arg(long = "audio-input", conflicts_with = "no_audio_input")]
+    pub audio_input: bool,
+    /// Explicitly disable the profile's input stream.
+    #[arg(long = "no-audio-input")]
+    pub no_audio_input: bool,
+    /// Override the persistent input identity as `BACKEND:BACKEND_DEVICE_ID`.
+    #[arg(long = "audio-input-device", value_name = "BACKEND:ID")]
+    pub audio_input_device: Option<String>,
+    /// Override the input sample rate.
+    #[arg(long = "audio-input-rate", value_name = "HZ")]
+    pub audio_input_rate: Option<u32>,
+    /// Override the fixed input buffer size.
+    #[arg(long = "audio-input-buffer", value_name = "FRAMES")]
+    pub audio_input_buffer: Option<u32>,
+    /// Override the input sample format: `f32`, `i16`, or `u16`.
+    #[arg(long = "audio-input-format", value_name = "FORMAT")]
+    pub audio_input_format: Option<String>,
+    /// Override the input channel count.
+    #[arg(long = "audio-input-channels", value_name = "COUNT")]
+    pub audio_input_channels: Option<u16>,
+    /// Replace input roles with repeated zero-based `CHANNEL=ROLE` entries.
+    #[arg(long = "audio-input-role", value_name = "CHANNEL=ROLE")]
+    pub audio_input_roles: Vec<String>,
     /// Disable the built-in synth (use external MIDI only).
     #[arg(long)]
     pub no_synth: bool,
@@ -90,7 +157,9 @@ pub struct PlayArgs {
     /// Apply a `.neume-project` file's runtime overrides on start.
     /// The project's `source_file` is informational; the source we
     /// load is always the positional `<FILE>` argument. SHA mismatch
-    /// surfaces a warning but apply still runs.
+    /// surfaces a warning but apply still runs. This performance snapshot is
+    /// distinct from `--project-specification` and `--project-lock`, which
+    /// verify declarative environment content and select an audio profile.
     #[arg(long = "project", value_name = "PATH")]
     pub project: Option<PathBuf>,
     /// Force the click track on. Overrides the file's `@click`
@@ -163,6 +232,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     for spec in &args.midi_in {
         extra_midi_inputs.push(parse_midi_input_spec(spec)?);
     }
+    let audio_overrides = parse_audio_overrides(args)?;
     // clap enforces `required_unless_present = "list_devices"`, so the
     // file is present on every path that reaches here.
     let file = args
@@ -292,7 +362,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         }
     }
 
-    let options = RuntimeOptions {
+    let mut options = RuntimeOptions {
         external_midi_ports: args.midi_ports.clone(),
         enable_builtin_synth: !args.no_synth,
         initial_bpm: args.bpm.unwrap_or(file_bpm),
@@ -301,7 +371,8 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             AuditionMode::Arrangement | AuditionMode::ArrangementLoop
         ),
         loop_arrangement: matches!(mode, AuditionMode::ArrangementLoop),
-        enable_audio_input: false,
+        audio_profile: None,
+        audio_overrides,
         audio_input_buffer_frames: 8192,
         extra_midi_inputs,
         extra_midi_routes,
@@ -332,6 +403,13 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         );
     }
 
+    options.audio_profile = Some(load_application_audio_profile(args)?.ok_or_else(|| {
+        CliError::Usage(
+            "live playback requires --audio-profile PATH or both --project-specification PATH and --project-lock PATH"
+                .to_owned(),
+        )
+    })?);
+
     let runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| map_runtime_err(&e))?;
     if let Some(project) = project_loaded.as_ref() {
@@ -342,12 +420,39 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         }
     }
 
+    let audio_report = runtime.audio_report();
+    let output = &audio_report.negotiated.output;
     eprintln!(
-        "neume play: device sample rate {} Hz, {} channels, built-in synth {}",
-        runtime.sample_rate(),
-        runtime.channels(),
+        "neume play: audio output {}:{} at {} Hz, {} channels, {:?}, buffer {:?}; built-in synth {}",
+        output.device.backend,
+        output.device.backend_device_id,
+        output.sample_rate_hz,
+        output.channels,
+        output.sample_format,
+        output.buffer_frames,
         if args.no_synth { "off" } else { "on" }
     );
+    if let Some(input) = &audio_report.negotiated.input {
+        eprintln!(
+            "neume play: audio input {}:{} at {} Hz, {} channels, {:?}, buffer {:?}",
+            input.device.backend,
+            input.device.backend_device_id,
+            input.sample_rate_hz,
+            input.channels,
+            input.sample_format,
+            input.buffer_frames
+        );
+    }
+    for fallback in &audio_report.fallbacks {
+        eprintln!(
+            "neume play: audio fallback {:?}.{:?}: {} -> {} ({:?})",
+            fallback.direction,
+            fallback.field,
+            fallback.requested,
+            fallback.negotiated,
+            fallback.action
+        );
+    }
     let ports = runtime.external_midi_ports();
     if ports.is_empty() {
         eprintln!("neume play: external MIDI ports: (none)");
@@ -472,6 +577,142 @@ fn parse_midi_input_spec(spec: &str) -> Result<(String, String, Option<u8>), Cli
         None => (rest, None),
     };
     Ok((name.to_owned(), port.to_owned(), channel))
+}
+
+fn load_application_audio_profile(
+    args: &PlayArgs,
+) -> Result<Option<neume_rt::AudioProfile>, CliError> {
+    if let Some(path) = &args.audio_profile {
+        return crate::load_explicit_audio_profile(path).map(Some);
+    }
+    let (Some(specification), Some(lock)) = (&args.project_specification, &args.project_lock)
+    else {
+        return Ok(None);
+    };
+    let verified =
+        neume_project::load_verified_audio_profile(specification, lock)?.ok_or_else(|| {
+            CliError::Usage(format!(
+                "project specification `{}` has no selected audio profile",
+                specification.display()
+            ))
+        })?;
+    let source = std::str::from_utf8(&verified.bytes).map_err(|error| {
+        CliError::Runtime(format!(
+            "verified audio profile `{}` is not UTF-8: {error}",
+            verified.path.display()
+        ))
+    })?;
+    neume_rt::AudioProfile::from_toml(source)
+        .map(Some)
+        .map_err(|error| CliError::Runtime(error.to_string()))
+}
+
+fn parse_audio_overrides(args: &PlayArgs) -> Result<neume_rt::AudioInvocationOverrides, CliError> {
+    Ok(neume_rt::AudioInvocationOverrides {
+        output: neume_rt::AudioEndpointOverrides {
+            device: args
+                .audio_device
+                .as_deref()
+                .map(|value| parse_audio_identity("--audio-device", value))
+                .transpose()?,
+            sample_rate_hz: args.audio_rate,
+            buffer_frames: args.audio_buffer,
+            sample_format: args
+                .audio_format
+                .as_deref()
+                .map(|value| parse_audio_format("--audio-format", value))
+                .transpose()?,
+            channels: args.audio_channels,
+            roles: parse_audio_roles("--audio-role", &args.audio_roles)?,
+        },
+        input: neume_rt::AudioEndpointOverrides {
+            device: args
+                .audio_input_device
+                .as_deref()
+                .map(|value| parse_audio_identity("--audio-input-device", value))
+                .transpose()?,
+            sample_rate_hz: args.audio_input_rate,
+            buffer_frames: args.audio_input_buffer,
+            sample_format: args
+                .audio_input_format
+                .as_deref()
+                .map(|value| parse_audio_format("--audio-input-format", value))
+                .transpose()?,
+            channels: args.audio_input_channels,
+            roles: parse_audio_roles("--audio-input-role", &args.audio_input_roles)?,
+        },
+        input_enabled: if args.audio_input {
+            Some(true)
+        } else if args.no_audio_input {
+            Some(false)
+        } else {
+            None
+        },
+        fallback: None,
+    })
+}
+
+fn parse_audio_identity(
+    flag: &str,
+    value: &str,
+) -> Result<neume_rt::AudioDeviceIdentity, CliError> {
+    let (backend, backend_device_id) = value.split_once(':').ok_or_else(|| {
+        CliError::Usage(format!(
+            "{flag} expects `BACKEND:BACKEND_DEVICE_ID`, got `{value}`"
+        ))
+    })?;
+    if backend.trim().is_empty() || backend_device_id.trim().is_empty() {
+        return Err(CliError::Usage(format!(
+            "{flag} expects non-empty backend and device identity fields"
+        )));
+    }
+    Ok(neume_rt::AudioDeviceIdentity {
+        backend: backend.to_owned(),
+        backend_device_id: backend_device_id.to_owned(),
+    })
+}
+
+fn parse_audio_format(flag: &str, value: &str) -> Result<neume_rt::AudioSampleFormat, CliError> {
+    match value {
+        "f32" => Ok(neume_rt::AudioSampleFormat::F32),
+        "i16" => Ok(neume_rt::AudioSampleFormat::I16),
+        "u16" => Ok(neume_rt::AudioSampleFormat::U16),
+        _ => Err(CliError::Usage(format!(
+            "{flag} expects `f32`, `i16`, or `u16`, got `{value}`"
+        ))),
+    }
+}
+
+fn parse_audio_roles(
+    flag: &str,
+    values: &[String],
+) -> Result<Option<Vec<neume_rt::AudioChannelRole>>, CliError> {
+    if values.is_empty() {
+        return Ok(None);
+    }
+    values
+        .iter()
+        .map(|value| {
+            let (channel, role) = value.split_once('=').ok_or_else(|| {
+                CliError::Usage(format!("{flag} expects `CHANNEL=ROLE`, got `{value}`"))
+            })?;
+            let channel = channel.parse::<u16>().map_err(|_| {
+                CliError::Usage(format!(
+                    "{flag} channel must be a zero-based integer, got `{channel}`"
+                ))
+            })?;
+            if role.trim().is_empty() {
+                return Err(CliError::Usage(format!(
+                    "{flag} role must not be empty in `{value}`"
+                )));
+            }
+            Ok(neume_rt::AudioChannelRole {
+                channel,
+                role: role.to_owned(),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 fn resolve_mode(session: &Session, args: &PlayArgs) -> Result<AuditionMode, CliError> {
@@ -1069,6 +1310,23 @@ mod tests {
             bpm: None,
             list_devices: false,
             device_json: false,
+            audio_profile: None,
+            project_specification: None,
+            project_lock: None,
+            audio_device: None,
+            audio_rate: None,
+            audio_buffer: None,
+            audio_format: None,
+            audio_channels: None,
+            audio_roles: Vec::new(),
+            audio_input: false,
+            no_audio_input: false,
+            audio_input_device: None,
+            audio_input_rate: None,
+            audio_input_buffer: None,
+            audio_input_format: None,
+            audio_input_channels: None,
+            audio_input_roles: Vec::new(),
             no_synth: false,
             r#loop: false,
             no_loop: false,
@@ -1085,6 +1343,43 @@ mod tests {
             midi_clock_master: None,
             midi_clock_slave: None,
         }
+    }
+
+    #[test]
+    fn audio_overrides_preserve_absent_fields_and_parse_persistent_identities() {
+        let mut args = empty_args();
+        args.audio_device = Some("coreaudio:uid:with:colons".to_owned());
+        args.audio_rate = Some(96_000);
+        args.audio_roles = vec!["0=front_left".to_owned(), "1=front_right".to_owned()];
+        args.audio_input = true;
+        args.audio_input_format = Some("i16".to_owned());
+        let overrides = parse_audio_overrides(&args).unwrap();
+        assert_eq!(
+            overrides.output.device,
+            Some(neume_rt::AudioDeviceIdentity {
+                backend: "coreaudio".to_owned(),
+                backend_device_id: "uid:with:colons".to_owned(),
+            })
+        );
+        assert_eq!(overrides.output.sample_rate_hz, Some(96_000));
+        assert_eq!(overrides.output.buffer_frames, None);
+        assert_eq!(overrides.output.roles.as_ref().unwrap().len(), 2);
+        assert_eq!(overrides.input_enabled, Some(true));
+        assert_eq!(
+            overrides.input.sample_format,
+            Some(neume_rt::AudioSampleFormat::I16)
+        );
+        assert_eq!(overrides.fallback, None);
+    }
+
+    #[test]
+    fn malformed_audio_override_is_a_usage_error() {
+        let mut args = empty_args();
+        args.audio_device = Some("display name only".to_owned());
+        assert!(matches!(
+            parse_audio_overrides(&args),
+            Err(CliError::Usage(message)) if message.contains("BACKEND:BACKEND_DEVICE_ID")
+        ));
     }
 
     fn session_with_scenes(scene_names: &[&str]) -> Session {

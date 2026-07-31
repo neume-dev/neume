@@ -24,7 +24,7 @@ subtractive `bass` preset.
 Play this so you confirm it parses:
 
 ```text
-cargo run --release -p neume-cli -- play first_track.neu
+cargo run --release -p neume-cli -- play first_track.neu --audio-profile /path/to/studio.toml
 ```
 
 The CLI will tell you "no voices declared" and exit. Good. Target topology
@@ -46,7 +46,7 @@ section 'main' bars 0..16 voices [kick, hat]
 Play it:
 
 ```text
-cargo run --release -p neume-cli -- play first_track.neu
+cargo run --release -p neume-cli -- play first_track.neu --audio-profile /path/to/studio.toml
 ```
 
 Sixteen bars of straight four-on-the-floor with constant eighth-note hats. Press Ctrl-C to stop.

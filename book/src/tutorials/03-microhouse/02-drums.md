@@ -152,7 +152,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 The summary reports eight voices and the drum bed is complete. You can audition just the drums via:
 
 ```text
-cargo run -p neume-cli -- play examples/work/microhouse.neu
+cargo run -p neume-cli -- play examples/work/microhouse.neu --audio-profile /path/to/studio.toml
 ```
 
 There is no harmony yet, no bass, just the eight-voice kit moving through the form. You should hear the four-on-the-floor pulse, the closed-hat sixteenths with the second-beat triplet, claps on the backbeat from bar 40 on, and the two breakdowns at bars 48-55 and 96-103.

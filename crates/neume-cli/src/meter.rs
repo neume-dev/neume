@@ -28,6 +28,9 @@ pub struct MeterArgs {
     /// exclusive with `--master`.
     #[arg(long = "realtime", conflicts_with = "analyze")]
     pub realtime: bool,
+    /// Explicit audio profile for `--realtime` physical streams.
+    #[arg(long = "audio-profile", value_name = "PATH", requires = "realtime")]
+    pub audio_profile: Option<PathBuf>,
     /// Render the given `.neu` file offline and print per-track LUFS,
     /// short-term loudness, and true-peak for every voice / bus / send
     /// in the session. Mutually exclusive with `--master` and
@@ -43,9 +46,7 @@ pub struct MeterArgs {
     /// Emit `--analyze` results as machine-readable JSON.
     #[arg(long = "json")]
     pub json: bool,
-    /// `.neu` source file used by `--realtime` mode. Optional; without
-    /// it `--realtime` opens the default device and prints meters off
-    /// the silent / external-input signal.
+    /// `.neu` source file used by `--realtime` mode.
     #[arg(value_name = "FILE")]
     pub file: Option<PathBuf>,
 }
@@ -377,6 +378,11 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
             "--realtime requires a `.neu` source file".to_owned(),
         ));
     };
+    let audio_profile_path = args
+        .audio_profile
+        .as_ref()
+        .ok_or_else(|| CliError::Usage("--realtime requires --audio-profile PATH".to_owned()))?;
+    let audio_profile = crate::load_explicit_audio_profile(audio_profile_path)?;
     let program = crate::source::load_program(path)?.program;
     let mut session = crate::source::session_from_program(&program, "meter")
         .map_err(|err| CliError::Runtime(err.to_string()))?;
@@ -386,6 +392,7 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
         plugins,
         &neume_live::RuntimeOptions {
             initial_bpm: 0.0,
+            audio_profile: Some(audio_profile),
             ..neume_live::RuntimeOptions::default()
         },
     )
@@ -445,6 +452,7 @@ mod tests {
         let args = MeterArgs {
             master: Some(path),
             realtime: false,
+            audio_profile: None,
             file: None,
             analyze: None,
             analyze_seconds: None,

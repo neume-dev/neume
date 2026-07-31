@@ -3,9 +3,17 @@
 use std::time::Duration;
 
 fn main() {
-    let path = std::env::args()
-        .nth(1)
-        .expect("usage: tui_play_smoke <path>");
+    let mut arguments = std::env::args().skip(1);
+    let path = arguments
+        .next()
+        .expect("usage: tui_play_smoke <program> <audio-profile>");
+    let audio_profile_path = arguments
+        .next()
+        .expect("usage: tui_play_smoke <program> <audio-profile>");
+    let audio_profile_source =
+        std::fs::read_to_string(&audio_profile_path).expect("read audio profile");
+    let audio_profile =
+        neume_rt::AudioProfile::from_toml(&audio_profile_source).expect("parse audio profile");
     let src = std::fs::read_to_string(&path).expect("read");
     let prog = neume_dsl::parse(&src).expect("parse");
     let mut session = neume_live::from_program(&prog, "smoke").expect("from_program");
@@ -45,7 +53,7 @@ fn main() {
     let options = neume_live::RuntimeOptions {
         auto_start_arrangement: !session.arrangement.is_empty(),
         loop_arrangement: false,
-        enable_audio_input: true,
+        audio_profile: Some(audio_profile),
         ..neume_live::RuntimeOptions::default()
     };
     eprintln!("--- starting runtime (mirrors TUI options) ---");

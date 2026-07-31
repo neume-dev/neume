@@ -14,7 +14,7 @@ punctuation, and quieter six-start darb detail.
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/04-meter-study.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for:

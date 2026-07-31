@@ -36,7 +36,7 @@ Canonical file:
 Play:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/03-core-and-interlock.neu --audio-profile /path/to/studio.toml
 ```
 
 Or render:

@@ -71,9 +71,9 @@ authored material and should not be read as pathet evidence.
 From the repository root:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/javanese/01-colotomic-cycle.neu
-cargo run --release -p neume-cli -- play examples/book/javanese/02-fixed-cycle-density.neu
-cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu
+cargo run --release -p neume-cli -- play examples/book/javanese/01-colotomic-cycle.neu --audio-profile /path/to/studio.toml
+cargo run --release -p neume-cli -- play examples/book/javanese/02-fixed-cycle-density.neu --audio-profile /path/to/studio.toml
+cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen on speakers or headphones at a conservative level. The electronic gong

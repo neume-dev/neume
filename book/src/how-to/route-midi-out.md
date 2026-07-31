@@ -23,7 +23,9 @@ Create a virtual MIDI port through Audio MIDI Setup → MIDI Studio → IAC Driv
 
 ## Adding a runtime port
 
-`neume play FILE.neu --midi PORT_SUBSTRING` adds an extra port at runtime without modifying the source. May be repeated for multiple destinations.
+`neume play FILE.neu --audio-profile PROFILE.toml --midi PORT_SUBSTRING` adds
+an extra port at runtime without modifying the source. It may be repeated for
+multiple destinations.
 
 ## Channel and velocity
 

@@ -44,11 +44,13 @@ use neume_rt::tempo_map::{
     RampSegment as RtRampSegment, TempoMap as RtTempoMap, TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
-    AudioError, AudioInError, AudioInput, AudioSink, BlockFn, BlockWindow, ClockAuthority,
-    ClockOutScheduler, Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError,
-    MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PulseClock,
-    Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
-    midi_clock::ClockInSnapshot, scheduler::SchedEvent,
+    AudioError, AudioInError, AudioInput, AudioInvocationOverrides, AudioNegotiationReport,
+    AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError, AudioSink,
+    AudioSourceIntent, BlockFn, BlockWindow, ClockAuthority, ClockOutScheduler, Engine,
+    LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent,
+    MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo, PulseClock, Transport,
+    WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource, enumerate_audio_devices,
+    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -110,6 +112,15 @@ fn seed_synth_tunings(session: &Session, cmd_tx: &Sender<Command>) {
 /// Errors raised when constructing or driving the live runtime.
 #[derive(Debug, thiserror::Error)]
 pub enum RuntimeError {
+    /// Live playback requires an explicit or verified project audio profile.
+    #[error("live audio requires `RuntimeOptions::audio_profile`; offline rendering does not")]
+    AudioProfileRequired,
+    /// Strict profile parsing, resolution, or plan revalidation failed.
+    #[error(transparent)]
+    AudioProfile(#[from] AudioProfileError),
+    /// Physical stream preparation or transactional start failed.
+    #[error(transparent)]
+    AudioPlanOpen(#[from] AudioPlanOpenError),
     /// cpal failed to open the default output device.
     #[error(transparent)]
     Audio(#[from] AudioError),
@@ -227,10 +238,12 @@ pub struct RuntimeOptions {
     /// Default `false`. Has no effect when the session has no
     /// arrangement.
     pub loop_arrangement: bool,
-    /// `true` to open the default audio input device on start so
-    /// `:rec arm TRACK` can capture into a `LoopRecorder`. Default
-    /// `false`; failure to open the input is non-fatal.
-    pub enable_audio_input: bool,
+    /// Strict profile used for physical live audio. Required by
+    /// [`LiveRuntime::start`], but ignored by offline render functions.
+    pub audio_profile: Option<AudioProfile>,
+    /// Explicit highest-precedence per-field audio overrides. Every field is
+    /// optional, and no absent field changes profile intent.
+    pub audio_overrides: AudioInvocationOverrides,
     /// Capacity of the audio-input ring buffer in frames. Default
     /// `8192`. The cpal input callback drops the oldest samples on
     /// overflow, so larger buffers tolerate longer UI-thread stalls
@@ -267,7 +280,8 @@ impl Default for RuntimeOptions {
             initial_bpm: 0.0,
             auto_start_arrangement: true,
             loop_arrangement: false,
-            enable_audio_input: false,
+            audio_profile: None,
+            audio_overrides: AudioInvocationOverrides::default(),
             audio_input_buffer_frames: 8192,
             extra_midi_inputs: Vec::new(),
             extra_midi_routes: Vec::new(),
@@ -276,6 +290,35 @@ impl Default for RuntimeOptions {
             device_profile_dir: PathBuf::from("devices"),
         }
     }
+}
+
+fn derive_audio_source_intent(session: &Session) -> AudioSourceIntent {
+    AudioSourceIntent {
+        // The live mixdown contract renders interleaved stereo before the
+        // device boundary. Mono hardware remains possible only through an
+        // explicit channel fallback in the selected profile.
+        minimum_output_channels: 2,
+        minimum_input_channels: 1,
+        // A pre-armed track means recording is part of authored startup
+        // intent. Otherwise profile input remains optional and may still be
+        // opened for later interactive arming.
+        require_input: session.tracks.iter().any(|track| track.armed),
+        required_roles: neume_rt::AudioChannelRoleRequest::default(),
+    }
+}
+
+fn resolve_runtime_audio_plan(
+    session: &Session,
+    options: &RuntimeOptions,
+    catalog: &neume_rt::AudioDeviceCatalog,
+) -> Result<AudioOpenPlan, RuntimeError> {
+    let profile = options
+        .audio_profile
+        .as_ref()
+        .ok_or(RuntimeError::AudioProfileRequired)?;
+    let intent = derive_audio_source_intent(session);
+    resolve_and_negotiate(&intent, profile, &options.audio_overrides, catalog)
+        .map_err(RuntimeError::from)
 }
 
 /// One finalised recording emitted by the audio thread when a
@@ -1388,6 +1431,12 @@ pub struct LiveRuntime {
     /// pushing frames into the ring buffer drained by the audio
     /// thread's recorder. Dropped at runtime shutdown.
     audio_input: Option<AudioInput>,
+    /// Exact plan used to open the current streams. Reopen validates these
+    /// same persistent facts instead of renegotiating silently.
+    audio_plan: AudioOpenPlan,
+    /// Retained requested, negotiated, and fallback evidence.
+    audio_report: AudioNegotiationReport,
+    audio_input_buffer_frames: usize,
     metrics: Arc<Metrics>,
     cmd_tx: Sender<Command>,
     /// Finished recordings from the audio thread (track index +
@@ -1400,7 +1449,7 @@ pub struct LiveRuntime {
     /// control side. The frequent control-side reads of plugin state do
     /// not take this lock: they go through [`Self::world_snapshot`]. The
     /// control side still locks it for brief, bounded operations such as
-    /// device swaps ([`Self::switch_audio_device`]), the copy-out in
+    /// exact audio reopens ([`Self::reopen_audio`]), the copy-out in
     /// [`Self::with_world`], and computing command inverses in
     /// [`Self::push_command_undoable`], but never across an arbitrary
     /// caller closure or a slow plugin introspection call.
@@ -1508,8 +1557,8 @@ struct SlaveClockHandle {
 }
 
 impl LiveRuntime {
-    /// Build and start a runtime. Opens the default audio output and
-    /// any external MIDI ports referenced by the session (or
+    /// Build and start a runtime. Resolves the caller-supplied audio profile
+    /// and any external MIDI ports referenced by the session (or
     /// requested via [`RuntimeOptions::external_midi_ports`]); the
     /// transport starts stopped - call [`play`](Self::play) once the
     /// caller is ready.
@@ -1536,6 +1585,12 @@ impl LiveRuntime {
         options: &RuntimeOptions,
         window_handle: Option<WindowManagerHandle>,
     ) -> Result<Self, RuntimeError> {
+        // Resolve every authored and invocation field against one factual
+        // catalog before constructing transport, MIDI, plugins, or streams.
+        // Any missing profile or unsupported field therefore fails with no
+        // live transport side effects.
+        let audio_catalog = enumerate_audio_devices();
+        let audio_plan = resolve_runtime_audio_plan(&session, options, &audio_catalog)?;
         let registry = load_device_registry(&options.device_profile_dir)?;
         resolve_session_devices(&mut session, &registry)?;
         let transport = Transport::new();
@@ -1643,25 +1698,9 @@ impl LiveRuntime {
         let mut launcher = Launcher::with_pulse(pulse.clone());
         let session_for_audio = session;
 
-        // Optionally open the default cpal input device and a
-        // LoopRecorder against it. The cpal callback runs on its
-        // own thread and pushes samples into a ring; the audio
-        // thread drains the ring through `LoopRecorder::pump` once
-        // per block while a track is armed.
-        let mut audio_input: Option<AudioInput> = None;
-        let mut audio_recorder: Option<LoopRecorder> = None;
-        if options.enable_audio_input {
-            match AudioInput::open(options.audio_input_buffer_frames) {
-                Ok((input, consumer)) => {
-                    let sr = input.sample_rate();
-                    audio_input = Some(input);
-                    audio_recorder = Some(LoopRecorder::new(consumer, sr));
-                }
-                Err(err) => {
-                    eprintln!("neume: audio input unavailable ({err}); `:rec` is a no-op");
-                }
-            }
-        }
+        // The recorder is installed only after the complete input/output plan
+        // has prepared and started transactionally near the end of setup.
+        let audio_recorder: Option<LoopRecorder> = None;
         let (rec_tx, rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
         // Track the currently-recording (track index, take counter)
         // so disarm can finalise and send the result through rec_tx.
@@ -1862,7 +1901,28 @@ impl LiveRuntime {
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
-        let audio_sink = AudioSink::open(&transport, block_fn)?;
+        let prepared_audio = PreparedAudioIo::prepare_negotiated(
+            &audio_plan,
+            &transport,
+            block_fn,
+            neume_rt::AudioTelemetry::default(),
+            options.audio_input_buffer_frames,
+        )?;
+        let active_audio = prepared_audio.start()?;
+        let audio_report = active_audio.report;
+        let audio_sink = active_audio.output;
+        let audio_input = active_audio.input;
+        if let Some(consumer) = active_audio.input_consumer {
+            let sample_rate = audio_input
+                .as_ref()
+                .expect("input consumer is paired with an input stream")
+                .sample_rate();
+            let mut guard = match world.lock() {
+                Ok(guard) => guard,
+                Err(error) => error.into_inner(),
+            };
+            guard.audio_recorder = Some(LoopRecorder::new(consumer, sample_rate));
+        }
 
         // Open the slave-side MIDI input after the transport is
         // already running so any clock bytes that arrive in the gap
@@ -1880,6 +1940,9 @@ impl LiveRuntime {
         Ok(Self {
             audio_sink,
             audio_input,
+            audio_plan,
+            audio_report,
+            audio_input_buffer_frames: options.audio_input_buffer_frames,
             metrics,
             cmd_tx,
             recordings_rx: rec_rx,
@@ -2530,6 +2593,13 @@ impl LiveRuntime {
         self.audio_input.is_some()
     }
 
+    /// Requested, negotiated, and fallback facts retained from startup or the
+    /// most recent exact reopen.
+    #[must_use]
+    pub fn audio_report(&self) -> &AudioNegotiationReport {
+        &self.audio_report
+    }
+
     /// Lock-free snapshot of the runtime state.
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
@@ -3103,54 +3173,112 @@ impl LiveRuntime {
         drop(self);
     }
 
-    /// Swap the cpal output device to the one whose name contains
-    /// `device_name` (case-insensitive substring match) without losing
-    /// runtime state.
+    /// Reopen the exact persistent device and configuration facts retained in
+    /// the current plan.
     ///
-    /// Threading choice: this is a **control-side synchronous swap**.
-    /// The audio-thread state (synth, launcher, session, recorder,
-    /// mixdown) lives behind a shared `Arc<Mutex<AudioWorld>>` that
-    /// both the old and the new cpal callback closures lock once per
-    /// block. The swap halts the transport (silencing in-flight
-    /// notes), drops the old [`AudioSink`] which stops the old cpal
-    /// stream, then opens a new [`AudioSink`] on the requested device
-    /// whose closure points at the same `AudioWorld`. The control
-    /// thread does not need to coordinate with the audio thread via a
-    /// command latch: dropping the old sink synchronously joins the
-    /// cpal driver, after which the `AudioWorld` is uncontended.
-    ///
-    /// On failure (no device matched, cpal couldn't build the stream,
-    /// etc.) the old sink is left untouched and the error is returned;
-    /// the caller is responsible for surfacing it to the operator.
-    pub fn switch_audio_device(&mut self, device_name: &str) -> Result<(), AudioError> {
-        // Halt the transport and silence the synth before tearing down
-        // the cpal stream, so the device-swap window is silent rather
-        // than producing one final block of stale output.
+    /// A fresh catalog is used only to revalidate the saved facts. This method
+    /// never renegotiates or selects a name-matched replacement. Any device or
+    /// configuration drift returns a field-specific profile diagnostic before
+    /// the old stream or transport is touched.
+    pub fn reopen_audio(
+        &mut self,
+        profile: &AudioProfile,
+        overrides: &AudioInvocationOverrides,
+    ) -> Result<(), RuntimeError> {
+        let catalog = enumerate_audio_devices();
+        self.audio_plan.revalidate(&catalog)?;
+        let intent = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            derive_audio_source_intent(&world.session)
+        };
+        let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
+        ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
+        let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
+        let prepared = PreparedAudioIo::prepare_negotiated(
+            &self.audio_plan,
+            &self.transport,
+            block_fn,
+            self.audio_sink.telemetry(),
+            self.audio_input_buffer_frames,
+        )?;
+
         self.transport.stop();
         if let Ok(mut world) = self.world.lock()
             && let Some(synth) = world.synth_opt.as_mut()
         {
             synth.all_notes_off();
         }
-
-        let host = neume_rt::cpal::default_host();
-        // Try-build a fresh callback against the candidate device.
-        // We must not drop the old sink until we know the new one
-        // opens: that would leave the runtime without any output.
-        let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
-        let telemetry = self.audio_sink.telemetry();
-        let new_sink = AudioSink::open_with_device_and_telemetry(
-            &host,
-            device_name,
-            &self.transport,
-            block_fn,
-            telemetry,
-        )?;
-        // Replace, dropping the old sink. The old closure's `Arc`
-        // clone of `world` is released here; ours remains in `self`.
-        self.audio_sink = new_sink;
+        let active = prepared.start()?;
+        let new_recorder = active.input_consumer.map(|consumer| {
+            let sample_rate = active
+                .input
+                .as_ref()
+                .expect("input consumer is paired with an input stream")
+                .sample_rate();
+            LoopRecorder::new(consumer, sample_rate)
+        });
+        if let Ok(mut world) = self.world.lock() {
+            world.audio_recorder = new_recorder;
+        }
+        self.audio_sink = active.output;
+        self.audio_input = active.input;
+        self.audio_report = active.report;
         Ok(())
     }
+}
+
+fn ensure_same_reopen_request(
+    previous: &neume_rt::ResolvedAudioRequest,
+    refreshed: &neume_rt::ResolvedAudioRequest,
+) -> Result<(), AudioProfileError> {
+    ensure_same_reopen_stream("output", &previous.output, &refreshed.output)?;
+    match (&previous.input, &refreshed.input) {
+        (Some(previous), Some(refreshed)) => {
+            ensure_same_reopen_stream("input", previous, refreshed)?;
+        }
+        (None, None) => {}
+        _ => {
+            return Err(AudioProfileError::InvalidField {
+                field: "reopen.input".to_owned(),
+                detail: "application-loaded profile changed whether input is enabled".to_owned(),
+            });
+        }
+    }
+    if previous.fallback != refreshed.fallback {
+        return Err(AudioProfileError::InvalidField {
+            field: "reopen.fallback".to_owned(),
+            detail: "application-loaded fallback policy changed".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn ensure_same_reopen_stream(
+    direction: &str,
+    previous: &neume_rt::ResolvedAudioStreamRequest,
+    refreshed: &neume_rt::ResolvedAudioStreamRequest,
+) -> Result<(), AudioProfileError> {
+    macro_rules! same_field {
+        ($field:ident) => {
+            if previous.$field != refreshed.$field {
+                return Err(AudioProfileError::InvalidField {
+                    field: format!("reopen.{direction}.{}", stringify!($field)),
+                    detail: "application-loaded request changed".to_owned(),
+                });
+            }
+        };
+    }
+    same_field!(device);
+    same_field!(sample_rate_hz);
+    same_field!(buffer_frames);
+    same_field!(sample_format);
+    same_field!(channels);
+    same_field!(minimum_channels);
+    same_field!(roles);
+    Ok(())
 }
 
 impl Drop for LiveRuntime {
@@ -6725,7 +6853,8 @@ mod tests {
             initial_bpm: 120.0,
             auto_start_arrangement: true,
             loop_arrangement: false,
-            enable_audio_input: false,
+            audio_profile: None,
+            audio_overrides: AudioInvocationOverrides::default(),
             audio_input_buffer_frames: 0,
             extra_midi_inputs: Vec::new(),
             extra_midi_routes: Vec::new(),
@@ -8263,31 +8392,81 @@ mod tests {
         assert!(batch.is_empty());
     }
 
-    /// Switching to a non-existent device must surface as
-    /// `AudioError::DeviceNotFound` and leave the runtime alive
-    /// (no panic, sink unchanged). Gated `#[ignore]` because
-    /// `LiveRuntime::start` opens the default cpal output, which
-    /// CI hosts typically lack.
     #[test]
-    #[ignore = "requires cpal-accessible output device; skipped in CI"]
-    fn switch_audio_device_unknown_name_returns_error_and_keeps_runtime_alive() {
-        let session = two_track_session();
-        let opts = RuntimeOptions::default();
-        let Ok(mut rt) = LiveRuntime::start(session, &opts) else {
-            // No cpal device on this host: the test cannot run, but
-            // it must not panic.
-            return;
+    fn live_start_requires_an_application_loaded_audio_profile() {
+        let error = match LiveRuntime::start(two_track_session(), &RuntimeOptions::default()) {
+            Ok(runtime) => {
+                runtime.shutdown();
+                panic!("live runtime unexpectedly started without an audio profile")
+            }
+            Err(error) => error,
         };
-        let before_sr = rt.sample_rate();
-        let result = rt.switch_audio_device("DOES_NOT_EXIST_xyz_neume_test_marker");
-        assert!(
-            matches!(result, Err(AudioError::DeviceNotFound { ref name }) if name.contains("DOES_NOT_EXIST_xyz")),
-            "expected DeviceNotFound, got: {result:?}"
-        );
-        // Runtime is still usable: snapshot/sample-rate still work.
-        let snap = rt.snapshot();
-        assert!(!snap.playing);
-        assert_eq!(rt.sample_rate(), before_sr);
+        assert!(matches!(error, RuntimeError::AudioProfileRequired));
+    }
+
+    #[test]
+    fn session_source_intent_requires_stereo_output_and_armed_input() {
+        let mut session = two_track_session();
+        let intent = derive_audio_source_intent(&session);
+        assert_eq!(intent.minimum_output_channels, 2);
+        assert_eq!(intent.minimum_input_channels, 1);
+        assert!(!intent.require_input);
+
+        session.tracks[0].armed = true;
+        assert!(derive_audio_source_intent(&session).require_input);
+    }
+
+    #[test]
+    fn exact_reopen_rejects_an_application_loaded_field_change() {
+        fn resolved<T>(value: T, field: &str) -> neume_rt::ResolvedAudioField<T> {
+            neume_rt::ResolvedAudioField {
+                value,
+                source: neume_rt::AudioFieldSource::Profile {
+                    profile: "studio".to_owned(),
+                    field: field.to_owned(),
+                },
+            }
+        }
+        let stream = neume_rt::ResolvedAudioStreamRequest {
+            device: resolved(
+                neume_rt::AudioDeviceIdentity {
+                    backend: "test".to_owned(),
+                    backend_device_id: "main".to_owned(),
+                },
+                "output.device",
+            ),
+            sample_rate_hz: resolved(48_000, "output.sample_rate_hz"),
+            buffer_frames: resolved(256, "output.buffer_frames"),
+            sample_format: resolved(neume_rt::AudioSampleFormat::F32, "output.sample_format"),
+            channels: resolved(2, "output.channels"),
+            minimum_channels: neume_rt::ResolvedAudioField {
+                value: 2,
+                source: neume_rt::AudioFieldSource::SourceIntent {
+                    field: "minimum_output_channels".to_owned(),
+                },
+            },
+            roles: resolved(Vec::new(), "output.roles"),
+        };
+        let fallback = neume_rt::AudioFallbackPolicy {
+            device: neume_rt::AudioDeviceFallback::Reject,
+            sample_rate: neume_rt::SampleRateFallback::Reject,
+            buffer_size: neume_rt::BufferSizeFallback::Reject,
+            sample_format: neume_rt::SampleFormatFallback::Reject,
+            channels: neume_rt::ChannelFallback::Reject,
+            input: neume_rt::AudioInputFallback::Reject,
+        };
+        let previous = neume_rt::ResolvedAudioRequest {
+            output: stream,
+            input: None,
+            fallback: resolved(fallback, "fallback"),
+        };
+        let mut refreshed = previous.clone();
+        refreshed.output.sample_rate_hz.value = 44_100;
+        assert!(matches!(
+            ensure_same_reopen_request(&previous, &refreshed),
+            Err(AudioProfileError::InvalidField { field, .. })
+                if field == "reopen.output.sample_rate_hz"
+        ));
     }
 
     // ---- Must-deliver command channel (LIVE-05) ----

@@ -1,6 +1,12 @@
 # TUI
 
-The `neume-tui` binary is a two-mode terminal user interface for editing and performing `.neu` programs. Invoked as `cargo run --release -p neume-tui -- FILE.neu` in development or `neume-tui FILE.neu` in an installed build. With no `FILE` argument it opens an empty buffer.
+The `neume-tui` binary is a two-mode terminal user interface for editing and
+performing `.neu` programs. Invoke it as
+`cargo run --release -p neume-tui -- FILE.neu --audio-profile PROFILE.toml` in
+development or `neume-tui FILE.neu --audio-profile PROFILE.toml` in an
+installed build. With no `FILE` argument it opens an empty buffer. Editing and
+inspection work without a profile, but live playback does not start until an
+explicit profile is selected.
 
 The authoritative source is [`crates/neume-tui/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui); this page enumerates the keybinds, the ex-command surface, and the two modes.
 
@@ -160,7 +166,10 @@ not implement a separate swap engine.
 | `:send-enable TRACK SEND on \| off` | Send enable. |
 | `:stop-track TRACK` | Stop a track. |
 | `:save-snapshot PATH` / `:load-snapshot PATH` | Improv-mode state snapshot. |
-| `:audio-device NAME` (alias `:dev`) | Change audio device. |
+| `:audio-profile status` | Show the selected path, exact negotiated input and output facts, and fallback count. |
+| `:audio-profile list` | Show the factual device catalog with persistent identities and supported configurations. |
+| `:audio-profile PATH` | Select an explicit profile and intentionally restart the runtime. |
+| `:audio-profile reopen` | Reload the selected profile and reopen only the exact saved configuration. |
 | `:synth-program TRACK PRESET` (alias `:prog`) | Change a track's synth preset live. |
 | `:cue NAME` | Fire a cue. |
 | `:meta` | Show program metadata. |

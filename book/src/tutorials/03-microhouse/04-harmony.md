@@ -156,7 +156,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 Then play it:
 
 ```text
-cargo run -p neume-cli -- play examples/work/microhouse.neu
+cargo run -p neume-cli -- play examples/work/microhouse.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen at bars 16, 24, and 32. The air, stab, and pad should still enter in that

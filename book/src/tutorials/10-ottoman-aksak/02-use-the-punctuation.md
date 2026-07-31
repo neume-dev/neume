@@ -50,7 +50,7 @@ The CompMusic Ottoman-Turkish makam dataset also lists Aksak strokes on beats
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu --audio-profile /path/to/studio.toml
 ```
 
 The three percussion buses preserve functional contrast:
@@ -108,8 +108,8 @@ about the placement or sound of an Ottoman ensemble.
 Play chapter 1 again, then chapter 2:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu
-cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/01-aksak-punctuation.neu --audio-profile /path/to/studio.toml
+cargo run --release -p neume-cli -- play examples/book/ottoman-aksak/02-six-darb-onsets.neu --audio-profile /path/to/studio.toml
 ```
 
 The first demonstrates the named punctuation seam. The second exposes six

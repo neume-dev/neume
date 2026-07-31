@@ -3,7 +3,7 @@
 Start by playing the complete first stage:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/fugue/01-subject-and-answer.neu
+cargo run --release -p neume-cli -- play examples/book/fugue/01-subject-and-answer.neu --audio-profile /path/to/studio.toml
 ```
 
 You should hear four bars in A minor followed by the same contour a perfect

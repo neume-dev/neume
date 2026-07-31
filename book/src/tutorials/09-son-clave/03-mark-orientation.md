@@ -14,7 +14,7 @@ audibly subordinate.
 ```
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/son-clave/03-orientation-landmarks.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/03-orientation-landmarks.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen first without reading the `hits` list. Follow the bass and upper

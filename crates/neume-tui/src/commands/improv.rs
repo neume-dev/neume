@@ -349,7 +349,7 @@ pub fn install(r: &mut CommandRegistry) {
     );
     r.register("save-snapshot", &[], Arc::new(save_snapshot));
     r.register("load-snapshot", &[], Arc::new(load_snapshot));
-    r.register("audio-device", &["dev"], Arc::new(audio_device));
+    r.register("audio-profile", &["aprofile"], Arc::new(audio_profile));
     r.register("synth-program", &["prog"], Arc::new(synth_program));
     r.register("cue", &[], Arc::new(fire_cue));
     r.register("meta", &[], Arc::new(show_metadata));
@@ -918,54 +918,100 @@ fn fire_cue(
 }
 
 #[allow(clippy::unnecessary_wraps)]
-fn audio_device(
+fn audio_profile(
     ctx: &mut crate::commands::registry::CommandContext<'_>,
     args: &[String],
 ) -> Result<(), anyhow::Error> {
-    // `:audio-device` or `:audio-device list` -> print devices.
-    // `:audio-device <name>` -> swap the cpal output device by
-    // case-insensitive substring match; runtime state (session,
-    // synth, transport) is preserved across the swap.
-    use cpal::traits::{DeviceTrait, HostTrait};
-    let listing = args.first().is_none_or(|s| s == "list");
-    if listing {
-        let host = cpal::default_host();
-        let mut lines = Vec::new();
-        lines.push(format!("host: {}", host.id().name()));
-        if let Some(default) = host.default_output_device() {
-            let name = default
-                .description()
-                .map_or_else(|_| "<unnamed>".to_owned(), |d| d.to_string());
-            lines.push(format!("default output: {name}"));
-        }
-        lines.push("output devices:".to_owned());
-        match host.output_devices() {
-            Ok(devices) => {
-                for d in devices {
-                    let name = d
-                        .description()
-                        .map_or_else(|_| "<unnamed>".to_owned(), |d| d.to_string());
-                    lines.push(format!("  - {name}"));
-                }
-            }
-            Err(e) => lines.push(format!("  (error listing: {e})")),
-        }
-        ctx.app.snapshot.popup = Some(lines.join("\n"));
+    if args.first().is_some_and(|argument| argument == "list") {
+        let catalog = neume_rt::enumerate_audio_devices();
+        ctx.app.snapshot.popup = Some(serde_json::to_string_pretty(&catalog)?);
         ctx.app.snapshot.push_message(
-            format!("audio devices ({} entries)", lines.len() - 3),
+            format!("audio catalog ({} devices)", catalog.devices.len()),
             false,
         );
         return Ok(());
     }
-    // `:audio-device <name>` -> live switch via the UI->runtime
-    // command channel; the dispatcher calls
-    // `LiveRuntime::switch_audio_device` on the control thread.
-    let name = args.to_vec().join(" ");
-    ctx.app
-        .push_command(Command::SwitchAudioDevice(name.clone()));
+
+    if args.first().is_some_and(|argument| argument == "reopen") {
+        if args.len() != 1 {
+            bail!("usage: :audio-profile reopen");
+        }
+        let profile = ctx.app.load_audio_profile().map_err(anyhow::Error::msg)?;
+        let overrides = ctx.app.audio_overrides.clone();
+        let runtime = ctx
+            .app
+            .runtime
+            .as_mut()
+            .ok_or_else(|| anyhow!("runtime not started"))?;
+        runtime
+            .reopen_audio(&profile, &overrides)
+            .map_err(|error| anyhow!("audio reopen failed: {error}"))?;
+        let output = &runtime.audio_report().negotiated.output;
+        ctx.app.snapshot.push_message(
+            format!(
+                "audio reopened: {}:{} at {} Hz, {} channels",
+                output.device.backend,
+                output.device.backend_device_id,
+                output.sample_rate_hz,
+                output.channels
+            ),
+            false,
+        );
+        return Ok(());
+    }
+
+    if args.is_empty() || args.first().is_some_and(|argument| argument == "status") {
+        let mut lines = vec![format!(
+            "profile: {}",
+            ctx.app
+                .audio_profile_path
+                .as_ref()
+                .map_or_else(|| "<none>".to_owned(), |path| path.display().to_string())
+        )];
+        if let Some(runtime) = ctx.app.runtime.as_ref() {
+            let report = runtime.audio_report();
+            let output = &report.negotiated.output;
+            lines.push(format!(
+                "output: {}:{} at {} Hz, {} channels, {:?}, buffer {:?}",
+                output.device.backend,
+                output.device.backend_device_id,
+                output.sample_rate_hz,
+                output.channels,
+                output.sample_format,
+                output.buffer_frames
+            ));
+            if let Some(input) = &report.negotiated.input {
+                lines.push(format!(
+                    "input: {}:{} at {} Hz, {} channels, {:?}, buffer {:?}",
+                    input.device.backend,
+                    input.device.backend_device_id,
+                    input.sample_rate_hz,
+                    input.channels,
+                    input.sample_format,
+                    input.buffer_frames
+                ));
+            } else {
+                lines.push("input: disabled".to_owned());
+            }
+            lines.push(format!("fallbacks: {}", report.fallbacks.len()));
+        }
+        ctx.app.snapshot.popup = Some(lines.join("\n"));
+        ctx.app.snapshot.push_message("audio profile status", false);
+        return Ok(());
+    }
+
+    if args.len() != 1 {
+        bail!("usage: :audio-profile [status|list|reopen|PATH]");
+    }
+    let path = std::path::PathBuf::from(&args[0]);
+    let source = std::fs::read_to_string(&path)?;
+    neume_rt::AudioProfile::from_toml(&source)
+        .map_err(|error| anyhow!("audio profile `{}`: {error}", path.display()))?;
+    ctx.app.set_audio_profile_path(path.clone());
+    ctx.app.start_runtime();
     ctx.app
         .snapshot
-        .push_message(format!("audio device -> '{name}'"), false);
+        .push_message(format!("audio profile: {}", path.display()), false);
     Ok(())
 }
 

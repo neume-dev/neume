@@ -36,6 +36,9 @@ use neume_tui::event::{InputEvent, event_thread};
 struct Cli {
     /// Optional `.neu` source file to open.
     file: Option<PathBuf>,
+    /// Explicit audio profile used for live playback.
+    #[arg(long = "audio-profile", value_name = "PATH")]
+    audio_profile: Option<PathBuf>,
     /// Start the interactive tutorial overlay at step 0.
     #[arg(long)]
     tutorial: bool,
@@ -103,6 +106,9 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
 
     let mut app = App::new_with_window_manager(window_handle);
     app.load_theme_from_env();
+    if let Some(path) = cli.audio_profile {
+        app.set_audio_profile_path(path);
+    }
     if let Some(path) = cli.file
         && let Err(err) = app.open(&path)
     {

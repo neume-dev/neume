@@ -209,7 +209,7 @@ normal ABC tune with those notes.
 Open the subset program:
 
 ```sh
-cargo run -p neume-tui -- language_views.neu
+cargo run -p neume-tui -- language_views.neu --audio-profile /path/to/studio.toml
 ```
 
 Press Alt-Shift-V. On terminals using the Kitty keyboard protocol you can also

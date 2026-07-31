@@ -7,7 +7,7 @@ degree.
 ## Play first
 
 ```text
-cargo run -p neume-cli -- play examples/book/hindustani/01-yaman-frame.neu
+cargo run -p neume-cli -- play examples/book/hindustani/01-yaman-frame.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for two relationships:

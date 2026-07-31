@@ -109,9 +109,9 @@ pub enum Command {
     Tunings(tunings::TuningsArgs),
     /// Play a `.neu` file live through the built-in synth + audio output.
     #[command(
-        after_help = "EXAMPLES:\n  neume play song.neu\n  neume play song.neu --output out.wav"
+        after_help = "EXAMPLES:\n  neume play song.neu --audio-profile studio.toml\n  neume play song.neu --output out.wav"
     )]
-    Play(play::PlayArgs),
+    Play(Box<play::PlayArgs>),
     /// Print the program's tempo automation map.
     #[command(after_help = "EXAMPLES:\n  neume meta song.neu\n  neume meta -")]
     Meta(meta::MetaArgs),
@@ -264,6 +264,14 @@ pub enum CliError {
     SilentExit(i32),
 }
 
+pub(crate) fn load_explicit_audio_profile(
+    path: &std::path::Path,
+) -> Result<neume_rt::AudioProfile, CliError> {
+    let source = std::fs::read_to_string(path)?;
+    neume_rt::AudioProfile::from_toml(&source)
+        .map_err(|error| CliError::Runtime(format!("audio profile `{}`: {error}", path.display())))
+}
+
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
 pub fn run(cli: &Cli) -> Result<(), CliError> {
     let Some(command) = &cli.command else {
@@ -322,6 +330,44 @@ mod command_structure_tests {
         let help = root_help();
         assert!(help.contains("plugin"));
         assert!(help.contains("project"));
+    }
+
+    #[test]
+    fn audio_profile_application_edges_are_explicit_in_the_command_tree() {
+        let cli = Cli::try_parse_from([
+            "neume",
+            "play",
+            "song.neu",
+            "--audio-profile",
+            "studio.toml",
+            "--audio-rate",
+            "96000",
+            "--audio-role",
+            "0=left",
+        ])
+        .unwrap();
+        let Some(Command::Play(args)) = cli.command else {
+            panic!("expected play command")
+        };
+        assert_eq!(args.audio_profile, Some("studio.toml".into()));
+        assert_eq!(args.audio_rate, Some(96_000));
+        assert_eq!(args.audio_roles, ["0=left"]);
+
+        let cli = Cli::try_parse_from([
+            "neume",
+            "project",
+            "audio-profile",
+            "piece.neume-spec.toml",
+            "--lock",
+            "piece.neume-lock.json",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Project(project::ProjectArgs {
+                action: project::ProjectCommand::AudioProfile(_)
+            }))
+        ));
     }
 
     #[test]

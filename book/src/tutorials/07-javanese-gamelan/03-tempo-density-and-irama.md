@@ -59,7 +59,7 @@ Validate and play:
 
 ```text
 cargo run -p neume-cli -- parse examples/book/javanese/03-cycle-and-tempo-study.neu
-cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu
+cargo run --release -p neume-cli -- play examples/book/javanese/03-cycle-and-tempo-study.neu --audio-profile /path/to/studio.toml
 ```
 
 For a file render:

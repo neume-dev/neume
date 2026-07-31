@@ -19,7 +19,8 @@ Play it through the built-in synth:
 
 ```sh
 cargo run --release -p neume-cli -- play \
-  examples/book/pitch-gesture/continuous-glide.neu
+  examples/book/pitch-gesture/continuous-glide.neu \
+  --audio-profile /path/to/studio.toml
 ```
 
 The source says that the host note receives a `meend` curve with a depth of

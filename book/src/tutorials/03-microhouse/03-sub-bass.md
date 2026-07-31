@@ -70,7 +70,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 And listen:
 
 ```text
-cargo run -p neume-cli -- play examples/work/microhouse.neu
+cargo run -p neume-cli -- play examples/work/microhouse.neu --audio-profile /path/to/studio.toml
 ```
 
 The drums and sub now play together. You should hear the bass enter at bar 8 with a two-bar swell, keep rolling while the kick and upper percussion disappear at bars 48 and 96, and fade across the complete outro at bars 120-127.

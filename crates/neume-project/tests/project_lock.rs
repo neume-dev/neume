@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use neume_project::{
     NativePackageSource, PROJECT_LOCK_SCHEMA_VERSION, PROJECT_SPECIFICATION_SCHEMA_VERSION,
     ProjectError, ProjectLockStatus, ProvenanceSource, generate_lock, inspect_project, load_lock,
-    load_specification, save_lock, verify_lock,
+    load_specification, load_verified_audio_profile, save_lock, verify_lock,
 };
 use sha2::{Digest, Sha256};
 
@@ -296,6 +296,16 @@ fn lock_backed_inspection_verifies_local_content() {
     let metadata = inspect_project(&specification_path, Some(&lock_path)).unwrap();
     assert_eq!(metadata.lock_status, ProjectLockStatus::Verified);
     assert_eq!(metadata.lock, Some(lock));
+
+    let profile = load_verified_audio_profile(&specification_path, &lock_path)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        profile.path,
+        directory.path().join("profiles/audio/studio.toml")
+    );
+    assert_eq!(profile.sha256.len(), 64);
+    assert_eq!(profile.bytes, b"device = 'studio'\n");
 }
 
 #[test]

@@ -6,7 +6,7 @@ continuous phrase; the second marks structural answers.
 ## Play the dialogue
 
 ```text
-cargo run -p neume-cli -- play examples/book/maqam-rast/03-phrases.neu
+cargo run -p neume-cli -- play examples/book/maqam-rast/03-phrases.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for:

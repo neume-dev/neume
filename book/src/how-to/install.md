@@ -224,17 +224,23 @@ cargo run --release -p neume-cli -- parse examples/compositions/microhouse_d_dor
 
 The CLI prints a one-screen summary of the declaration count and declines if the source is malformed.
 
+Create a host-specific profile with
+[Play through the built-in synth](play-with-builtin-synth.md), then replace the
+placeholder in the live command:
+
 ```text
-cargo run --release -p neume-cli -- play examples/compositions/microhouse_d_dorian.neu
+cargo run --release -p neume-cli -- play examples/compositions/microhouse_d_dorian.neu \
+  --audio-profile /path/to/studio.toml
 ```
 
-Plays the four-minute microhouse track through your default audio output. Press Ctrl-C to stop.
+Plays the four-minute microhouse track through the persistent output and exact
+configuration selected by your audio profile. Press Ctrl-C to stop.
 
 For an archive installation, run the same commands without the Cargo prefix:
 
 ```text
 neume parse /path/to/composition.neu
-neume play /path/to/composition.neu
+neume play /path/to/composition.neu --audio-profile /path/to/studio.toml
 ```
 
 ## Common installation issues

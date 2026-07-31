@@ -144,6 +144,21 @@ pub enum ProjectError {
     NonUtf8Path(PathBuf),
 }
 
+/// Opaque bytes and provenance of the selected, lock-verified audio profile.
+///
+/// `neume-project` owns selection and lock verification but never interprets
+/// the profile language. Applications pass `bytes` to the runtime audio
+/// owner's parser before constructing a live runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedAudioProfile {
+    /// Filesystem path resolved from the specification and its selected root.
+    pub path: PathBuf,
+    /// SHA-256 locked for the exact selected profile bytes.
+    pub sha256: String,
+    /// Exact selected bytes whose digest matches `sha256`.
+    pub bytes: Vec<u8>,
+}
+
 /// Load, validate, and normalize a `.neume-spec.toml` document.
 pub fn load_specification(path: &Path) -> Result<ProjectSpecification, ProjectError> {
     let source = read_to_string(path, "read project specification")?;
@@ -299,6 +314,65 @@ pub fn inspect_project(
         lock_status,
         lock,
     })
+}
+
+/// Verify a specification and lock, then read their exact selected audio
+/// profile bytes.
+///
+/// Returns `None` when the verified project intentionally has no audio-profile
+/// binding. The returned bytes are digest-bound but never interpreted here.
+pub fn load_verified_audio_profile(
+    specification_path: &Path,
+    lock_path: &Path,
+) -> Result<Option<VerifiedAudioProfile>, ProjectError> {
+    let metadata = inspect_project(specification_path, Some(lock_path))?;
+    let Some(specification_binding) = metadata.specification.audio_profile.as_ref() else {
+        return Ok(None);
+    };
+    let lock = metadata
+        .lock
+        .ok_or_else(|| ProjectError::LockMetadataChanged {
+            field: "audio_profile".to_owned(),
+        })?;
+    let binding = lock
+        .audio_profile
+        .as_ref()
+        .ok_or_else(|| ProjectError::LockMetadataChanged {
+            field: "audio_profile".to_owned(),
+        })?;
+    let root = metadata
+        .specification
+        .audio_profile_roots
+        .iter()
+        .find(|root| root.id == specification_binding.root)
+        .ok_or_else(|| ProjectError::LockMetadataChanged {
+            field: "audio_profile.root".to_owned(),
+        })?;
+    let path = specification_base(specification_path)
+        .join(&root.path)
+        .join(&specification_binding.profile);
+    // Read once more after project-wide verification and bind the returned
+    // bytes to the lock. This closes the application-edge gap where a caller
+    // could otherwise re-read a changed path after verification.
+    let bytes = std::fs::read(&path).map_err(|source| ProjectError::Io {
+        operation: "read verified audio profile",
+        path: path.clone(),
+        source,
+    })?;
+    let actual = sha256(&bytes);
+    if actual != binding.profile_sha256.value {
+        return Err(ProjectError::ContentChanged {
+            field: "audio_profile.profile".to_owned(),
+            path,
+            expected: binding.profile_sha256.value.clone(),
+            actual,
+        });
+    }
+    Ok(Some(VerifiedAudioProfile {
+        path,
+        sha256: binding.profile_sha256.value.clone(),
+        bytes,
+    }))
 }
 
 fn generate_lock_from_specification(

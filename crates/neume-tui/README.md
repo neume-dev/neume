@@ -30,9 +30,14 @@ language views.
 
 ```sh
 cargo run -p neume-tui -- \
-  examples/compositions/microhouse_d_dorian.neu
+  examples/compositions/microhouse_d_dorian.neu \
+  --audio-profile /path/to/studio.toml
 cargo test -p neume-tui --all-features
 ```
+
+The application loads and validates the explicit profile before handing its
+semantic value to the live runtime. Use `:audio-profile status`, `list`,
+`reopen`, or `PATH` to inspect and control this boundary.
 
 ## Boundaries
 

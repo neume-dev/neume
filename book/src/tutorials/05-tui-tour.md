@@ -9,8 +9,12 @@ The TUI is the workshop. The CLI is what you reach for to ship a track; the TUI 
 Take any of your saved `.neu` files (from the earlier tutorials or from the bundled examples) and open it in the TUI:
 
 ```text
-cargo run --release -p neume-tui -- examples/compositions/microhouse_d_dorian.neu
+cargo run --release -p neume-tui -- examples/compositions/microhouse_d_dorian.neu \
+  --audio-profile /path/to/studio.toml
 ```
+
+Use the profile you created in
+[Play through the built-in synth](../how-to/play-with-builtin-synth.md).
 
 The screen splits into three regions:
 
@@ -146,7 +150,7 @@ Each track has a row of cells; each scene is a column. The launcher fires every 
 
 ## A typical session
 
-1. Open a file (`cargo run --release -p neume-tui -- file.neu`).
+1. Open a file (`cargo run --release -p neume-tui -- file.neu --audio-profile /path/to/studio.toml`).
 2. F2 to switch to composition mode if you are not already there.
 3. Edit, save with Alt-s, reparse with Alt-r, play with F5.
 4. F11 to bring up the LUFS meter while the piece plays; watch the levels.

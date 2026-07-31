@@ -55,7 +55,7 @@ Every chapter gives an exact playback command. To audition the final piece
 immediately:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/son-clave/04-onset-map.neu
+cargo run --release -p neume-cli -- play examples/book/son-clave/04-onset-map.neu --audio-profile /path/to/studio.toml
 ```
 
 Press Ctrl-C to stop the loop.

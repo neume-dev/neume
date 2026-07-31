@@ -7,7 +7,7 @@ label.
 ## Play and compare
 
 ```text
-cargo run -p neume-cli -- play examples/book/hindustani/05-kampita-study.neu
+cargo run -p neume-cli -- play examples/book/hindustani/05-kampita-study.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen for the same Ni-Re-Ga entrance, upper Ni arrival, and final contraction

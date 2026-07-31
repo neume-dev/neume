@@ -34,7 +34,7 @@ Canonical file:
 Play it:
 
 ```text
-cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu
+cargo run --release -p neume-cli -- play examples/book/balinese/02-four-role-partition.neu --audio-profile /path/to/studio.toml
 ```
 
 On the first pass, listen to the composite sparkle. On the second, choose one

@@ -198,12 +198,6 @@ pub enum Command {
         /// Track index that owns the plugin host.
         track: usize,
     },
-    /// Swap the cpal output device by case-insensitive substring
-    /// match. The UI dispatcher calls
-    /// [`neume_live::LiveRuntime::switch_audio_device`] on the control
-    /// side; the runtime preserves session, transport, synth, and
-    /// recorder state across the swap.
-    SwitchAudioDevice(String),
     /// Enable or disable the click track / metronome.
     SetClickEnabled(bool),
     /// Set the click volume in dB.
@@ -307,7 +301,7 @@ pub fn session_and_plugins_from_program(
 /// taxonomy. The TUI dispatcher uses this to route a command into one
 /// of three buckets: undoable (record with inverse), visibility-only
 /// (record in the edit log without an inverse), or "fire and forget"
-/// (no log entry at all - covers `LoadProgram` / `SwitchAudioDevice`
+/// (no log entry at all, covering `LoadProgram`
 /// / `Quit`).
 #[derive(Debug)]
 pub enum CommandClass {
@@ -445,12 +439,11 @@ pub fn classify_command(cmd: &Command) -> CommandClass {
                 param_id: *param_id,
             })
         }
-        // Program load / device switch / quit are not session-level
+        // Program load and quit are not session-level
         // mutations the operator would want to undo with M-z. Tempo
         // automation, click, count-in, and group commands are untracked
         // so the dispatcher can call their typed helpers directly.
         Command::LoadProgram { .. }
-        | Command::SwitchAudioDevice(_)
         | Command::Quit
         | Command::SetTempoMap(_)
         | Command::SteerSolver { .. }
@@ -538,7 +531,6 @@ pub fn command_label(cmd: &Command) -> String {
             format!("unmap t{track}/#{param_id}")
         }
         Command::LoadProgram { name, .. } => format!("load {name}"),
-        Command::SwitchAudioDevice(d) => format!("audio device {d}"),
         Command::Quit => "quit".into(),
         Command::SetTempoMap(_) => "tempo map".into(),
         Command::SetClickEnabled(on) => format!("click {}", if *on { "on" } else { "off" }),

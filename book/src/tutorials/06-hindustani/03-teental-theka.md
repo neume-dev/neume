@@ -15,7 +15,7 @@ distinguishes tala from the theka that articulates it.
 Now play:
 
 ```text
-cargo run -p neume-cli -- play examples/book/hindustani/03-teental-theka.neu
+cargo run -p neume-cli -- play examples/book/hindustani/03-teental-theka.neu --audio-profile /path/to/studio.toml
 ```
 
 Speak the sixteen counts while listening. Follow the drum voice on the first

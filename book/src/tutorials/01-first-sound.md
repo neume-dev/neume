@@ -1,8 +1,11 @@
 # Your first sound
 
-Time budget: about five minutes.
+Time budget: about five minutes after one-time audio setup.
 
-You will write a six-line `.neu` file, type one command, and hear a kick drum play through the built-in synth. By the end you will have a working setup and the smallest possible mental model of what a neume program is.
+You will write a six-line `.neu` file, run one playback command with the audio
+profile prepared during one-time host setup, and hear a kick drum through the
+built-in synth. By the end you will have the smallest useful mental model of a
+Neume program.
 
 ## Prerequisite
 
@@ -37,13 +40,25 @@ Save the file.
 
 ## Play it
 
+First create a host-specific profile by following
+[Play through the built-in synth](../how-to/play-with-builtin-synth.md). Then
+replace the placeholder path below with that file.
+
 ```text
-cargo run --release -p neume-cli -- play hello.neu
+cargo run --release -p neume-cli -- play hello.neu --audio-profile /path/to/studio.toml
 ```
 
-The CLI parses the file, builds a schedule from it, opens the default audio output, and plays the four bars. You should hear: kick, rest, kick, rest, kick, rest, kick, rest, kick, rest, kick, rest, kick, rest, kick, rest. Sixteen events over four bars, at 120 BPM that is eight seconds. Press Ctrl-C to stop.
+The CLI parses the file, builds a schedule from it, resolves the exact output
+declared by your [audio profile](../reference/audio-profiles.md), and plays the
+four bars. You should hear: kick, rest, kick, rest, kick, rest, kick, rest,
+kick, rest, kick, rest, kick, rest, kick, rest. Sixteen events over four bars,
+at 120 BPM that is eight seconds. The arrangement ends after bar four and the
+command returns. Press Ctrl-C only if you want to stop early.
 
-If you hear no sound, run `cargo run --release -p neume-cli -- play --list-devices` to see what cpal sees as your output devices. If you see your speakers in the list but hear nothing, your system audio output may be set to a different device than the default.
+If you hear no sound, run
+`cargo run --release -p neume-cli -- play --list-devices --json` and compare the
+catalog with the persistent device identity and exact configuration in your
+profile. Neume does not silently substitute the system default.
 
 ## What just happened
 
@@ -54,7 +69,9 @@ The CLI's `play` command did six things for you, in order:
 3. Walked the parse tree into a typed AST (the `Program` type in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs)).
 4. Ran the schedule pass ([`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs)) which turned the voice declaration into a `Pattern<MidiEvent>`: a list of MIDI events tagged with start tick, duration, pitch, velocity, and channel.
 5. Built a live session (a track per voice, a scene per section) and an audio engine that synthesises the MIDI events through the built-in synth's GM drum path.
-6. Opened the audio output device and pumped audio blocks at 48 kHz until the section finished (and looped until Ctrl-C, because the file has only one section).
+6. Opened the exact output and format negotiated from the profile, pumped audio
+   blocks at that negotiated sample rate, and stopped when the one-shot
+   arrangement section ended.
 
 That pipeline is the same for every `.neu` file, whether it has one voice or eleven, whether it plays for four bars or four minutes.
 

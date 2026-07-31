@@ -9,10 +9,16 @@ The track is finished. This chapter shows you how to play it, look at it on a pr
 From the workspace root:
 
 ```text
-cargo run --release -p neume-tui -- examples/work/microhouse.neu
+cargo run --release -p neume-tui -- examples/work/microhouse.neu \
+  --audio-profile /path/to/studio.toml
 ```
 
-The release build is worth it here: the TUI's playback path runs the live runtime at 48 kHz, and the debug build can struggle with the FM stab voicings stacked over the supersaw drone.
+Use the host-specific profile from
+[Play through the built-in synth](../../how-to/play-with-builtin-synth.md).
+
+The release build is worth it here: the TUI runs at the exact rate negotiated
+from your audio profile, and the debug build can struggle with the FM stab
+voicings stacked over the supersaw drone.
 
 The TUI opens with the source pane on the left and a panel of inspectors on the right. The transport is paused. The status line at the bottom shows the BPM (122), the current bar (0), the active section name (`intro`), and the loaded program.
 

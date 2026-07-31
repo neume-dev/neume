@@ -57,8 +57,13 @@ Open a composition in the terminal interface:
 
 ```sh
 cargo run -p neume-tui -- \
-  examples/compositions/microhouse_d_dorian.neu
+  examples/compositions/microhouse_d_dorian.neu \
+  --audio-profile /path/to/studio.toml
 ```
+
+Live playback requires an explicit persistent audio profile or a lock-verified
+project selection. Offline rendering requires neither. See the
+[audio-profile reference](book/src/reference/audio-profiles.md).
 
 No Neume release has been published yet. Tagged prereleases will use GitHub
 Release archives for the CLI and TUI, PyPI for the stable ABI Python wheel, and

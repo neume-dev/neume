@@ -224,7 +224,7 @@ cargo run -p neume-cli -- parse examples/work/microhouse.neu
 And listen:
 
 ```text
-cargo run -p neume-cli -- play examples/work/microhouse.neu
+cargo run -p neume-cli -- play examples/work/microhouse.neu --audio-profile /path/to/studio.toml
 ```
 
 You should now hear the full mix. The sidechain pump should be obvious on the sub (heavily ducked) and audible on the pad (lightly ducked); the room reverb should bloom on the stab and clap; the slap delay should bounce stab hits onto the and-of-four; the percussion should sit in a wide stereo image; the breakdowns should feel like a removal of weight, not a change of harmony.

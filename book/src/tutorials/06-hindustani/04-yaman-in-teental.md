@@ -8,7 +8,7 @@ model of improvisation.
 ## Play the composition
 
 ```text
-cargo run -p neume-cli -- play examples/book/hindustani/04-yaman-in-teental.neu
+cargo run -p neume-cli -- play examples/book/hindustani/04-yaman-in-teental.neu --audio-profile /path/to/studio.toml
 ```
 
 Listen in three passes:

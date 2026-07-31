@@ -7,7 +7,7 @@ the composition.
 ## Play authored line and shadow
 
 ```text
-cargo run -p neume-cli -- play examples/book/maqam-rast/02-directed-walk.neu
+cargo run -p neume-cli -- play examples/book/maqam-rast/02-directed-walk.neu --audio-profile /path/to/studio.toml
 ```
 
 Follow the louder plucked line first. It establishes the lower region,

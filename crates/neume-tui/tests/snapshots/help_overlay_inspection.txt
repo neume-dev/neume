@@ -16,7 +16,7 @@
                     │   :macros               declared `macro` decls                               │
                     │   :theory-overrides     section-scope theory overrides                       │
                     │   :genres / :recipes    library browser overlay                              │
-                    │   :audio-device list    available cpal output devices                        │
+                    │   :audio-profile ACTION status, list, reopen, or select PATH                 │
                     │                                                                              │
                     │ Snapshots                                                                    │
                     │   :save-snapshot FILE   freeze the current session to disk                   │
@@ -24,7 +24,3 @@
                     │                                                                              │
                     │                                                                              │
                     └──────────────────────────────────────────────────────────────────────────────┘
-
-
-
-
