@@ -32,7 +32,7 @@ its remaining acceptance conditions until the named dependency lands.
 | APP-002 | Complete | Python uses the single frozen standard traced path and returns matching event and provenance identities for a bundled serial fixture. |
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
 | LIVE-002 | Complete | One TUI-owned generation and pending trigger coalesce opt-in buffer and watched-file changes through the existing reparse and swap paths. |
-| LIVE-003 | Active, partial | Scheduler generation cuts, pure deterministic state planning, and bounded launcher/mixer/effect/clip transfer seams are committed; the one atomic runtime transaction and TUI publication boundary are in progress. |
+| LIVE-003 | Active, partial | The scheduler cut, state planner, transfer seams, and one atomic callback transaction are committed; only receipt-gated TUI publication and final acceptance remain. |
 | LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
@@ -44,7 +44,7 @@ its remaining acceptance conditions until the named dependency lands.
 | AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
-| CTRL-003 | Ready | CTRL-001/002 are complete; no OSCQuery protocol adapter exists yet. |
+| CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
 | CTRL-005 | Locally ready, externally blocked | EXT-001 is complete; documentation/build automation can proceed, but two-peer evidence needs a separately licensed Link provider. |
 | ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
@@ -53,7 +53,7 @@ its remaining acceptance conditions until the named dependency lands.
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
 | ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
 | HOST-002 | Locally ready, externally blocked | EXT-001 and CTRL-001/002 are complete; SuperCollider integration artifacts can proceed, but executable evidence needs an installed `sclang`/`scsynth`. |
-| HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
+| HOST-003 | Complete | A checked Pure Data vanilla 0.56-5 patch and edge compose the existing OSC, endpoint, discovery, and live-runtime abstractions with explicit semantic limits. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
 | PROJ-002 | Complete | CLI and TUI retain owner projections directly, including one complete `neume_live::RuntimeSnapshot` for TUI runtime health. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
@@ -552,6 +552,26 @@ pass. The new tests cover lens laws, constructor laws, cross-target
 commutation, temporal exactness, native edits, stale complement removal,
 deterministic emission, normalization, explicit lossy authorization, and hard
 rejection boundaries. The phase is commit `c6195fe`.
+
+### Completed HOST-003 evidence
+
+The Pure Data reference targets vanilla `0.56-5`. Its checked mapping records
+the exact upstream source commit, fixed loopback ports, canonical owner paths,
+lifecycle behavior, artifact digests, and explicit pitch, timing, tuning, and
+live-value limitations. The exact source was built and its `pd` binary loaded
+the checked patch headlessly without unknown-object, graph, or parse errors.
+
+The executable edge composes `LiveRuntime`, the existing OSC event output,
+`OscControlInput`, `EndpointPublication`, and `OscQueryServer`. It does not add
+a host trait, adapter registry, endpoint registry, or transport. The three
+HOST-specific tests verify the closed mapping, lowered score destination,
+owner endpoint projection, OSCQuery documents, one real outbound UDP message,
+the vanilla Pd object and connection graph, and artifact hashes. The existing
+CTRL-003 assembled acceptance test covers real inbound UDP writes through the
+same runtime path when physical audio is available. Focused tests, strict
+Clippy, score checking, 14 book-snippet tests, four clean-break tests, two
+mdBook builds, formatting, and prose checks pass. The implementation is commit
+`a3aa4cf`.
 
 ## Current dependency-ready wave
 

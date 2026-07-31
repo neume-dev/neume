@@ -770,7 +770,7 @@ The dependency order is:
 
 ### HOST-003: Ship a vanilla Pure Data patch
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** EXT-001, CTRL-001, CTRL-002, CTRL-003.
 - **Extends:** OSC input/output and discovery namespace.
 - **Covers:** D05, D08, D12.
@@ -782,6 +782,19 @@ The dependency order is:
   exposes unsupported timing/tuning semantics instead of silently flattening
   them; it uses the same OSC/endpoint identities as HOST-002 without a second
   transport or adapter hierarchy.
+- **Evidence:** the reference targets Pure Data vanilla `0.56-5` and records
+  the exact upstream source commit used to build Pd and load the patch
+  headlessly without object, connection, or parse diagnostics. The editable
+  patch uses vanilla objects only. One closed mapping records fixed loopback
+  ports, canonical endpoint paths, lifecycle behavior, and explicit pitch,
+  timing, tuning, and live-value limitations. The executable edge composes
+  the existing live runtime, OSC event output, OSC control input, endpoint
+  publication, and OSCQuery server. Three deterministic integration tests
+  check the mapping, owner projection, OSCQuery metadata, real outbound UDP
+  shape, Pd graph, and artifact hashes. The existing assembled OSC input test
+  covers the inbound UDP path into the physical live runtime when hardware is
+  available. Focused tests, strict Clippy, score validation, book snippets,
+  clean-break checks, two mdBook builds, formatting, and prose checks pass.
 
 ## Shared inspection
 
