@@ -1,0 +1,182 @@
+# Open experimental music platform orchestrator ledger
+
+Status: active implementation ledger.
+Architecture: [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
+Backlog: [`open-experimental-music-platform-backlog.md`](./open-experimental-music-platform-backlog.md).
+Reconciled against: `7c9f523` on 2026-07-31.
+
+This file records implementation status and evidence. It does not own
+architecture, semantic values, project state, or runtime state.
+
+## Repository state at reconciliation
+
+- Active branch: `backlog-drive` at `7c9f523`.
+- Worktrees: one, at the repository root.
+- Other local branch: `main` at `783b462`.
+- Uncommitted governing work: the two open-platform plans and their
+  `CONTRIBUTING.md` links.
+- Most recent completed slice: native executable foreign patterns and honest
+  rejection boundaries in `neume-foreign`.
+- Panproto: v0.69.0.
+- Audit agents made no edits, commits, or branch changes.
+
+## Current implementation matrix
+
+`Partial, blocked` means useful foundations exist, but the item cannot satisfy
+its remaining acceptance conditions until the named dependency lands.
+
+| Item | Status | Current evidence or blocker |
+| --- | --- | --- |
+| TRUTH-001 | Partial, ready | Export tests contradict stale single-voice and format claims in public docs. |
+| APP-001 | Dependency-blocked | TRUTH-001 must land first; the one root still belongs to `neume-cli`. |
+| APP-002 | Dependency-blocked | Waits for APP-001; Python calls `neume_dsl::schedule` directly. |
+| LIVE-001 | Dependency-blocked | Waits for APP-001; no complete edit-to-boundary timing trace. |
+| LIVE-002 | Dependency-blocked | Waits for LIVE-001; no watcher, debounce, or revision coalescing. |
+| LIVE-003 | Dependency-blocked | Waits for APP-001 and LIVE-001; no structured full-reload transfer plan. |
+| LIVE-004 | Dependency-blocked | Waits for LIVE-002/003; existing replay has no live-revision events. |
+| EXT-001 | Dependency-blocked | Waits for APP-001; component manifest and live snapshot exist, project specification and lock do not. |
+| EXT-002 | Dependency-blocked | Waits for EXT-001; bounded Wasm host exists but application activation does not. |
+| EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
+| AUDIO-001 | Partial, ready | CPAL name/default queries exist; no typed deterministic input/output configuration catalog. |
+| AUDIO-002 | Dependency-blocked | Waits for AUDIO-001 and EXT-001. |
+| AUDIO-003 | Dependency-blocked | Waits for AUDIO-002 and CTRL-001. |
+| AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
+| AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
+| CTRL-001 | Dependency-blocked | Waits for APP-001, PROJ-001, and AUDIO-001; no endpoint namespace exists. |
+| CTRL-002 | Dependency-blocked | Waits for CTRL-001; OSC is output-only. |
+| CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
+| CTRL-004 | Dependency-blocked | Waits for PROJ-002 and CTRL-001; no application command/query port exists. |
+| CTRL-005 | Dependency-blocked | Waits for EXT-001; real provider evidence also needs separately licensed Link support. |
+| ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
+| ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
+| ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
+| ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
+| ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
+| HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
+| HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
+| PROJ-001 | Partial, dependency-blocked | Owner values exist; waits for APP-001 before selective shared projection extraction. |
+| PROJ-002 | Dependency-blocked | Waits for PROJ-001. |
+| XCH-001 | Partial, dependency-blocked | Multi-part exporters exist; waits for TRUTH-001 before adding the report envelope. |
+| XCH-002 | Dependency-blocked | Waits for APP-001; one renderer exists and is ready for optional taps. |
+| XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
+| XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
+| BRIDGE-001 | Partial, dependency-blocked | Evidence revision 6 exists; waits for TRUTH-001 before adding downstream claims. |
+| BRIDGE-002 | Dependency-blocked | Waits for BRIDGE-001 and XCH-001; downstream executables are not installed. |
+| OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
+| REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
+| REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
+| GOV-001 | Ready with external acceptance | Policy files can be prepared; monitored contacts and exercises require maintainer participation. |
+| GOV-002 | Dependency-blocked | Waits for GOV-001. |
+| ACC-001 | Dependency-blocked | Waits for PROJ-002, ABL-003, and REL-007. |
+
+No open item is complete or obsolete at this reconciliation point.
+
+## Ready and partial item ownership
+
+### TRUTH-001
+
+- Owner: `neume-cli` export dispatch, target writers in `neume-output`, and
+  Lilypond views in `neume-foreign`.
+- Existing code: multi-voice MIDI, MPE, MusicXML, and Reaper paths plus an
+  explicit multi-voice Lilypond CLI rejection.
+- Remaining delta: correct public claims without changing exporter behavior;
+  add a checked capability inventory tied to commands, APIs, and tests.
+- Collision boundary: XCH-001 owns future report APIs and exporter behavior.
+
+### AUDIO-001
+
+- Owner: `neume-rt` physical audio I/O. `neume-devices` continues to own pure
+  external-hardware profiles, not runtime discovery.
+- Existing code: CPAL streams, default configuration queries, output name
+  listing, name matching, and telemetry.
+- Remaining delta: factual serializable input/output descriptors, supported
+  configuration ranges, duplicate-safe identity, deterministic ordering, and
+  one CLI text/JSON projection.
+- Collision boundary: later AUDIO items consume the descriptors. CTRL-001 may
+  only project them.
+
+### PROJ-001
+
+- Owners: `neume-structure`, `neume-realize`, `neume-live`,
+  `neume-history`, and `neume-olog` retain their values.
+- Existing code: `RealizationInspection`, `RuntimeSnapshot`, CLI renderers,
+  and TUI structure/editor states.
+- Remaining delta after APP-001: extract only demonstrated UI-shaped
+  duplication and add frozen-revision identity tests.
+- Collision boundary: CTRL-004 consumes projections but does not own them.
+
+### XCH-001
+
+- Owner: the smallest common score/export envelope belongs with
+  `neume-output`; target details remain in their target owners.
+- Existing code: multi-part exporters, `StructuralLossEvidence`, MusicXML
+  audit types, and Lilypond view evidence.
+- Remaining delta after TRUTH-001: target/support envelope, stable ordering,
+  explicit voice limitations, and no silent drops.
+
+### BRIDGE-001
+
+- Owner: `neume-foreign::evidence`.
+- Existing code: one evidence registry, revision 6, distinct grammar/source/
+  view/lens claims, and executable native output shapes.
+- Remaining delta after TRUTH-001: separate downstream-parse and
+  downstream-execute claims with exact runner and version metadata.
+- Boundary: export loss and live-adapter health remain separate owners.
+
+### GOV-001
+
+- Owner: repository governance and security policy.
+- Remaining delta: conduct, private vulnerability reporting, roles,
+  decisions, appeals, release authority, and succession.
+- External acceptance: maintainers must supply monitored contacts and perform
+  the tabletop exercises.
+
+### ABL-001
+
+- Owner: Ableton adapter capability evidence, not language evidence.
+- Local fact: `/Applications/Ableton Live 12 Suite.app` is version 12.3.8.
+- External fact: Ableton's public Extensions SDK page requires Live 12.4.5
+  beta or later.
+- Blocker: install the compatible beta and licensed SDK before auditing exact
+  calls, permissions, transports, transactions, and distributable material.
+
+## Collision clusters
+
+| Cluster | Serialized owner | Files or contracts protected from parallel edits |
+| --- | --- | --- |
+| Application extraction | APP-001 | workspace manifests, composition root, CLI/TUI/LSP dependencies |
+| Live revisions | LIVE-001 through LIVE-003 | TUI app reparse, schedule swap, runtime replacement |
+| Runtime telemetry and replay | LIVE-004 | performance log, replay, adapter lifecycle evidence |
+| Audio I/O | AUDIO-001 then AUDIO-002 through AUDIO-005 | audio input/output, runtime options, stream lifecycle |
+| Control namespace | CTRL-001 through CTRL-003 | endpoint identities, OSC worker, OSCQuery |
+| Project environment | EXT-001 then EXT-002 | specification, lock, component contract, activation |
+| Offline portability | XCH-002 then XCH-003/004 | renderer traversal, project envelope, plugin state |
+| Foreign evidence | BRIDGE-001 then BRIDGE-002 | evidence schema, runner corpora, CI |
+| Ableton | ABL-001 before all implementation | licensed capability matrix and transport choice |
+
+## External blockers
+
+- Ableton Extensions: compatible Live beta and licensed SDK absent.
+- Downstream bridge tools: `csound`, `sclang`, `lilypond`, Haskell/Tidal,
+  ABC, and Pure Data executables absent.
+- Link and Link Audio: separately licensed provider and two peers absent.
+- Stage evidence: multichannel interface, controllers, plugins, network peers,
+  and an eight-hour supervised run are not available as repository-only work.
+- Release publication: requires protected environments and maintainer
+  authority.
+- Governance completion: requires real monitored contacts and exercises.
+
+## First dependency-ready wave
+
+1. TRUTH-001, documentation and checked capability inventory only.
+2. AUDIO-001, runtime-owned catalog and interface projection, with no project
+   profile or endpoint namespace work.
+3. ABL-001 local preflight evidence only. Keep the item externally blocked
+   until the licensed SDK is installed.
+
+GOV-001 is independent but deferred from this wave so contributor-policy
+contacts are not invented and documentation collision remains small.
+
+After TRUTH-001 lands, APP-001, XCH-001, and BRIDGE-001 become dependency
+ready in separate collision clusters. APP-001 then unlocks LIVE-001,
+EXT-001, PROJ-001, and XCH-002.

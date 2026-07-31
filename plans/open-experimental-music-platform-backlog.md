@@ -1,0 +1,943 @@
+# Backlog: Strengthening Neume as an open experimental music platform
+
+Status: proposed.
+Last revised: 2026-07-31.
+Architecture:
+[`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
+
+## How to read this backlog
+
+This is a delta backlog over the repository as implemented. It is not a
+greenfield feature list.
+
+Every open item names the existing code or test it extends. An implementation
+may change the proposed crate boundary after a dependency audit, but it may not
+silently introduce a second scheduler, live-swap mechanism, mapping language,
+project format, bridge registry, inspector model, or release pipeline.
+
+After implementation, abstraction-conformance, and independent redundancy
+audits, this backlog contains 41 open deltas. Seven speculative, forced, or
+duplicative items from the first draft were folded into their owning work or
+deferred; the architecture's redundancy audit records the exact disposition.
+
+Priorities:
+
+- **P0** corrects the record or removes an architectural inversion;
+- **P1** completes a primary live, extension, control, or portability workflow;
+- **P2** broadens integrations or release evidence after the local path works.
+
+An item is complete only when its acceptance evidence is checked in. Passing a
+unit test is not a substitute for the real-tool or real-device evidence
+explicitly required by an item.
+
+## Retained completed foundations
+
+These are not backlog work. They are recorded to prevent contributors from
+rebuilding capabilities that are already present.
+
+### FND-001: Generalized semantic and package pipeline
+
+- [x] Retain `neume-structure`, `neume-transform`, `neume-realize`, and
+  `neume-package`.
+- Evidence: public downstream-package fixture and the 70/70 cross-theory
+  acceptance matrix.
+- Consequence: no new tonal-first or genre-specific compiler path.
+
+### FND-002: Package-aware application composition
+
+- [x] Retain `neume_cli::composition::ApplicationCompositionRoot`,
+  `assemble`, `schedule`, and `schedule_traced`.
+- Evidence: CLI/TUI use and package-aware composition tests.
+- Consequence: APP-001 extracts ownership; it does not design another
+  composition root.
+
+### FND-003: Safe sparse live replacement
+
+- [x] Retain `neume_live::swap::{ScheduleDelta, VoiceDelta, SwapPolicy}`,
+  `LiveRuntime::apply_delta`, control-thread swap preparation, fixed pending
+  capacity, and last-known-good behavior in `neume_tui::App::reparse`.
+- Evidence: swap/overflow/crossfade tests and TUI reparse behavior.
+- Consequence: live work calls this path rather than creating another
+  transaction or hot-reload engine.
+
+### FND-004: Real-time performance and telemetry
+
+- [x] Retain the zero-allocation callback invariants, physical callback-period
+  gate, scheduling/lookup/realization/edit p95 tests, offline throughput gate,
+  runtime metrics, performance logs, replay command, and TUI CPU/dropout
+  status.
+- Evidence: `crates/neume-cli/tests/performance_regression.rs`,
+  `performance_invariants.rs`, `neume-live::perf_log`, and the performance
+  workflow.
+- Consequence: new measurements extend these suites.
+
+### FND-005: Typed routing, devices, MIDI, clocks, and OSC output
+
+- [x] Retain `neume_bus::{TypedBus, PortKind}`, wiring schemas,
+  `neume_devices::DeviceProfile`, DSL `surface`/`mapping`/`input`/`route`,
+  MIDI I/O, MIDI clock and PLL, `PulseClock`, and bounded `OscSink`.
+- Evidence: operad checks, device-profile tests, MIDI/clock tests, and runtime
+  routing tests.
+- Consequence: CTRL items project and adapt these models; they do not create a
+  second control language.
+
+### FND-006: Sound engine and plugin host
+
+- [x] Retain subtractive, six-operator FM, mipmapped wavetable, sample
+  playback, presets and drum models; groups, sends, effects, meters,
+  recording, and clips; and CLAP/VST3 discovery, automation, MIDI, GUI,
+  latency, VST3 preset support, readable/writable VST3 state streams, and
+  processor-to-controller state synchronization.
+- Evidence: golden WAVs, synth allocation tests, plugin integration tests, and
+  cross-feature suites.
+- Consequence: HOST items connect open engines rather than replacing the
+  built-in instrument.
+
+### FND-007: Three extension tiers
+
+- [x] Retain `.neu` modules/macros/recipes/transforms/handlers,
+  compile-time native `neume-package` crates, and the bounded, fuel-metered,
+  no-ambient-authority `neume-ext` Wasm host.
+- Evidence: external package fixture and `crates/neume-ext/tests/extension.rs`.
+- Consequence: discovery may look unified, but the three trust and capability
+  levels remain explicit.
+
+### FND-008: Inspectors and bridge evidence
+
+- [x] Retain CLI analysis/candidate/path/cost/provenance/audition inspection,
+  TUI `StructureViewState` and realization editor, foreign editable views,
+  LSP stdio JSON-RPC, deterministic replay/headless command application,
+  history/olog tools, and the separate grammar/source/view/lens evidence in
+  `neume_foreign::EvidenceManifest`.
+- Evidence: CLI inspect tests, foreign optic evidence, and TUI view tests.
+- Consequence: projection and execution-evidence work extracts or extends
+  these models.
+
+### FND-009: Multi-part interchange, offline rendering, and project persistence
+
+- [x] Retain multi-voice MIDI, MPE, MusicXML, and Reaper export; the shared
+  `render_offline_inner`/`MixDown` master-render path, progress and per-track
+  statistics; persisted takes; and `neume_live::Project` mixer/send/effect/
+  plugin-parameter/group/click/synth/meter state.
+- Evidence: multi-voice export tests, offline/golden render tests, and project
+  edge-case tests.
+- Consequence: XCH items close specific portability gaps. They do not replace
+  the project or export pipelines.
+
+### FND-010: Release construction and onboarding
+
+- [x] Retain native archive, wheel, VSIX, crate, documentation, checksum, and
+  publication jobs; installed-artifact checks; the release policy; and the
+  first-sound, microhouse, theory, tradition, and example documentation.
+- Evidence: release workflows, `RELEASING.md`, and executable examples.
+- Consequence: REL items exercise this pipeline on clean hosts and publish it.
+
+### FND-011: Basic physical audio I/O
+
+- [x] Retain CPAL input/output, default and name-matched output selection,
+  output-device listing, state-preserving output swaps, f32/i16/u16
+  adaptation, bounded input recording, whole-frame overflow accounting, and
+  callback telemetry.
+- Evidence: `neume-rt::audio_out`, `neume-rt::audio_in`,
+  `LiveRuntime::switch_audio_device`, audio-input tests, and runtime telemetry
+  tests.
+- Consequence: AUDIO items add explicit configuration, multichannel routing,
+  clock/latency evidence, and recovery. They do not replace CPAL or the proven
+  callback.
+
+## Redundancy guardrails for open work
+
+| Items | Must extend | Must not introduce |
+| --- | --- | --- |
+| APP-001/002 | existing `ApplicationCompositionRoot` and traced scheduling | a second compiler, bundled-package list, or composition root |
+| LIVE-001..004 | `App::reparse`, `ScheduleDelta`, `SwapPolicy`, `perf_log`, and replay | another hot-reload transaction or replay engine |
+| EXT-001..003/XCH-003 | DSL imports, component manifests, external native-package fixture, WIT examples, `neume-ext` host, and existing `Project` snapshot | another Wasm sandbox, dynamic native ABI, extension registry, or overlapping project format |
+| AUDIO-001..005 | CPAL streams, output listing/switching, input ring, and telemetry | another audio backend abstraction or callback engine |
+| CTRL/PROJ | typed buses/mappings, existing UI read data, application handlers, and LSP JSON-RPC framing | another mapping language, protocol-only identities, a wire copy of `runtime::Command`, or separate command/query services |
+| ABL-001..005 | application projections/use cases, `PulseClock`, typed buses, and the audited SDK | guessed endpoint names, a universal DAW model, or a transport chosen before the SDK audit |
+| HOST-002/003 | existing OSC workers, mappings, endpoint projection, scheduled events, and lifecycle operations | a universal adapter/host trait or duplicated transport stack |
+| XCH-001..003 | existing exporters, `render_offline_inner`/`MixDown`, and `Project` plus the EXT-001 specification/lock | a universal evidence registry, second renderer, repeated per-stem session renders, or another project-state schema |
+| XCH-004 | existing VST3 state streams and preset restore | a second preset/state representation inside the plugin host |
+| OPS/REL | current performance logs, replay artifacts, telemetry, and release workflow | a new telemetry service, release pipeline, or support-bundle product |
+
+## Work sequence
+
+The dependency order is:
+
+1. TRUTH-001 and APP-001 establish an accurate generic composition kernel and
+   standard application assembly.
+2. APP-002, LIVE-001, EXT-001, and PROJ-001 build on that boundary.
+3. AUDIO-001 can proceed beside application extraction; later audio work uses
+   the endpoint namespace and existing runtime callback.
+4. Automatic live changes, Wasm activation, local control, Ableton
+   structural exchange, and packaging then proceed independently.
+5. Open-engine and Link Audio integrations compose the endpoint projection,
+   existing transport/runtime ports, and the factored local application
+   boundary.
+6. Real-tool, real-device, Ableton, soak, accessibility, and clean-host
+   evidence gate the alpha.
+
+## Record and application ownership
+
+### TRUTH-001: Correct capability documentation
+
+- [ ] **Priority:** P0
+- **Extends:** `crates/neume-cli/src/export.rs`, `crates/neume-output`, CLI
+  reference, crate READMEs, architecture documents.
+- **Covers:** D07, D10.
+- **Work:** replace the stale one-voice export claim with target-specific
+  behavior; audit other public “implemented/not implemented” tables against
+  code and tests.
+- **Acceptance:** docs state that MIDI, MPE, MusicXML, and Reaper support
+  multiple voices and accurately scope LilyPond; a documentation check links
+  every major capability claim to a command, public API, or test.
+
+### APP-001: Extract the generic kernel and standard application assembly
+
+- [ ] **Priority:** P0
+- **Depends on:** TRUTH-001.
+- **Extends:** `crates/neume-cli/src/composition.rs`,
+  `ApplicationCompositionRoot`, CLI/TUI/LSP crate dependencies.
+- **Covers:** D02, D06.
+- **Work:** audit the dependency graph, move the existing root and application
+  orchestration into the smallest reusable owner. Separate the already-generic
+  `assemble`/`BundledPackage` mechanism from a standard application assembly
+  that selects concrete packages and supplies package-to-realization adapters;
+  both standard and custom assemblies construct the same root. Migrate
+  repository callers and delete command-line ownership. Retain structure,
+  realization, schedule, `Session`, `Project`, runtime commands, and
+  projections in their current semantic/runtime owners. Do not add a
+  compatibility facade for the unreleased path. Amend the older crate-boundary
+  ADR's per-host composition wording to record this one-root hierarchy rather
+  than leaving two normative architectures.
+- **Acceptance:** CLI, TUI, LSP integration, and application-level tests use
+  one owner; `neume-cli` contains only interface/command concerns; the 70/70
+  matrix and traced scheduling tests remain green; the extracted crate has no
+  dependency on concrete package crates, `neume-live`, `neume-rt`, CPAL,
+  CLI/TUI/LSP, or protocol code and defines no duplicate domain records. The
+  standard assembly alone selects concrete packages. `cargo tree` proves LSP
+  and Python can consume the standard assembly without the live audio/plugin
+  stack; the external fixture proves a custom assembly uses the same root.
+
+### APP-002: Make Python package-aware
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001.
+- **Extends:** `crates/neume-py/src/schedule.rs`,
+  `crates/neume-py/tests/test_pipeline.py`, the extracted composition kernel
+  and standard application assembly.
+- **Covers:** D02.
+- **Work:** replace the direct parse/schedule bypass with the same frozen
+  package snapshot and traced schedule path used by other clients.
+- **Acceptance:** Python schedules one bundled non-tonal package fixture and
+  returns the same event and provenance identities as the CLI; no second
+  package assembly list exists in `neume-py`.
+
+## Live workflow
+
+### LIVE-001: Measure the complete edit-to-swap path
+
+- [ ] **Priority:** P0
+- **Depends on:** APP-001.
+- **Extends:** `neume_tui::App::reparse`,
+  `neume_live::swap`, `performance_regression.rs`,
+  `performance_invariants.rs`.
+- **Covers:** D01, D09.
+- **Work:** timestamp file/edit acceptance, parse, schedule, delta preparation,
+  queue admission, and boundary commit; distinguish rejected-last-known-good,
+  sparse, and full-reload paths.
+- **Acceptance:** deterministic fixtures report p50/p95 and phase breakdowns;
+  CI guards sparse edit latency without weakening existing callback and
+  topology-stable Tidal gates.
+
+### LIVE-002: Add opt-in automatic and watched-file reparsing
+
+- [ ] **Priority:** P1
+- **Depends on:** LIVE-001.
+- **Extends:** `neume-tui/src/app.rs`, `event.rs`, existing `App::reparse`,
+  `ScheduleDelta`, and `SwapPolicy`.
+- **Covers:** D01.
+- **Work:** add debounced source edits and external file-watch events; coalesce
+  superseded revisions before compilation; expose cut/boundary/crossfade
+  policy in the normal workflow.
+- **Acceptance:** rapid edits never queue stale revisions, invalid source
+  keeps sounding with visible diagnostics, and accepted changes enter the
+  existing sparse/full paths. Save, Alt-r, and `:parse` still work.
+
+### LIVE-003: Define full-reload state transfer
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001, LIVE-001.
+- **Extends:** `neume_live::Project` apply/matching logic,
+  `LiveRuntime::load_session_with_plugins`, TUI reparse orchestration.
+- **Covers:** D01, D07.
+- **Work:** prepare replacements off-thread; transfer safe mixer, send,
+  effect, plugin-parameter, synth, scene, mapping, and transport state using
+  existing stable identities; emit a structured preserved/reset/dropped
+  report.
+- **Acceptance:** a topology-changing fixture proves the documented state
+  matrix, removal never leaks notes/resources, failure is atomic, and callback
+  allocation/bounded-work invariants remain green.
+
+### LIVE-004: Extend replay with live-revision evidence
+
+- [ ] **Priority:** P1
+- **Depends on:** LIVE-002, LIVE-003.
+- **Extends:** `neume-live/src/perf_log.rs`, `crates/neume-cli/src/replay.rs`,
+  runtime telemetry.
+- **Covers:** D01, D09.
+- **Work:** extend the existing performance-log schema and `neume replay`
+  command with revision IDs, update classification, queue/coalesce/drop,
+  boundary commit, transfer report, and adapter lifecycle events. Retain the
+  current command vocabulary and deterministic application path.
+- **Acceptance:** a checked replay fixture reproduces accepted/rejected
+  revisions and final sounding state; a one-hour automated edit soak has
+  bounded memory and no unexplained silence or transport stop; no second log
+  or replay engine exists.
+
+## Project extension environment
+
+### EXT-001: Specify a local-first project specification and lock
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001.
+- **Extends:** DSL import resolver, `neume-ext/src/manifest.rs`,
+  `neume_devices` profile loading, `neume_live::Project`.
+- **Covers:** D03, D07.
+- **Work:** describe module roots, references to existing Wasm component
+  manifests, device/audio-profile roots, assets, adapter configuration, and
+  the compile-time native package set. Lock resolved identities, content
+  digests, ABI/capability versions, licenses, and declared permissions. Local
+  paths must work offline. If metadata-only consumers currently require the
+  Wasm engine to read `neume_ext::Manifest`, extract that existing manifest/ABI
+  contract into a lightweight owner and make the host depend inward on it; do
+  not copy its schema. Do not add mutable mixer/transport state already owned
+  by `neume_live::Project` or widen the component manifest into a project
+  descriptor. This is the single implementation of the generalized language
+  ADR's promised “project manifest and lock data”; update that wording to the
+  unambiguous project-specification/component-manifest terminology instead of
+  adding a parallel document.
+- **Acceptance:** schema/versioning is documented; lock generation is
+  deterministic; changed/missing content fails with a precise diagnostic;
+  native packages are honestly marked as application-build dependencies; a
+  field-ownership test proves the specification, lock, component manifest,
+  profiles, and project snapshot have non-overlapping authority; metadata-only
+  LSP/project inspection does not instantiate or depend on the Wasm engine.
+
+### EXT-002: Activate existing Wasm extensions in the application
+
+- [ ] **Priority:** P1
+- **Depends on:** EXT-001.
+- **Extends:** `neume-ext::{host, manifest, abi}`, transform/generator
+  registries, the generic composition root.
+- **Covers:** D03.
+- **Work:** load locked components, adapt their existing transforms and
+  stateful generators into project registries, and surface fuel/resource/
+  validation failures without weakening the sandbox. Inject the resulting
+  registries into the generic composition root; do not make that root or
+  metadata-only clients own the Wasm host.
+- **Acceptance:** an out-of-workspace sample project activates a transform and
+  generator; output is deterministic; malformed, over-fuel, over-memory, and
+  undeclared components fail using existing host limits.
+
+### EXT-003: Turn existing extension examples into scaffolds and index them
+
+- [ ] **Priority:** P2
+- **Depends on:** EXT-001, EXT-002.
+- **Extends:** `.neu` module examples, external `neume-package` fixture,
+  `neume-ext` WIT/README, LSP import indexing.
+- **Covers:** D03.
+- **Work:** package the existing `.neu` examples, downstream native-package
+  fixture, and WIT guest examples as maintained scaffolds rather than writing
+  parallel templates; index project module roots and locked extension
+  metadata even when files are unopened.
+- **Acceptance:** each scaffold builds/tests using public APIs only; editor
+  definition/completion works across unopened project imports; docs contain a
+  trust/capability decision table; activation/projection metadata identifies
+  kind, origin, version, license, permissions, and trust without a parallel
+  extension registry.
+
+## Physical audio interfaces
+
+### AUDIO-001: Catalog devices and supported configurations
+
+- [ ] **Priority:** P0
+- **Extends:** `neume-rt::audio_out::AudioSink`,
+  `neume-rt::audio_in::AudioInput`, CLI/TUI device listing.
+- **Covers:** D13.
+- **Work:** enumerate input/output devices and supported configurations off the
+  callback by generalizing the current output-name listing; report backend,
+  stable identity when available, direction, channels, sample formats,
+  sample-rate ranges, buffer ranges, default status, and availability.
+  Preserve display-name matching only as an interactive convenience. Keep
+  `neume-devices` as the pure owner of external-hardware profiles and
+  capabilities; reconcile the older crate-boundary ADR's broader “device
+  discovery/profiles” phrase with runtime-owned I/O discovery.
+- **Acceptance:** CLI and shared JSON list the same deterministic catalog;
+  duplicate display names remain distinguishable; unavailable or
+  backend-unstable identity is marked rather than invented; audio code owns
+  the descriptors and later endpoint discovery only references/projects them.
+
+### AUDIO-002: Persist and negotiate an explicit audio profile
+
+- [ ] **Priority:** P1
+- **Depends on:** AUDIO-001, EXT-001.
+- **Extends:** `RuntimeOptions`, project specification/lock,
+  `AudioSink::open_on_device`, `AudioInput::open`.
+- **Covers:** D13.
+- **Work:** select backend/device identities, input/output configuration,
+  desired sample rate, buffer size, sample format, channel roles, and fallback
+  policy; separate requested and actually negotiated values.
+- **Acceptance:** reopening a saved profile selects the same configuration or
+  fails before transport with a field-specific diagnostic; no default
+  device/rate/buffer/channel fallback occurs unless the profile explicitly
+  allows and reports it; source intent, project/profile binding, invocation
+  override, and negotiated fact resolve in one documented precedence pass
+  with per-field provenance rather than becoming four mutable defaults.
+
+### AUDIO-003: Map typed buses to multichannel hardware I/O
+
+- [ ] **Priority:** P1
+- **Depends on:** AUDIO-002, CTRL-001.
+- **Extends:** `neume_bus::{TypedBus, PortKind}`, `neume-live` routing,
+  `audio_out::write_block`, audio-input recording paths.
+- **Covers:** D04, D13.
+- **Work:** route named tracks/groups/sends/master and named input roles to
+  declared physical channels; replace the hard-coded “stereo to front pair,
+  silence the rest” policy only when an explicit map is active.
+- **Acceptance:** a virtual eight-in/eight-out fixture proves channel
+  isolation, mono/stereo rules, silence for unmapped outputs, input polarity
+  and ordering, and unchanged stereo-default behavior.
+
+### AUDIO-004: Model duplex clocks, latency, and drift
+
+- [ ] **Priority:** P1
+- **Depends on:** AUDIO-002, AUDIO-003.
+- **Extends:** CPAL stream setup, `Transport`, input frame clock, runtime
+  metrics and performance logs.
+- **Covers:** D09, D13.
+- **Work:** distinguish one duplex device/clock from independent input and
+  output clocks; add round-trip calibration, actual callback/buffer latency,
+  drift measurement, and either bounded asynchronous resampling or explicit
+  rejection of unsafe split-device configurations. The existing
+  `ClipPlayer` Hermite resampler is fixed-asset playback, not a clock-domain
+  converter; do not widen or copy it merely because both operations resample.
+- **Acceptance:** loopback tests measure round-trip frames; a synthetic
+  mismatched-clock test cannot overrun or underrun an unbounded buffer; UI/logs
+  show clock mode, drift correction/rejection, and calibrated latency.
+
+### AUDIO-005: Recover from device faults without silent rerouting
+
+- [ ] **Priority:** P1
+- **Depends on:** AUDIO-002, LIVE-003.
+- **Extends:** `LiveRuntime::switch_audio_device`, stream-failed latch,
+  telemetry, full-reload/state-transfer reporting.
+- **Covers:** D01, D09, D13.
+- **Work:** detect disappearance/reappearance, classify recoverable faults,
+  prepare reopen on the control side, define stop/resume and note-silencing
+  policy, and require operator-approved fallback.
+- **Acceptance:** simulated disconnect/reconnect preserves project/runtime
+  state, never sends stale notes, reports any gap/config change, and does not
+  redirect audio to a different device automatically.
+
+## Bidirectional control
+
+### CTRL-001: Project an endpoint namespace from existing control models
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001, PROJ-001, AUDIO-001.
+- **Extends:** `neume_bus::{TypedBus, PortKind}`,
+  `neume_devices::DeviceProfile`, DSL mappings/routes, plugin/synth
+  parameters, runtime commands, `PulseClock`.
+- **Covers:** D04, D06.
+- **Work:** define stable endpoint paths and metadata as a pure adapter/read
+  model over current identities, types, ranges, units, access modes, audio
+  descriptors, and clock authority. Derive paths from owner identities; store
+  no mutable parameter, transport, mapping, or device state in the namespace.
+- **Acceptance:** one fixture projects transport, track, bus, synth, plugin,
+  device, mapping, and adapter endpoints; writes lower to existing typed
+  application/runtime operations; duplicate control state and endpoint-only
+  identities are absent.
+
+### CTRL-002: Add bounded OSC input
+
+- [ ] **Priority:** P1
+- **Depends on:** CTRL-001.
+- **Extends:** `crates/neume-rt/src/osc_out.rs`, runtime command queues,
+  endpoint namespace.
+- **Covers:** D04.
+- **Work:** receive messages/bundles on a worker, validate address/type/range,
+  translate timetags through the existing clock/tempo authority, rate-limit
+  sources, and enqueue fixed/bounded commands.
+- **Acceptance:** loopback is default; unauthorized non-loopback binding is
+  explicit; fuzz/overload tests show malformed or flooding input cannot block,
+  allocate in, or grow work on the audio callback.
+
+### CTRL-003: Serve OSCQuery-compatible discovery
+
+- [ ] **Priority:** P1
+- **Depends on:** CTRL-001, CTRL-002.
+- **Extends:** endpoint namespace and runtime health projections.
+- **Covers:** D04, D06.
+- **Work:** expose current endpoint metadata and revision changes without
+  inventing an OSC-only identity system.
+- **Acceptance:** a stock OSCQuery client can discover and change a mapped
+  parameter, transport command, and plugin control; removed endpoints become
+  invalid predictably after a revision.
+
+### CTRL-004: Expose one live-application command/query port
+
+- [ ] **Priority:** P1
+- **Depends on:** PROJ-002, CTRL-001.
+- **Extends:** existing CLI/TUI use-case handlers, `neume-lsp` JSON-RPC
+  framing, extracted composition kernel, `LiveRuntime` operations,
+  endpoint projection, and owner-backed inspection projections.
+- **Covers:** D04, D06.
+- **Work:** above the composition kernel and `neume-live`, extract one
+  in-process port whose high-level commands load,
+  compile/edit, play, map, and stop through existing application/runtime
+  methods, and whose queries expose versioned snapshots, revision deltas,
+  diagnostics, capabilities, and subscriptions. Protocol adapters add version
+  negotiation, revision preconditions, backpressure, and local authentication.
+  Reuse/factor LSP framing only where appropriate. Never serialize the
+  control-thread-to-audio-thread `runtime::Command` enum as this public port.
+- **Acceptance:** an independent client loads, plays, inspects, edits, maps,
+  and stops a project; stale writes are rejected; a slow subscriber is
+  bounded and reported; two revisions produce the same structure/candidate/
+  provenance/health identities as CLI and TUI; the repository has one
+  application command handler, one query/subscription boundary, one JSON-RPC
+  framing implementation where used, and no unnecessary always-running daemon.
+
+### CTRL-005: Make the Link provider path usable
+
+- [ ] **Priority:** P2
+- **Depends on:** EXT-001.
+- **Extends:** `crates/neume-rt/src/link.rs`, `PulseClock`, project adapter
+  configuration, dependency/license policy.
+- **Covers:** D04, D11.
+- **Work:** document and automate a separately licensed provider build or
+  installation path while keeping the default MIT distribution free of an
+  incompatible dependency.
+- **Acceptance:** a clean host can follow the workflow and pass a two-peer
+  tempo/phase smoke test; the default artifact and SBOM remain license-clean.
+
+## Ableton Live integration
+
+### ABL-001: Audit and pin the Extensions SDK capability surface
+
+- [ ] **Priority:** P0
+- **Extends:** bridge evidence conventions, dependency/license policy,
+  external-adapter capability reports.
+- **Covers:** D08, D11, D14.
+- **Work:** against a licensed installed Ableton Extensions SDK, record the
+  exact Live/Suite/beta and SDK versions; invocation contexts; readable and
+  writable track, scene, clip, note/MPE, tempo/meter/tuning, automation,
+  device/parameter, audio-asset, selection, revision, undo, UI, filesystem,
+  and network capabilities; and documented limits. Do not guess endpoint
+  names or check restricted SDK material into the repository.
+- **Acceptance:** a maintainer-reviewed matrix maps supported Neume operations
+  to verified SDK calls and marks absent/unstable capabilities; licensing
+  review identifies what Extension source, generated types, fixtures, and
+  documentation may be distributed under Neume's open-source policy.
+
+### ABL-002: Define a Live-specific, transport-neutral Set boundary
+
+- [ ] **Priority:** P1
+- **Depends on:** ABL-001, PROJ-001.
+- **Extends:** canonical structure/schedule/provenance records and
+  target-scoped requirement/loss conventions.
+- **Covers:** D06, D07, D08, D14.
+- **Work:** represent a bounded Live selection, including tracks, session/arrangement
+  placement, clips, MIDI/MPE notes, tempo/meter/tuning, automation,
+  devices/parameters, and asset references, as a capability-gated,
+  SDK-decoupled Live DTO with stable source identities, a Set revision digest,
+  and an explicit patch. It is not a universal DAW interchange format and is
+  not a `neume_live::Project` variant.
+- **Acceptance:** schema round trips preserve every supported fixture field;
+  unsupported data produces a loss/requirement entry; stale-revision patches
+  are rejected; the schema contains no Ableton SDK object handles, Neume UI
+  formatting, JSON-RPC assumptions, generic DAW abstractions, or other
+  handoff-specific fields.
+
+### ABL-003: Ship a thin open-source Ableton Extension
+
+- [ ] **Priority:** P1
+- **Depends on:** ABL-002.
+- **Extends:** the live application port and Ableton Extensions SDK packaging;
+  adds a separate TypeScript integration artifact.
+- **Covers:** D10, D12, D14.
+- **Work:** from Live's context menu, read only the selected supported scope,
+  call local Neume operations through the handoff verified by ABL-001 (using
+  CTRL-004 only if the SDK permits that transport), show analysis or a
+  proposed transformation, preview losses/requirements, and apply a
+  revision-checked patch as one user-approved undo step where the SDK permits.
+- **Acceptance:** on the exact Live/Suite/beta/Extensions SDK build pinned by
+  ABL-001, the Extension can analyze and transform a MIDI clip and arrange a
+  multi-track selection; cancelling makes no change; a stale Set makes no
+  partial change; it works
+  without an AI model, account, or remote Neume service; after the discrete
+  task completes it performs no background SDK polling or live processing.
+
+### ABL-004: Prove Ableton semantic round trips
+
+- [ ] **Priority:** P1
+- **Depends on:** ABL-003.
+- **Extends:** Ableton-integration corpora, provenance identity tests, and
+  adapter-specific execution evidence; not the language `EvidenceManifest`.
+- **Covers:** D07, D08, D14.
+- **Work:** add actual-Live fixtures for scenes and arrangement, loop
+  boundaries, overlapping notes, MPE dimensions, note probability, automation,
+  tempo/meter changes, tuning, devices, parameters, and unsupported content.
+- **Acceptance:** read-plan-apply-read tests preserve declared identities and
+  supported values, quantify intended edits, and list every loss; no test
+  treats a MIDI-file export as equivalent to an Extensions SDK round trip.
+
+### ABL-005: Extend the optional Link provider with Link Audio
+
+- [ ] **Priority:** P1
+- **Depends on:** CTRL-001, CTRL-005, AUDIO-003, AUDIO-004.
+- **Extends:** `neume-rt::link`, `PulseClock`, typed buses, adapter lifecycle
+  and telemetry.
+- **Covers:** D05, D09, D13, D14.
+- **Work:** extend the same separately licensed provider artifact used for
+  Link synchronization with an orthogonal `LinkAudio` capability. Discover
+  persistent peer/channel IDs, publish selected Neume tracks/buses/master,
+  subscribe to selected remote channels, and map buffers by captured Link
+  beat time. Reuse the block/rate adaptation and drift primitives established
+  by AUDIO-004 instead of implementing another resampler.
+- **Acceptance:** localhost and two-host tests send and receive named channels
+  with measured latency, jitter, dropout, resampling, and reconnect evidence;
+  buffers and callbacks remain bounded; the MIT default build contains no
+  incompatible provider code; Link and Link Audio share one provider
+  identity, lifecycle, license manifest, and captured session state; an
+  end-to-end example applies a structural edit
+  while stopped, then performs through Link/Link Audio without polling the
+  Extensions SDK, and capability output rejects sample-accurate Extension
+  requests.
+
+## Open live-engine integrations
+
+### HOST-002: Ship a SuperCollider integration
+
+- [ ] **Priority:** P1
+- **Depends on:** EXT-001, CTRL-001, CTRL-002.
+- **Extends:** OSC scheduling/output, SuperCollider foreign view, project
+  adapter configuration.
+- **Covers:** D05, D08.
+- **Work:** ship readable support code and an adapter profile for lifecycle,
+  node/synth mapping, controls, tuning/gestures, latency, and reconnect by
+  composing the existing OSC workers, scheduled events, mappings, endpoint
+  projection, and project configuration. Add no universal host trait.
+- **Acceptance:** a documented example starts or attaches to a named supported
+  SC version, plays a multi-voice composition, maps a live control, reports
+  losses/latency, and recovers or fails visibly after server restart.
+
+### HOST-003: Ship a vanilla Pure Data patch
+
+- [ ] **Priority:** P1
+- **Depends on:** EXT-001, CTRL-001, CTRL-002, CTRL-003.
+- **Extends:** OSC input/output and discovery namespace.
+- **Covers:** D05, D08, D12.
+- **Work:** provide a small editable vanilla Pd patch, with no proprietary
+  externals, that discovers or loads a checked mapping and exposes transport,
+  notes/events, and representative continuous controls.
+- **Acceptance:** the patch runs on a named Pd version, is understandable as
+  an ordinary patch, drives and is driven by Neume, survives restart, and
+  exposes unsupported timing/tuning semantics instead of silently flattening
+  them; it uses the same OSC/endpoint identities as HOST-002 without a second
+  transport or adapter hierarchy.
+
+## Shared inspection
+
+### PROJ-001: Extract owner-backed read projections
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001.
+- **Extends:** `crates/neume-cli/src/inspect.rs`,
+  `neume-tui/src/structure_view.rs`, `realization_editor.rs`, runtime
+  snapshots, history/olog query results.
+- **Covers:** D06.
+- **Work:** identify the existing semantic owners for structure, analyses,
+  candidates, selected paths, costs, provenance, routing, and runtime health;
+  reuse owner types directly where their serialization is suitable, and
+  extract read DTOs only for data demonstrably duplicated or UI-shaped.
+  Endpoint discovery remains CTRL-001's projection over these owner values.
+- **Acceptance:** identity and ordering tests prove CLI and TUI projections
+  describe the same frozen revision; projection code contains no parser,
+  scheduler, or realization implementation, and no new catch-all read-model
+  crate owns copies of semantic records.
+
+### PROJ-002: Migrate CLI and TUI to the owner-backed projections
+
+- [ ] **Priority:** P1
+- **Depends on:** PROJ-001.
+- **Extends:** CLI inspect renderers, TUI `Snapshot`/`StructureViewState` and
+  widgets.
+- **Covers:** D06.
+- **Work:** make the existing interfaces consume shared read models, retain
+  their interface-specific formatting, and delete superseded UI-local
+  semantic copies.
+- **Acceptance:** existing inspect/TUI tests pass; stable JSON covers the same
+  identities and evidence; a repository check finds only one owner for each
+  migrated projection.
+
+## Interchange and portability
+
+### XCH-001: Finish target-specific score export truth
+
+- [ ] **Priority:** P1
+- **Depends on:** TRUTH-001.
+- **Extends:** `crates/neume-cli/src/export.rs`, `neume-output`,
+  LilyPond bridge, existing multi-voice export tests.
+- **Covers:** D07.
+- **Work:** first inventory and reuse the existing
+  `StructuralLossEvidence`, target audit enums, and exporter diagnostics.
+  Adapt them behind the smallest shared score/export report envelope: target,
+  support status, and stable ordering, without copying their authoritative
+  entries. Then either implement multi-voice LilyPond or record a tested,
+  scoped reason to keep it single-voice. New target details remain
+  target-owned; do not reuse this envelope as bridge-execution,
+  adapter-health, or project-resolution evidence.
+- **Acceptance:** all exporters retain current multi-part behavior; unsupported
+  constructs and voice limitations are machine-readable and visible in CLI
+  output; no target silently drops a voice; at least the existing MIDI/MPE,
+  MusicXML, Reaper, and LilyPond paths satisfy the common envelope laws while
+  retaining target-owned evidence/details rather than copying them into an
+  envelope-owned loss enum.
+
+### XCH-002: Render stems from one frozen session
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-001.
+- **Extends:** `render_offline_inner`, `render_offline_with_stats`,
+  `MixDown`'s existing track work buffers, group/send buses, and master output;
+  CLI play/export preparation.
+- **Covers:** D07.
+- **Work:** add optional offline-only taps at the correct track, group, send,
+  and master points in the existing `MixDown` traversal, and collect them
+  through `render_offline_inner` using one schedule/session snapshot and one
+  timing origin. Reuse the same plugin activation, transport advancement,
+  `audio_tick`, routing, effects, and limiter semantics; do not introduce a
+  stem scheduler/renderer or re-render the session once per stem.
+- **Acceptance:** stems align sample-for-sample at their origin, identify
+  pre/post-fader and effect semantics, carry a manifest, and recombine within
+  documented nonlinear-effect limits; an instrumented test proves one
+  transport advance and one mixer traversal per block regardless of selected
+  stem count, while master output remains byte-identical when taps are off.
+
+### XCH-003: Pack and verify a portable project archive
+
+- [ ] **Priority:** P1
+- **Depends on:** EXT-001, XCH-002.
+- **Extends:** `neume_live::Project`, CLI save/load project, takes/assets,
+  project lock.
+- **Covers:** D03, D07.
+- **Work:** make the archive a packaging envelope over the EXT-001 project
+  specification/lock and the existing `neume_live::Project` snapshot; include
+  source, distributable modules/Wasm, referenced profiles, adapter files,
+  assets, optional stems, checksums, and external plugin/device requirements.
+  Never define a fourth project-state schema or bundle proprietary plugins.
+- **Acceptance:** pack/unpack rejects traversal and digest mismatch; a moved
+  archive renders identically on a clean compatible host; missing external
+  requirements are reported before playback; unpacking recovers byte-equivalent
+  specification, lock, and project-snapshot documents rather than translated
+  copies.
+
+### XCH-004: Expose existing plugin state paths to project persistence
+
+- [ ] **Priority:** P2
+- **Depends on:** XCH-003.
+- **Extends:** the VST3 readable/writable `IBStream` implementation,
+  processor-to-controller state sync and preset restore; CLAP host;
+  `neume_live::Project` plugin parameter overrides.
+- **Covers:** D07.
+- **Work:** expose the existing VST3 `IComponent::getState` capture machinery
+  through a bounded project save/restore API instead of adding another state
+  stream; host CLAP's state extension only when advertised; close or document
+  named-preset limitations; version blobs against plugin identity.
+- **Acceptance:** cooperative test plugins round-trip parameters and opaque
+  state; changed/missing/incompatible plugins fail visibly; untrusted state
+  has size limits and is never interpreted by Neume.
+
+## Bridge execution evidence
+
+### BRIDGE-001: Extend `EvidenceManifest` with executable claims
+
+- [ ] **Priority:** P1
+- **Depends on:** TRUTH-001.
+- **Extends:** `crates/neume-foreign/src/evidence.rs`,
+  `BridgeCapabilities`, `EvidenceManifest`, bridge registry.
+- **Covers:** D08.
+- **Work:** add separate downstream-parse and downstream-execute evidence with
+  target/version/runner metadata. Preserve grammar, exact-source,
+  semantic-view, lens, complement, and loss fields. Do not turn this
+  language-bridge manifest into a registry for live-adapter lifecycle or
+  health.
+- **Acceptance:** schema migration tests cover every registered bridge;
+  absence of a runner cannot be mistaken for execution support; current optic
+  evidence remains unchanged.
+
+### BRIDGE-002: Run real downstream tools
+
+- [ ] **Priority:** P2
+- **Depends on:** BRIDGE-001, XCH-001.
+- **Extends:** foreign corpora and bridge CI.
+- **Covers:** D08, D09.
+- **Work:** add pinned runners for the declared Tidal, SuperCollider, Csound,
+  and LilyPond executable profiles. Keep optional tools out of the audio
+  callback and normal library builds.
+- **Acceptance:** CI or a documented scheduled workflow records exact tool
+  versions, accepts representative output, rejects known-invalid fixtures,
+  and publishes evidence without upgrading a view-only bridge claim; the
+  Csound runner renders a golden example whose duration, pitch/tuning,
+  controls, losses, failures, and exact executable version are checked.
+
+## Operational and release evidence
+
+### OPS-001: Run a real hardware/plugin/network stage soak
+
+- [ ] **Priority:** P2
+- **Depends on:** LIVE-004, AUDIO-005, CTRL-003, ABL-005, HOST-002,
+  HOST-003.
+- **Extends:** performance logs, replay, runtime telemetry, plugin/device
+  discovery, MIDI clock, OSC/adapter/Link Audio health.
+- **Covers:** D09, D10, D13, D14.
+- **Work:** define a reproducible matrix including a multichannel audio
+  interface, MIDI controller/clock, at least one CLAP and VST3 plugin, OSC
+  control, Ableton Link Audio, one open engine, edits, reconnects, and project
+  save/reload.
+- **Acceptance:** an eight-hour run has bounded memory/queues and no
+  unexplained transport stop, silence, fallback, or dropped update; artifacts
+  include versions, topology, existing logs/replay data, and disposition of
+  every anomaly. Published artifacts are reviewed/redacted and contain no
+  source, audio, credentials, or absolute user paths; no telemetry is sent.
+
+### REL-007: Rehearse exact release artifacts on clean hosts
+
+- [ ] **Priority:** P1
+- **Depends on:** APP-002, EXT-002, AUDIO-003, ABL-003, XCH-003.
+- **Extends:** `.github/workflows/release.yml`, `RELEASING.md`, install guide,
+  installed-artifact tests.
+- **Covers:** D10.
+- **Work:** build a release candidate through the existing workflow and test
+  native archive, wheel, VSIX, crates, docs, checksums, first sound, TUI,
+  render, Wasm extension, audio profile, Ableton Extension, and one
+  open-engine path on clean supported systems.
+- **Acceptance:** signed-off matrix links exact artifacts and checksums; all
+  instructions use installed paths rather than workspace assumptions; every
+  failure has an owner or documented release limitation.
+
+### REL-008: Publish the first public alpha
+
+- [ ] **Priority:** P2
+- **Depends on:** REL-007, OPS-001, GOV-001, ACC-001.
+- **Extends:** existing tag/publication workflow and release notes.
+- **Covers:** D10, D11, D12.
+- **Work:** publish the rehearsed artifacts, known limitations, compatibility
+  matrix, security/contact paths, extension boundaries, and feedback route.
+- **Acceptance:** tag contents match rehearsed checksums; installation docs
+  work for an external tester; release notes distinguish implemented,
+  experimental, and planned capabilities.
+
+## Open-source project quality
+
+### GOV-001: Add conduct, security, and governance policies
+
+- [ ] **Priority:** P1
+- **Extends:** `CONTRIBUTING.md`, `DEPENDENCY_POLICY.md`, `RELEASING.md`.
+- **Covers:** D11.
+- **Work:** add Code of Conduct and enforcement contacts, private
+  vulnerability reporting/support windows, maintainer/reviewer roles,
+  decision/appeal process, release authority, and succession rules.
+- **Acceptance:** links appear in contributor and release entry points;
+  contacts are monitored; a tabletop security report and governance decision
+  exercise follow the documented path.
+
+### GOV-002: Define package and cultural-model review
+
+- [ ] **Priority:** P2
+- **Depends on:** GOV-001.
+- **Extends:** `neume-package` source/modeling-limit metadata, downstream
+  package fixture, contributor review process.
+- **Covers:** D11.
+- **Work:** require provenance, scope/modeling limits, terminology,
+  attribution/consultation notes when appropriate, license, fixtures, and
+  maintainer responsibility for bundled traditions/packages.
+- **Acceptance:** every bundled package has a review record; the process
+  permits correction or removal without presenting any package as a complete
+  authority over a living tradition.
+
+### ACC-001: Audit accessibility across shipped interfaces
+
+- [ ] **Priority:** P1
+- **Depends on:** PROJ-002, ABL-003, REL-007.
+- **Extends:** TUI keymap/widgets/status, CLI JSON/text, VS Code/LSP,
+  Ableton Extension UI, documentation.
+- **Covers:** D12.
+- **Work:** test keyboard-only operation, color independence, focus and
+  status/diagnostic announcement, reduced-motion/flashing concerns, terminal
+  compatibility, screen-reader access where applicable, and non-audio
+  equivalents for critical state.
+- **Acceptance:** publish findings and severity-ranked fixes; P0/P1 barriers
+  to install, edit, inspect errors, play/stop, and save are fixed or block the
+  alpha; no release claim exceeds tested evidence.
+
+## Milestones
+
+### M0: Repository truth
+
+Complete: TRUTH-001, APP-001, LIVE-001, AUDIO-001, ABL-001.
+
+Exit evidence: public documentation matches tests, the generic composition
+kernel and standard application assembly no longer belong to the CLI layer,
+complete edit-to-swap timing is measured,
+audio-device capabilities are factual, and the exact licensed Ableton SDK
+surface is recorded rather than guessed.
+
+### M1: Complete local instrument
+
+Complete: APP-002, LIVE-002 through LIVE-004, EXT-001 through EXT-003,
+PROJ-001/002, CTRL-001, AUDIO-002 through AUDIO-005, XCH-001 through XCH-003.
+
+Exit evidence: automatic safe edits, stateful full reload, project-local Wasm,
+shared inspection, explicit multichannel audio profiles, measured duplex
+behavior, fault recovery, stems, and a movable verified archive work without a
+network service.
+
+### M2: Open ecosystem
+
+Complete: CTRL-002 through CTRL-005, ABL-002 through ABL-005, HOST-002/003,
+and BRIDGE-001/002.
+
+Exit evidence: discoverable bidirectional control and executable Pd,
+SuperCollider, Csound, Ableton Set-edit, Link Audio, and bridge workflows use
+the same application state and make losses visible.
+
+### M3: Public alpha
+
+Complete: remaining P1/P2 items chosen for the alpha, OPS-001, REL-007/008,
+GOV-001/002, and ACC-001.
+
+Exit evidence: exact release artifacts pass clean-host and stage soaks and are
+published with governance, security, accessibility, compatibility, and known
+limitations.
+
+## Backlog maintenance rule
+
+When an item lands, update its checkbox with links to the implementation,
+tests, and user-facing documentation. If investigation proves a proposed
+abstraction unnecessary, close the item by recording the retained existing
+path and deleted prototype. Do not preserve speculative layers merely to
+match this plan.
+
+Any pull request that adds a shared trait, registry, DTO family, service, or
+crate must also record:
+
+1. the single semantic owner and permitted dependency direction;
+2. at least two concrete witnesses/consumers and the laws they share;
+3. the existing types/handlers it replaces or why no prior owner exists;
+4. conformance tests for identity, composition, and loss boundaries; and
+5. the duplicate implementation or dependency edge removed by the change;
+   and
+6. a backlog ID that is unique across repository plans and continues an
+   established epic's sequence when one exists.

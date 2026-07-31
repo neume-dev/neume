@@ -31,6 +31,13 @@ language semantics, read:
 - [Generalized musical structure and tradition ergonomics](plans/generalized-musical-architecture.md)
 - [Implementation backlog](plans/generalized-musical-architecture-backlog.md)
 
+Before changing the live application boundary, extension ecosystem, external
+control, engine adapters, projections, interchange, distribution, or public
+musician workflow, also read:
+
+- [Open experimental music platform architecture](plans/open-experimental-music-platform-architecture.md)
+- [Open experimental music platform backlog](plans/open-experimental-music-platform-backlog.md)
+
 In a change description, answer:
 
 1. Which backlog item does this complete?
