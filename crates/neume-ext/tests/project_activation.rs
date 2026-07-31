@@ -8,8 +8,8 @@ use neume_app::ApplicationCompositionRoot;
 use neume_core::ticks::{BAR, Meter, PPQ};
 use neume_core::{MidiEvent, Pattern};
 use neume_ext::{
-    ActivationError, ExtError, ExtensionHost, HostLimits, PatternTransformArg,
-    PatternTransformContext, PatternTransformRegistry,
+    ActivatedExtensionKind, ActivatedExtensionTrust, ActivationError, ExtError, ExtensionHost,
+    HostLimits, PatternTransformArg, PatternTransformContext, PatternTransformRegistry,
 };
 use neume_package::RegistryId;
 use neume_project::{ProjectError, generate_lock, load_lock, save_lock};
@@ -193,8 +193,26 @@ fn exact_out_of_workspace_project_activates_deterministically_and_drives_the_gen
     assert_eq!(initial_a.events[0].pitch(), 60);
     assert_eq!(progressed.events[0].pitch(), 61);
 
-    let (transforms, generators) = activation.into_parts();
+    let metadata = activation.metadata().to_vec();
+    assert_eq!(metadata.len(), 1);
+    assert_eq!(metadata[0].identity, "fixture");
+    assert_eq!(
+        metadata[0].kind,
+        ActivatedExtensionKind::WebAssemblyComponent
+    );
+    assert_eq!(
+        metadata[0].trust,
+        ActivatedExtensionTrust::SandboxedPortable
+    );
+    assert_eq!(metadata[0].version.manifest_schema, 1);
+    assert_eq!(metadata[0].license, "MIT");
+    assert!(metadata[0].permissions.is_empty());
+    assert_eq!(metadata[0].capabilities.len(), 2);
+    assert_eq!(metadata[0].origin.component_path, "extensions/fixture.wat");
+
+    let (transforms, generators, retained_metadata) = activation.into_parts();
     assert!(generators.get("pulse").is_some());
+    assert_eq!(retained_metadata, metadata);
     let root = ApplicationCompositionRoot::assemble(
         RegistryId::new("org.neume.test.wasm-activation")
             .expect("fixture registry identity is valid"),

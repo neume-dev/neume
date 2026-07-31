@@ -22,7 +22,11 @@ mod wit_contract {
     });
 }
 
-pub use activation::{ActivationError, ProjectExtensionActivation, WasmGeneratorRegistry};
+pub use activation::{
+    ActivatedExtensionKind, ActivatedExtensionMetadata, ActivatedExtensionOrigin,
+    ActivatedExtensionTrust, ActivatedExtensionVersion, ActivationError,
+    ProjectExtensionActivation, WasmGeneratorRegistry,
+};
 pub use host::{
     ExtError, ExtensionHost, GeneratorStep, HostLimits, LoadedExtension, WasmGenerator,
     WasmTransform,

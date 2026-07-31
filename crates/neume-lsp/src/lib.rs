@@ -16,6 +16,10 @@ use neume_package::{
 use serde_json::{Value, json};
 use tree_sitter::{Node, Parser, Tree};
 
+mod workspace;
+
+use workspace::WorkspaceIndex;
+
 const TOKEN_TYPES: [&str; 8] = [
     "namespace",
     "type",
@@ -137,6 +141,7 @@ struct Outcome {
 struct Server {
     registry: RegistrySnapshot,
     documents: BTreeMap<String, Document>,
+    workspace: Option<WorkspaceIndex>,
     shutdown_requested: bool,
 }
 
@@ -145,6 +150,7 @@ impl Server {
         Self {
             registry,
             documents: BTreeMap::new(),
+            workspace: None,
             shutdown_requested: false,
         }
     }
@@ -210,10 +216,10 @@ impl Server {
                 Ok(document.hover(position, &self.registry))
             }),
             Some("textDocument/completion") => self.with_document(&params, |document, _| {
-                Ok(document.completions(&self.registry))
+                Ok(document.completions(&self.registry, self.workspace.as_ref()))
             }),
             Some("textDocument/definition") => self.with_document(&params, |document, position| {
-                Ok(document.definition(position))
+                Ok(document.definition(position, self.workspace.as_ref()))
             }),
             Some("textDocument/references") => self.with_document(&params, |document, position| {
                 let include_declaration = params
@@ -251,7 +257,7 @@ impl Server {
                     .map_or_else(|| json!({"data": []}), Document::semantic_tokens))
             }
             Some("neume/packageHelp") => Ok(self.package_help(&params)),
-            Some("neume/projectMetadata") => Self::project_metadata(&params),
+            Some("neume/projectMetadata") => self.project_metadata(&params),
             Some(other) => Err(rpc_error(-32601, format!("method not found: {other}"))),
             None => Err(rpc_error(-32600, "request has no method")),
         };
@@ -307,7 +313,7 @@ impl Server {
         })
     }
 
-    fn project_metadata(params: &Value) -> Result<Value, Value> {
+    fn project_metadata(&mut self, params: &Value) -> Result<Value, Value> {
         let specification = params
             .get("specification")
             .and_then(Value::as_str)
@@ -318,8 +324,30 @@ impl Server {
             lock.map(std::path::Path::new),
         )
         .map_err(|error| rpc_error(-32020, error.to_string()))?;
-        serde_json::to_value(metadata)
-            .map_err(|error| rpc_error(-32603, format!("could not serialize metadata: {error}")))
+        let next_workspace = if metadata.lock.is_some() {
+            Some(
+                WorkspaceIndex::from_verified_project(
+                    std::path::Path::new(specification),
+                    &metadata,
+                )
+                .map_err(|error| rpc_error(-32021, error.to_string()))?,
+            )
+        } else {
+            None
+        };
+        let mut result = serde_json::to_value(metadata)
+            .map_err(|error| rpc_error(-32603, format!("could not serialize metadata: {error}")))?;
+        if let Some(index) = &next_workspace {
+            result["workspace_index"] = index.projection().clone();
+            self.workspace = next_workspace;
+        } else {
+            result["workspace_index"] = json!({
+                "status": "not_indexed",
+                "reason": "a verified lock is required"
+            });
+            self.workspace = None;
+        }
+        Ok(result)
     }
 }
 
@@ -350,6 +378,7 @@ fn initialize_result() -> Value {
             "experimental": {
                 "neumePackageHelp": true,
                 "neumeProjectMetadata": true,
+                "neumeProjectIndex": true,
                 "stableSourceIdentities": true
             }
         },
@@ -480,7 +509,33 @@ impl Document {
         Value::Null
     }
 
-    fn completions(&self, registry: &RegistrySnapshot) -> Value {
+    fn completions(
+        &self,
+        registry: &RegistrySnapshot,
+        workspace: Option<&WorkspaceIndex>,
+    ) -> Value {
+        let imported_items = match (workspace, self.program.as_ref()) {
+            (Some(workspace), Some(program)) => workspace
+                .imported_definitions(&self.syntax.uri, program)
+                .into_iter()
+                .map(|definition| {
+                    json!({
+                        "label": definition.word.text,
+                        "kind": symbol_completion_kind(&definition.word.kind),
+                        "detail": format!("imported {} from module root {}", definition.word.kind, definition.root_id),
+                        "sortText": format!("1:{}:{}", definition.root_id, definition.word.text),
+                        "data": {
+                            "uri": definition.uri,
+                            "moduleRoot": definition.root_id,
+                            "sourceSpan": [definition.word.span.start, definition.word.span.end]
+                        }
+                    })
+                })
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let extension_items =
+            workspace.map_or_else(Vec::new, WorkspaceIndex::extension_completion_items);
         let query = completion_query(registry, self.program.as_ref());
         let aliases = package_aliases(self.program.as_ref());
         let items = completion_items(registry, &query)
@@ -547,25 +602,41 @@ impl Document {
                     "data": {"sourceSpan": [definition.span.start, definition.span.end]}
                 })
             }))
+            .chain(imported_items)
+            .chain(extension_items)
             .collect::<Vec<_>>();
         json!({"isIncomplete": false, "items": items})
     }
 
-    fn definition(&self, position: Position) -> Value {
+    fn definition(&self, position: Position, workspace: Option<&WorkspaceIndex>) -> Value {
         let Some(byte) = position_to_byte(&self.source, position) else {
             return Value::Null;
         };
         let Some(word) = self.syntax.word_at(byte) else {
             return Value::Null;
         };
-        self.syntax
+        if let Some(definition) = self
+            .syntax
             .definitions
             .iter()
             .find(|definition| definition.text == word.text)
+        {
+            return json!({
+                "uri": self.syntax.uri,
+                "range": lsp_range(&self.source, definition.span)
+            });
+        }
+        let Some(program) = self.program.as_ref() else {
+            return Value::Null;
+        };
+        workspace
+            .into_iter()
+            .flat_map(|workspace| workspace.imported_definitions(&self.syntax.uri, program))
+            .find(|definition| definition.word.text == word.text)
             .map_or(Value::Null, |definition| {
                 json!({
-                    "uri": self.syntax.uri,
-                    "range": lsp_range(&self.source, definition.span)
+                    "uri": definition.uri,
+                    "range": lsp_range(definition.source, definition.word.span)
                 })
             })
     }
@@ -1201,9 +1272,90 @@ fn error_outcome(id: Option<Value>, code: i32, message: &str) -> Outcome {
 mod tests {
     use super::*;
     use neume_package::{PackageRegistry, RegistryId};
+    use std::path::PathBuf;
 
     fn empty_registry() -> RegistrySnapshot {
         PackageRegistry::new(RegistryId::new("test.neume.lsp").unwrap()).snapshot()
+    }
+
+    struct ProjectIndexFixture {
+        _directory: tempfile::TempDir,
+        specification: PathBuf,
+        lock: PathBuf,
+        main: PathBuf,
+        module: PathBuf,
+    }
+
+    fn project_index_fixture(module_source: &str) -> ProjectIndexFixture {
+        let directory = tempfile::tempdir().expect("project index fixture directory");
+        let modules = directory.path().join("modules");
+        let extensions = directory.path().join("extensions");
+        std::fs::create_dir(&modules).expect("module root is created");
+        std::fs::create_dir(&extensions).expect("extension root is created");
+        let module = modules.join("shared.neu");
+        std::fs::write(&module, module_source).expect("module is written");
+        std::fs::write(
+            extensions.join("echo.wasm"),
+            b"metadata-only component bytes",
+        )
+        .expect("component is written");
+        std::fs::write(
+            extensions.join("echo.toml"),
+            "schema_version = 1\n[[transforms]]\nname = 'echo'\n[generator]\nname = 'pulse'\n",
+        )
+        .expect("manifest is written");
+        let specification = directory.path().join("piece.neume-spec.toml");
+        std::fs::write(
+            &specification,
+            "schema_version = 2\n\
+             [[module_roots]]\n\
+             id = 'project-modules'\n\
+             path = 'modules'\n\
+             license = 'MIT'\n\
+             permissions = []\n\
+             [[components]]\n\
+             id = 'org.example.echo'\n\
+             component = 'extensions/echo.wasm'\n\
+             manifest = 'extensions/echo.toml'\n\
+             license = 'Apache-2.0'\n\
+             permissions = ['project-events']\n\
+             [[native_packages]]\n\
+             id = 'org.example.native'\n\
+             version = '2.1.0'\n\
+             application_build_sha256 = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'\n\
+             license = 'MIT'\n\
+             capabilities = ['realize']\n\
+             permissions = []\n",
+        )
+        .expect("specification is written");
+        let lock = directory.path().join("piece.neume-lock.json");
+        let resolved = neume_project::generate_lock(&specification).expect("project locks");
+        neume_project::save_lock(&lock, &resolved).expect("lock is saved");
+        let main = directory.path().join("main.neu");
+        std::fs::write(&main, "import 'shared'\nanswer = shared_motif\n")
+            .expect("main source is written");
+        ProjectIndexFixture {
+            _directory: directory,
+            specification,
+            lock,
+            main,
+            module,
+        }
+    }
+
+    fn index_project(server: &mut Server, fixture: &ProjectIndexFixture, id: i64) -> Value {
+        server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "neume/projectMetadata",
+                "params": {
+                    "specification": fixture.specification,
+                    "lock": fixture.lock
+                }
+            }))
+            .response
+            .expect("project metadata response")
     }
 
     #[test]
@@ -1283,7 +1435,10 @@ mod tests {
             line: 1,
             character: 10,
         };
-        assert_eq!(document.definition(position)["uri"], "file:///function.neu");
+        assert_eq!(
+            document.definition(position, None)["uri"],
+            "file:///function.neu"
+        );
         assert_eq!(
             document.references(position, true).as_array().map(Vec::len),
             Some(2)
@@ -1294,5 +1449,238 @@ mod tests {
                 .map(Vec::len),
             Some(2)
         );
+    }
+
+    #[test]
+    fn verified_project_indexes_unopened_imports_and_extension_metadata() {
+        let fixture = project_index_fixture(
+            "let shared_motif = \"60 64\"\nlet private_motif = \"67\"\nexport shared_motif\n",
+        );
+        let mut server = Server::new(empty_registry());
+        let project = index_project(&mut server, &fixture, 1);
+        assert_eq!(project["result"]["workspace_index"]["status"], "verified");
+        assert_eq!(
+            project["result"]["workspace_index"]["source_modules"][0]["files"][0]
+                .as_object()
+                .map(serde_json::Map::len),
+            Some(2),
+            "an indexed file projects one URI and one declaration list"
+        );
+        let wasm = &project["result"]["workspace_index"]["wasm_components"][0];
+        assert_eq!(wasm["identity"], "org.example.echo");
+        assert_eq!(wasm["kind"], "wasm_component");
+        assert_eq!(wasm["version"]["manifest_schema"], 1);
+        assert_eq!(wasm["license"], "Apache-2.0");
+        assert_eq!(wasm["permissions"][0], "project-events");
+        assert_eq!(wasm["trust"], "locked_requires_bounded_activation");
+        assert_eq!(
+            project["result"]["workspace_index"]["native_packages"][0]["trust"],
+            "application_build_requirement"
+        );
+
+        let uri = workspace::file_uri(&fixture.main);
+        let source = std::fs::read_to_string(&fixture.main).unwrap();
+        server.handle(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {
+                "uri": uri,
+                "languageId": "neume",
+                "version": 1,
+                "text": source
+            }}
+        }));
+        assert_eq!(
+            server.documents.len(),
+            1,
+            "the imported module stays unopened"
+        );
+
+        let completion = server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/completion",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": {"line": 1, "character": 9}
+                }
+            }))
+            .response
+            .unwrap();
+        let items = completion["result"]["items"].as_array().unwrap();
+        assert!(items.iter().any(|item| item["label"] == "shared_motif"));
+        assert!(!items.iter().any(|item| item["label"] == "private_motif"));
+        assert!(items.iter().any(|item| {
+            item["label"] == "echo"
+                && item["data"]["projectExtension"]["trust"] == "locked_requires_bounded_activation"
+        }));
+
+        let definition = server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "textDocument/definition",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": {"line": 1, "character": 10}
+                }
+            }))
+            .response
+            .unwrap();
+        assert_eq!(
+            definition["result"]["uri"],
+            workspace::file_uri(&fixture.module.canonicalize().unwrap())
+        );
+        assert_eq!(definition["result"]["range"]["start"]["line"], 0);
+    }
+
+    #[test]
+    fn intermediate_module_exports_filter_transitive_definitions() {
+        let fixture = project_index_fixture(
+            "import 'inner'\nlet outer_value = 3\nexport public_value, outer_value\n",
+        );
+        let inner = fixture.module.parent().unwrap().join("inner.neu");
+        std::fs::write(
+            inner,
+            "let public_value = 1\nlet hidden_value = 2\nexport public_value, hidden_value\n",
+        )
+        .unwrap();
+        let lock = neume_project::generate_lock(&fixture.specification).unwrap();
+        neume_project::save_lock(&fixture.lock, &lock).unwrap();
+
+        let mut server = Server::new(empty_registry());
+        assert!(
+            index_project(&mut server, &fixture, 1)
+                .get("result")
+                .is_some()
+        );
+        let source = std::fs::read_to_string(&fixture.main).unwrap();
+        let program = neume_dsl::parse(&source).unwrap();
+        let uri = workspace::file_uri(&fixture.main);
+        let definitions = server
+            .workspace
+            .as_ref()
+            .unwrap()
+            .imported_definitions(&uri, &program);
+        let names = definitions
+            .iter()
+            .map(|definition| definition.word.text.as_str())
+            .collect::<BTreeSet<_>>();
+        assert!(names.contains("public_value"));
+        assert!(names.contains("outer_value"));
+        assert!(!names.contains("hidden_value"));
+    }
+
+    #[test]
+    fn stale_or_malformed_project_never_replaces_last_good_index() {
+        let fixture = project_index_fixture("let shared_motif = \"60\"\n");
+        let mut server = Server::new(empty_registry());
+        assert!(
+            index_project(&mut server, &fixture, 1)
+                .get("result")
+                .is_some()
+        );
+        let before = server.workspace.as_ref().unwrap().projection().clone();
+
+        std::fs::write(&fixture.module, "let changed = \"61\"\n").unwrap();
+        let stale = index_project(&mut server, &fixture, 2);
+        assert_eq!(stale["error"]["code"], -32020);
+        assert_eq!(server.workspace.as_ref().unwrap().projection(), &before);
+
+        let malformed = project_index_fixture("let broken =\n");
+        let response = index_project(&mut server, &malformed, 3);
+        assert_eq!(response["error"]["code"], -32021);
+        assert_eq!(server.workspace.as_ref().unwrap().projection(), &before);
+    }
+
+    #[test]
+    fn single_file_module_root_is_wired_into_existing_resolution() {
+        let directory = tempfile::tempdir().unwrap();
+        let vendor = directory.path().join("vendor");
+        std::fs::create_dir(&vendor).unwrap();
+        let module = vendor.join("shared.neu");
+        std::fs::write(&module, "let shared = 1\n").unwrap();
+        let specification = directory.path().join("piece.neume-spec.toml");
+        std::fs::write(
+            &specification,
+            "schema_version = 2\n[[module_roots]]\nid = 'single'\npath = 'vendor/shared.neu'\nlicense = 'MIT'\n",
+        )
+        .unwrap();
+        let lock_path = directory.path().join("piece.neume-lock.json");
+        let lock = neume_project::generate_lock(&specification).unwrap();
+        neume_project::save_lock(&lock_path, &lock).unwrap();
+        let main = directory.path().join("main.neu");
+        let source = "import 'shared'\nanswer = shared\n";
+        std::fs::write(&main, source).unwrap();
+        let mut server = Server::new(empty_registry());
+        let response = server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "neume/projectMetadata",
+                "params": {"specification": specification, "lock": lock_path}
+            }))
+            .response
+            .unwrap();
+        assert_eq!(response["result"]["workspace_index"]["status"], "verified");
+        assert_eq!(
+            response["result"]["workspace_index"]["source_modules"][0]["files"][0]["uri"],
+            workspace::file_uri(&module.canonicalize().unwrap())
+        );
+        let uri = workspace::file_uri(&main.canonicalize().unwrap());
+        server.handle(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {
+                "uri": uri,
+                "languageId": "neume",
+                "version": 1,
+                "text": source
+            }}
+        }));
+        let definition = server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "textDocument/definition",
+                "params": {
+                    "textDocument": {"uri": uri},
+                    "position": {"line": 1, "character": 10}
+                }
+            }))
+            .response
+            .unwrap();
+        assert_eq!(
+            definition["result"]["uri"],
+            workspace::file_uri(&module.canonicalize().unwrap())
+        );
+    }
+
+    #[test]
+    fn successful_lockless_inspection_clears_the_previous_workspace_index() {
+        let fixture = project_index_fixture("let shared_motif = \"60\"\n");
+        let mut server = Server::new(empty_registry());
+        assert!(
+            index_project(&mut server, &fixture, 1)
+                .get("result")
+                .is_some()
+        );
+        assert!(server.workspace.is_some());
+
+        let response = server
+            .handle(&json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "neume/projectMetadata",
+                "params": {"specification": fixture.specification}
+            }))
+            .response
+            .unwrap();
+        assert_eq!(
+            response["result"]["workspace_index"]["status"],
+            "not_indexed"
+        );
+        assert!(server.workspace.is_none());
     }
 }

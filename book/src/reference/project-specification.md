@@ -84,7 +84,7 @@ request.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema_version` | integer | Must be `2`. |
-| `module_roots` | content references | Directories searched after an importing file's own directory by the project-aware `.neu` import resolver. |
+| `module_roots` | content references | Files or directories made available after an importing file's own directory by the project-aware `.neu` import resolver. |
 | `components` | component references | WebAssembly component bytes paired with separately owned manifests. |
 | `device_profile_roots` | content references | Roots interpreted by the external-device profile owner. |
 | `audio_profile_roots` | content references | Roots interpreted by the audio profile owner. |
@@ -97,6 +97,12 @@ Every collection is optional and defaults to an empty list. Resolution sorts
 each collection by `id`. Permission and capability lists are also sorted and
 deduplicated. Authoring order therefore does not affect canonical
 specification or lock bytes.
+
+A directory module root contributes every indexed `.neu` descendant. A file
+module root contributes exactly that locked `.neu` file and uses its parent
+directory for the existing import resolver's search step. Consumers must still
+filter results to declared locked content, so an undeclared sibling file does
+not enter the project index merely because it shares that parent.
 
 ### Content references
 
@@ -290,8 +296,10 @@ experimental capabilities and accepts the metadata-only custom request:
 
 `lock` is optional. The request calls the same `neume-project` inspection API
 as the CLI. It does not instantiate Wasmtime, start audio, discover hardware,
-or turn profile roots into editor-owned schemas. Metadata inspection also does
-not imply project-wide indexing of unopened `.neu` modules.
+or turn profile roots into editor-owned schemas. With a verified lock,
+`neume-lsp` may build its own discardable index of `.neu` files declared by
+locked module roots. That index remains a read-only editor projection and
+does not change project metadata or module resolution ownership.
 
 ## Rust API
 

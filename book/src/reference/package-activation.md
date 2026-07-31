@@ -47,10 +47,18 @@ is by manifest name, and name iteration is lexically deterministic.
 After inspecting any generators, an application can consume the frozen
 activation with `ProjectExtensionActivation::into_parts`. It passes the
 transform registry to `ApplicationCompositionRoot::assemble` or to
-`neume_standard::assemble_with_transform_registry`. The generic root retains
-only pattern-transform trait objects. It does not depend on `neume-ext`,
-Wasmtime, `neume-project`, live state, audio runtime, CPAL, CLI, TUI, or UI
-code.
+`neume_standard::assemble_with_transform_registry`. The returned activation
+metadata stays available to inspection surfaces beside the transform and
+generator registries. The generic root retains only pattern-transform trait
+objects. It does not depend on `neume-ext`, Wasmtime, `neume-project`, live
+state, audio runtime, CPAL, CLI, TUI, or UI code.
+
+`ActivatedExtensionMetadata` is evidence for each component that completed
+activation. It records the project-local identity, WebAssembly component kind,
+component and manifest paths and digests, ABI and manifest versions, license,
+permissions, versioned capabilities, and the `SandboxedPortable` trust
+boundary. It is not another registry. Executable lookup remains in
+`PatternTransformRegistry` and `WasmGeneratorRegistry`.
 
 The locked `permissions` field is exact policy metadata, not an ambient
 capability grant. `neume-ext` uses an empty linker. A component cannot obtain
@@ -71,6 +79,43 @@ DSL schedule path plus deterministic stateful generator progress. The same
 suite covers malformed components, ambient imports, fuel and memory limits,
 unsafe and symlinked paths, changed and missing bytes, manifest errors, exact
 ABI, capability, permission, and license mismatches, and duplicate names.
+
+## Choose an extension level
+
+Neume has three deliberately different extension mechanisms. Their discovery
+metadata can use a homogeneous presentation, but their execution laws and
+trust boundaries are not interchangeable.
+
+| Need | Choose | Capability ceiling | Origin and version evidence | Trust and authority |
+| --- | --- | --- | --- | --- |
+| Reuse ordinary musical source, declarations, macros, handlers, and local transforms | `.neu` source module | Everything expressible through the current language and imported declaration model | Locked module-root identity, file URI, and root content digest | Project source. It executes as Neume source under the compiler's normal rules. Review it as source. |
+| Add new structural sorts, notation, analysis, constraints, policies, realizers, or application integration | native `neume-package` crate | Full public semantic package API and explicitly selected application dependencies | Exact package identity and semantic version, plus the selected application-build contract digest | Application native code. It has the process authority granted by the embedding application and must be reviewed like any Rust dependency. |
+| Distribute a portable event transform or bounded stateful generator without native code | `neume-ext` WebAssembly component | Materialized pattern transforms and stateful generator slices declared by the current WIT world | Locked component identity, exact component and manifest digests, ABI identity, manifest schema, and capability versions | A lock proves bytes and policy only. `SandboxedPortable` applies only after `neume-ext` has denied imports, applied limits, validated exports, and staged atomic publication. |
+
+Use a source module when the extension is naturally written in Neume and the
+project can review that source. Use a native package when the extension needs a
+new semantic model rather than an event rewrite. Use WebAssembly when a
+portable transform or generator fits the bounded ABI and should not receive
+ambient process authority.
+
+Do not choose WebAssembly merely because it looks more isolated. It cannot add
+new structural sorts or bypass realization. Do not choose a native package for
+a transform that fits the portable ABI unless the application deliberately
+accepts native authority. Do not hide a native package behind a runtime dynamic
+loading claim: native packages are compiled into a selected application build.
+
+## Maintained scaffolds
+
+The repository keeps one executable scaffold per extension level:
+
+| Level | Scaffold | Verification |
+| --- | --- | --- |
+| source module | `examples/modules` | the LSP scaffold test parses, resolves, and schedules each module through public compiler and application APIs |
+| native package | `crates/neume-package/tests/fixtures/external-tradition` | the parent package test includes the package-only module, while the standalone workspace assembles the same definition through the public application root |
+| WebAssembly guest | `crates/neume-ext/tests/fixtures` | host and project-activation tests compile the maintained transform and generator guests through public host APIs |
+
+These are maintained examples, not parallel template implementations. Tests
+consume their actual source files.
 
 ## Required surfaces
 

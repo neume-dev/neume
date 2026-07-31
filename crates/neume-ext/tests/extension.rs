@@ -149,16 +149,7 @@ fn loaded_transform_is_an_arc_of_the_existing_trait() {
 
 #[test]
 fn generator_drives_the_existing_time_pattern_stream() {
-    let manifest = Manifest::from_toml(
-        r#"
-            schema_version = 1
-            [[transforms]]
-            name = "echo"
-            [generator]
-            name = "pulse"
-        "#,
-    )
-    .unwrap();
+    let manifest = Manifest::from_toml(include_str!("fixtures/generator-manifest.toml")).unwrap();
     let loaded = ExtensionHost::new(1_000_000)
         .load(GENERATOR, &manifest)
         .unwrap();

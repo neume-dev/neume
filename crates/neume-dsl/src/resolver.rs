@@ -152,7 +152,7 @@ fn resolve_recursive(
 /// sibling `genres/techno.neu`. When neither exists the verbatim join
 /// is returned so the caller's read surfaces an error naming the
 /// module exactly as it was written.
-fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) -> PathBuf {
+pub fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) -> PathBuf {
     for root in std::iter::once(base).chain(module_roots.iter().map(PathBuf::as_path)) {
         let direct = root.join(source);
         if direct.exists() {
@@ -164,6 +164,17 @@ fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) -> P
         }
     }
     base.join(source)
+}
+
+/// Return whether one declared binding is visible to an importing source.
+///
+/// A module without an `export` statement exposes every binding. When one or
+/// more export statements are present, only their named bindings are visible.
+/// This is the same law used by [`resolve_imports_with_roots`].
+#[must_use]
+pub fn is_exported_binding(program: &Program, name: &str) -> bool {
+    let exports = collect_exports(program);
+    exports.is_empty() || exports.contains(name)
 }
 
 /// Collect every name declared in an `export` statement at the top
@@ -351,6 +362,50 @@ mod tests {
             statement,
             Stmt::LetDecl { name, .. } if name == "shared_motif"
         )));
+    }
+
+    #[test]
+    fn public_path_resolution_has_the_same_local_then_project_precedence() {
+        let dir = temp_dir();
+        let source_dir = dir.path().join("source");
+        let module_root = dir.path().join("modules");
+        std::fs::create_dir_all(&source_dir).expect("source dir");
+        std::fs::create_dir_all(&module_root).expect("module root");
+        write_file(&source_dir, "shared.neu", "let local = 1\n");
+        write_file(&module_root, "shared.neu", "let project = 1\n");
+
+        let resolved = resolve_module_path(&source_dir, &[module_root], "shared");
+        assert_eq!(resolved, source_dir.join("shared.neu"));
+    }
+
+    #[test]
+    fn public_path_resolution_preserves_parent_relative_imports() {
+        let dir = temp_dir();
+        let source_dir = dir.path().join("pieces").join("study");
+        let module_dir = dir.path().join("pieces").join("modules");
+        std::fs::create_dir_all(&source_dir).unwrap();
+        std::fs::create_dir_all(&module_dir).unwrap();
+        write_file(&module_dir, "shared.neu", "let shared = 1\n");
+        assert_eq!(
+            resolve_module_path(&source_dir, &[], "../modules/shared"),
+            source_dir.join("../modules/shared.neu")
+        );
+    }
+
+    #[test]
+    fn public_path_resolution_preserves_missing_source_for_io_diagnostics() {
+        let dir = temp_dir();
+        let resolved = resolve_module_path(dir.path(), &[], "missing");
+        assert_eq!(resolved, dir.path().join("missing"));
+    }
+
+    #[test]
+    fn exported_binding_query_matches_import_visibility() {
+        let program = parse("let public = 1\nlet private = 2\nexport public\n").unwrap();
+        assert!(is_exported_binding(&program, "public"));
+        assert!(!is_exported_binding(&program, "private"));
+        let open = parse("let visible = 1\n").unwrap();
+        assert!(is_exported_binding(&open, "visible"));
     }
 
     #[test]

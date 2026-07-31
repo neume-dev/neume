@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Component as PathComponent, Path, PathBuf};
 use std::sync::Arc;
 
-use neume_ext_contract::{COMPONENT_ABI_ID, Manifest, ManifestError};
+use neume_ext_contract::{COMPONENT_ABI_ID, ComponentCapability, Manifest, ManifestError};
 use neume_pattern_transform::{PatternTransform, PatternTransformError, PatternTransformRegistry};
 use neume_project::{
     ComponentReference, LockedComponent, ProjectError, ProjectLock, load_lock, load_specification,
@@ -144,6 +144,66 @@ pub struct WasmGeneratorRegistry {
     entries: BTreeMap<String, WasmGenerator>,
 }
 
+/// Executable extension kind published by project activation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivatedExtensionKind {
+    /// A component using the bounded Neume WebAssembly ABI.
+    WebAssemblyComponent,
+}
+
+/// Trust boundary applied by the extension host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivatedExtensionTrust {
+    /// Portable bytecode with no imports and explicit resource limits.
+    SandboxedPortable,
+}
+
+/// Exact locked files from which an activated extension originated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivatedExtensionOrigin {
+    /// Project-relative component path.
+    pub component_path: String,
+    /// Digest of the exact activated component bytes.
+    pub component_sha256: String,
+    /// Project-relative manifest path.
+    pub manifest_path: String,
+    /// Digest of the exact parsed manifest bytes.
+    pub manifest_sha256: String,
+}
+
+/// Versioned contracts used by one activated component.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivatedExtensionVersion {
+    /// Exact WIT package and world identity.
+    pub abi: String,
+    /// Version of the separately owned component manifest schema.
+    pub manifest_schema: u32,
+}
+
+/// Read-only evidence for one successfully activated locked component.
+///
+/// This is activation evidence, not an extension registry. Executable lookup
+/// remains in [`PatternTransformRegistry`] and [`WasmGeneratorRegistry`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivatedExtensionMetadata {
+    /// Stable project-local component identity.
+    pub identity: String,
+    /// Executable representation selected by activation.
+    pub kind: ActivatedExtensionKind,
+    /// Exact locked files and digests used for activation.
+    pub origin: ActivatedExtensionOrigin,
+    /// Exact ABI and manifest schema versions.
+    pub version: ActivatedExtensionVersion,
+    /// SPDX expression or project-specific locked license declaration.
+    pub license: String,
+    /// Sorted project policy labels, which do not grant host imports.
+    pub permissions: Vec<String>,
+    /// Sorted versioned transform and generator capabilities.
+    pub capabilities: Vec<ComponentCapability>,
+    /// Host trust boundary applied to the executable bytes.
+    pub trust: ActivatedExtensionTrust,
+}
+
 impl std::fmt::Debug for WasmGeneratorRegistry {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -183,6 +243,7 @@ impl WasmGeneratorRegistry {
 pub struct ProjectExtensionActivation {
     transforms: Arc<PatternTransformRegistry>,
     generators: WasmGeneratorRegistry,
+    metadata: Vec<ActivatedExtensionMetadata>,
 }
 
 impl std::fmt::Debug for ProjectExtensionActivation {
@@ -191,6 +252,7 @@ impl std::fmt::Debug for ProjectExtensionActivation {
             .debug_struct("ProjectExtensionActivation")
             .field("transforms", &self.transforms.names())
             .field("generators", &self.generators)
+            .field("metadata", &self.metadata)
             .finish()
     }
 }
@@ -208,10 +270,23 @@ impl ProjectExtensionActivation {
         &self.generators
     }
 
-    /// Consume the frozen activation for handoff to application-owned roots.
+    /// Canonical activation evidence in project component identity order.
     #[must_use]
-    pub fn into_parts(self) -> (Arc<PatternTransformRegistry>, WasmGeneratorRegistry) {
-        (self.transforms, self.generators)
+    pub fn metadata(&self) -> &[ActivatedExtensionMetadata] {
+        &self.metadata
+    }
+
+    /// Consume the frozen activation for handoff to application-owned roots
+    /// and inspection surfaces.
+    #[must_use]
+    pub fn into_parts(
+        self,
+    ) -> (
+        Arc<PatternTransformRegistry>,
+        WasmGeneratorRegistry,
+        Vec<ActivatedExtensionMetadata>,
+    ) {
+        (self.transforms, self.generators, self.metadata)
     }
 }
 
@@ -292,6 +367,7 @@ impl ExtensionHost {
             .collect::<BTreeMap<_, _>>();
         let mut staged_transforms = Vec::new();
         let mut staged_generators = Vec::new();
+        let mut staged_metadata = Vec::new();
 
         for locked in &lock.components {
             if selected.is_some_and(|selected| !selected.contains(&locked.id.value)) {
@@ -342,6 +418,25 @@ impl ExtensionHost {
                     source,
                 })?;
 
+            staged_metadata.push(ActivatedExtensionMetadata {
+                identity: locked.id.value.clone(),
+                kind: ActivatedExtensionKind::WebAssemblyComponent,
+                origin: ActivatedExtensionOrigin {
+                    component_path: locked.component_path.value.clone(),
+                    component_sha256: locked.component_sha256.value.clone(),
+                    manifest_path: locked.manifest_path.value.clone(),
+                    manifest_sha256: locked.manifest_sha256.value.clone(),
+                },
+                version: ActivatedExtensionVersion {
+                    abi: locked.abi.value.clone(),
+                    manifest_schema: locked.manifest_schema_version.value,
+                },
+                license: locked.license.value.clone(),
+                permissions: locked.permissions.value.clone(),
+                capabilities: locked.capabilities.value.clone(),
+                trust: ActivatedExtensionTrust::SandboxedPortable,
+            });
+
             for transform in loaded.transforms() {
                 let owner = format!("component `{}` transform", locked.id.value);
                 reserve_export_name(&mut exported_names, transform.name(), owner)?;
@@ -370,6 +465,7 @@ impl ExtensionHost {
         Ok(ProjectExtensionActivation {
             transforms: Arc::new(base_transforms),
             generators,
+            metadata: staged_metadata,
         })
     }
 }

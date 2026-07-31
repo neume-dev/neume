@@ -255,8 +255,9 @@ The following seams remain intentionally visible:
 - complete elaborated programs and event-bearing plans lack canonical
   persistence;
 - foreign bridges have declared grammar and information-loss gaps;
-- composer tooling still lacks project-wide indexing for unopened imports and
-  uniform package inspection across every application surface; and
+- composer tooling now indexes unopened imports under exactly locked project
+  module roots, while uniform package inspection across every application
+  surface remains incomplete; and
 - release packaging, sustained performance evidence, and platform
   distribution are not complete.
 

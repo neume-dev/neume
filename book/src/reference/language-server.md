@@ -26,6 +26,8 @@ command line application:
 | Hover types and semantic identity | elaborated core expressions and their stable IDs |
 | Package completion and help | the immutable application `PackageRegistry` snapshot |
 | Project specification metadata | `neume-project` normalization and lock verification |
+| Project module resolution | `neume-dsl::resolver` local-then-root path law |
+| Unopened project source index | pure LSP projection over verified locked roots and `neume-grammar` syntax |
 | Formatting | the canonical `neume-dsl` unparser |
 | Local definitions and occurrences | the parsed tree-sitter syntax tree |
 
@@ -80,10 +82,16 @@ Named component parameters are emitted as editor snippets. Applicability and
 bridge requirements remain visible in the completion detail instead of being
 silently erased.
 
+After a verified project has been indexed, completion also includes public
+declarations from directly or transitively imported unopened modules. An
+explicit `export` list filters that surface by the existing DSL resolver law.
+Locked WebAssembly transform and generator names appear with their locked
+component metadata and an explicit `activation required` label. Locking a
+component does not prove that the bounded host accepted or activated it.
+
 ## Navigation and refactoring
 
-The following standard requests operate on declarations and references in an
-open source document:
+The following standard requests operate on declarations and references:
 
 - `textDocument/definition`
 - `textDocument/references`
@@ -93,9 +101,11 @@ Rename validates the new spelling against Neume identifier rules and returns
 one workspace edit for every indexed occurrence. The server does not rename a
 token unless the selected name resolves to a declaration in that document.
 
-Project-wide indexing of unopened imported files is not yet part of this
-server. An editor should not present document-local results as a complete
-workspace search.
+For a verified project, definition lookup follows imports into unopened files
+under locked module roots. Local definitions retain precedence.
+References and rename remain document-local because an unopened-file edit
+needs a separate revision and write transaction. An editor must not present
+those two document-local operations as complete workspace results.
 
 ## Formatting
 
@@ -157,16 +167,50 @@ reads metadata only. With `lock`, the server verifies the specification and
 every referenced local byte, then returns the canonical resolved lock with
 `"lock_status": "verified"`.
 
+A verified request also prepares a pure derived `workspace_index`. It scans
+only `.neu` files declared by locked module roots, parses them with the
+shared grammar, and keys results by the existing root identity and file URI.
+It calls the public DSL resolver for local-then-root import selection. The LSP
+does not own a project schema, module resolver, extension registry, activation
+host, or mutable project truth.
+
+The projection separates the three extension levels:
+
+- `source_modules` report root identity, URI origin, content digest, license,
+  permissions, project-source trust, and indexed file declarations;
+- `wasm_components` report locked paths and digests, ABI and manifest
+  versions, capabilities, license, permissions, and
+  `locked_requires_bounded_activation`; and
+- `native_packages` report exact package version, application-build digest,
+  capabilities, license, permissions, and
+  `application_build_requirement`.
+
+The latter two labels are intentionally not successful activation claims.
+Only `neume-ext::ActivatedExtensionMetadata` can report the bounded portable
+trust state after host preparation succeeds.
+
+Index replacement is atomic. A stale lock, malformed lock, malformed module,
+content change during preparation, or symbolic link rejects the candidate
+index and retains the last good projection. A locked directory root indexes
+its `.neu` descendants. A locked `.neu` file root indexes exactly that file
+and uses its parent for the existing resolver's search step; an undeclared
+sibling never enters the index. A metadata-only request without a lock returns
+`workspace_index.status = "not_indexed"`, does not read module content, and
+clears a previously derived workspace index so symbols cannot leak between
+projects.
+
 Initialization advertises this request as
-`capabilities.experimental.neumeProjectMetadata = true`. The implementation
-delegates to `neume-project`, which has no audio, Wasmtime, UI, or protocol
-dependency. The request does not cause unopened modules to enter the source
-index and does not change the document-local navigation boundary above.
+`capabilities.experimental.neumeProjectMetadata = true` and
+`capabilities.experimental.neumeProjectIndex = true`. Project and lock
+inspection delegates to `neume-project`, which has no audio, Wasmtime, UI, or
+protocol dependency. Source indexing stays in the LSP process and does not
+instantiate Wasmtime or mutate the project.
 
 ## Protocol verification
 
 The `neume-lsp` integration suite launches the compiled server as a child
 process. It performs a framed standard input and output session covering
 initialization, diagnostics, hover, completion, definition, references,
-rename, formatting, semantic tokens, package help, project metadata, shutdown,
-and exit.
+rename, formatting, semantic tokens, package help, project metadata, unopened
+import navigation, locked extension completion, stale and malformed lock
+rejection, shutdown, and exit.

@@ -2,6 +2,7 @@
 //! Neume editor feature.
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde_json::{Value, json};
@@ -75,6 +76,66 @@ impl Drop for Session {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+struct LockedProjectFixture {
+    _directory: tempfile::TempDir,
+    specification: PathBuf,
+    lock: PathBuf,
+    main: PathBuf,
+    module: PathBuf,
+}
+
+fn locked_project_fixture() -> LockedProjectFixture {
+    let directory = tempfile::tempdir().expect("locked project fixture");
+    let modules = directory.path().join("modules");
+    let extensions = directory.path().join("extensions");
+    std::fs::create_dir(&modules).unwrap();
+    std::fs::create_dir(&extensions).unwrap();
+    let module = modules.join("shared.neu");
+    std::fs::write(
+        &module,
+        "let shared_motif = \"60 64\"\nlet private_motif = \"67\"\nexport shared_motif\n",
+    )
+    .unwrap();
+    std::fs::write(extensions.join("echo.wasm"), b"metadata-only bytes").unwrap();
+    std::fs::write(
+        extensions.join("echo.toml"),
+        "schema_version = 1\n[[transforms]]\nname = 'echo'\n",
+    )
+    .unwrap();
+    let specification = directory.path().join("piece.neume-spec.toml");
+    std::fs::write(
+        &specification,
+        "schema_version = 2\n\
+         [[module_roots]]\n\
+         id = 'modules'\n\
+         path = 'modules'\n\
+         license = 'MIT'\n\
+         [[components]]\n\
+         id = 'org.example.echo'\n\
+         component = 'extensions/echo.wasm'\n\
+         manifest = 'extensions/echo.toml'\n\
+         license = 'Apache-2.0'\n\
+         permissions = ['project-events']\n",
+    )
+    .unwrap();
+    let lock = directory.path().join("piece.neume-lock.json");
+    let resolved = neume_project::generate_lock(&specification).unwrap();
+    neume_project::save_lock(&lock, &resolved).unwrap();
+    let main = directory.path().join("main.neu");
+    std::fs::write(&main, "import 'shared'\nanswer = shared_motif\n").unwrap();
+    LockedProjectFixture {
+        _directory: directory,
+        specification,
+        lock,
+        main,
+        module,
+    }
+}
+
+fn file_uri(path: &Path) -> String {
+    format!("file://{}", path.canonicalize().unwrap().display())
 }
 
 #[test]
@@ -224,6 +285,126 @@ fn out_of_process_session_exercises_every_advertised_feature() {
     assert_eq!(project["result"]["lock_status"], "not_supplied");
 
     let shutdown = session.request(11, "shutdown", &Value::Null);
+    assert!(shutdown["result"].is_null());
+    session.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert!(session.child.wait().expect("wait for server").success());
+}
+
+#[test]
+fn locked_project_indexes_unopened_imports_and_reports_failures_atomically() {
+    let fixture = locked_project_fixture();
+    let mut session = Session::start();
+    let initialized = session.request(
+        1,
+        "initialize",
+        &json!({"capabilities": {}, "rootUri": Value::Null}),
+    );
+    assert_eq!(
+        initialized["result"]["capabilities"]["experimental"]["neumeProjectIndex"],
+        true
+    );
+
+    let indexed = session.request(
+        2,
+        "neume/projectMetadata",
+        &json!({
+            "specification": fixture.specification,
+            "lock": fixture.lock
+        }),
+    );
+    assert_eq!(indexed["result"]["workspace_index"]["status"], "verified");
+    let extension = &indexed["result"]["workspace_index"]["wasm_components"][0];
+    assert_eq!(extension["kind"], "wasm_component");
+    assert_eq!(extension["origin"]["manifest"], "extensions/echo.toml");
+    assert_eq!(extension["version"]["manifest_schema"], 1);
+    assert_eq!(extension["license"], "Apache-2.0");
+    assert_eq!(extension["permissions"][0], "project-events");
+    assert_eq!(extension["trust"], "locked_requires_bounded_activation");
+
+    let uri = file_uri(&fixture.main);
+    session.send(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {"textDocument": {
+            "uri": uri,
+            "languageId": "neume",
+            "version": 1,
+            "text": std::fs::read_to_string(&fixture.main).unwrap()
+        }}
+    }));
+    let diagnostics = session.read();
+    assert_eq!(diagnostics["method"], "textDocument/publishDiagnostics");
+
+    let completion = session.request(
+        3,
+        "textDocument/completion",
+        &json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 1, "character": 10}
+        }),
+    );
+    let items = completion["result"]["items"].as_array().unwrap();
+    assert!(items.iter().any(|item| item["label"] == "shared_motif"));
+    assert!(!items.iter().any(|item| item["label"] == "private_motif"));
+    assert!(items.iter().any(|item| {
+        item["label"] == "echo"
+            && item["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.contains("activation required"))
+    }));
+
+    let definition = session.request(
+        4,
+        "textDocument/definition",
+        &json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 1, "character": 10}
+        }),
+    );
+    assert_eq!(definition["result"]["uri"], file_uri(&fixture.module));
+
+    std::fs::write(&fixture.module, "let stale = \"61\"\n").unwrap();
+    let stale = session.request(
+        5,
+        "neume/projectMetadata",
+        &json!({
+            "specification": fixture.specification,
+            "lock": fixture.lock
+        }),
+    );
+    assert_eq!(stale["error"]["code"], -32020);
+
+    let malformed_lock = fixture
+        .specification
+        .parent()
+        .unwrap()
+        .join("malformed.neume-lock.json");
+    std::fs::write(&malformed_lock, "{not json").unwrap();
+    let malformed = session.request(
+        6,
+        "neume/projectMetadata",
+        &json!({
+            "specification": fixture.specification,
+            "lock": malformed_lock
+        }),
+    );
+    assert_eq!(malformed["error"]["code"], -32020);
+
+    let retained = session.request(
+        7,
+        "textDocument/completion",
+        &json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 1, "character": 10}
+        }),
+    );
+    assert!(
+        retained["result"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["label"] == "shared_motif"))
+    );
+
+    let shutdown = session.request(8, "shutdown", &Value::Null);
     assert!(shutdown["result"].is_null());
     session.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
     assert!(session.child.wait().expect("wait for server").success());

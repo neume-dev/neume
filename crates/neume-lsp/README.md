@@ -21,6 +21,7 @@ editor-only catalog.
 - Hover information with inferred types and stable core identities.
 - Package-aware and local completion.
 - Go to definition, references, and document-wide rename.
+- Definition and completion across unopened imports in verified module roots.
 - Canonical whole-document formatting and semantic tokens.
 - Package contract help through `neume/packageHelp`.
 - Metadata-only project specification and lock inspection through
@@ -50,14 +51,17 @@ server's immutable application registry.
 
 ## Boundaries
 
-The server owns open Neume documents in one process. It can inspect a
-`.neume-spec.toml` file and optionally verify its `.neume-lock.json` through
-the metadata-only `neume-project` API. That request does not start audio,
-instantiate Wasmtime, or index the referenced source trees.
+The server owns open documents and one replaceable derived workspace index in
+one process. A `neume/projectMetadata` request with an exact verified lock
+indexes `.neu` files declared by locked module roots. Definition and
+completion follow the existing DSL import resolver into unopened files. A
+request without a lock remains metadata-only and does not read source trees.
+It also clears any previously derived workspace index.
 
-The server does not index unopened projects or resolve references across
-imported source files. Project-wide source indexing is outside the current
-contract.
+Locked component completion is metadata, not activation. The response says
+that bounded activation is required. The server does not instantiate Wasmtime,
+start audio, or mutate project state. Failed or stale candidates do not replace
+the last good index.
 
 The server does not carry an independent source model or package catalog.
 Compiler crates remain authoritative for language meaning.

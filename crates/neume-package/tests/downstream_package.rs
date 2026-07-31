@@ -1,6 +1,6 @@
 #![allow(missing_docs)]
 
-#[path = "fixtures/external-tradition/src/lib.rs"]
+#[path = "fixtures/external-tradition/src/package.rs"]
 mod external_tradition;
 
 use std::fs;

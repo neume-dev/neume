@@ -67,6 +67,7 @@ let activation = host.activate_locked_project(
 
 assert!(activation.transforms().get("echo").is_some());
 assert!(activation.generators().get("pulse").is_some());
+assert_eq!(activation.metadata()[0].identity, "org.example.echo");
 # Ok(())
 # }
 ```
@@ -79,15 +80,24 @@ checks, ABI checks, resource checks, and duplicate checks.
 
 An application that uses `neume-app` can consume the activation with
 `ProjectExtensionActivation::into_parts` and pass the returned transform
-registry to `ApplicationCompositionRoot::assemble`. The generic application
-root retains only transform trait objects. It does not retain the extension
-host, Wasmtime, project metadata, or component paths.
+registry to `ApplicationCompositionRoot::assemble`. The other returned values
+are the generator registry and activation evidence. That evidence identifies
+kind, locked origin, ABI and manifest versions, license, permissions,
+capabilities, and the successfully applied sandbox trust boundary. It is not
+an executable registry. The generic application root retains only transform
+trait objects. It does not retain the extension host, Wasmtime, project
+metadata, or component paths.
 
 Verify the host and locked activation path with:
 
 ```sh
 cargo test -p neume-ext
 ```
+
+Start a portable guest from the maintained transform and generator scaffolds
+in [`tests/fixtures`](./tests/fixtures). The host tests compile those exact WAT
+sources through the public API, so they remain synchronized with the WIT world
+and activation path.
 
 ## Failure model
 
