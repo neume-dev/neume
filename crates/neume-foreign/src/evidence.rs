@@ -7,11 +7,14 @@
 //! - Does the operational registry preserve source syntax?
 //! - Does the higher-level [`crate::views::ProgramView`] projection
 //!   preserve its semantic view?
+//! - Has an independent downstream tool parsed or executed the emitted
+//!   artifact?
 //!
 //! Those are deliberately separate claims. In particular, an exact
 //! source reconstruction does not imply that Panproto's canonical
 //! pretty-printer preserves every grammar node, and neither claim
-//! implies that a lossy semantic projection is a lens.
+//! implies that a lossy semantic projection is a lens. Native source
+//! emission also does not establish downstream parse or execution support.
 
 use std::collections::HashSet;
 
@@ -24,7 +27,7 @@ use crate::registry::Language;
 pub const PANPROTO_EVIDENCE_VERSION: &str = "0.69.0";
 
 /// Revision of the evidence schema and built-in corpus.
-pub const EVIDENCE_REVISION: u32 = 6;
+pub const EVIDENCE_REVISION: u32 = 7;
 
 /// The exact optic associated with an operational bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +118,73 @@ pub enum CapabilityEvidence {
     },
 }
 
+/// Exact identity of the independent program used for a downstream check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownstreamRunner {
+    /// Stable runner name, such as `lilypond` or `csound`.
+    pub identity: String,
+    /// Exact runner version reported by the executable or test image.
+    pub version: String,
+}
+
+/// Corpus and artifact provenance for one downstream check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownstreamProvenance {
+    /// Stable corpus identifier.
+    pub corpus: String,
+    /// Stable artifact identifier within that corpus.
+    pub artifact: String,
+    /// Lowercase hexadecimal SHA-256 digest of the exact checked artifact.
+    pub artifact_sha256: String,
+}
+
+/// Reproducible context required by a downstream result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DownstreamInvocation {
+    /// Exact downstream target or target profile.
+    pub target: String,
+    /// Independent runner and exact version.
+    pub runner: DownstreamRunner,
+    /// Stable invocation profile containing the command policy and flags.
+    pub invocation_profile: String,
+    /// Exact corpus and artifact provenance.
+    pub provenance: DownstreamProvenance,
+}
+
+/// Evidence for one independent downstream parse or execution claim.
+///
+/// Only [`Self::Verified`] establishes support. Both verified and rejected
+/// results require a complete [`DownstreamInvocation`], so a missing runner
+/// cannot be represented as successful or attempted downstream evidence.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DownstreamEvidence {
+    /// The bridge deliberately has no downstream capability of this kind.
+    Unsupported {
+        /// Why the capability is outside this bridge's contract.
+        reason: String,
+    },
+    /// No reproducible downstream run has been performed.
+    NotRun {
+        /// Why no downstream result is currently claimed.
+        reason: String,
+    },
+    /// A pinned downstream runner rejected the named artifact.
+    Rejected {
+        /// Complete reproducibility context for the rejected run.
+        invocation: DownstreamInvocation,
+        /// Concise runner diagnostic or rejection classification.
+        detail: String,
+    },
+    /// A pinned downstream runner accepted every named corpus case.
+    Verified {
+        /// Complete reproducibility context for the verified run.
+        invocation: DownstreamInvocation,
+        /// Number of accepted cases in the named corpus.
+        cases: usize,
+    },
+}
+
 /// Evidence for the three independent capability layers of one bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeCapabilities {
@@ -135,6 +205,10 @@ pub struct BridgeEvidence {
     pub optic: OpticBinding,
     /// Independently checked capability claims.
     pub capabilities: BridgeCapabilities,
+    /// Independent evidence that a downstream tool parses emitted artifacts.
+    pub downstream_parse: DownstreamEvidence,
+    /// Independent evidence that a downstream tool executes emitted artifacts.
+    pub downstream_execute: DownstreamEvidence,
     /// Loss classification for a dedicated structural lens.
     pub structural_losses: Option<StructuralLossEvidence>,
 }
@@ -170,6 +244,8 @@ impl EvidenceManifest {
             if !seen.insert(evidence.language) {
                 return Err(EvidenceError::DuplicateLanguage(evidence.language));
             }
+            validate_downstream_claim(evidence.language, "parse", &evidence.downstream_parse)?;
+            validate_downstream_claim(evidence.language, "execute", &evidence.downstream_execute)?;
         }
 
         for language in Language::all() {
@@ -184,6 +260,12 @@ impl EvidenceManifest {
             }
             if claimed.capabilities != expected.capabilities {
                 return Err(EvidenceError::StaleCapability(language));
+            }
+            if claimed.downstream_parse != expected.downstream_parse {
+                return Err(EvidenceError::StaleDownstreamParse(language));
+            }
+            if claimed.downstream_execute != expected.downstream_execute {
+                return Err(EvidenceError::StaleDownstreamExecute(language));
             }
         }
 
@@ -220,6 +302,22 @@ pub enum EvidenceError {
     /// A capability claim no longer matches the checked corpus result.
     #[error("capability evidence is stale for {0:?}")]
     StaleCapability(Language),
+    /// A downstream result omits exact runner or artifact evidence.
+    #[error("invalid downstream {stage} evidence for {language:?}: {detail}")]
+    InvalidDownstream {
+        /// Language carrying the invalid claim.
+        language: Language,
+        /// Claim stage, either `parse` or `execute`.
+        stage: &'static str,
+        /// Failed evidence invariant.
+        detail: &'static str,
+    },
+    /// A downstream parse claim no longer matches the built-in evidence.
+    #[error("downstream parse evidence is stale for {0:?}")]
+    StaleDownstreamParse(Language),
+    /// A downstream execution claim no longer matches the built-in evidence.
+    #[error("downstream execute evidence is stale for {0:?}")]
+    StaleDownstreamExecute(Language),
     /// The manifest contains records outside the canonical language set.
     #[error("unexpected evidence count: expected {expected}, got {actual}")]
     UnexpectedLanguageCount {
@@ -228,4 +326,72 @@ pub enum EvidenceError {
         /// Number of supplied evidence records.
         actual: usize,
     },
+}
+
+fn validate_downstream_claim(
+    language: Language,
+    stage: &'static str,
+    evidence: &DownstreamEvidence,
+) -> Result<(), EvidenceError> {
+    let invalid = |detail| EvidenceError::InvalidDownstream {
+        language,
+        stage,
+        detail,
+    };
+    let invocation = match evidence {
+        DownstreamEvidence::Unsupported { reason } | DownstreamEvidence::NotRun { reason } => {
+            if reason.trim().is_empty() {
+                return Err(invalid("reason is empty"));
+            }
+            return Ok(());
+        }
+        DownstreamEvidence::Rejected { invocation, detail } => {
+            if detail.trim().is_empty() {
+                return Err(invalid("rejection detail is empty"));
+            }
+            invocation
+        }
+        DownstreamEvidence::Verified { invocation, cases } => {
+            if *cases == 0 {
+                return Err(invalid("verified case count is zero"));
+            }
+            invocation
+        }
+    };
+
+    for (value, detail) in [
+        (invocation.target.as_str(), "target is empty"),
+        (
+            invocation.runner.identity.as_str(),
+            "runner identity is empty",
+        ),
+        (
+            invocation.runner.version.as_str(),
+            "runner version is empty",
+        ),
+        (
+            invocation.invocation_profile.as_str(),
+            "invocation profile is empty",
+        ),
+        (invocation.provenance.corpus.as_str(), "corpus is empty"),
+        (
+            invocation.provenance.artifact.as_str(),
+            "artifact identifier is empty",
+        ),
+    ] {
+        if value.trim().is_empty() {
+            return Err(invalid(detail));
+        }
+    }
+    let digest = invocation.provenance.artifact_sha256.as_bytes();
+    if digest.len() != 64
+        || !digest
+            .iter()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+    {
+        return Err(invalid(
+            "artifact SHA-256 is not 64 lowercase hexadecimal digits",
+        ));
+    }
+    Ok(())
 }

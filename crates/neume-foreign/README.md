@@ -16,6 +16,8 @@ MIDI Files, and Scala tunings through registered structural protocols.
 
 - Real tree-sitter parsing through Panproto's parser registry.
 - Foreign schemas, bridge evidence, and bounded round-trip corpora.
+- Separate downstream parse and execution claims with pinned runner and
+  artifact provenance when a real external check exists.
 - Native executable output for the shared linear-pattern subset in Lilypond,
   ABC, SuperCollider, Csound, and Tidal.
 - Explicit `UnencodableComplement` errors outside that subset instead of
@@ -44,7 +46,10 @@ Bridges walk parsed schemas; they do not pattern-match source text. Grammar
 coverage is broader than semantic translation coverage. The stateless
 translator accepts the executable common subset and rejects opaque expressions,
 unrepresented complements, and foreign programs without a supported musical
-projection.
+projection. Native source emission and Panproto optic evidence do not prove that
+an external tool parses or executes the result. The built-in evidence currently
+records those downstream checks as not run until pinned runners produce
+reproducible artifacts.
 
 ## Documentation
 

@@ -26,8 +26,8 @@ use thiserror::Error;
 use tree_sitter::{ParseOptions, Parser};
 
 use crate::evidence::{
-    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
-    EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, DownstreamEvidence, EVIDENCE_REVISION,
+    EvidenceEquivalence, EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
     StructuralLossEvidence,
 };
 
@@ -575,6 +575,8 @@ impl Registry {
                 language,
                 optic,
                 capabilities: capabilities_for(language),
+                downstream_parse: downstream_not_run(),
+                downstream_execute: downstream_not_run(),
                 structural_losses: structural_losses_for(language),
             });
         }
@@ -907,6 +909,12 @@ fn verified(equivalence: EvidenceEquivalence, corpus: &str, cases: usize) -> Cap
 fn unsupported(reason: &str) -> CapabilityEvidence {
     CapabilityEvidence::Unsupported {
         reason: reason.to_owned(),
+    }
+}
+
+fn downstream_not_run() -> DownstreamEvidence {
+    DownstreamEvidence::NotRun {
+        reason: "no pinned downstream runner result is bundled for this bridge".to_owned(),
     }
 }
 

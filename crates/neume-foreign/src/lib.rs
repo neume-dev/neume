@@ -79,8 +79,9 @@ pub use bridges::{
     tidal_to_patterns,
 };
 pub use evidence::{
-    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, EVIDENCE_REVISION, EvidenceEquivalence,
-    EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
+    BridgeCapabilities, BridgeEvidence, CapabilityEvidence, DownstreamEvidence,
+    DownstreamInvocation, DownstreamProvenance, DownstreamRunner, EVIDENCE_REVISION,
+    EvidenceEquivalence, EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
     StructuralLossEvidence,
 };
 pub use importers::{

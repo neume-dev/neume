@@ -60,7 +60,7 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-002 | Dependency-blocked | Waits for APP-001; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
 | XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
-| BRIDGE-001 | Partial, in progress | Evidence revision 6 exists; downstream parse and execute claims are being added without changing optic evidence. |
+| BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Dependency-blocked | Waits for BRIDGE-001 and XCH-001; downstream executables are not installed. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
@@ -203,6 +203,12 @@ library tests, focused catalog and binary JSON tests, strict Clippy for both
 owners, formatting, and a clean diff check. The current host returned a valid
 partial catalog with a CoreAudio identity issue and no devices, so this is
 graceful-enumeration evidence rather than real-hardware acceptance.
+
+BRIDGE-001 completed with distinct unsupported, not-run, rejected, and
+verified downstream states; revision fixtures covering all ten bridges; 271
+`neume-foreign` tests; focused metadata-invariant tests; strict library
+Clippy; and a clean diff check. No built-in parse or execute claim was upgraded
+without a real downstream runner.
 
 ## APP-001 extraction decision
 

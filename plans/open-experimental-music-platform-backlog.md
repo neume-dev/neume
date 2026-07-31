@@ -774,7 +774,7 @@ The dependency order is:
 
 ### BRIDGE-001: Extend `EvidenceManifest` with executable claims
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** TRUTH-001.
 - **Extends:** `crates/neume-foreign/src/evidence.rs`,
   `BridgeCapabilities`, `EvidenceManifest`, bridge registry.
@@ -787,6 +787,12 @@ The dependency order is:
 - **Acceptance:** schema migration tests cover every registered bridge;
   absence of a runner cannot be mistaken for execution support; current optic
   evidence remains unchanged.
+- **Evidence:** evidence revision 7 gives every bridge distinct downstream
+  parse and execute claims. Unsupported, not-run, rejected, and verified
+  states are disjoint; attempted results require validated target, runner,
+  version, invocation profile, corpus, artifact, and SHA-256 evidence.
+  Revision 6 and 7 fixtures cover every registered language, while all current
+  built-ins honestly remain not run.
 
 ### BRIDGE-002: Run real downstream tools
 
