@@ -32,6 +32,7 @@ neume-live    = { path = "../neume-live" }
 neume-modal   = { path = "../neume-modal" }
 neume-olog    = { path = "../neume-olog" }
 neume-package = { path = "../neume-package" }
+neume-project = { path = "../neume-project" }
 neume-realize = { path = "../neume-realize" }
 neume-recipe  = { path = "../neume-recipe" }
 neume-serial  = { path = "../neume-serial" }

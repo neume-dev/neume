@@ -15,7 +15,10 @@ Neume's validated Rust implementations.
 
 - Stable-ABI bindings through PyO3.
 - Boundary marshalling for patterns, parsing, transforms, analysis, and output.
-- Musical operations delegated to the same Rust crates used by the CLI.
+- Scheduling through the same frozen standard package snapshot and traced
+  application path used by the CLI.
+- Structural event and provenance identities available on every scheduled
+  package realization.
 - Separate extension-module feature for wheel builds.
 
 ## Use
@@ -51,7 +54,16 @@ so source-tree imports cannot mask packaging defects.
 ## Boundaries
 
 This crate owns Python conversion and exceptions, not a second implementation
-of Neume's musical logic.
+of Neume's musical logic. `Schedule.package_registry_id`,
+`Schedule.package_registry_revision`, and `Schedule.package_ids` describe the
+single frozen `neume-standard` snapshot. `Schedule.trace`,
+`Schedule.event_identities`, and `Schedule.provenance_identities` project the
+trace and retained structural evidence produced by that shared scheduling
+path.
+
+MIDI and MusicXML output use the format-only surface of `neume-output`. The
+Python crate does not acquire `neume-live`, `neume-rt`, CPAL, Wasmtime,
+protocol servers, CLI, TUI, or LSP dependencies.
 
 ## Documentation
 

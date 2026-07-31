@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use neume_core::{MidiEvent, Pattern, StreamStep, TimePattern};
+use neume_ext_contract::{Manifest, ManifestError};
 use neume_pattern_transform::{
     PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
     PatternTransformRegistry,
@@ -12,17 +13,12 @@ use wasmtime::component::{Component, InstancePre, Linker};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 
 use crate::abi::{decode_apply, decode_step, encode_apply, encode_unfold};
-use crate::manifest::Manifest;
-
 /// Extension loading or generator-execution failure.
 #[derive(Debug, Error)]
 pub enum ExtError {
-    /// TOML parsing failed.
-    #[error("invalid extension manifest TOML: {0}")]
-    ManifestToml(String),
-    /// A parsed manifest violates the supported schema.
-    #[error("invalid extension manifest: {0}")]
-    InvalidManifest(String),
+    /// The metadata-only component manifest violates its contract.
+    #[error(transparent)]
+    Manifest(#[from] ManifestError),
     /// Runtime engine configuration failed.
     #[error("could not configure extension runtime: {0}")]
     Engine(String),

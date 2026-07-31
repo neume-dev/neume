@@ -27,10 +27,11 @@ This section is the canonical specification of every public surface neume expose
 | [DSP effects](./dsp-effects.md) | Reverb, delay, compressor, EQ, saturator, limiter, bit-crusher, formant, etc. |
 | [Foreign-language bridges](./foreign-languages.md) | Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini view + bridge specs |
 | [File formats](./file-formats.md) | MIDI, MusicXML, Lilypond, Reaper RPP, WAV output formats |
+| [Project specification and lock](./project-specification.md) | Declarative `.neume-spec.toml` environments, deterministic `.neume-lock.json` resolution, and provenance |
 | [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
 | [Release artifacts](./release-artifacts.md) | Canonical channels, platform matrices, names, checksums, and prerelease status |
 | [Device profiles](./device-profiles.md) | TOML profile schema for external MIDI / CV / DSP devices |
-| [Crate map](./crate-map.md) | The current 45 workspace crates, target boundaries, and where to find each implementation |
+| [Crate map](./crate-map.md) | The current 47 workspace crates, target boundaries, and where to find each implementation |
 | [Generative music surfaces](./generative-surfaces.md) | Cycle punctuation, onset sets, roles, density, modal frames, ornament, walks, and search |
 | [Generalized structural system](./structural-system.md) | Contexts, diagrams, package contracts, typed transforms, realization, materialization, and provenance |
 | [Bundled package activation](./package-activation.md) | The seven fixtures, ten required surfaces, application owner, and executable 70-cell gate |

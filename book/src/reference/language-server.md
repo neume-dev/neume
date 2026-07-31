@@ -25,6 +25,7 @@ command line application:
 | Typed package diagnostics | `neume-dsl` elaboration |
 | Hover types and semantic identity | elaborated core expressions and their stable IDs |
 | Package completion and help | the immutable application `PackageRegistry` snapshot |
+| Project specification metadata | `neume-project` normalization and lock verification |
 | Formatting | the canonical `neume-dsl` unparser |
 | Local definitions and occurrences | the parsed tree-sitter syntax tree |
 
@@ -131,9 +132,41 @@ documentation, components, provenance sources, and modeling limits. A request
 without a package or component filter returns every installed package in
 canonical registry order.
 
+## Project metadata extension
+
+The custom request `neume/projectMetadata` inspects a declarative project
+specification without starting an audio runtime or WebAssembly engine. Pass an
+absolute or server-resolvable specification path and, optionally, a lock path:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 8,
+  "method": "neume/projectMetadata",
+  "params": {
+    "specification": "/music/piece.neume-spec.toml",
+    "lock": "/music/piece.neume-lock.json"
+  }
+}
+```
+
+Without `lock`, the result contains the normalized specification,
+`"lock_status": "not_supplied"`, and `"lock": null`. Referenced modules,
+components, profiles, assets, and adapters may be absent because this form
+reads metadata only. With `lock`, the server verifies the specification and
+every referenced local byte, then returns the canonical resolved lock with
+`"lock_status": "verified"`.
+
+Initialization advertises this request as
+`capabilities.experimental.neumeProjectMetadata = true`. The implementation
+delegates to `neume-project`, which has no audio, Wasmtime, UI, or protocol
+dependency. The request does not cause unopened modules to enter the source
+index and does not change the document-local navigation boundary above.
+
 ## Protocol verification
 
 The `neume-lsp` integration suite launches the compiled server as a child
 process. It performs a framed standard input and output session covering
 initialization, diagnostics, hover, completion, definition, references,
-rename, formatting, semantic tokens, package help, shutdown, and exit.
+rename, formatting, semantic tokens, package help, project metadata, shutdown,
+and exit.

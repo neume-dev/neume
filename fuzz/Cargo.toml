@@ -14,7 +14,7 @@ libfuzzer-sys = "0.4"
 serde_json = "1"
 neume-core = { path = "../crates/neume-core" }
 neume-dsl = { path = "../crates/neume-dsl" }
-neume-ext = { path = "../crates/neume-ext" }
+neume-ext-contract = { path = "../crates/neume-ext-contract" }
 neume-foreign = { path = "../crates/neume-foreign" }
 neume-live = { path = "../crates/neume-live" }
 neume-panproto = { path = "../crates/neume-panproto" }

@@ -23,6 +23,8 @@ editor-only catalog.
 - Go to definition, references, and document-wide rename.
 - Canonical whole-document formatting and semantic tokens.
 - Package contract help through `neume/packageHelp`.
+- Metadata-only project specification and lock inspection through
+  `neume/projectMetadata`.
 - Standard input and standard output transport with JSON-RPC framing.
 
 ## Use
@@ -48,9 +50,14 @@ server's immutable application registry.
 
 ## Boundaries
 
-The server owns open Neume documents in one process. It does not index unopened
-projects or resolve references across imported source files. Project-wide
-indexing is outside the current contract.
+The server owns open Neume documents in one process. It can inspect a
+`.neume-spec.toml` file and optionally verify its `.neume-lock.json` through
+the metadata-only `neume-project` API. That request does not start audio,
+instantiate Wasmtime, or index the referenced source trees.
+
+The server does not index unopened projects or resolve references across
+imported source files. Project-wide source indexing is outside the current
+contract.
 
 The server does not carry an independent source model or package catalog.
 Compiler crates remain authoritative for language meaning.

@@ -10,7 +10,6 @@
 
 mod abi;
 mod host;
-mod manifest;
 
 // Parse and type-check the published WIT contract at build time. Runtime
 // lookup remains dynamic because `unfold` is optional by manifest.
@@ -26,8 +25,6 @@ pub use host::{
     ExtError, ExtensionHost, GeneratorStep, HostLimits, LoadedExtension, WasmGenerator,
     WasmTransform,
 };
-pub use manifest::{GeneratorManifest, MANIFEST_SCHEMA_VERSION, Manifest, TransformManifest};
-
 pub use neume_pattern_transform::{
     PatternTransform, PatternTransformArg, PatternTransformContext, PatternTransformError,
     PatternTransformRegistry,

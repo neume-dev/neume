@@ -15,10 +15,9 @@ workspace = true
 
 [dependencies]
 neume-core = { path = "../neume-core" }
+neume-ext-contract = { path = "../neume-ext-contract" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
-serde = { workspace = true }
 thiserror = { workspace = true }
-toml = { workspace = true }
 wasmtime = { workspace = true }
 
 [dev-dependencies]

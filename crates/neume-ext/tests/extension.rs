@@ -5,9 +5,10 @@ use std::sync::Arc;
 use neume_core::ticks::{BAR, Meter, PPQ};
 use neume_core::{MidiEvent, Pattern};
 use neume_ext::{
-    ExtensionHost, Manifest, PatternTransform, PatternTransformArg, PatternTransformContext,
+    ExtensionHost, PatternTransform, PatternTransformArg, PatternTransformContext,
     PatternTransformError, PatternTransformRegistry,
 };
+use neume_ext_contract::Manifest;
 use neume_stoch::SeedPath;
 use proptest::prelude::*;
 

@@ -45,6 +45,7 @@ fn exit_code_for(err: &CliError) -> i32 {
         CliError::Usage(_) => 12,
         CliError::Runtime(_) => 13,
         CliError::Plugin(_) => 14,
+        CliError::ProjectSpecification(_) => 15,
     }
 }
 
@@ -122,6 +123,13 @@ mod tests {
             (CliError::Usage("x".to_owned()), 12),
             (CliError::Runtime("x".to_owned()), 13),
             (CliError::Plugin("x".to_owned()), 14),
+            (
+                CliError::ProjectSpecification(neume_project::ProjectError::InvalidField {
+                    field: "x".to_owned(),
+                    detail: "x".to_owned(),
+                }),
+                15,
+            ),
         ]
     }
 
@@ -139,6 +147,9 @@ mod tests {
         codes.dedup();
         // The full set of error exit codes the book table documents.
         // Success (0) is not an error variant, so it is absent here.
-        assert_eq!(codes, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        assert_eq!(
+            codes,
+            vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        );
     }
 }

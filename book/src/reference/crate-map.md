@@ -64,6 +64,7 @@ The one-way pattern-transform registry and the panproto-vcs facade.
 | Crate | One-line role |
 | --- | --- |
 | [`neume-pattern-transform`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-pattern-transform) | Every built-in one-way pattern transform (`humanize`, `swing`, `strip`, `fade_in`, `fade_out`, `velocity_arc`, `vinyl_drift`, `ghost`, `grace`, `accent`, `approach`, `phrase`, `noise`, `push_pull`, `color`, `density`, `glide`, ...) plus the runtime `PatternTransformRegistry` keyed on typed `PatternTransformArg` dispatch. |
+| [`neume-ext-contract`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ext-contract) | Metadata-only component manifest schema, exact WIT ABI identity, and canonical versioned capability projection. |
 | [`neume-ext`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ext) | Fuel-metered WebAssembly component extensions for pattern transforms. |
 | [`neume-history`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history) | Facade over `panproto-vcs` for composition history: commit, branch, three-way schema merge, blame, bisect, merge-base, is-ancestor, schema-at, olog-of-revision. |
 
@@ -88,6 +89,7 @@ editor, and runtime hosts.
 | --- | --- |
 | [`neume-app`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-app) | The single generic `ApplicationCompositionRoot`, complete package installations, deterministic assembly, immutable registry snapshots, and ordinary or traced scheduling. |
 | [`neume-standard`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-standard) | The concrete six-package repository selection and its realization adapters, assembled through `neume-app` without defining another root type. |
+| [`neume-project`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-project) | Metadata-only project specification, deterministic local lock, content digests, resolution diagnostics, and per-field provenance. |
 
 ## Foreign and output
 
@@ -134,6 +136,8 @@ The principal semantic boundaries follow this direction:
 | `neume-dsl` | Parsing, resolution, type checking, expansion, formatting, and semantic compilation against an injected registry. |
 | `neume-app` | One generic immutable application root assembled from complete caller-selected packages. |
 | `neume-standard` | The repository's concrete package selection and realization adapters. |
+| `neume-ext-contract` | Metadata-only component manifest and exact ABI identity shared by hosts and project tooling. |
+| `neume-project` | Declarative project references, deterministic locks, local content evidence, and field provenance. |
 | `neume-panproto` | The generalized structural bridge into Panproto for identities, contexts, diagrams, regions, analyses, typed transforms, realization evidence, and package contracts. Purpose-specific core schemas, denotation, history, foreign-language, effect, and olog integrations remain in their owning crates. |
 | Package-owned view modules plus `neume-foreign` | Bidirectional structural and notation views with explicit complements. |
 | `neume-output` | One-way concrete file exports. |

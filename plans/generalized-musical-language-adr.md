@@ -124,9 +124,11 @@ use theory.twelve_tone as serial
 
 Unqualified imports must list names explicitly. Wildcard opens are rejected.
 Two packages may both export `invert`; `jazz.invert` and `serial.invert`
-remain unambiguous. Package versions are resolved by the project manifest and
-lock data, not embedded ad hoc in every source file. Expansion prints the
-resolved package identity and version.
+remain unambiguous. Package versions are resolved by the project specification
+and project lock, not embedded ad hoc in every source file. A component
+manifest is a separate artifact that declares one component's exports; it is
+not the project-level dependency document. Expansion prints the resolved
+package identity and version.
 
 Inline `module ... end`, current `import 'path'`, implicit source-order
 imports, and Panproto project namespacing as a substitute for lexical imports

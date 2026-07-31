@@ -29,13 +29,13 @@ its remaining acceptance conditions until the named dependency lands.
 | --- | --- | --- |
 | TRUTH-001 | Complete | Target-specific docs and the checked capability inventory agree with exporter code and tests. |
 | APP-001 | Complete | `neume-app` owns the one generic root, `neume-standard` owns the concrete selection, and the CLI facade was deleted. |
-| APP-002 | Ready | Python still calls `neume_dsl::schedule` directly; APP-001 now supplies the standard traced path. |
+| APP-002 | Complete | Python uses the single frozen standard traced path and returns matching event and provenance identities for a bundled serial fixture. |
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
 | LIVE-002 | Ready | LIVE-001 is complete; no watcher, debounce, or revision coalescing exists yet. |
 | LIVE-003 | Ready | APP-001 and LIVE-001 are complete; no structured full-reload transfer plan exists yet. |
 | LIVE-004 | Dependency-blocked | Waits for LIVE-002/003; existing replay has no live-revision events. |
-| EXT-001 | Ready | APP-001 is complete; component manifest and live snapshot exist, but project specification and lock do not. |
-| EXT-002 | Dependency-blocked | Waits for EXT-001; bounded Wasm host exists but application activation does not. |
+| EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
+| EXT-002 | Ready | EXT-001 is complete; the bounded Wasm host is ready to consume verified locked components through the application edge. |
 | EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
 | AUDIO-002 | Dependency-blocked | Waits for AUDIO-001 and EXT-001. |
@@ -295,3 +295,39 @@ parse, schedule, capacity, and delivery rejection tests. Release measurements
 recorded a 275.042 microsecond p95 for a sparse 24-voice edit, 51.083
 microseconds for the retained topology-stable Tidal gate, and a 109.875
 microsecond callback p95 against a 5.333 millisecond deadline.
+
+### Completed APP-002 evidence
+
+`neume-py` schedules and renders programs through the same immutable
+`neume-standard` composition root used by the CLI. Its `Schedule` retains the
+traced schedule and projects the frozen registry identity, package identities,
+trace, structural event identities, and full provenance without defining a
+Python-owned package list. The non-tonal serial fixture compares the complete
+traced result and identities with the public standard scheduling path.
+
+Five Rust binding tests, seven Python pipeline tests with one optional skip,
+the current CLI comparison suite, 51 output tests, strict Clippy, formatting,
+and dependency searches pass. The Python dependency tree contains no
+`neume-live`, `neume-rt`, CPAL, Wasmtime, CLI, TUI, or LSP edge. Existing MPE
+output remains available through the default-on `neume-output` feature while
+format-only consumers can omit the audio dependencies.
+
+### Completed EXT-001 evidence
+
+`neume-project` is the single owner of versioned `.neume-spec.toml`
+specifications and deterministic `.neume-lock.json` files. It records exact
+local content digests, ABI and capability versions, licenses, permissions,
+native application-build requirements, and per-field provenance. Canonical
+specification hashing uses the documented normalized TOML bytes, directory
+digests use fixed-width portable lengths, and lock writes use same-directory
+atomic replacement.
+
+The existing component manifest and WIT identity moved to the metadata-only
+`neume-ext-contract` owner. `neume-ext` depends inward for activation and the
+old manifest module was deleted without a compatibility facade. CLI and LSP
+metadata consumers share `neume-project`; the LSP path does not instantiate or
+depend on Wasmtime. Focused project, extension, resolver, CLI, LSP,
+out-of-process protocol, fuzz, documentation inventory, and mdBook tests pass.
+Strict dependency searches and a five-owner executable boundary test prove
+that project specification, lock, component manifest, profiles, and
+`neume_live::Project` retain non-overlapping authority.

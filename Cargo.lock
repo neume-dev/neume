@@ -1747,6 +1747,7 @@ dependencies = [
  "neume-output",
  "neume-package",
  "neume-pattern-transform",
+ "neume-project",
  "neume-realize",
  "neume-recipe",
  "neume-rt",
@@ -1905,13 +1906,21 @@ name = "neume-ext"
 version = "0.1.0"
 dependencies = [
  "neume-core",
+ "neume-ext-contract",
  "neume-pattern-transform",
  "neume-stoch",
  "proptest",
+ "thiserror 2.0.18",
+ "wasmtime",
+]
+
+[[package]]
+name = "neume-ext-contract"
+version = "0.1.0"
+dependencies = [
  "serde",
  "thiserror 2.0.18",
  "toml 1.1.2+spec-1.1.0",
- "wasmtime",
 ]
 
 [[package]]
@@ -2049,8 +2058,10 @@ dependencies = [
  "neume-dsl",
  "neume-grammar",
  "neume-package",
+ "neume-project",
  "neume-standard",
  "serde_json",
+ "tempfile",
  "tree-sitter",
 ]
 
@@ -2151,13 +2162,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-project"
+version = "0.1.0"
+dependencies = [
+ "neume-ext-contract",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "toml 1.1.2+spec-1.1.0",
+]
+
+[[package]]
 name = "neume-py"
 version = "0.1.0"
 dependencies = [
+ "neume-app",
  "neume-core",
  "neume-dsl",
  "neume-output",
  "neume-pattern-transform",
+ "neume-realize",
+ "neume-standard",
  "neume-stoch",
  "numpy",
  "pyo3",

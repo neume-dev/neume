@@ -13,10 +13,14 @@ publish     = false
 [lints]
 workspace = true
 
+[features]
+default = ["mpe"]
+mpe = ["dep:neume-rt", "dep:neume-synth"]
+
 [dependencies]
 neume-core = { path = "../neume-core" }
-neume-rt   = { path = "../neume-rt" }
-neume-synth = { path = "../neume-synth" }
+neume-rt   = { path = "../neume-rt", optional = true }
+neume-synth = { path = "../neume-synth", optional = true }
 midly      = { workspace = true }
 quick-xml  = { workspace = true }
 serde      = { workspace = true }

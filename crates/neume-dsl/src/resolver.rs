@@ -64,15 +64,32 @@ pub enum ResolverError {
 /// `base` is the directory imports are resolved against (typically
 /// the parent directory of the host `.neu` file).
 pub fn resolve_imports(prog: &Program, base: &Path) -> Result<Program, ResolverError> {
+    resolve_imports_with_roots(prog, base, &[])
+}
+
+/// Resolve imports relative to the importing file, then through ordered
+/// project module roots.
+///
+/// Project tooling resolves each root relative to its `.neume-spec.toml`
+/// before calling this function. The resolver performs no network or registry
+/// access. Caller order is significant only when two roots contain the same
+/// module path; a normalized project specification supplies roots in stable
+/// identity order.
+pub fn resolve_imports_with_roots(
+    prog: &Program,
+    base: &Path,
+    module_roots: &[PathBuf],
+) -> Result<Program, ResolverError> {
     let mut visited = HashSet::new();
     let mut chain: Vec<PathBuf> = Vec::new();
-    let merged = resolve_recursive(prog, base, &mut visited, &mut chain)?;
+    let merged = resolve_recursive(prog, base, module_roots, &mut visited, &mut chain)?;
     Ok(merged)
 }
 
 fn resolve_recursive(
     prog: &Program,
     base: &Path,
+    module_roots: &[PathBuf],
     visited: &mut HashSet<PathBuf>,
     chain: &mut Vec<PathBuf>,
 ) -> Result<Program, ResolverError> {
@@ -80,7 +97,7 @@ fn resolve_recursive(
 
     for stmt in &prog.statements {
         if let Stmt::ImportDecl { source, .. } = stmt {
-            let resolved = resolve_module_path(base, source);
+            let resolved = resolve_module_path(base, module_roots, source);
             let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
             if chain.contains(&canonical) {
                 let mut cycle = chain.clone();
@@ -103,7 +120,8 @@ fn resolve_recursive(
             let nested_base = canonical
                 .parent()
                 .map_or_else(|| base.to_path_buf(), Path::to_path_buf);
-            let nested = resolve_recursive(&imported_prog, &nested_base, visited, chain)?;
+            let nested =
+                resolve_recursive(&imported_prog, &nested_base, module_roots, visited, chain)?;
             chain.pop();
             let exports = collect_exports(&nested);
             for s in nested.statements {
@@ -134,16 +152,18 @@ fn resolve_recursive(
 /// sibling `genres/techno.neu`. When neither exists the verbatim join
 /// is returned so the caller's read surfaces an error naming the
 /// module exactly as it was written.
-fn resolve_module_path(base: &Path, source: &str) -> PathBuf {
-    let direct = base.join(source);
-    if direct.exists() {
-        return direct;
+fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) -> PathBuf {
+    for root in std::iter::once(base).chain(module_roots.iter().map(PathBuf::as_path)) {
+        let direct = root.join(source);
+        if direct.exists() {
+            return direct;
+        }
+        let with_ext = root.join(format!("{source}.neu"));
+        if with_ext.exists() {
+            return with_ext;
+        }
     }
-    let with_ext = base.join(format!("{source}.neu"));
-    if with_ext.exists() {
-        return with_ext;
-    }
-    direct
+    base.join(source)
 }
 
 /// Collect every name declared in an `export` statement at the top
@@ -310,6 +330,27 @@ mod tests {
             })
             .collect();
         assert_eq!(let_names, vec!["techno_pulse"]);
+    }
+
+    #[test]
+    fn project_module_roots_are_searched_after_the_importing_directory() {
+        let dir = temp_dir();
+        let source_dir = dir.path().join("source");
+        let module_root = dir.path().join("modules");
+        std::fs::create_dir_all(&source_dir).expect("source dir");
+        std::fs::create_dir_all(&module_root).expect("module root");
+        write_file(
+            &module_root,
+            "shared.neu",
+            "let shared_motif = \"60 64 67\"\n",
+        );
+        let program = parse("import 'shared'\n").expect("parse");
+        let merged = resolve_imports_with_roots(&program, &source_dir, &[module_root])
+            .expect("resolve through project root");
+        assert!(merged.statements.iter().any(|statement| matches!(
+            statement,
+            Stmt::LetDecl { name, .. } if name == "shared_motif"
+        )));
     }
 
     #[test]

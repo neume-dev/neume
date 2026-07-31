@@ -145,9 +145,10 @@ The persistent artifact hierarchy is also fixed:
 | existing `neume_live::Project` | captured mutable performance state | source identity/digest and resolved external requirements |
 | project bundle | checked archive envelope and asset manifest | specification, lock, existing project snapshot, source, distributable assets, optional stems |
 
-The Wasm `neume_ext::Manifest` remains a component manifest. An audio profile
-remains audio configuration. `neume_live::Project` remains a performance-state
-snapshot. None is widened into another general project format.
+The Wasm `neume_ext_contract::Manifest` remains a component manifest consumed
+by the `neume-ext` host. An audio profile remains audio configuration.
+`neume_live::Project` remains a performance-state snapshot. None is widened
+into another general project format.
 
 The project specification and lock fulfill the generalized language ADR's
 earlier promise of “project manifest and lock data”; they are not an

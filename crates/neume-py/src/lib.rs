@@ -1,8 +1,8 @@
 //! Stable-ABI Python bindings for neume.
 //!
 //! This crate contains boundary marshalling only. Musical operations are
-//! delegated to the public APIs of `neume-core`, `neume-dsl`, `neume-transform`,
-//! and `neume-output`.
+//! delegated to the standard application composition root and the public APIs
+//! of `neume-core`, `neume-transform`, and `neume-output`.
 
 mod io;
 mod pattern;
@@ -29,12 +29,10 @@ fn parse(source: &str) -> PyResult<PyProgram> {
         .map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
-/// Schedule a parsed Program through `neume_dsl::schedule`.
+/// Schedule a parsed Program through the shared standard composition root.
 #[pyfunction]
 fn schedule(program: &PyProgram) -> PyResult<PySchedule> {
-    neume_dsl::schedule(&program.inner)
-        .map(PySchedule::wrap)
-        .map_err(|error| PyValueError::new_err(error.to_string()))
+    PySchedule::wrap(schedule_bindings::schedule_traced(&program.inner)?)
 }
 
 /// The `neume` Python extension module.

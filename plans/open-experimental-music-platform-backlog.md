@@ -237,7 +237,7 @@ The dependency order is:
 
 ### APP-002: Make Python package-aware
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001.
 - **Extends:** `crates/neume-py/src/schedule.rs`,
   `crates/neume-py/tests/test_pipeline.py`, the extracted composition kernel
@@ -248,6 +248,17 @@ The dependency order is:
 - **Acceptance:** Python schedules one bundled non-tonal package fixture and
   returns the same event and provenance identities as the CLI; no second
   package assembly list exists in `neume-py`.
+- **Evidence:** Python scheduling and `Program` rendering now use the single
+  `neume-standard` traced composition path. The retained schedule exposes the
+  frozen registry identity, revision, package identities, trace, event
+  identities, and complete structural provenance. A serial-package fixture
+  compares the entire traced schedule and identity projections with the same
+  public path used by the CLI. Five Rust binding tests, seven Python pipeline
+  tests with one optional dependency skip, the current CLI comparison suite,
+  51 output tests, strict Clippy, formatting, and dependency searches pass.
+  Python has no live, runtime, CPAL, Wasmtime, CLI, TUI, or LSP dependency.
+  `neume-output` retains its existing MPE implementation behind a default-on
+  feature so format-only consumers do not acquire the audio stack.
 
 ## Live workflow
 
@@ -325,7 +336,7 @@ The dependency order is:
 
 ### EXT-001: Specify a local-first project specification and lock
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001.
 - **Extends:** DSL import resolver, `neume-ext/src/manifest.rs`,
   `neume_devices` profile loading, `neume_live::Project`.
@@ -349,6 +360,18 @@ The dependency order is:
   field-ownership test proves the specification, lock, component manifest,
   profiles, and project snapshot have non-overlapping authority; metadata-only
   LSP/project inspection does not instantiate or depend on the Wasm engine.
+- **Evidence:** `neume-project` owns one strict local project specification and
+  deterministic lock with canonical TOML hashing, content digests, precise
+  field provenance, same-directory atomic replacement, and exact verification
+  diagnostics. `neume-ext-contract` now owns the existing manifest schema and
+  WIT ABI identity; `neume-ext` depends inward and the superseded manifest
+  module is deleted with no facade. CLI and out-of-process LSP consumers share
+  metadata-only inspection. Owner, lock, resolver, extension, CLI, LSP, fuzz,
+  documentation inventory, and mdBook tests pass. Dependency searches prove
+  the project and LSP metadata paths contain no Wasmtime, live, runtime, CPAL,
+  or UI dependency. An executable five-owner boundary test prevents project
+  specification, lock, component manifest, profile, and performance snapshot
+  authority from overlapping.
 
 ### EXT-002: Activate existing Wasm extensions in the application
 

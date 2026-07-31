@@ -100,7 +100,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 45 workspace crates:
+Development is organized across 47 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -143,6 +143,8 @@ Development is organized across 45 workspace crates:
   realization, and scheduling.
 - `crates/neume-pattern-transform`: one-way transforms over materialized
   patterns.
+- `crates/neume-ext-contract`: metadata-only component manifest and ABI
+  contract.
 - `crates/neume-ext`: fuel-metered WebAssembly transform extensions.
 - `crates/neume-foreign`: grammar-driven foreign-language bridges and views.
 - `crates/neume-panproto`: generalized structural schemas and strict wire
@@ -159,6 +161,8 @@ Development is organized across 45 workspace crates:
 - `crates/neume-app`: generic immutable application composition root.
 - `crates/neume-standard`: the repository's six-package standard assembly and
   realization adapters.
+- `crates/neume-project`: project specifications, deterministic locks,
+  content digests, resolution diagnostics, and per-field provenance.
 - `crates/neume-bus`: typed routing and colored-operad substitution.
 - `crates/neume-rt`: sample-accurate transport, scheduling, I/O, and plugin
   hosting.

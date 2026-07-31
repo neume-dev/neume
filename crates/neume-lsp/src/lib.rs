@@ -251,6 +251,7 @@ impl Server {
                     .map_or_else(|| json!({"data": []}), Document::semantic_tokens))
             }
             Some("neume/packageHelp") => Ok(self.package_help(&params)),
+            Some("neume/projectMetadata") => Self::project_metadata(&params),
             Some(other) => Err(rpc_error(-32601, format!("method not found: {other}"))),
             None => Err(rpc_error(-32600, "request has no method")),
         };
@@ -305,6 +306,21 @@ impl Server {
             "packages": packages
         })
     }
+
+    fn project_metadata(params: &Value) -> Result<Value, Value> {
+        let specification = params
+            .get("specification")
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid_params("project metadata requires specification"))?;
+        let lock = params.get("lock").and_then(Value::as_str);
+        let metadata = neume_project::inspect_project(
+            std::path::Path::new(specification),
+            lock.map(std::path::Path::new),
+        )
+        .map_err(|error| rpc_error(-32020, error.to_string()))?;
+        serde_json::to_value(metadata)
+            .map_err(|error| rpc_error(-32603, format!("could not serialize metadata: {error}")))
+    }
 }
 
 fn initialize_result() -> Value {
@@ -333,6 +349,7 @@ fn initialize_result() -> Value {
             },
             "experimental": {
                 "neumePackageHelp": true,
+                "neumeProjectMetadata": true,
                 "stableSourceIdentities": true
             }
         },
@@ -1221,6 +1238,30 @@ mod tests {
             notification["params"]["diagnostics"]
                 .as_array()
                 .is_some_and(|diagnostics| !diagnostics.is_empty())
+        );
+    }
+
+    #[test]
+    fn project_metadata_request_reads_only_declarative_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let specification = directory.path().join("piece.neume-spec.toml");
+        std::fs::write(
+            &specification,
+            "schema_version = 1\n[[components]]\nid = 'missing'\ncomponent = 'missing.wasm'\nmanifest = 'missing.toml'\nlicense = 'MIT'\n",
+        )
+        .unwrap();
+        let mut server = Server::new(empty_registry());
+        let outcome = server.handle(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "neume/projectMetadata",
+            "params": {"specification": specification}
+        }));
+        let response = outcome.response.expect("project metadata response");
+        assert_eq!(response["result"]["lock_status"], "not_supplied");
+        assert_eq!(
+            response["result"]["specification"]["components"][0]["id"],
+            "missing"
         );
     }
 

@@ -11,6 +11,7 @@ import neume
 
 HERE = Path(__file__).parent
 SOURCE = HERE / "fixtures" / "simple.neu"
+SERIAL_SOURCE = HERE / "fixtures" / "serial.neu"
 GOLDEN = HERE / "golden" / "simple.events.json"
 
 
@@ -31,6 +32,38 @@ def test_transform_dispatch_uses_default_registry():
     lead = scheduled().voices["lead"]
     raised = neume.apply_transform(lead, "transpose", [12])
     assert [event.pitch for event in raised] == [72, 74]
+
+
+def test_standard_non_tonal_package_retains_event_and_provenance_identity():
+    result = neume.schedule(neume.parse(SERIAL_SOURCE.read_text()))
+
+    assert result.package_registry_id == "org.neume.application.standard"
+    assert result.package_registry_revision == 6
+    assert "org.neume.theory.pitch_class_set_serial" in result.package_ids
+    assert [event.pitch % 12 for event in result.voices["line"]] == [2, 4, 1, 0]
+
+    events = result.event_identities
+    provenance = result.provenance_identities
+    assert len(events) == 4
+    assert len(provenance) == 4
+    assert len({event["concrete_entity_id"] for event in events}) == 4
+    assert all(
+        origin["package_id"] == "org.neume.theory.pitch_class_set_serial"
+        for origin in provenance
+    )
+    assert all(
+        origin["result_id"] == origin["realization_result_id"]
+        for origin in provenance
+    )
+    for event, origin in zip(events, provenance, strict=True):
+        assert origin["output_kind"] == "event"
+        assert event["binding"] == origin["binding"]
+        assert event["segment_index"] == origin["segment_index"]
+        assert event["event_index"] == origin["output_index"]
+        assert event["plan_id"] == origin["plan_id"]
+        assert event["concrete_entity_id"] == origin["concrete_entity_id"]
+
+    assert set(result.trace) == {"transform_applications", "schema_colimits"}
 
 
 def test_export_and_render_write_real_files(tmp_path):

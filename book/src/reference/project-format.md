@@ -1,5 +1,10 @@
 # Project file (`.neume-project`)
 
+This format is the mutable performance snapshot. It is not the declarative
+[`*.neume-spec.toml` project specification](./project-specification.md) and it
+is not the deterministic `*.neume-lock.json` project lock. The three suffixes
+name distinct schemas with distinct owners.
+
 A `.neume-project` is a JSON snapshot of the runtime state for a `.neu`
 source file: per-track mixer settings, send slots, insert effects,
 plugin-parameter overrides, persisted audio-take references, group
@@ -30,6 +35,11 @@ persisted take remains a separate WAV asset; the project stores its path and
 playback metadata. Loading restores mixer, send, insert-effect,
 plugin-parameter, take, group, click, synth-preset, BPM, and meter state; it
 never seeks the playhead.
+
+It also does not declare module roots, WebAssembly component and manifest
+pairs, device or audio profile roots, project assets, external adapter
+configuration, native package requirements, or lock digests. Those fields
+belong to the project specification and lock.
 
 ## Writing a project
 
@@ -209,6 +219,8 @@ When loading a project against a modified `.neu` source, the SHA mismatch warnin
 
 ## See also
 
+- [Reference: project specification and lock](./project-specification.md) for
+  the declarative environment and exact local resolution evidence.
 - [Reference: CLI](./cli.md) for the `project save`, `project load`, and
   `project diff` subcommands.
 - [How-to: save and load a runtime project](../how-to/save-load-project.md).

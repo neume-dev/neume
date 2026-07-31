@@ -97,6 +97,7 @@ fn out_of_process_session_exercises_every_advertised_feature() {
     ] {
         assert!(!capabilities[key].is_null(), "missing capability {key}");
     }
+    assert_eq!(capabilities["experimental"]["neumeProjectMetadata"], true);
 
     let uri = "file:///tmp/session.neu";
     let source = "id(x: T) = x\nanswer = id(7)\n";
@@ -211,7 +212,18 @@ fn out_of_process_session_exercises_every_advertised_feature() {
             .is_some_and(|components| !components.is_empty())
     );
 
-    let shutdown = session.request(10, "shutdown", &Value::Null);
+    let project_directory = tempfile::tempdir().expect("project metadata fixture");
+    let specification = project_directory.path().join("piece.neume-spec.toml");
+    std::fs::write(&specification, "schema_version = 1\n").expect("write project specification");
+    let project = session.request(
+        10,
+        "neume/projectMetadata",
+        &json!({"specification": specification}),
+    );
+    assert_eq!(project["result"]["specification"]["schema_version"], 1);
+    assert_eq!(project["result"]["lock_status"], "not_supplied");
+
+    let shutdown = session.request(11, "shutdown", &Value::Null);
     assert!(shutdown["result"].is_null());
     session.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
     assert!(session.child.wait().expect("wait for server").success());

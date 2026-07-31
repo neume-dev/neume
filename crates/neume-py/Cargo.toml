@@ -19,10 +19,13 @@ default = []
 extension-module = ["pyo3/extension-module"]
 
 [dependencies]
+neume-app = { path = "../neume-app" }
 neume-core = { path = "../neume-core" }
 neume-dsl = { path = "../neume-dsl" }
+neume-output = { path = "../neume-output", default-features = false }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
-neume-output = { path = "../neume-output" }
+neume-realize = { path = "../neume-realize" }
+neume-standard = { path = "../neume-standard" }
 neume-stoch = { path = "../neume-stoch" }
 numpy = { workspace = true }
 pyo3 = { workspace = true, features = ["abi3-py310"] }

@@ -290,6 +290,21 @@ Per-instance olog of the workspace registry (not the history):
 
 The transform registry is a separate top-level command, `neume transforms list`, not an `olog` sub-action.
 
+### `neume project lock SPECIFICATION [--output LOCK]`
+
+Loads and normalizes a `.neume-spec.toml` project specification, resolves every
+declared local file or directory without network access, and atomically writes
+canonical `.neume-lock.json`. The default output replaces
+`piece.neume-spec.toml` with `piece.neume-lock.json`. Missing, changed,
+unsupported, or invalid content fails with its exact project field path.
+
+### `neume project metadata SPECIFICATION [--lock LOCK]`
+
+Prints normalized project metadata as JSON without starting audio or Wasmtime.
+Without `--lock`, referenced files do not need to exist and `lock_status` is
+`not_supplied`. With `--lock`, the command verifies the complete lock and emits
+it with `lock_status` set to `verified`.
+
 ### `neume project save FILE --output PROJECT.json`
 
 Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), and writes it to `PROJECT.json`. The `--output` flag also accepts `-o`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
@@ -472,6 +487,7 @@ The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-
 | 12 | `Usage` | Invalid flag combination or argument value |
 | 13 | `Runtime` | Live or offline runtime error |
 | 14 | `Plugin` | Plugin host or bundle load error |
+| 15 | `ProjectSpecification` | Project specification, lock, local content, or component-manifest resolution failed |
 
 Exit code `1` is produced only by `SilentExit(1)`, the false result of a shell predicate. clap's own argument-parsing failures (unknown flag, conflicting flags, missing required argument) exit with clap's conventional code `2` before any handler runs.
 
@@ -481,3 +497,5 @@ Exit code `1` is produced only by `SilentExit(1)`, the false result of a shell p
 - [How-to: install and set up](../how-to/install.md) for installation.
 - [Reference: file formats](./file-formats.md) for what each `export` format writes.
 - [Reference: project file](./project-format.md) for the `.neume-project` schema.
+- [Reference: project specification and lock](./project-specification.md) for
+  `.neume-spec.toml` and `.neume-lock.json`.

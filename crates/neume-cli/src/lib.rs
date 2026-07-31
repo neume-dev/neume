@@ -120,9 +120,9 @@ pub enum Command {
         after_help = "EXAMPLES:\n  neume plugin list synth.vst3\n  neume plugin params synth.vst3 CLASS_ID"
     )]
     Plugin(plugin::PluginArgs),
-    /// Manage `.neume-project` snapshots.
+    /// Manage declarative project environments and `.neume-project` snapshots.
     #[command(
-        after_help = "EXAMPLES:\n  neume project save song.neu -o song.neume-project\n  neume project diff before.neume-project after.neume-project"
+        after_help = "EXAMPLES:\n  neume project lock piece.neume-spec.toml\n  neume project metadata piece.neume-spec.toml\n  neume project save song.neu -o song.neume-project\n  neume project diff before.neume-project after.neume-project"
     )]
     Project(project::ProjectArgs),
     /// Analyze loudness or stream live meter readouts.
@@ -177,6 +177,9 @@ pub enum CliError {
     /// Failure parsing the input pattern JSON.
     #[error("input pattern JSON parse error: {0}")]
     Json(#[from] serde_json::Error),
+    /// Declarative project specification, lock, or resolution failure.
+    #[error(transparent)]
+    ProjectSpecification(#[from] neume_project::ProjectError),
     /// Failure reading or writing files.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),

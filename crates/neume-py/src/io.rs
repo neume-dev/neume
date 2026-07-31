@@ -210,9 +210,9 @@ pub(crate) fn render(
     format: Option<&str>,
 ) -> PyResult<()> {
     let schedule = if let Ok(schedule) = source.extract::<PyRef<'_, PySchedule>>() {
-        schedule.inner.clone()
+        schedule.schedule().clone()
     } else if let Ok(program) = source.extract::<PyRef<'_, PyProgram>>() {
-        neume_dsl::schedule(&program.inner).map_err(output_error)?
+        crate::schedule_bindings::schedule_traced(&program.inner)?.schedule
     } else {
         return Err(PyTypeError::new_err(
             "render expects a neume.Program or neume.Schedule",

@@ -20,12 +20,15 @@ and manage Neume compositions from scripts or a terminal.
   export.
 - Packages, recipes, tunings, ologs, history, projects, replay, completions,
   and generated manual pages.
+- Metadata-only project specification inspection and deterministic local lock
+  generation.
 
 ## Use
 
 ```sh
 cargo run -p neume-cli -- --help
 cargo run -p neume-cli -- parse examples/modal_dorian.neu
+cargo run -p neume-cli -- project metadata piece.neume-spec.toml
 cargo test -p neume-cli
 ```
 
@@ -33,6 +36,9 @@ cargo test -p neume-cli
 
 The CLI orchestrates library APIs; it does not maintain separate musical
 registries, parsers, or runtime semantics.
+
+Declarative project metadata and locks come from `neume-project`. The
+`.neume-project` performance snapshot remains a separate `neume-live` schema.
 
 ## Documentation
 

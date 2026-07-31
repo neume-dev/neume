@@ -13,7 +13,7 @@ network, clock, or ambient-randomness access.
 
 ## Highlights
 
-- Component manifests for transforms and generators.
+- Component activation against manifests owned by `neume-ext-contract`.
 - Deterministic versioned event and argument encoding.
 - Fresh fuel-metered Wasmtime stores for every call.
 - No host imports.
@@ -32,7 +32,14 @@ cargo test -p neume-ext
 Extensions operate on materialized patterns. They cannot bypass package
 contracts, structural validation, or runtime safety boundaries.
 
+The metadata-only manifest schema and exact ABI identity are owned by
+`neume-ext-contract`. This crate depends on that contract and owns Wasmtime
+activation, fuel limits, calls, and output validation. Project specifications
+refer to component and manifest files without moving either responsibility
+into the host.
+
 ## Documentation
 
-See the [transform catalogue](../../book/src/reference/transforms.md) and the
+See the [`neume-ext-contract` documentation](../neume-ext-contract/README.md),
+the [transform catalogue](../../book/src/reference/transforms.md), and the
 [crate map](../../book/src/reference/crate-map.md).

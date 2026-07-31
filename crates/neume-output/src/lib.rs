@@ -9,6 +9,7 @@
 
 pub mod control;
 pub mod midi;
+#[cfg(feature = "mpe")]
 pub mod mpe;
 pub mod musicxml;
 pub mod report;
@@ -20,6 +21,7 @@ pub use crate::midi::{
     write_midi_with_metadata, write_midi_with_metadata_and_bends,
     write_midi_with_metadata_and_gestures, write_multi_voice_midi,
 };
+#[cfg(feature = "mpe")]
 pub use crate::mpe::{
     MpeGestureRealization, MpePitchGestureOptions, MpeWriteError, realize_mpe_gestures,
     realize_mpe_gestures_with_options, write_mpe, write_mpe_with_metadata,

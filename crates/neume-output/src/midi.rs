@@ -126,6 +126,7 @@ impl MidiMetadata<'_> {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Priority {
+    #[cfg_attr(not(feature = "mpe"), allow(dead_code))]
     MpeSetup = 0,
     Marker = 1,
     Tempo = 2,

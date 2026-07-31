@@ -1,0 +1,23 @@
+[package]
+name = "neume-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Local-first Neume project specifications, deterministic locks, and metadata resolution."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-ext-contract = { path = "../neume-ext-contract" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tempfile = "3"
+toml = { workspace = true }
