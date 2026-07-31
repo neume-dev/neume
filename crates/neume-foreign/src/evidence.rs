@@ -24,7 +24,7 @@ use crate::registry::Language;
 pub const PANPROTO_EVIDENCE_VERSION: &str = "0.69.0";
 
 /// Revision of the evidence schema and built-in corpus.
-pub const EVIDENCE_REVISION: u32 = 5;
+pub const EVIDENCE_REVISION: u32 = 6;
 
 /// The exact optic associated with an operational bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +71,8 @@ pub enum EvidenceEquivalence {
     SchemaSection,
     /// `parse_view(emit_view(value))` recovers the same `ProgramView`.
     SemanticProgramView,
+    /// Full-language views agree on the executable linear-pattern subset.
+    ExecutableProgramView,
     /// Parsing emitted source recovers the same dedicated typed view.
     TypedStructuralView,
 }

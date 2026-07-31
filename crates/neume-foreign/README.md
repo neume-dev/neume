@@ -16,7 +16,10 @@ MIDI Files, and Scala tunings through registered structural protocols.
 
 - Real tree-sitter parsing through Panproto's parser registry.
 - Foreign schemas, bridge evidence, and bounded round-trip corpora.
-- Canonical Neume, Lilypond, ABC, SuperCollider, Csound, and Tidal views.
+- Native executable output for the shared linear-pattern subset in Lilypond,
+  ABC, SuperCollider, Csound, and Tidal.
+- Explicit `UnencodableComplement` errors outside that subset instead of
+  comment or sentinel payload transport.
 - Stateful TidalMini projection with a typed complement and explicit
   standalone-loss warnings.
 - Typed structural lenses for MusicXML, SMF, and Scala, with notation limits
@@ -37,8 +40,11 @@ cargo test -p neume-foreign
 
 ## Boundaries
 
-Bridges walk parsed schemas; they do not pattern-match source text. A bounded
-corpus result is not presented as unrestricted semantic equivalence.
+Bridges walk parsed schemas; they do not pattern-match source text. Grammar
+coverage is broader than semantic translation coverage. The stateless
+translator accepts the executable common subset and rejects opaque expressions,
+unrepresented complements, and foreign programs without a supported musical
+projection.
 
 ## Documentation
 

@@ -61,20 +61,17 @@ The picker shows seven entries:
 - **Tidal mini-notation**
 - **Tidal Cycles**
 
-Pick **Lilypond**. The source pane re-renders the composition as Lilypond source. Playback continues; the new view paints the playback highlight on Lilypond tokens (the `c, 4` quarter-note that the kick voice transcribes to lights up exactly when each `36 36 36 36` mini-string event fires).
+This full microhouse composition intentionally uses declarations, long-form
+expressions, effects, and automation beyond the current executable translation
+subset. Choosing a foreign view therefore leaves the Native source in place and
+reports `UnencodableComplement`. This is expected and prevents the TUI from
+showing plausible foreign code that does not reproduce the composition.
 
-The bridge is a `panproto-lens::Lens` between the parsed neume AST and the parsed Lilypond AST, not a textual substitution. The lens lives in [`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) and rides on the real Lilypond tree-sitter grammar. Switching back to **Native** runs the lens's inverse and recovers the canonical `.neu` source. If you edit the file in Lilypond view, the inverse lens parses your edit back into the schema, so the round-trip is bidirectional.
-
-Cycle through the other five views. Tidal Cycles is the one to linger on: it shows the same drums as `p "kick" $ s "36 36 36 36" # bus "kick_bus"` lines, and the per-event highlight strudel-style paints the bd / sn / cp tokens directly. The mapping is what @roos2023strudel describes for live coding workflows; the bridge implementation is at [`crates/neume-foreign/src/views/tidal_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/tidal_view.rs). Switch back to Native to recover your `.neu`.
-
-`GetPut`, `PutGet`, and `PutPut` specify the desired view behavior
-[@foster2007combinators]. Neume records results for named corpora and does not
-turn them into an unrestricted guarantee. ABC's semantic view preserves the
-checked bus assignment through a complement, and its canonical grammar section
-repairs Panproto's beam-boundary defect from the schema graph. The reverse
-semantic projection reads that complement back into the neume `on BUS` syntax.
-Full Tidal applies the same strategy to retain Haskell application functions
-during canonical pretty emission.
+To practice editable language views, use the linear-pattern program in
+[Translate and edit a pattern across language views](../04-language-views.md).
+That subset maps to native notes, `Pdef` patterns, Csound score events, and
+Tidal connections. `GetPut`, `PutGet`, and `PutPut` are checked on its named
+corpus [@foster2007combinators].
 
 ## Ex-commands
 

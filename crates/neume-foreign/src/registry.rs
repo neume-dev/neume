@@ -912,8 +912,8 @@ fn unsupported(reason: &str) -> CapabilityEvidence {
 
 fn capabilities_for(language: Language) -> BridgeCapabilities {
     use EvidenceEquivalence::{
-        ExactSourceBytes, PanprotoKindsAndEdges, SchemaSection, SemanticProgramView,
-        TypedStructuralView,
+        ExactSourceBytes, ExecutableProgramView, PanprotoKindsAndEdges, SchemaSection,
+        SemanticProgramView, TypedStructuralView,
     };
 
     let syntax = match language {
@@ -927,12 +927,12 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
     let grammar_round_trip = match language {
         Language::Abc => verified(
             PanprotoKindsAndEdges,
-            "panproto-v0.65/abc-beam-adapter-v1",
+            "panproto-v0.69/abc-beam-adapter-v1",
             1,
         ),
         Language::Tidal => verified(
             PanprotoKindsAndEdges,
-            "panproto-v0.65/haskell-apply-adapter-v1",
+            "panproto-v0.69/haskell-apply-adapter-v1",
             1,
         ),
         Language::MusicXml | Language::Smf | Language::Scl => {
@@ -940,7 +940,7 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
         }
         _ => verified(
             PanprotoKindsAndEdges,
-            &format!("panproto-v0.65/{}", language.protocol_name()),
+            &format!("panproto-v0.69/{}", language.protocol_name()),
             1,
         ),
     };
@@ -956,9 +956,9 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
             1,
         ),
         _ => verified(
-            SemanticProgramView,
-            &format!("program-view-v1/{}", language.protocol_name()),
-            1,
+            ExecutableProgramView,
+            &format!("executable-program-view-v2/{}", language.protocol_name()),
+            3,
         ),
     };
     BridgeCapabilities {

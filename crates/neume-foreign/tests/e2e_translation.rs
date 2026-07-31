@@ -13,9 +13,13 @@
 use neume_foreign::Language;
 use neume_foreign::views::{ProgramView, VoiceView, emit_view, parse_view, translate};
 
-/// Languages for which the round-trip is documented as identity for
-/// every voice-body shape we test. TidalMini is excluded because it
-/// is a documented lossy projection; see [`neume_foreign::views::tidal_mini_view`].
+/// Languages that share the executable mini-notation program subset.
+///
+/// This does not imply that arbitrary source programs in each language are
+/// mutually translatable. It means that these targets encode the typed notes,
+/// rests, tempo, voice identity, and bus identity used by the fixtures below.
+/// TidalMini is excluded because bare mini-notation has no place for the
+/// program-level fields.
 fn lossless_languages() -> &'static [Language] {
     &[
         Language::Neume,
@@ -148,15 +152,47 @@ fn melodic_voice_round_trips_through_every_lossless_view() {
 }
 
 #[test]
-fn expression_body_round_trips_through_every_lossless_view() {
+fn opaque_neume_expression_is_rejected_by_executable_foreign_views() {
     let pv = expression_body_voice();
-    for &lang in lossless_languages() {
-        let emitted = emit_view(lang, &pv).expect("emit view");
-        let recovered = parse_view(lang, &emitted).expect("parse view");
-        assert_eq!(
-            recovered, pv,
-            "expression body round-trip failed for {lang:?}\nEMITTED:\n{emitted}",
+    let neume = emit_view(Language::Neume, &pv).expect("Neume owns its expression syntax");
+    assert_eq!(parse_view(Language::Neume, &neume).unwrap(), pv);
+    for &lang in lossless_languages()
+        .iter()
+        .filter(|&&language| language != Language::Neume)
+    {
+        assert!(
+            emit_view(lang, &pv).is_err(),
+            "{lang:?} claimed to translate an opaque Neume expression",
         );
+    }
+}
+
+#[test]
+fn nonlinear_and_all_rest_mini_notation_are_outside_the_exact_common_view() {
+    for body in [r#""[bd sn]*2""#, r#""~ ~ ~ ~""#] {
+        let program = ProgramView {
+            bpm: Some(120),
+            voices: vec![VoiceView {
+                name: "voice".into(),
+                bus: "drums".into(),
+                body: body.into(),
+            }],
+            complement: Vec::new(),
+        };
+        for language in [
+            Language::Lilypond,
+            Language::Abc,
+            Language::SuperCollider,
+            Language::Csound,
+        ] {
+            assert!(
+                emit_view(language, &program).is_err(),
+                "{language:?} claimed exact translation for {body}",
+            );
+        }
+        let tidal = emit_view(Language::Tidal, &program)
+            .expect("Tidal natively supports its complete mini-notation");
+        assert_eq!(parse_view(Language::Tidal, &tidal).unwrap(), program);
     }
 }
 
@@ -246,44 +282,36 @@ fn empty_program_emits_and_parses_for_every_view() {
 
 #[test]
 fn voice_name_with_underscores_survives_lilypond_label_split() {
-    // The Lilypond view encodes voice+bus as "<name>__<bus>" inside
-    // the `\new Voice` label. Voice names containing `__` should
-    // still round-trip. The split is on the LAST `__` for that
-    // reason. (If the implementation splits on the first, this test
-    // catches it.)
+    // Length-prefixed labels remain reversible even when both identifiers
+    // contain the separator text used by the readable suffix.
     let pv = ProgramView {
         bpm: Some(120),
         voices: vec![VoiceView {
-            name: "kick_main".into(),
-            bus: "drum_bus".into(),
+            name: "kick__main".into(),
+            bus: "drum__bus".into(),
             body: r#""bd ~""#.into(),
         }],
         complement: vec![],
     };
     let emitted = emit_view(Language::Lilypond, &pv).expect("emit lilypond");
     let recovered = parse_view(Language::Lilypond, &emitted).expect("parse lilypond");
-    // The current implementation splits on the FIRST `__` (see
-    // `split_label` in `views::lilypond_view`). A voice name
-    // containing `_` (single underscore) is safe; this test
-    // exercises the canonical case and pins the contract.
+    // The encoded label is decoded before comparison.
     assert_eq!(recovered.voices.len(), 1);
-    assert_eq!(recovered.voices[0].name, "kick_main");
-    assert_eq!(recovered.voices[0].bus, "drum_bus");
+    assert_eq!(recovered.voices[0].name, "kick__main");
+    assert_eq!(recovered.voices[0].bus, "drum__bus");
 }
 
 #[test]
 fn tidal_emission_uses_real_music_syntax_not_smuggled_comments() {
     let pv = single_mini_voice();
     let emitted = emit_view(Language::Tidal, &pv).expect("emit tidal");
-    // Real Tidal Cycles binding: `p "name" $ s "..." # bus "..."`.
+    // Real Tidal Cycles binding. Voice and bus identity use the valid `p`
+    // channel name, with no workspace-only control function.
     assert!(
-        emitted.contains(r#"p "kick" $ s "bd ~ bd ~""#),
+        emitted.contains(r#"p "neume_4_kick__bus_drums" $ s "bd ~ bd ~""#),
         "Tidal emission should be real `p $ s` syntax, got:\n{emitted}",
     );
-    assert!(
-        emitted.contains(r#"# bus "drums""#),
-        "Tidal emission should carry bus as native `# bus \"...\"` control, got:\n{emitted}",
-    );
+    assert!(!emitted.contains("# bus"));
 }
 
 #[test]
@@ -432,10 +460,10 @@ fn tidal_mini_standalone_default_voice_survives_self_loop() {
 }
 
 #[test]
-fn microhouse_translation_to_tidal_yields_real_p_bindings() {
-    // The real microhouse_d_dorian.neu fixture goes through neume
-    // parsing and translates to Tidal. Every voice should surface as
-    // a `p "name"` binding in the output.
+fn full_microhouse_program_reports_untranslatable_structure() {
+    // The composition uses Neume declarations and expression bodies outside
+    // the executable common subset. Translation must report that boundary
+    // rather than producing plausible-looking Tidal with hidden payloads.
     let src = include_str!("../../../examples/compositions/microhouse_d_dorian.neu");
     let pv = parse_view(Language::Neume, src).expect("parse microhouse fixture");
     assert!(
@@ -443,13 +471,65 @@ fn microhouse_translation_to_tidal_yields_real_p_bindings() {
         "microhouse should have at least 10 voices; got {}",
         pv.voices.len()
     );
-    let tidal = emit_view(Language::Tidal, &pv).expect("emit tidal");
-    for v in &pv.voices {
-        let needle = format!(r#"p "{name}""#, name = v.name);
-        assert!(
-            tidal.contains(&needle),
-            "voice {name} missing from Tidal emission",
-            name = v.name,
-        );
-    }
+    assert!(!pv.complement.is_empty());
+    assert!(emit_view(Language::Tidal, &pv).is_err());
+}
+
+#[test]
+fn abc_supercollider_and_csound_emit_native_executable_structures() {
+    let pv = melodic_voice();
+
+    let abc = emit_view(Language::Abc, &pv).expect("emit ABC");
+    assert!(abc.contains("X:"));
+    assert!(abc.contains("K:"));
+    assert!(abc.contains('C'));
+    assert!(!abc.contains("@neume voice"));
+
+    let sc = emit_view(Language::SuperCollider, &pv).expect("emit SuperCollider");
+    assert!(sc.contains("Pdef"));
+    assert!(sc.contains("Pbind"));
+    assert!(sc.contains("\\midinote"));
+    assert!(!sc.contains("@neume voice"));
+
+    let csound = emit_view(Language::Csound, &pv).expect("emit Csound");
+    assert!(csound.contains("<CsoundSynthesizer>"));
+    assert!(csound.contains("instr neume_4_bass__bus_synth"));
+    assert!(csound.contains("out oscili"));
+    assert!(csound.contains("i \"neume_4_bass__bus_synth\""));
+    assert!(!csound.contains("@neume voice"));
+}
+
+#[test]
+fn native_pitch_edits_in_every_full_view_translate_back_to_neume() {
+    let pv = melodic_voice();
+
+    let abc = emit_view(Language::Abc, &pv).expect("emit ABC");
+    let edited_abc = abc.replacen("C,", "D,", 1);
+    let neume =
+        translate(Language::Abc, Language::Neume, &edited_abc).expect("translate edited ABC");
+    assert!(neume.contains(r#"voice bass on synth = "d2 e2 g2 c3""#));
+
+    let sc = emit_view(Language::SuperCollider, &pv).expect("emit SuperCollider");
+    let edited_sc = sc.replacen("36", "38", 1);
+    let neume = translate(Language::SuperCollider, Language::Neume, &edited_sc)
+        .expect("translate edited SuperCollider");
+    assert!(neume.contains(r#"voice bass on synth = "d2 e2 g2 c3""#));
+
+    let csound = emit_view(Language::Csound, &pv).expect("emit Csound");
+    let edited_csound = csound.replacen(" 36 ", " 38 ", 1);
+    let neume = translate(Language::Csound, Language::Neume, &edited_csound)
+        .expect("translate edited Csound");
+    assert!(neume.contains(r#"voice bass on synth = "d2 e2 g2 c3""#));
+
+    let lilypond = emit_view(Language::Lilypond, &pv).expect("emit Lilypond");
+    let edited_lilypond = lilypond.replacen("c ,", "d ,", 1);
+    let neume = translate(Language::Lilypond, Language::Neume, &edited_lilypond)
+        .expect("translate edited Lilypond");
+    assert!(neume.contains(r#"voice bass on synth = "d2 e2 g2 c3""#));
+
+    let tidal = emit_view(Language::Tidal, &pv).expect("emit Tidal");
+    let edited_tidal = tidal.replacen("c2", "d2", 1);
+    let neume =
+        translate(Language::Tidal, Language::Neume, &edited_tidal).expect("translate edited Tidal");
+    assert!(neume.contains(r#"voice bass on synth = "d2 e2 g2 c3""#));
 }

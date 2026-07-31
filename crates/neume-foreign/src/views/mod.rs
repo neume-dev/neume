@@ -11,8 +11,9 @@
 //! [`ProgramView`] is the canonical hub the views meet at: a
 //! language-agnostic projection of the parsed Schema down to the
 //! information that travels between languages (global bpm, voice
-//! declarations, and a complement of lines the projection cannot
-//! interpret). Translation is `parse → ProgramView → emit`.
+//! declarations, and explicit unprojected lines). Translation is
+//! `parse -> ProgramView -> emit`. Full foreign emitters reject
+//! unprojected lines and opaque bodies they cannot execute.
 //!
 //! # Hard invariants for every view module in this directory
 //!
@@ -20,8 +21,8 @@
 //! module under this `views/` tree, or to any `bridges/` module
 //! consumed by these views, must satisfy them. Breaking them is a
 //! correctness regression, not a style nit: the workspace's
-//! cross-language fidelity (`parse(emit(pv)) ≡ pv` for every
-//! lossless pair) relies on this discipline.
+//! cross-language fidelity on the declared executable subset relies
+//! on this discipline.
 //!
 //! 1. **Never pattern-match on foreign source text.** No
 //!    `s.starts_with("setcps")`, no `s.contains("\\new")`, no
@@ -53,6 +54,7 @@
 //! has been pursuing since the language-view layer landed.
 
 mod foreign_common;
+mod native_pattern;
 
 pub mod abc_view;
 pub mod csound_view;
@@ -74,9 +76,9 @@ pub struct ProgramView {
     pub bpm: Option<u32>,
     /// Voice declarations in source order.
     pub voices: Vec<VoiceView>,
-    /// Lines a given view cannot recognise. Carried verbatim across
-    /// view switches so user-authored content outside the canonical
-    /// subset is never silently dropped.
+    /// Lines outside the selected semantic view. Stateless foreign
+    /// emission returns [`LanguageError::UnencodableComplement`] when
+    /// this is nonempty.
     pub complement: Vec<String>,
 }
 
@@ -86,8 +88,8 @@ pub struct ProgramView {
 /// typed it. It may be a mini-notation literal (`"bd ~ bd ~"`), a let
 /// reference (`kick_4ofloor`), or a full transform-chain expression
 /// (`(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))`). Storing the
-/// body as opaque text keeps the round-trip exact for every voice
-/// the user authors, regardless of complexity.
+/// Neume preserves every body shape. Foreign views accept only body
+/// shapes for which they implement native executable semantics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VoiceView {
     /// Voice identifier.

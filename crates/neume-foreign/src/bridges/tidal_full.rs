@@ -168,15 +168,7 @@ pub struct TidalConnection {
 
 /// Pattern-source function names. These are the Haskell functions
 /// that accept a mini-notation string and return a `Pattern`.
-///
-/// `neume` is a workspace-local extension: when the neume-foreign
-/// language view round-trips a voice body that is *not* a mini-notation
-/// literal (e.g. a transform-chain expression like `(kick |> repeat(80))`),
-/// it carries the body verbatim under the sentinel `neume "<body>"`.
-/// The forward bridge needs to recognise this sentinel as a
-/// pattern-source slot so the body's string literal is captured and
-/// returned to the caller intact.
-const PATTERN_SOURCE_FNS: &[&str] = &["s", "n", "note", "sound", "midinote", "neume"];
+const PATTERN_SOURCE_FNS: &[&str] = &["s", "n", "note", "sound", "midinote"];
 
 /// Channel binding names (`d1`, `d2`, ...). The Tidal stdlib exposes
 /// `d1..d16` plus user-defined connections via `p "name"`.
@@ -205,12 +197,7 @@ const TRANSFORM_FNS: &[&str] = &[
     "degradeBy",
 ];
 
-/// Recognised control-pattern names.
-///
-/// `bus` is a neume extension: Tidal stock has no bus concept, but
-/// the neume language view encodes its voice → bus assignment as a
-/// `# bus "<name>"` control merge so the full round-trip preserves
-/// neume's bus topology through the Tidal surface.
+/// Recognised stock Tidal control-pattern names.
 const CONTROL_FNS: &[&str] = &[
     "gain",
     "pan",
@@ -234,7 +221,6 @@ const CONTROL_FNS: &[&str] = &[
     "delaytime",
     "delayfeedback",
     "orbit",
-    "bus",
 ];
 
 /// Top-level entry: parse Tidal source, extract every channel binding,
@@ -706,15 +692,7 @@ fn locate_base_pattern(
         }
     }
     let (_, source_fn, body) = best?;
-    // The `neume` source-fn is a workspace-local sentinel for voice
-    // bodies that aren't mini-notation (e.g. transform-chain expressions).
-    // Skip the mini-notation parse for those: the caller only needs
-    // `source_fn` and `body` round-tripped verbatim; the parsed
-    // pattern field is conventionally empty for non-mini sources.
-    if source_fn == "neume" {
-        return Some((source_fn, body, Pattern::empty("neume")));
-    }
-    // Other source-fns require a mini-notation parse; if that fails
+    // Pattern source functions require a mini-notation parse; if that fails
     // (e.g. the user authored an unparseable mini string), fall back
     // to an empty pattern rather than failing the whole walk: the
     // caller still gets the mini_source back verbatim.

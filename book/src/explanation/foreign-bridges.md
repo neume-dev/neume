@@ -1,135 +1,253 @@
-# Foreign-language bridges as lenses
+# Foreign bridges as partial semantic lenses
 
-A grammar-backed foreign-language bridge in neume resolves an exact Panproto
-`Protolens` descriptor between two schemas. Registered evidence says precisely
-which grammar, syntax, and semantic-view round trips passed and which have a
-counterexample; it does not promise unrestricted bidirectional preservation.
+Neume translation is bidirectional where two languages share a musical
+representation. It is deliberately undefined where they do not. This chapter
+explains why that boundary is necessary and how Panproto fits into the design.
 
-## In plain terms
+## Three different questions
 
-When you switch the TUI to Lilypond view and then edit a note, the engine does not translate your edit textually. It parses your edit through Lilypond's real grammar, transforms the result through the inverse lens back into the neume schema, and stores the updated schema. The next render rebuilds Lilypond text from the schema; if you switch back to neume view, the canonical `.neu` source reflects the edit.
+It is easy to collapse three distinct claims into one:
 
-GetPut, PutGet, and PutPut from @foster2007combinators specify the desired
-round trip. Neume checks them at Panproto's optic boundary over named corpora
-and records negative witnesses rather than turning finite evidence into a
-global proof.
+1. Can Neume parse a language?
+2. Can Panproto preserve or transform that language's syntax tree?
+3. Can the language express the same musical object as another language?
 
-## The lens model
+A positive answer to the first two questions does not imply a positive answer
+to the third. Neume can parse a SuperCollider `SynthDef`, but a `SynthDef` is a
+synthesis graph, not a timed voice pattern. No honest conversion can turn every
+such graph into ABC notes.
 
-For two sorts (categories of schemas) $A$ and $B$, an *asymmetric lens* from $A$ to $B$ is a pair of functions
+The registry therefore records grammar, source-syntax, and semantic-view
+evidence separately.
+
+## The shared view
+
+The stateless translator factors supported programs through `ProgramView`:
+
+```text
+foreign source -> foreign schema -> ProgramView -> target schema -> target source
+```
+
+`ProgramView` currently selects tempo, ordered voices, bus identities, and
+linear one-bar note and rest patterns. This selected view is smaller than every
+full source language.
+
+That restriction is useful. It gives every supported target enough information
+to emit code that actually plays or renders:
+
+- Lilypond receives notes and rests;
+- ABC receives tunes and note tokens;
+- SuperCollider receives `Pdef` and `Pbind` patterns;
+- Csound receives instruments and score events;
+- Tidal receives pattern connections.
+
+No target receives a comment pretending to be the musical result.
+
+## Partial lenses
+
+An ordinary asymmetric lens uses total functions:
 
 $$
-\mathsf{get} : A \to B, \qquad \mathsf{put} : A \times B \to A
+\mathsf{get}: A \to B, \qquad
+\mathsf{put}: A \times B \to A.
 $$
 
-satisfying:
+Real programming languages generally require partial versions:
 
-- **GetPut**: $\forall s \in A.\ \mathsf{put}(s, \mathsf{get}(s)) = s$.
-- **PutGet**: $\forall s \in A, v \in B.\ \mathsf{get}(\mathsf{put}(s, v)) = v$.
-- **PutPut**: $\forall s \in A, v_1, v_2 \in B.\ \mathsf{put}(\mathsf{put}(s, v_1), v_2) = \mathsf{put}(s, v_2)$.
+$$
+\mathsf{get}: A \to B + E, \qquad
+\mathsf{put}: A \times B \to A + E.
+$$
 
-GetPut says re-emitting the foreign source from the projection of a neume program does not change the neume program. PutGet says projecting back after a foreign edit recovers the edit. PutPut says two foreign edits compose like one.
+Here $E$ includes `UnencodableComplement`. Lens laws apply on the domain where
+both operations succeed:
 
-In the semantic-view layer, $A$ is `ProgramView` (the canonical hub form:
-bpm, voices, complement) and $B$ is each foreign language's projection.
-Grammar optics and semantic-view functions are distinct evidence layers; a
-positive result at one does not imply the other.
+- GetPut: projecting and restoring a supported program changes nothing;
+- PutGet: a supported native edit is visible after restoration;
+- PutPut: applying two supported edits behaves like applying the second edit.
 
-## The complement
+The checked domain matters. Claiming these laws for every ABC, Csound, Haskell,
+Lilypond, Neume, or SuperCollider program would be false.
 
-A lens cannot represent everything: some neume information has no Lilypond counterpart. The lens carries that information through as a *complement*: a side-channel attached to the lens output that the foreign-language tooling ignores but the inverse lens reads back.
+## What Panproto contributes
 
-For Lilypond: transform chains on a voice (e.g. `|> humanize(4, 3) |> swing(7, 16)`) become `\neumeExpression "..."` sentinels inside the music block. Lilypond renderers skip the sentinels; the inverse lens parses them back into AST transform chains.
+Panproto supplies the schema and optic layer around concrete syntax. Each
+foreign parser produces a `panproto_schema::Schema`. Bridge code navigates
+typed vertices and edges, builds a target schema with `SchemaBuilder`, and uses
+`pretty_with_protocol` for emission.
 
-For ABC: bus assignments and transform chains ride through as `% ...` comment lines. The complement is the set of comment lines the lens emitted; the inverse lens reads them back into the neume schema.
+This gives Neume structural edit propagation. For example, changing a Csound
+score pitch from `36` to `38` changes the `number` vertex connected as the
+first `pfield` of a `score_statement_instr`. The inverse bridge reads that
+field as MIDI pitch and produces `d2` instead of `c2`.
 
-For Tidal: bus assignments ride through as `# bus "..."` control merges. Tidal's runtime would treat them as unknown controls and ignore them; the inverse lens reads them back.
+Panproto cannot invent a semantic correspondence. It can faithfully expose a
+`SynthDef` tree, but the Neume bridge must still say that the tree is outside
+the selected `ProgramView`.
 
-The complement is *not* arbitrary text. Each view declares its complement schema. The view-laws test set in [`crates/neume-foreign/src/views/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/laws.rs) verifies that a complement survives a round-trip.
+## Why marker transport was wrong
 
-## R1 / R2 / R3: the bridge invariants
+An earlier implementation put the original Neume body in foreign comments or
+sentinel calls. That made `parse(emit(program))` appear equal even when the
+foreign runtime never saw equivalent music.
 
-The bridge code respects three hard invariants stated at the top of [`crates/neume-foreign/src/views/mod.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/mod.rs):
+For example, this is storage, not translation:
 
-1. **Never pattern-match on foreign source text.** Foreign source is parsed through `Registry::parse` into a `panproto_schema::Schema`; classification, navigation, and extraction all walk that schema. No `str::starts_with("setcps")`, no regex against `.ly` bytes.
-2. **Never assemble foreign source by string concatenation.** Foreign emission builds a `SchemaBuilder` and runs it through `pretty_with_protocol`. The grammar's pretty driver is the only component permitted to produce foreign-language byte output.
-3. **The single allowed exception is encoding into `literal-value` constraints.** Building a literal-value string (e.g. Haskell-quoting `"foo"` to `\"foo\"`) is encoding into the schema, not parsing a foreign source. Such helpers are small, named, and contained to one function each.
+```supercollider
+// @neume voice bass on synth = "c2 e2 g2 c3"
+```
 
-The rules exist because text-level emission is brittle: a missing whitespace, an unescaped quote, or a misordered token breaks the round-trip. Building through the grammar's pretty driver pins the emission to whatever the grammar's authoritative parser would accept.
+The comment does not schedule a note. The same problem occurs when arbitrary
+Neume expressions are hidden in a Lilypond command or a made-up Tidal function.
+Such carriers can be valid complements in a stateful editor projection, but
+they cannot justify a claim of executable cross-language translation.
 
-## Why parse-then-emit beats text substitution
+The stateless full-language views now reject this case.
 
-A textual substitution implementation of, say, `swing(7, 16)` in Lilypond would search for `4` (the quarter-note default) and replace with `4.` (a dotted quarter). This fails in dozens of ways:
+## A program that translates fully
 
-- It matches `4` inside a chord voicing.
-- It matches `4` inside a tempo marking (`\tempo 4 = 122`).
-- It matches `4` inside a string literal.
-- It matches `4` inside a comment.
-- It does not match where Lilypond uses `\times 3/2 { ... }` for triplets.
+This Neume program belongs to the common subset:
 
-The grammar-driven implementation walks the parsed AST and finds *every note duration* explicitly. It does not need to anchor on text patterns; it operates on typed AST nodes.
+```neume
+@bpm 120
+voice bass on synth = "c2 ~ e2 g2"
+```
 
-Equivalently: text substitution is a partial function that breaks on any input outside its assumptions; AST traversal is a total function over the grammar's language.
+Its Csound projection is executable:
 
-## Bidirectionality and scoped optic evidence
+```csound
+<CsoundSynthesizer>
+<CsInstruments>
+instr neume_4_bass__bus_synth
+out oscili(p5, cpsmidinn(p4))
+endin
+</CsInstruments>
+<CsScore>
+t 0 120
+i "neume_4_bass__bus_synth" 0 1 36 0.15748
+i "neume_4_bass__bus_synth" 2 1 40 0.15748
+i "neume_4_bass__bus_synth" 3 1 43 0.15748
+</CsScore>
+</CsoundSynthesizer>
+```
 
-Lawful lenses compose. If $\ell_1 : A \leftrightarrow B$ and
-$\ell_2 : B \leftrightarrow C$ satisfy GetPut, PutGet, and PutPut on compatible
-domains, their composition does too. This is the lens-category result from
-@foster2007combinators.
+The missing score event at beat 1 is the rest. Changing the first score pitch
+to `38` and translating back produces:
 
-For neume, that theorem applies only where every link has compatible positive
-evidence. The registry separately reports:
+```neume
+@bpm 120
+voice bass on synth = "d2 ~ e2 g2"
+```
 
-- positive Panproto grammar witnesses for every registered grammar, including
-  schema-driven canonical repairs for ABC beam boundaries and full Tidal
-  Haskell applications;
-- exact operational source-byte preservation on the registered corpus; and
-- semantic `ProgramView` equivalence for every listed language, with TidalMini
-  using a typed state complement.
+ABC and SuperCollider edit tests exercise the same property through their own
+native ASTs.
 
-The registry rejects absent or stale evidence. These bounded results justify
-the supported paths without claiming that every grammar input is lawful.
+## Programs that do not translate fully
 
-Dedicated MusicXML, SMF, and Scala codecs do not invent a Panproto grammar
-optic. They expose a separate `StructuralLens` binding that names the typed
-view and complement. Their parse, emit, and reparse check uses
-`TypedStructuralView` equivalence. The associated loss evidence divides
-notation limits, which follow from the file format, from implementation losses,
-which are features that Neume can add later.
+### A target-specific synthesis graph
 
-## Tidal mini-notation as a state-based lens
+```supercollider
+SynthDef(\cloud, { |out = 0|
+    Out.ar(out, GrainSin.ar(2, Dust.kr(12), 0.08, LFNoise1.kr(2)))
+}).add;
+```
 
-The TidalMini grammar has no comment carrier and its visible source contains one
-pattern. The bridge does not pretend that source alone contains the entire
-program. `TidalMiniProjection` pairs it with a typed complement containing
-tempo, primary voice identity, extra voices, package declarations, and all
-other program-level complement entries.
+This is valid SuperCollider. It has no timed pitch pattern selected by the
+current view, so translation returns `UnencodableComplement`.
 
-The implementation uses the same finite state-based `RecipeBridge` abstraction
-as cross-recipe translation. Capturing the view stores its complement. Updating
-the mini-notation changes the visible pattern and preserves that state.
-Construction checks GetPut, PutGet, and PutPut over the current and requested
-views before returning the update.
+### A Csound orchestra without a compatible score
 
-Copying bare mini-notation outside the stateful view still loses external
-state. Standalone emission therefore returns an explicit warning error whenever
-such state exists. It never silently truncates the program.
+```csound
+<CsoundSynthesizer>
+<CsInstruments>
+instr 1
+a1 rand 0.2
+out a1
+endin
+</CsInstruments>
+</CsoundSynthesizer>
+```
 
-## Implementation map
+The orchestra describes noise synthesis. There are no supported `i` events
+whose first p-field is a MIDI pitch. Neume does not fabricate notes from it.
 
-| Language | View module | Schema bridge module | Test fixture |
-| --- | --- | --- | --- |
-| Lilypond | [`views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) | [`bridges/lilypond.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/lilypond.rs) + [`bridges/lilypond_emit.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/lilypond_emit.rs) | `lilypond_pretty_handbuilt.rs` |
-| ABC | [`views/abc_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/abc_view.rs) | [`bridges/abc.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/abc.rs) | (in `e2e_translation.rs`) |
-| SuperCollider | `views/supercollider_view.rs` | `bridges/supercollider.rs` | (in `e2e_translation.rs`) |
-| Csound | `views/csound_view.rs` | `bridges/csound.rs` | (in `e2e_translation.rs`) |
-| Tidal | `views/tidal_view.rs` | [`bridges/tidal_full.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/tidal_full.rs) + `bridges/tidal_controls.rs` | `e2e_translation.rs` |
-| TidalMini | `views/tidal_mini_view.rs` | `bridges/tidal_mini.rs` | `e2e_translation.rs` |
+### An opaque Neume expression
+
+```neume
+voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))
+```
+
+The current hub does not contain a typed representation of this expression.
+Foreign emitters reject it instead of embedding its text in inert syntax.
+
+### General Tidal code
+
+```haskell
+d1 $ every 3 (jux rev) $ fast 2 $ s "[bd sn]*2"
+```
+
+The Tidal parser recognizes more structure than the linear common subset can
+currently preserve. Parsing support is therefore broader than pairwise
+translation support.
+
+## Complements still have a role
+
+A complement is appropriate when the operation is explicitly stateful. The
+TidalMini projection is the clearest example: the visible mini-notation text
+cannot contain tempo, voice identity, extra voices, or declarations. The
+projection stores those fields in a typed complement while the user edits one
+visible pattern.
+
+That stateful lens does not imply that copied bare mini-notation contains the
+whole composition. Standalone TidalMini emission rejects any state it would
+discard.
+
+The same distinction guides future richer views. A target-specific editor can
+retain unselected source state in a typed complement. A stateless translation
+command must either encode equivalent native behavior or report that it cannot.
+
+## Why the subset should grow through types
+
+The next increments should add typed common structures, not more text carriers.
+Examples include:
+
+- durations independent of a uniform grid;
+- chords and simultaneous events;
+- nested and polymetric patterns;
+- target-neutral automation and effects;
+- typed pattern transformations;
+- synthesis graphs where a genuine cross-language algebra exists.
+
+Each addition expands `ProgramView` or replaces it with a more general semantic
+object. The foreign bridges then map native AST nodes into that object. This is
+how Panproto's categorical structure and Neume's musical abstractions reinforce
+each other.
+
+## Implementation invariants
+
+The bridge layer follows three rules:
+
+1. Parse foreign text through its registered grammar.
+2. Navigate and classify parsed source through schema vertices and edges.
+3. Build target syntax through `SchemaBuilder` and the registered pretty path.
+
+Literal construction is encoding into a schema, not source parsing. Known
+formatter repairs must be driven by schema structure and reparsed.
+
+## Evidence and tests
+
+The executable pairwise corpus lives in
+[`e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs).
+It checks every full-language pair on linear mini-notation, native output
+shapes, native pitch edits, explicit rejection of opaque expressions, and
+explicit rejection of full compositions with unrepresented declarations.
+
+Dedicated MusicXML, SMF, and Scala codecs expose separate typed structural
+lenses. Their evidence names the selected view and retained complement rather
+than borrowing the `ProgramView` claim.
 
 ## See also
 
-- [Reference: foreign-language bridges](../reference/foreign-languages.md) for the user surface.
-- [Explanation: semantics: cross-language bridges](./semantics/09-bridges.md) for the formal treatment.
-- [Tutorial: switching language views](../tutorials/04-language-views.md) for a worked example.
-- @foster2007combinators for the lens-law foundation.
+- [Reference: foreign-language translation](../reference/foreign-languages.md)
+- [Tutorial: switching language views](../tutorials/04-language-views.md)
+- [Semantics: cross-language bridges](./semantics/09-bridges.md)

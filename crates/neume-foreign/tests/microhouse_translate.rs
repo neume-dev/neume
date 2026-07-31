@@ -1,10 +1,9 @@
-//! Diagnostic: parse microhouse and report which voices the Schema-
-//! based parser recognises vs which lines drop into the complement.
+//! Regression test for the honest boundary of the executable Tidal view.
 
 use std::path::PathBuf;
 
-use neume_foreign::Language;
 use neume_foreign::views::{emit_view, parse_view};
+use neume_foreign::{Language, LanguageError};
 
 fn workspace_root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -12,27 +11,23 @@ fn workspace_root() -> PathBuf {
 }
 
 #[test]
-fn dump_microhouse_translation() {
+fn full_microhouse_requires_semantics_beyond_the_executable_tidal_view() {
     let src = std::fs::read_to_string(
         workspace_root().join("examples/compositions/microhouse_d_dorian.neu"),
     )
     .unwrap();
     let pv = parse_view(Language::Neume, &src).expect("parse microhouse fixture");
-    eprintln!("== ProgramView ==");
-    eprintln!("bpm: {:?}", pv.bpm);
-    eprintln!("voices recognised: {}", pv.voices.len());
-    for v in &pv.voices {
-        eprintln!("  {} on {} = {}", v.name, v.bus, v.body);
-    }
-    eprintln!("complement entries: {}", pv.complement.len());
-    for (i, line) in pv.complement.iter().enumerate().take(20) {
-        eprintln!("  [{i:2}] {line}");
-    }
+    assert!(pv.voices.len() >= 10);
+    assert!(!pv.complement.is_empty());
 
-    // Snapshot in Tidal too, which proves cross-view translation works.
-    let tidal = emit_view(Language::Tidal, &pv).expect("emit tidal");
-    eprintln!("\n== Tidal (first 30 lines) ==");
-    for line in tidal.lines().take(30) {
-        eprintln!("{line}");
-    }
+    let error = emit_view(Language::Tidal, &pv).expect_err(
+        "the view must reject declarations and expressions it cannot execute in stock Tidal",
+    );
+    assert!(matches!(
+        error,
+        LanguageError::UnencodableComplement {
+            language: Language::Tidal,
+            ..
+        }
+    ));
 }

@@ -57,7 +57,7 @@ fn sample_program() -> ProgramView {
             VoiceView {
                 name: "bass".to_owned(),
                 bus: "synth".to_owned(),
-                body: "(bass_line |> repeat(32))".to_owned(),
+                body: r#""c2 e2 g2 c3""#.to_owned(),
             },
         ],
         complement: vec![],
@@ -187,7 +187,10 @@ fn semantic_view_corpus_and_stateful_tidal_mini_match_evidence() {
                 .expect("evidence")
                 .capabilities
                 .semantic_view_equivalence,
-            CapabilityEvidence::Verified { .. }
+            CapabilityEvidence::Verified {
+                equivalence: EvidenceEquivalence::ExecutableProgramView,
+                ..
+            }
         ));
     }
 

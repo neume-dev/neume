@@ -27,12 +27,12 @@ fn sample_pv() -> ProgramView {
             VoiceView {
                 name: "snare".into(),
                 bus: "drums".into(),
-                body: r"(snare_2bar |> repeat(64))".into(),
+                body: r#""~ sn ~ sn""#.into(),
             },
             VoiceView {
                 name: "bass".into(),
                 bus: "synth".into(),
-                body: r"(bass_line |> repeat(32) |> fade_in(0, 4, 0))".into(),
+                body: r#""c2 e2 g2 c3""#.into(),
             },
         ],
         complement: vec![],
@@ -81,11 +81,8 @@ fn edits_within_a_view_propagate_through_hub() {
         back_to_neume.contains(r#"voice kick on drums = "bd bd bd bd""#),
         "edit did not propagate; got:\n{back_to_neume}",
     );
-    assert!(back_to_neume.contains("voice snare on drums = (snare_2bar |> repeat(64))"));
-    assert!(
-        back_to_neume
-            .contains("voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))")
-    );
+    assert!(back_to_neume.contains(r#"voice snare on drums = "~ sn ~ sn""#));
+    assert!(back_to_neume.contains(r#"voice bass on synth = "c2 e2 g2 c3""#));
 }
 
 #[test]

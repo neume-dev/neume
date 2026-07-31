@@ -16,12 +16,8 @@
 //! ## Per-language strategy
 //!
 //! * **Neume**: delegate to [`super::neume_view::extract_voice_spans`].
-//! * **SuperCollider / Csound / ABC**: parse through the grammar,
-//!   walk for the language's marker-carrier vertex kind, slice the
-//!   recorded byte range, parse the `@neume voice NAME on BUS = ...`
-//!   marker text inside to recover the voice name. Per-event spans
-//!   tokenise the quoted `"MINI"` body inside each marker line and
-//!   shift the relative offsets to absolute byte positions.
+//! * **SuperCollider / Csound / ABC**: parse through the grammar and map
+//!   native `Pdef`, named score instrument, and tune structures directly.
 //! * **TidalMini**: bare source displays one voice while the state-based view
 //!   retains external program state in its typed complement. The whole source
 //!   is the visible voice's span; per-event spans tokenise it directly.
@@ -31,7 +27,7 @@
 //!   binding range; per-event spans tokenise that mini-string and
 //!   shift the offsets to absolute byte positions.
 //! * **Lilypond**: walk the lilypond AST for every
-//!   `\new Voice = "name__bus" { music }` block. Per-event spans
+//!   `\new Voice = "encoded-label" { music }` block. Per-event spans
 //!   cover each non-rest `symbol` (pitch letter) plus its octave
 //!   punctuation and duration integer, in source order.
 
@@ -68,9 +64,9 @@ pub fn extract_voice_spans_for_language(
     }
     match language {
         Language::Neume => neume_view::extract_voice_spans(src),
-        Language::SuperCollider => marker_comment_spans(language, src, &["line_comment"], "//"),
-        Language::Csound => marker_comment_spans(language, src, &["comment"], ";"),
-        Language::Abc => marker_comment_spans(language, src, &["noCommentText"], ""),
+        Language::SuperCollider | Language::Csound | Language::Abc => {
+            native_voice_spans(language, src)
+        }
         Language::TidalMini => single_anonymous_voice_span(src),
         Language::Tidal => tidal_voice_spans(src),
         Language::Lilypond => lilypond_voice_spans(src),
@@ -98,197 +94,12 @@ pub fn extract_voice_event_spans_for_language(language: Language, src: &str) -> 
         }
         Language::Tidal => tidal_voice_event_spans(src),
         Language::TidalMini => tidal_mini_voice_event_spans(src),
-        Language::SuperCollider => {
-            marker_comment_event_spans(language, src, &["line_comment"], "//")
+        Language::SuperCollider | Language::Csound | Language::Abc => {
+            native_voice_event_spans(language, src)
         }
-        Language::Csound => marker_comment_event_spans(language, src, &["comment"], ";"),
-        Language::Abc => marker_comment_event_spans(language, src, &["noCommentText"], ""),
         Language::Lilypond => lilypond_voice_event_spans(src),
         Language::MusicXml | Language::Smf | Language::Scl => VoiceEventSpans::new(),
     }
-}
-
-/// Generic walker for languages that carry the canonical
-/// `@neume voice NAME on BUS = BODY` marker inside a single-line
-/// comment node (SC, Csound) or a header-line body node (ABC).
-///
-/// `vertex_kinds` lists the tree-sitter node kinds whose byte range
-/// holds the marker text. `prefix` is the comment-syntax prefix
-/// stripped from the byte slice before the marker-detection: `"//"`
-/// for SC, `";"` for Csound, `""` (empty) for ABC's `noCommentText`
-/// which already contains only the body of the `N:` line.
-fn marker_comment_spans(
-    language: Language,
-    src: &str,
-    vertex_kinds: &[&str],
-    prefix: &str,
-) -> Vec<(String, SourceSpan)> {
-    if src.trim().is_empty() {
-        return Vec::new();
-    }
-    let reg = Registry::global();
-    let Ok(schema) = reg.parse(language, src.as_bytes(), "spans") else {
-        return Vec::new();
-    };
-    let src_bytes = src.as_bytes();
-    let mut hits: Vec<(usize, String, SourceSpan)> = Vec::new();
-    for (id, v) in &schema.vertices {
-        let k: &str = v.kind.as_ref();
-        if !vertex_kinds.contains(&k) {
-            continue;
-        }
-        let Some(start) = byte_of(&schema, id, "start-byte") else {
-            continue;
-        };
-        let Some(end) = byte_of(&schema, id, "end-byte") else {
-            continue;
-        };
-        let su = start as usize;
-        let eu = end as usize;
-        if eu <= su || eu > src_bytes.len() {
-            continue;
-        }
-        let Ok(raw) = std::str::from_utf8(&src_bytes[su..eu]) else {
-            continue;
-        };
-        // Some grammars (notably Haskell, ABC) bundle adjacent
-        // marker lines into one vertex. Split on `\n` so each
-        // `@neume voice ...` line is matched individually; the span
-        // for that line is the slice of bytes the line actually
-        // occupies inside the vertex.
-        let mut line_byte = su;
-        for line in raw.split('\n') {
-            let body = strip_prefix_and_trim(line, prefix);
-            if let Some(name) = parse_voice_name(&body) {
-                let line_start = u32::try_from(line_byte).ok();
-                let line_end = u32::try_from(line_byte + line.len()).ok();
-                if let (Some(s), Some(e)) = (line_start, line_end)
-                    && let Some(span) = SourceSpan::new(s, e)
-                {
-                    hits.push((line_byte, name, span));
-                }
-            }
-            // +1 for the consumed newline.
-            line_byte += line.len() + 1;
-        }
-    }
-    hits.sort_by_key(|(b, _, _)| *b);
-    hits.into_iter().map(|(_, n, s)| (n, s)).collect()
-}
-
-/// Strip leading whitespace and (optionally) the language's
-/// comment-syntax prefix from `line`. Returns the remaining
-/// whitespace-trimmed body.
-fn strip_prefix_and_trim(line: &str, prefix: &str) -> String {
-    let trimmed = line.trim_start();
-    if !prefix.is_empty()
-        && let Some(rest) = trimmed.strip_prefix(prefix)
-    {
-        return rest.trim().to_owned();
-    }
-    trimmed.trim().to_owned()
-}
-
-/// If `body` begins with `@neume voice NAME on BUS = BODY`, return
-/// `NAME`. Otherwise return `None`.
-fn parse_voice_name(body: &str) -> Option<String> {
-    let rest = body.strip_prefix("@neume voice ")?;
-    let name_end = rest.find(' ')?;
-    let name = rest[..name_end].to_owned();
-    if name.is_empty() { None } else { Some(name) }
-}
-
-/// Per-event span walker for languages that carry the canonical
-/// `@neume voice NAME on BUS = "MINI"` marker inside a comment-line
-/// vertex. For every recognised marker line, locate the inner mini
-/// body (the bytes between the first `"` and the matching `"`),
-/// tokenise it with [`neume_dsl::mini::linear_event_token_offsets`],
-/// and shift the relative offsets to absolute byte positions in the
-/// displayed source. Voices whose body is not a quoted mini literal
-/// (let-references, transform chains) populate no per-event spans; the
-/// overlay falls back to the voice-level coarse highlight.
-fn marker_comment_event_spans(
-    language: Language,
-    src: &str,
-    vertex_kinds: &[&str],
-    prefix: &str,
-) -> VoiceEventSpans {
-    if src.trim().is_empty() {
-        return VoiceEventSpans::new();
-    }
-    let reg = Registry::global();
-    let Ok(schema) = reg.parse(language, src.as_bytes(), "spans") else {
-        return VoiceEventSpans::new();
-    };
-    let src_bytes = src.as_bytes();
-    let mut out = VoiceEventSpans::new();
-    for (id, v) in &schema.vertices {
-        let k: &str = v.kind.as_ref();
-        if !vertex_kinds.contains(&k) {
-            continue;
-        }
-        let Some(start) = byte_of(&schema, id, "start-byte") else {
-            continue;
-        };
-        let Some(end) = byte_of(&schema, id, "end-byte") else {
-            continue;
-        };
-        let su = start as usize;
-        let eu = end as usize;
-        if eu <= su || eu > src_bytes.len() {
-            continue;
-        }
-        let Ok(raw) = std::str::from_utf8(&src_bytes[su..eu]) else {
-            continue;
-        };
-        let mut line_byte = su;
-        for line in raw.split('\n') {
-            let body = strip_prefix_and_trim(line, prefix);
-            if let Some(name) = parse_voice_name(&body)
-                && let Some(spans) = mini_event_spans_in_line(line, line_byte)
-                && !spans.is_empty()
-            {
-                out.entry(name).or_default().extend(spans);
-            }
-            line_byte += line.len() + 1;
-        }
-    }
-    out
-}
-
-/// Inside a single marker line (`// @neume voice kick on drums =
-/// "bd ~ bd ~"`), locate the inner mini-notation between the first
-/// `"` and the next `"`, tokenise it, and return absolute byte spans
-/// for each event-producing token. Returns `None` when no quoted
-/// body is present (e.g. an expression body like
-/// `... = (kick_4ofloor |> repeat(80))`).
-fn mini_event_spans_in_line(line: &str, line_byte: usize) -> Option<Vec<SourceSpan>> {
-    let open_rel = line.find('"')?;
-    let inner_rel = open_rel + 1;
-    let after = &line[inner_rel..];
-    let close_after_rel = after.find('"')?;
-    let inner_end_rel = inner_rel + close_after_rel;
-    if inner_end_rel <= inner_rel {
-        return None;
-    }
-    let inner = &line[inner_rel..inner_end_rel];
-    let token_offsets = neume_dsl::mini::linear_event_token_offsets(inner)?;
-    let inner_abs_start = line_byte + inner_rel;
-    let mut spans: Vec<SourceSpan> = Vec::with_capacity(token_offsets.len());
-    for (rs, re) in token_offsets {
-        let abs_start = inner_abs_start + rs;
-        let abs_end = inner_abs_start + re;
-        let Ok(s) = u32::try_from(abs_start) else {
-            continue;
-        };
-        let Ok(e) = u32::try_from(abs_end) else {
-            continue;
-        };
-        if let Some(span) = SourceSpan::new(s, e) {
-            spans.push(span);
-        }
-    }
-    Some(spans)
 }
 
 /// `Language::TidalMini` per-event spans: the entire source is the
@@ -345,6 +156,333 @@ fn byte_of(schema: &Schema, vid: &panproto_gat::Name, sort: &str) -> Option<i64>
             None
         }
     })
+}
+
+fn native_voice_spans(language: Language, src: &str) -> Vec<(String, SourceSpan)> {
+    let Ok(schema) = Registry::global().parse(language, src.as_bytes(), "spans") else {
+        return Vec::new();
+    };
+    match language {
+        Language::Abc => abc_native_spans(&schema),
+        Language::SuperCollider => supercollider_native_spans(&schema),
+        Language::Csound => csound_native_spans(&schema),
+        _ => Vec::new(),
+    }
+}
+
+fn native_voice_event_spans(language: Language, src: &str) -> VoiceEventSpans {
+    let Ok(schema) = Registry::global().parse(language, src.as_bytes(), "event-spans") else {
+        return VoiceEventSpans::new();
+    };
+    match language {
+        Language::Abc => abc_native_event_spans(&schema),
+        Language::SuperCollider => supercollider_native_event_spans(&schema),
+        Language::Csound => csound_native_event_spans(&schema),
+        _ => VoiceEventSpans::new(),
+    }
+}
+
+fn abc_native_spans(schema: &Schema) -> Vec<(String, SourceSpan)> {
+    sorted_vertices(schema, "tune")
+        .into_iter()
+        .filter_map(|tune| {
+            let name = descendants(schema, tune.id.as_ref())
+                .into_iter()
+                .find(|vertex| vertex.kind.as_ref() == "noCommentText")
+                .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))?
+                .trim()
+                .to_owned();
+            Some((name, vertex_span(schema, tune)?))
+        })
+        .collect()
+}
+
+fn abc_native_event_spans(schema: &Schema) -> VoiceEventSpans {
+    let mut out = VoiceEventSpans::new();
+    for tune in sorted_vertices(schema, "tune") {
+        let Some((name, _)) = abc_native_spans(schema).into_iter().find(|(_, span)| {
+            span.byte_start == vertex_span(schema, tune).map_or(u32::MAX, |s| s.byte_start)
+        }) else {
+            continue;
+        };
+        let spans = descendants(schema, tune.id.as_ref())
+            .into_iter()
+            .filter(|vertex| vertex.kind.as_ref() == "note")
+            .filter(|note| {
+                descendants(schema, note.id.as_ref())
+                    .iter()
+                    .any(|vertex| vertex.kind.as_ref() == "note_letter")
+            })
+            .filter_map(|note| vertex_span(schema, note))
+            .collect::<Vec<_>>();
+        if !spans.is_empty() {
+            out.insert(name, spans);
+        }
+    }
+    out
+}
+
+fn supercollider_native_spans(schema: &Schema) -> Vec<(String, SourceSpan)> {
+    sorted_vertices(schema, "function_call")
+        .into_iter()
+        .filter(|call| call_receiver_name(schema, call) == Some("Pdef".to_owned()))
+        .filter_map(|call| {
+            let name = descendants(schema, call.id.as_ref())
+                .into_iter()
+                .find(|vertex| vertex.kind.as_ref() == "symbol")
+                .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))?
+                .trim_start_matches('\\')
+                .to_owned();
+            Some((name, vertex_span(schema, call)?))
+        })
+        .collect()
+}
+
+fn supercollider_native_event_spans(schema: &Schema) -> VoiceEventSpans {
+    let mut out = VoiceEventSpans::new();
+    for pdef in sorted_vertices(schema, "function_call")
+        .into_iter()
+        .filter(|call| call_receiver_name(schema, call) == Some("Pdef".to_owned()))
+    {
+        let Some(name) = descendants(schema, pdef.id.as_ref())
+            .into_iter()
+            .find(|vertex| vertex.kind.as_ref() == "symbol")
+            .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))
+            .map(|name| name.trim_start_matches('\\').to_owned())
+        else {
+            continue;
+        };
+        let Some(pbind) = descendants(schema, pdef.id.as_ref())
+            .into_iter()
+            .find(|call| {
+                call.kind.as_ref() == "function_call"
+                    && call_receiver_name(schema, call) == Some("Pbind".to_owned())
+            })
+        else {
+            continue;
+        };
+        let Some(arguments) = edge_vertex(schema, pbind, "arguments") else {
+            continue;
+        };
+        let args = direct_children_sorted(schema, arguments.id.as_ref());
+        let Some(index) = args.iter().position(|argument| {
+            descendants(schema, argument.id.as_ref())
+                .iter()
+                .any(|vertex| {
+                    vertex.kind.as_ref() == "symbol"
+                        && literal_of(schema, vertex.id.as_ref()).as_deref() == Some("\\midinote")
+                })
+        }) else {
+            continue;
+        };
+        let Some(pitches) = args.get(index + 1) else {
+            continue;
+        };
+        let duration_mask = args
+            .iter()
+            .position(|argument| {
+                descendants(schema, argument.id.as_ref())
+                    .iter()
+                    .any(|vertex| {
+                        vertex.kind.as_ref() == "symbol"
+                            && literal_of(schema, vertex.id.as_ref()).as_deref() == Some("\\dur")
+                    })
+            })
+            .and_then(|duration_index| args.get(duration_index + 1))
+            .and_then(|durations| {
+                descendants(schema, durations.id.as_ref())
+                    .into_iter()
+                    .find(|vertex| vertex.kind.as_ref() == "collection")
+            })
+            .map(|collection| {
+                direct_children_sorted(schema, collection.id.as_ref())
+                    .into_iter()
+                    .map(|item| !supercollider_item_is_rest(schema, item))
+                    .collect::<Vec<_>>()
+            });
+        let Some(collection) = descendants(schema, pitches.id.as_ref())
+            .into_iter()
+            .find(|vertex| vertex.kind.as_ref() == "collection")
+        else {
+            continue;
+        };
+        let pitch_spans = direct_children_sorted(schema, collection.id.as_ref())
+            .into_iter()
+            .filter_map(|item| {
+                descendants(schema, item.id.as_ref())
+                    .into_iter()
+                    .find(|vertex| matches!(vertex.kind.as_ref(), "integer" | "float"))
+                    .and_then(|vertex| vertex_span(schema, vertex))
+            })
+            .collect::<Vec<_>>();
+        let spans = duration_mask.map_or(pitch_spans.clone(), |mask| {
+            pitch_spans
+                .into_iter()
+                .zip(mask)
+                .filter_map(|(span, sounding)| sounding.then_some(span))
+                .collect()
+        });
+        if !spans.is_empty() {
+            out.insert(name, spans);
+        }
+    }
+    out
+}
+
+fn supercollider_item_is_rest(schema: &Schema, item: &panproto_schema::Vertex) -> bool {
+    descendants(schema, item.id.as_ref()).iter().any(|vertex| {
+        vertex.kind.as_ref() == "class"
+            && literal_of(schema, vertex.id.as_ref()).as_deref() == Some("Rest")
+    })
+}
+
+fn csound_native_spans(schema: &Schema) -> Vec<(String, SourceSpan)> {
+    let mut grouped: Vec<(String, u32, u32)> = Vec::new();
+    for statement in sorted_vertices(schema, "score_statement_instr") {
+        let Some(instrument) = edge_vertex(schema, statement, "instr")
+            .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))
+            .map(|value| value.trim().trim_matches('"').to_owned())
+        else {
+            continue;
+        };
+        let Some(span) = vertex_span(schema, statement) else {
+            continue;
+        };
+        let name = decode_csound_voice(&instrument);
+        if let Some((_, start, end)) = grouped.iter_mut().find(|(seen, _, _)| seen == &name) {
+            *start = (*start).min(span.byte_start);
+            *end = (*end).max(span.byte_end);
+        } else {
+            grouped.push((name, span.byte_start, span.byte_end));
+        }
+    }
+    grouped
+        .into_iter()
+        .filter_map(|(name, start, end)| SourceSpan::new(start, end).map(|span| (name, span)))
+        .collect()
+}
+
+fn csound_native_event_spans(schema: &Schema) -> VoiceEventSpans {
+    let mut out = VoiceEventSpans::new();
+    for statement in sorted_vertices(schema, "score_statement_instr") {
+        let Some(instrument) = edge_vertex(schema, statement, "instr")
+            .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))
+            .map(|value| value.trim().trim_matches('"').to_owned())
+        else {
+            continue;
+        };
+        let Some(pitch) = outgoing_vertices(schema, statement.id.as_ref(), "pfield")
+            .into_iter()
+            .min_by_key(|vertex| byte_of(schema, &vertex.id, "start-byte").unwrap_or(i64::MAX))
+            .and_then(|vertex| vertex_span(schema, vertex))
+        else {
+            continue;
+        };
+        out.entry(decode_csound_voice(&instrument))
+            .or_default()
+            .push(pitch);
+    }
+    out
+}
+
+fn decode_csound_voice(instrument: &str) -> String {
+    let decoded = || {
+        let encoded = instrument.strip_prefix("neume_")?;
+        let (length, payload) = encoded.split_once('_')?;
+        let length = length.parse::<usize>().ok()?;
+        let name = payload.get(..length)?;
+        payload.get(length..)?.strip_prefix("__bus_")?;
+        Some(name.to_owned())
+    };
+    decoded().unwrap_or_else(|| instrument.to_owned())
+}
+
+fn call_receiver_name(schema: &Schema, call: &panproto_schema::Vertex) -> Option<String> {
+    let receiver = edge_vertex(schema, call, "receiver")?;
+    literal_of(schema, receiver.id.as_ref())
+}
+
+fn vertex_span(schema: &Schema, vertex: &panproto_schema::Vertex) -> Option<SourceSpan> {
+    let start = u32::try_from(byte_of(schema, &vertex.id, "start-byte")?).ok()?;
+    let end = u32::try_from(byte_of(schema, &vertex.id, "end-byte")?).ok()?;
+    SourceSpan::new(start, end)
+}
+
+fn literal_of(schema: &Schema, vertex: &str) -> Option<String> {
+    schema
+        .constraints
+        .get(&panproto_gat::Name::from(vertex))?
+        .iter()
+        .find(|constraint| constraint.sort.as_ref() == "literal-value")
+        .map(|constraint| constraint.value.clone())
+}
+
+fn edge_vertex<'a>(
+    schema: &'a Schema,
+    source: &'a panproto_schema::Vertex,
+    edge_kind: &str,
+) -> Option<&'a panproto_schema::Vertex> {
+    schema
+        .outgoing
+        .get(&source.id)?
+        .iter()
+        .find(|edge| edge.kind.as_ref() == edge_kind)
+        .and_then(|edge| schema.vertices.get(&edge.tgt))
+}
+
+fn outgoing_vertices<'a>(
+    schema: &'a Schema,
+    source: &str,
+    edge_kind: &str,
+) -> Vec<&'a panproto_schema::Vertex> {
+    schema
+        .outgoing
+        .get(&panproto_gat::Name::from(source))
+        .into_iter()
+        .flatten()
+        .filter(|edge| edge.kind.as_ref() == edge_kind)
+        .filter_map(|edge| schema.vertices.get(&edge.tgt))
+        .collect()
+}
+
+fn direct_children_sorted<'a>(
+    schema: &'a Schema,
+    source: &str,
+) -> Vec<&'a panproto_schema::Vertex> {
+    let mut children = outgoing_vertices(schema, source, "child_of");
+    children.sort_by_key(|vertex| byte_of(schema, &vertex.id, "start-byte").unwrap_or(i64::MAX));
+    children
+}
+
+fn descendants<'a>(schema: &'a Schema, source: &str) -> Vec<&'a panproto_schema::Vertex> {
+    let mut pending = all_outgoing_vertices(schema, source);
+    let mut result = Vec::new();
+    while let Some(vertex) = pending.pop() {
+        pending.extend(all_outgoing_vertices(schema, vertex.id.as_ref()));
+        result.push(vertex);
+    }
+    result.sort_by_key(|vertex| byte_of(schema, &vertex.id, "start-byte").unwrap_or(i64::MAX));
+    result
+}
+
+fn all_outgoing_vertices<'a>(schema: &'a Schema, source: &str) -> Vec<&'a panproto_schema::Vertex> {
+    schema
+        .outgoing
+        .get(&panproto_gat::Name::from(source))
+        .into_iter()
+        .flatten()
+        .filter_map(|edge| schema.vertices.get(&edge.tgt))
+        .collect()
+}
+
+fn sorted_vertices<'a>(schema: &'a Schema, kind: &str) -> Vec<&'a panproto_schema::Vertex> {
+    let mut vertices = schema
+        .vertices
+        .values()
+        .filter(|vertex| vertex.kind.as_ref() == kind)
+        .collect::<Vec<_>>();
+    vertices.sort_by_key(|vertex| byte_of(schema, &vertex.id, "start-byte").unwrap_or(i64::MAX));
+    vertices
 }
 
 // ---------------------------------------------------------------
@@ -463,7 +601,9 @@ fn tidal_bindings(src: &str) -> Option<Vec<TidalBinding>> {
         let name = match &a.kind {
             BindingKind::Dn(s) => s.clone(),
             BindingKind::PNamed => match first_string_in_range(&schema, src_bytes, range) {
-                Some((_, _, body)) => body,
+                Some((_, _, body)) => {
+                    super::tidal_view::decode_channel(&body).map_or(body.clone(), |(name, _)| name)
+                }
                 None => continue,
             },
         };
@@ -636,11 +776,11 @@ fn name_occurrences(schema: &Schema, name: &str, range: (i64, i64)) -> Vec<i64> 
 }
 
 // ---------------------------------------------------------------
-// Lilypond: `\new Voice = "name__bus" { music }` blocks.
+// Lilypond: `\new Voice = "encoded-label" { music }` blocks.
 //
 // Lilypond's view does not carry voice markers in comments: it
 // transcribes neume mini-notation into real notation. The block
-// shape is canonical though: `\new Voice = "name__bus" { tokens }`
+// shape is canonical though: `\new Voice = "encoded-label" { tokens }`
 // where `tokens` is a stream of `symbol` vertices (pitch letters,
 // rests) optionally followed by `punctuation` (octave shifts) and
 // `unsigned_integer` (duration). Each non-rest pitch symbol is one
@@ -696,7 +836,7 @@ fn lilypond_voice_blocks(src: &str) -> Option<Vec<LilypondVoiceBlock>> {
         }
     })?;
     // Walk the root's children in source order; pair each
-    // `named_context` (the `\new Voice = "name__bus"` head) with the
+    // `named_context` (the `\new Voice = "encoded-label"` head) with the
     // next sibling `expression_block` (its `{ music }`).
     let mut children: Vec<&panproto_schema::Vertex> = schema
         .outgoing
@@ -788,14 +928,7 @@ fn lilypond_string_fragment(schema: &Schema, parent: &str) -> Option<String> {
 }
 
 fn lilypond_split_label(label: &str) -> (String, String) {
-    // Mirror `lilypond_view::split_label`: bus is the suffix after
-    // the last `__`; name is everything before it. Tolerates labels
-    // without a `__`.
-    if let Some(idx) = label.rfind("__") {
-        (label[..idx].to_owned(), label[idx + 2..].to_owned())
-    } else {
-        (label.to_owned(), String::new())
-    }
+    super::lilypond_view::split_label(label)
 }
 
 #[allow(clippy::many_single_char_names)]
@@ -897,6 +1030,26 @@ fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<Sourc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::views::{ProgramView, VoiceView, emit_view};
+
+    fn native_program() -> ProgramView {
+        ProgramView {
+            bpm: Some(120),
+            voices: vec![
+                VoiceView {
+                    name: "kick".into(),
+                    bus: "drums".into(),
+                    body: r#""bd ~ bd ~""#.into(),
+                },
+                VoiceView {
+                    name: "snare".into(),
+                    bus: "drums".into(),
+                    body: r#""~ sn ~ sn""#.into(),
+                },
+            ],
+            complement: Vec::new(),
+        }
+    }
 
     #[test]
     fn neume_dispatch_returns_native_voice_spans() {
@@ -909,22 +1062,21 @@ mod tests {
     }
 
     #[test]
-    fn supercollider_marker_comments_yield_voice_spans() {
-        let src = "// @neume voice kick on drums = \"bd ~ bd ~\"\n\
-                   // @neume voice snare on drums = \"~ sn ~ sn\"\n";
-        let spans = extract_voice_spans_for_language(Language::SuperCollider, src);
+    fn supercollider_pdefs_yield_voice_spans() {
+        let src = emit_view(Language::SuperCollider, &native_program()).unwrap();
+        let spans = extract_voice_spans_for_language(Language::SuperCollider, &src);
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].0, "kick");
         assert_eq!(spans[1].0, "snare");
         let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
-        assert!(kick_slice.contains("@neume voice kick"));
+        assert!(kick_slice.contains("Pdef"));
+        assert!(kick_slice.contains("\\kick"));
     }
 
     #[test]
-    fn csound_marker_comments_yield_voice_spans() {
-        let src = "; @neume voice kick on drums = \"bd ~ bd ~\"\n\
-                   ; @neume voice snare on drums = \"~ sn ~ sn\"\n";
-        let spans = extract_voice_spans_for_language(Language::Csound, src);
+    fn csound_named_score_events_yield_voice_spans() {
+        let src = emit_view(Language::Csound, &native_program()).unwrap();
+        let spans = extract_voice_spans_for_language(Language::Csound, &src);
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].0, "kick");
         assert_eq!(spans[1].0, "snare");
@@ -950,8 +1102,8 @@ mod tests {
     #[test]
     fn lilypond_voice_spans_track_each_new_voice_block() {
         let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"kick__drums\" { c, 4 r 4 c, 4 r 4 }\n\
-                   \\new Voice = \"snare__drums\" { r 4 d, 4 r 4 d, 4 }\n";
+                   \\new Voice = \"neume_4_kick__bus_drums\" { c, 4 r 4 c, 4 r 4 }\n\
+                   \\new Voice = \"neume_5_snare__bus_drums\" { r 4 d, 4 r 4 d, 4 }\n";
         let spans = extract_voice_spans_for_language(Language::Lilypond, src);
         let names: Vec<&str> = spans.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["kick", "snare"]);
@@ -960,7 +1112,7 @@ mod tests {
     #[test]
     fn lilypond_per_event_spans_skip_rests_and_cover_each_pitch_token() {
         let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"kick__drums\" { c, 4 r 4 c, 4 r 4 }\n";
+                   \\new Voice = \"neume_4_kick__bus_drums\" { c, 4 r 4 c, 4 r 4 }\n";
         let map = extract_voice_event_spans_for_language(Language::Lilypond, src);
         let kick = map.get("kick").expect("kick spans");
         assert_eq!(kick.len(), 2, "two `c, 4` notes; rests skipped");
@@ -975,8 +1127,8 @@ mod tests {
 
     #[test]
     fn tidal_voice_spans_track_each_p_binding() {
-        let src = "p \"kick\" $ s \"bd ~ bd ~\" # bus \"drums\"\n\
-                   p \"snare\" $ s \"~ sn ~ sn\" # bus \"drums\"\n";
+        let src = "p \"kick\" $ s \"bd ~ bd ~\" # gain 0.8\n\
+                   p \"snare\" $ s \"~ sn ~ sn\" # gain 0.7\n";
         let spans = extract_voice_spans_for_language(Language::Tidal, src);
         assert_eq!(spans.len(), 2, "spans={spans:?}");
         assert_eq!(spans[0].0, "kick");
@@ -998,7 +1150,7 @@ mod tests {
 
     #[test]
     fn tidal_per_event_spans_align_with_mini_tokens() {
-        let src = "p \"kick\" $ s \"bd ~ bd ~\" # bus \"drums\"\n";
+        let src = "p \"kick\" $ s \"bd ~ bd ~\" # gain 0.8\n";
         let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
         let kick = event_spans
             .get("kick")
@@ -1012,7 +1164,7 @@ mod tests {
 
     #[test]
     fn tidal_per_event_spans_handle_pitched_tokens() {
-        let src = "p \"bass\" $ n \"c2 e2 g2 c3\" # bus \"synth\"\n";
+        let src = "p \"bass\" $ n \"c2 e2 g2 c3\" # gain 0.8\n";
         let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
         let bass = event_spans.get("bass").expect("bass spans");
         assert_eq!(bass.len(), 4);
@@ -1076,48 +1228,43 @@ mod tests {
     }
 
     #[test]
-    fn supercollider_per_event_spans_align_with_mini_tokens_inside_markers() {
-        let src = "// @neume voice kick on drums = \"bd ~ bd ~\"\n\
-                   // @neume voice snare on drums = \"~ sn ~ sn\"\n";
-        let map = extract_voice_event_spans_for_language(Language::SuperCollider, src);
+    fn supercollider_per_event_spans_cover_native_pitch_values() {
+        let src = emit_view(Language::SuperCollider, &native_program()).unwrap();
+        let map = extract_voice_event_spans_for_language(Language::SuperCollider, &src);
         let kick = map.get("kick").expect("kick spans");
         assert_eq!(kick.len(), 2);
         for span in kick {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "bd");
+            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "36");
         }
         let snare = map.get("snare").expect("snare spans");
         assert_eq!(snare.len(), 2);
         for span in snare {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "sn");
+            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "38");
         }
     }
 
     #[test]
-    fn csound_per_event_spans_align_with_mini_tokens_inside_markers() {
-        let src = "; @neume voice kick on drums = \"bd ~ bd ~\"\n";
-        let map = extract_voice_event_spans_for_language(Language::Csound, src);
-        let kick = map.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2);
-        for span in kick {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "bd");
-        }
-    }
-
-    #[test]
-    fn abc_per_event_spans_align_with_mini_tokens_inside_markers() {
-        // ABC carries the marker text in `noCommentText` after an
-        // `N:` header. We hand it the raw marker line directly via
-        // the SchemaBuilder-driven emit (the same shape parsed back
-        // from the abc grammar).
-        let abc_src = "X:1\nN: @neume voice kick on drums = \"bd ~ bd ~\"\nK:C\n";
-        let map = extract_voice_event_spans_for_language(Language::Abc, abc_src);
+    fn csound_per_event_spans_cover_native_pitch_pfields() {
+        let src = emit_view(Language::Csound, &native_program()).unwrap();
+        let map = extract_voice_event_spans_for_language(Language::Csound, &src);
         let kick = map.get("kick").expect("kick spans");
         assert_eq!(kick.len(), 2);
         for span in kick {
             assert_eq!(
-                &abc_src[span.byte_start as usize..span.byte_end as usize],
-                "bd"
+                src[span.byte_start as usize..span.byte_end as usize].trim(),
+                "36"
             );
+        }
+    }
+
+    #[test]
+    fn abc_per_event_spans_cover_native_notes() {
+        let abc_src = emit_view(Language::Abc, &native_program()).unwrap();
+        let map = extract_voice_event_spans_for_language(Language::Abc, &abc_src);
+        let kick = map.get("kick").expect("kick spans");
+        assert_eq!(kick.len(), 2);
+        for span in kick {
+            assert!(abc_src[span.byte_start as usize..span.byte_end as usize].contains('C'));
         }
     }
 

@@ -131,6 +131,156 @@ fn find_child_of_kind<'a>(
     None
 }
 
+fn children_of<'a>(schema: &'a Schema, parent_id: &str) -> Vec<&'a Vertex> {
+    let mut out = Vec::new();
+    for edge in schema.edges.keys() {
+        if edge.src.as_ref() != parent_id {
+            continue;
+        }
+        if let Some(vertex) = schema.vertices.get(&edge.tgt) {
+            out.push(vertex);
+        }
+    }
+    out.sort_by_key(|vertex| vertex_start_byte(schema, vertex.id.as_ref()).unwrap_or(i64::MAX));
+    out
+}
+
+fn descendant_ids(schema: &Schema, parent_id: &str) -> std::collections::HashSet<Name> {
+    let mut found = std::collections::HashSet::new();
+    let mut stack = vec![Name::from(parent_id)];
+    while let Some(parent) = stack.pop() {
+        for edge in schema.outgoing.get(&parent).into_iter().flatten() {
+            if found.insert(edge.tgt.clone()) {
+                stack.push(edge.tgt.clone());
+            }
+        }
+    }
+    found
+}
+
+fn unit_note_ticks(schema: &Schema, allowed: &std::collections::HashSet<Name>) -> Ticks {
+    for vertex in schema.vertices.values() {
+        if !allowed.contains(&vertex.id) || vertex.kind.as_ref() != "tune_header_info_line" {
+            continue;
+        }
+        let children = children_of(schema, vertex.id.as_ref());
+        let is_unit = children
+            .iter()
+            .any(|child| child.kind.as_ref() == "unit_note_length");
+        if !is_unit {
+            continue;
+        }
+        let Some(value) = children
+            .iter()
+            .find(|child| child.kind.as_ref() == "noCommentText")
+            .and_then(|child| vertex_literal(schema, child.id.as_ref()))
+        else {
+            continue;
+        };
+        if let Some((numerator, denominator)) = value.trim().split_once('/')
+            && let (Ok(numerator), Ok(denominator)) =
+                (numerator.parse::<i64>(), denominator.parse::<i64>())
+            && denominator > 0
+        {
+            return BAR * numerator / denominator;
+        }
+    }
+    BAR / 8
+}
+
+fn rhythm_multiplier(value: Option<String>) -> f64 {
+    let Some(value) = value else {
+        return 1.0;
+    };
+    let value = value.trim();
+    if let Some(divisor) = value.strip_prefix('/') {
+        return divisor
+            .parse::<f64>()
+            .ok()
+            .filter(|divisor| *divisor > 0.0)
+            .map_or(0.5, |divisor| 1.0 / divisor);
+    }
+    value.parse::<f64>().unwrap_or(1.0)
+}
+
+fn note_pitch(schema: &Schema, note_id: &str) -> Result<Option<u8>, AbcBridgeError> {
+    if find_child_of_kind(schema, note_id, "rest").is_some() {
+        return Ok(None);
+    }
+    let Some(letter) = find_child_of_kind(schema, note_id, "note_letter") else {
+        return Ok(None);
+    };
+    let literal = vertex_literal(schema, letter.id.as_ref()).unwrap_or_default();
+    let mut pitch = i16::from(
+        note_letter_to_pitch(&literal)
+            .ok_or_else(|| AbcBridgeError::UnknownNoteLetter(literal.clone()))?,
+    );
+    if let Some(alteration) = find_child_of_kind(schema, note_id, "alteration")
+        .and_then(|vertex| vertex_literal(schema, vertex.id.as_ref()))
+    {
+        pitch += alteration
+            .chars()
+            .map(|ch| match ch {
+                '^' => 1,
+                '_' => -1,
+                _ => 0,
+            })
+            .sum::<i16>();
+    }
+    if let Some(octave) = find_child_of_kind(schema, note_id, "octave")
+        .and_then(|vertex| vertex_literal(schema, vertex.id.as_ref()))
+    {
+        pitch += octave
+            .chars()
+            .map(|ch| match ch {
+                '\'' => 12,
+                ',' => -12,
+                _ => 0,
+            })
+            .sum::<i16>();
+    }
+    u8::try_from(pitch)
+        .ok()
+        .filter(|pitch| *pitch <= 127)
+        .map(Some)
+        .ok_or_else(|| AbcBridgeError::InvalidMidi(format!("pitch {pitch} is outside MIDI")))
+}
+
+fn abc_to_pattern_in_set(
+    schema: &Schema,
+    allowed: &std::collections::HashSet<Name>,
+) -> Result<Pattern<MidiEvent>, AbcBridgeError> {
+    let unit = unit_note_ticks(schema, allowed);
+    let mut notes = vertices_of_kind(schema, "note")
+        .into_iter()
+        .filter(|note| allowed.contains(&note.id))
+        .collect::<Vec<_>>();
+    notes.sort_by_key(|note| vertex_start_byte(schema, note.id.as_ref()).unwrap_or(i64::MAX));
+    let mut events = Vec::new();
+    let mut cursor: Ticks = 0;
+    for note in notes {
+        let rhythm = find_child_of_kind(schema, note.id.as_ref(), "rhythm")
+            .and_then(|vertex| vertex_literal(schema, vertex.id.as_ref()));
+        let duration = ((unit as f64) * rhythm_multiplier(rhythm)).round() as Ticks;
+        if let Some(pitch) = note_pitch(schema, note.id.as_ref())? {
+            events.push(
+                MidiEvent::new(cursor, duration.max(1), pitch, 100, 0)
+                    .map_err(|error| AbcBridgeError::InvalidMidi(error.to_string()))?,
+            );
+        }
+        cursor += duration.max(1);
+    }
+    Ok(Pattern::from_events(events, "abc"))
+}
+
+/// Translate only the notes contained by one ABC `tune` vertex.
+pub(crate) fn abc_tune_to_pattern(
+    schema: &Schema,
+    tune_id: &str,
+) -> Result<Pattern<MidiEvent>, AbcBridgeError> {
+    abc_to_pattern_in_set(schema, &descendant_ids(schema, tune_id))
+}
+
 /// Translate a parsed ABC Schema into a `Pattern<MidiEvent>`.
 ///
 /// One `MidiEvent` per `note` vertex, in source-byte order. Each note's
@@ -155,31 +305,8 @@ pub fn abc_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, AbcBridgeEr
         })
         .ok_or(AbcBridgeError::NoSourceFile)?;
 
-    let notes = vertices_of_kind(schema, "note");
-    let slot = BAR / 4;
-    let mut events: Vec<MidiEvent> = Vec::new();
-    let mut cursor: Ticks = 0;
-
-    for note in notes {
-        let note_id: &str = note.id.as_ref();
-        // Each `note` has a `note_letter` child via `child_of`.
-        let Some(letter_v) = find_child_of_kind(schema, note_id, "note_letter") else {
-            // Note without a note_letter (rest or malformed); skip.
-            continue;
-        };
-        let letter_id: &str = letter_v.id.as_ref();
-        let Some(literal) = vertex_literal(schema, letter_id) else {
-            continue;
-        };
-        let pitch = note_letter_to_pitch(&literal)
-            .ok_or_else(|| AbcBridgeError::UnknownNoteLetter(literal.clone()))?;
-        let event = MidiEvent::new(cursor, slot, pitch, 100, 0)
-            .map_err(|e| AbcBridgeError::InvalidMidi(format!("{e}")))?;
-        events.push(event);
-        cursor += slot;
-    }
-
-    Ok(Pattern::from_events(events, "abc"))
+    let allowed = schema.vertices.keys().cloned().collect();
+    abc_to_pattern_in_set(schema, &allowed)
 }
 
 #[cfg(test)]
@@ -233,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn notes_tile_at_quarter_ticks() {
+    fn notes_use_the_abc_default_eighth_note_length() {
         let schema = parse_abc("X:1\nT:T\nK:C\nCDEF|\n");
         let pattern = abc_to_pattern(&schema).unwrap();
         let starts: Vec<i64> = pattern
@@ -241,9 +368,9 @@ mod tests {
             .iter()
             .map(neume_core::MidiEvent::start_tick)
             .collect();
-        assert_eq!(starts, vec![0, BAR / 4, BAR / 2, 3 * (BAR / 4)]);
+        assert_eq!(starts, vec![0, BAR / 8, BAR / 4, 3 * (BAR / 8)]);
         for e in pattern.events() {
-            assert_eq!(e.duration_ticks(), BAR / 4);
+            assert_eq!(e.duration_ticks(), BAR / 8);
         }
     }
 

@@ -34,13 +34,12 @@
 //! state in a typed, state-based complement. Standalone emission rejects
 //! programs whose complement it cannot encode.
 //!
-//! ## No regex on foreign source
+//! ## Structural foreign source
 //!
 //! Parsing of every language goes through the registered grammar and
-//! walks the resulting Schema. The only line-level scanning that
-//! remains is on text we wrote ourselves (canonical
-//! `@neume voice ... on ... = ...` markers carried inside comment
-//! vertices), and even that scan delegates to the real neume grammar.
+//! walks the resulting Schema. ABC notes, SuperCollider patterns,
+//! Csound score events, Lilypond music, and Tidal connections are
+//! projected from their native AST structures.
 //!
 //! ## Grammar-driven emission
 //!
@@ -53,12 +52,9 @@
 //! ... }` program as a single SchemaBuilder schema and runs it
 //! through the grammar's pretty driver: no `format!`, no
 //! `push_str`, no string-level wrapper assembly. The other foreign
-//! views (Tidal full / tidal_mini / ABC / SuperCollider / Csound)
-//! retain their comment-marker carriers because mini-notation IS
-//! the canonical neume body and survives verbatim across those
-//! bridges; the upstream fix unblocks rewriting those to full
-//! SchemaBuilder when desired, but the existing emit path is
-//! already grammar-correct (parse(emit(pv)) round-trips).
+//! views build native target structures through the same schema path.
+//! Stateless emission rejects opaque Neume expressions and unrepresented
+//! complements instead of carrying them in comments or sentinels.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

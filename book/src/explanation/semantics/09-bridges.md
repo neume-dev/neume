@@ -28,7 +28,9 @@ pub struct ProgramView {
 }
 ```
 
-The `complement` is the lens's side-channel: information the foreign language cannot natively represent (e.g. transform chains in Lilypond, bus assignments in ABC).
+`complement` records program structure outside the selected view. Stateless
+full-language emission rejects a nonempty complement. The stateful TidalMini
+projection retains a typed complement while one visible pattern is edited.
 
 ## Semantic domain
 
@@ -37,10 +39,10 @@ and $\mathsf{Sch}_X$ the carrier of schemas for language $X$. This notation
 does not assert that the runtime has registered complete categories of every
 such schema.
 
-A bridge is a lens with complement:
+A bridge is a partial lens on a selected semantic domain:
 
 $$
-\mathsf{Bridge}_X : \mathsf{Sch}_{\mathrm{neume}} \times \mathsf{Complement}_X \leftrightarrow \mathsf{Sch}_X \times \mathsf{Complement}_X.
+\mathsf{Bridge}_X : \mathsf{Sch}_{\mathrm{neume}} \leftrightarrow \mathsf{Sch}_X + \mathsf{Error}.
 $$
 
 Where the registered evidence reports a positive law result, the lens laws
@@ -55,7 +57,9 @@ $$
 \mathsf{get}_X(\mathsf{ProgramView}\,(\mathit{bpm}, \mathit{voices}, c)) = \mathsf{ProgramView}\,(\mathit{bpm}, \mathit{voices}', c)
 $$
 
-where $\mathit{voices}'$ are the foreign-language projections of the neume voices, and $c$ is unchanged (the complement rides through).
+where $\mathit{voices}'$ are executable foreign-language projections of the
+Neume voices. The operation returns an error when $c$ is nonempty or a voice
+body has no representation in the target.
 
 Symmetrically:
 
@@ -63,7 +67,8 @@ $$
 \mathsf{put}_X(\mathsf{ProgramView}\,(\mathit{bpm}, \mathit{voices}, c), \mathit{new\_view}) = \mathsf{ProgramView}\,(\mathit{new\_view}.\mathit{bpm}, \mathit{voices}'', c)
 $$
 
-where $\mathit{voices}''$ are the back-projection of the new foreign voices.
+where $\mathit{voices}''$ are the back-projection of supported native foreign
+structures.
 
 ## The round-trip laws
 
@@ -84,8 +89,9 @@ The registered evidence records three different results:
   beam-boundary and Haskell-application defects.
 - Operational parse/emit preserves the bytes in the named grammar corpus for
   all registered grammar languages.
-- Semantic `ProgramView` round trips are positive for every view. TidalMini
-  carries metadata and additional voices in a typed state complement.
+- Semantic `ProgramView` round trips are positive on the named executable
+  common-subset corpus. TidalMini carries metadata and additional voices in a
+  separately checked typed state complement.
 - Dedicated MusicXML, SMF, and Scala codecs check typed structural views
   independently of Panproto grammar optics. Each reports notation limits and
   current implementation losses in separate evidence fields.
@@ -125,7 +131,7 @@ stale, or mismatched optic and capability evidence before exposing either
 bridge. The evidence names its corpus, case count or counterexample, and exact
 equivalence relation.
 
-The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs) runs every (lossless-pair) round-trip on the bundled example fixtures.
+The cross-language test set at [`crates/neume-foreign/tests/e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs) runs every full-language pair on the executable common subset. It also checks explicit rejection outside that subset.
 
 ## What is intentionally not modelled
 

@@ -5,7 +5,7 @@
 //! `emit` builds a single [`panproto_schema::AbstractSchema`] over
 //! the registered `haskell` grammar covering the entire Tidal
 //! program: the `setcps (N/60/4)` tempo preamble, every
-//! `p "name" $ s "..." # bus "..."` binding, and runs it through
+//! `p "neume_LEN_name__bus_bus" $ s "..."` binding, and runs it through
 //! [`panproto_parse::ParserRegistry::pretty_with_protocol`]. No
 //! `format!`, no `push_str`. The Haskell grammar uses named-field
 //! edges (`constructor`/`argument` on `apply`,
@@ -41,15 +41,10 @@
 //!
 //! ## Round-trip
 //!
-//! For every [`ProgramView`] whose voice bodies are either
-//! mini-notation literals or arbitrary expressions, `parse(emit(pv))
-//! == pv` modulo whitespace. The cross-language round-trip suite in
-//! `tests/e2e_translation.rs` exercises this over every lossless
-//! language pair; the tests in this module pin Tidal-specific
-//! assertions (`p "kick" $ s "bd ~ bd ~" # bus "drums"`-shaped
-//! output, full grammar-driven re-parse).
-
-use std::collections::BTreeMap;
+//! The stateless view emits executable mini-notation bodies. Opaque Neume
+//! expressions and program complements return an explicit loss error. The
+//! cross-language suite checks the shared executable subset and rejection
+//! outside it.
 
 use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, Schema, SchemaBuilder};
@@ -59,6 +54,9 @@ use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
+const CHANNEL_PREFIX: &str = "neume_";
+const BUS_SEPARATOR: &str = "__bus_";
+
 /// Emit a [`ProgramView`] as Tidal Cycles (Haskell-host) source via
 /// one SchemaBuilder → `pretty_with_protocol` pass.
 ///
@@ -67,7 +65,32 @@ use super::{ProgramView, VoiceView};
 /// Returns [`LanguageError::Parse`] when schema construction or the
 /// grammar's pretty pass fails.
 pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
+    require_tidal_program(pv)?;
     emit_inner(pv).map_err(LanguageError::Parse)
+}
+
+fn require_tidal_program(program: &ProgramView) -> Result<(), LanguageError> {
+    if !program.complement.is_empty() {
+        return Err(LanguageError::UnencodableComplement {
+            language: Language::Tidal,
+            detail: format!(
+                "{} program-level complement entries have no native representation",
+                program.complement.len()
+            ),
+        });
+    }
+    for voice in &program.voices {
+        if mini_string_inner(&voice.body).is_none() {
+            return Err(LanguageError::UnencodableComplement {
+                language: Language::Tidal,
+                detail: format!(
+                    "voice `{}` uses an opaque Neume expression; Tidal emission requires mini-notation",
+                    voice.name
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn emit_inner(pv: &ProgramView) -> Result<String, String> {
@@ -326,7 +349,7 @@ fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -
         counter,
         ApplyArgs {
             function: AppFn::Variable("p"),
-            argument: AppArg::StringLit(quote(&v.name)),
+            argument: AppArg::StringLit(quote(&encode_channel(v))),
         },
     );
 
@@ -338,19 +361,25 @@ fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -
         AppArg::StringLit(quote(&mini_source)),
     );
 
-    // Controls: bus carrier, then any user-controls in name-sorted order.
-    let mut controls: BTreeMap<String, String> = BTreeMap::new();
-    controls.insert("bus".into(), v.bus.clone());
+    build_dollar_infix(b, counter, &p_apply, &source_apply)
+}
 
-    // Build the source `#`-chain right-to-left.
-    let mut right_side = source_apply;
-    for (name, mini) in &controls {
-        let ctrl_apply = build_apply_owned(b, counter, name, AppArg::StringLit(quote(mini)));
-        right_side = build_hash_infix(b, counter, &right_side, &ctrl_apply);
-    }
+fn encode_channel(voice: &VoiceView) -> String {
+    format!(
+        "{CHANNEL_PREFIX}{}_{}{BUS_SEPARATOR}{}",
+        voice.name.len(),
+        voice.name,
+        voice.bus
+    )
+}
 
-    // p_apply $ right_side
-    build_dollar_infix(b, counter, &p_apply, &right_side)
+pub(super) fn decode_channel(channel: &str) -> Option<(String, String)> {
+    let encoded = channel.strip_prefix(CHANNEL_PREFIX)?;
+    let (length, payload) = encoded.split_once('_')?;
+    let length = length.parse::<usize>().ok()?;
+    let name = payload.get(..length)?;
+    let bus = payload.get(length..)?.strip_prefix(BUS_SEPARATOR)?;
+    Some((name.to_owned(), bus.to_owned()))
 }
 
 fn build_apply_owned(
@@ -385,10 +414,6 @@ fn build_dollar_infix(
     right: &str,
 ) -> String {
     build_named_infix(b, counter, left, "$", right)
-}
-
-fn build_hash_infix(b: &mut SchemaBuilder, counter: &mut usize, left: &str, right: &str) -> String {
-    build_named_infix(b, counter, left, "#", right)
 }
 
 fn build_named_infix(
@@ -441,43 +466,9 @@ fn quote(s: &str) -> String {
     out
 }
 
-/// Classify a neume voice body for Tidal output.
-///
-/// The decision is *AST-driven*: we try to parse `body` as a single
-/// neume `mini_string` expression by handing it (wrapped in a
-/// fresh canonical voice declaration) to the registered neume
-/// grammar and walking the resulting schema for the voice's body
-/// vertex kind. If that kind is `mini_string` the body is a
-/// mini-notation literal and goes through `s "..."`; otherwise it's
-/// an expression and rides the `neume "..."` sentinel.
-///
-/// No string-prefix or quote-detection heuristics on the body
-/// text: the grammar tells us what shape it is.
+/// Extract a checked Neume mini-string body for Tidal output.
 fn decompose_body(body: &str) -> (String, String) {
-    if body_is_mini_string(body) {
-        // The inner content is the mini-source we want as the `s`
-        // argument; the body field stores the inner literal text
-        // between the surrounding quotes the neume grammar would
-        // have parsed off.
-        let inner = mini_string_inner(body).unwrap_or_else(|| body.to_owned());
-        return ("s".into(), inner);
-    }
-    ("neume".into(), body.trim().to_owned())
-}
-
-/// Wrap `body` in a canonical neume voice declaration and ask the
-/// neume grammar to classify the body node. Returns `true` iff the
-/// body parses to a `mini_string` vertex.
-fn body_is_mini_string(body: &str) -> bool {
-    let probe = neume_probe(body);
-    let Ok(schema) = Registry::global().parse(
-        crate::registry::Language::Neume,
-        probe.as_bytes(),
-        "probe.neu",
-    ) else {
-        return false;
-    };
-    voice_body_kind(&schema).as_deref() == Some("mini_string")
+    ("s".into(), mini_string_inner(body).unwrap_or_default())
 }
 
 /// Parse `body` through the neume grammar (again wrapped in a
@@ -565,31 +556,6 @@ fn neume_probe(body: &str) -> String {
     s
 }
 
-/// Walk a neume schema for the probe's voice_decl and return its
-/// `body` field's vertex kind (`mini_string`, `paren_expr`, etc.).
-fn voice_body_kind(schema: &panproto_schema::Schema) -> Option<String> {
-    let voice_decl = schema.vertices.iter().find_map(|(id, v)| {
-        let k: &str = v.kind.as_ref();
-        if k == "voice_decl" {
-            Some(id.clone())
-        } else {
-            None
-        }
-    })?;
-    let body_id = schema.outgoing.get(&voice_decl)?.iter().find_map(|e| {
-        let k: &str = e.kind.as_ref();
-        if k == "body" {
-            Some(e.tgt.clone())
-        } else {
-            None
-        }
-    })?;
-    schema.vertices.get(&body_id).map(|v| {
-        let k: &str = v.kind.as_ref();
-        k.to_owned()
-    })
-}
-
 // ─────────────────────────────────────────────────────────────────────
 //   Parse
 // ─────────────────────────────────────────────────────────────────────
@@ -613,35 +579,40 @@ pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
     pv.bpm = extract_setcps_bpm(&schema);
     let connections =
         tidal_to_connections(bytes).map_err(|e| LanguageError::Parse(format!("{e}")))?;
-    pv.voices = connections.iter().map(connection_to_voice).collect();
+    pv.voices = connections
+        .iter()
+        .map(connection_to_voice)
+        .collect::<Result<Vec<_>, _>>()?;
     // A recovered `ERROR` vertex is a real syntax error only when no
     // connection or tempo was recovered from the parse.
     let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
     super::foreign_common::reject_error_nodes(&schema, Language::Tidal, recovered_content)?;
+    if pv.voices.is_empty() && pv.bpm.is_none() {
+        return Err(LanguageError::UnencodableComplement {
+            language: Language::Tidal,
+            detail: "source contains no supported Tidal pattern connection".to_owned(),
+        });
+    }
     Ok(pv)
 }
 
-fn connection_to_voice(c: &TidalConnection) -> VoiceView {
+fn connection_to_voice(c: &TidalConnection) -> Result<VoiceView, LanguageError> {
+    if !c.transforms.is_empty() || !c.controls.is_empty() {
+        return Err(LanguageError::UnencodableComplement {
+            language: Language::Tidal,
+            detail: "Tidal transforms and controls are outside the executable common subset"
+                .to_owned(),
+        });
+    }
     // Read the channel name from the structured field, not by
     // pattern-matching the display string. `tidal_full` already
     // walked the schema for this; we use its typed output directly.
-    let name = match &c.channel_kind {
+    let channel = match &c.channel_kind {
         ChannelKind::PName(n) | ChannelKind::Dn(n) => n.clone(),
     };
-    let bus = c
-        .controls
-        .get("bus")
-        .cloned()
-        .unwrap_or_else(|| "drums".into());
-    let body = recompose_body(&c.source_fn, &c.mini_source);
-    VoiceView { name, bus, body }
-}
-
-fn recompose_body(source_fn: &str, mini_source: &str) -> String {
-    if source_fn == "neume" {
-        return mini_source.to_owned();
-    }
-    format!(r#""{mini_source}""#)
+    let (name, bus) = decode_channel(&channel).unwrap_or((channel, "drums".into()));
+    let body = format!(r#""{}""#, c.mini_source);
+    Ok(VoiceView { name, bus, body })
 }
 
 /// Recover the bpm from a `setcps`-shaped tempo preamble by
@@ -820,22 +791,18 @@ mod tests {
     #[test]
     fn emit_uses_grammar_pretty_for_full_tidal_program() {
         let text = emit(&pv()).expect("emit tidal");
-        eprintln!("EMITTED:\n{text}");
         // setcps tempo preamble.
         assert!(text.contains("setcps"), "expected setcps in:\n{text}");
         // Real Tidal channel-binding shape.
         assert!(
-            text.contains(r#"p "kick""#),
-            "expected `p \"kick\"` in:\n{text}",
+            text.contains(r#"p "neume_4_kick__bus_drums""#),
+            "expected encoded user-named `p` binding in:\n{text}",
         );
         assert!(
             text.contains(r#"s "bd ~ bd ~""#),
             "expected `s \"bd ~ bd ~\"` (real mini-notation source) in:\n{text}",
         );
-        assert!(
-            text.contains(r#"# bus "drums""#),
-            "expected `# bus \"drums\"` control merge in:\n{text}",
-        );
+        assert!(!text.contains("# bus"));
         // The output re-parses through the registered grammar.
         let parsed = Registry::global()
             .parse(Language::Tidal, text.as_bytes(), "rt.hs")
@@ -859,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_expression_body_via_neume_sentinel() {
+    fn opaque_expression_is_not_claimed_as_tidal_translation() {
         let p = ProgramView {
             bpm: Some(120),
             voices: vec![VoiceView {
@@ -869,9 +836,13 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&p).expect("emit tidal");
-        let recovered = parse(&text).expect("parse tidal");
-        assert_eq!(recovered, p, "expression-body round-trip failed:\n{text}");
+        assert!(matches!(
+            emit(&p),
+            Err(LanguageError::UnencodableComplement {
+                language: Language::Tidal,
+                ..
+            })
+        ));
     }
 
     #[test]

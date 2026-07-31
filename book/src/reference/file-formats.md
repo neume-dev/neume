@@ -43,7 +43,7 @@ neume export -i FILE -o out.ly -f lilypond
 
 Module: [`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) plus emission helpers in [`crates/neume-foreign/src/bridges/lilypond_emit.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/lilypond_emit.rs).
 
-The export goes through the foreign-language Lilypond view: it builds a panproto-schema `SchemaBuilder` over the registered Lilypond grammar and runs it through the grammar's `pretty_with_protocol` driver. The output is real Lilypond source: `\version "2.24.0"`, optional `\tempo 4 = N`, one `\new Voice = "name__bus" { music }` block per voice.
+The export goes through the foreign-language Lilypond view: it builds a panproto-schema `SchemaBuilder` over the registered Lilypond grammar and runs it through the grammar's `pretty_with_protocol` driver. The output is real Lilypond source: `\version "2.24.0"`, optional `\tempo 4 = N`, and one `\new Voice = "encoded-label" { music }` block per voice.
 
 Bus assignment encodes in the voice label with `__` as separator (parsed back on the reverse lens).
 
@@ -90,7 +90,7 @@ Module: [`crates/neume-output/src/control.rs`](https://github.com/aaronstevenwhi
 | Tempo automation | not emitted (single tempo meta) | not emitted | not emitted | not emitted |
 | Articulations | not emitted | not emitted | as `\staccato` etc. | not emitted |
 | Bus / channel | MIDI channel | part assignment | voice label suffix | track |
-| Transform chains | lost | lost | as `\neumeExpression` sentinel | lost |
+| Transform chains | lost | lost | rejected by the stateless language view | lost |
 | Sections | not emitted | not emitted | named `\score { }` blocks | not emitted |
 | Sends / FX | not emitted | not emitted | not emitted | not emitted |
 

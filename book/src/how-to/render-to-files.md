@@ -31,7 +31,7 @@ Writes a partwise MusicXML 4.0 document. One `<part>` per voice; measure boundar
 neume export -i microhouse.neu -o /tmp/microhouse.ly -f lilypond
 ```
 
-Goes through the foreign-language Lilypond view ([`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs)). The output is real Lilypond source: `\version "2.24.0"`, `\tempo 4 = N`, one `\new Voice = "name__bus" { music }` block per voice.
+Goes through the foreign-language Lilypond view ([`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs)). The output is real Lilypond source: `\version "2.24.0"`, `\tempo 4 = N`, and one `\new Voice = "encoded-label" { music }` block per voice.
 
 Pipe to `lilypond` to render a PDF:
 

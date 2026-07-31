@@ -52,8 +52,10 @@ fn extract_voice_event_spans_for_language(lang: Language, src: &str) -> VoiceEve
 walks the parsed schema of the source and computes per-voice and per-event byte ranges:
 
 - **Neume**: the walker finds each `voice_decl` AST node and reads its start / end byte. For voices whose body is a linear mini-string, the per-event spans come from `linear_event_token_offsets` in [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs): the mini parser already knows the byte offset of each token in the string.
-- **SuperCollider / Csound / ABC**: the walker finds the comment line containing the `@neume voice ...` marker (the cross-language source representation), and pulls the byte offsets of the marker + the per-token mini-string offsets.
-- **Lilypond**: the walker finds each `\new Voice = "name__bus" { music }` block and reads the music tokens' byte ranges directly.
+- **SuperCollider**: the walker finds native `Pdef` regions and the sounding values in each `\midinote` sequence.
+- **Csound**: the walker groups native score `i` statements by named instrument and highlights pitch p-fields.
+- **ABC**: the walker maps each tune to its `T:` title and highlights native note nodes.
+- **Lilypond**: the walker finds each `\new Voice = "encoded-label" { music }` block, decodes its voice identity, and reads the music tokens' byte ranges directly.
 - **Tidal Cycles**: the walker finds each `p "name" $ s "MINI"` binding, then the per-event spans inside the `"MINI"` string. The implementation in [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs) uses the Haskell tree-sitter AST + the mini-notation byte offsets.
 - **TidalMini**: the whole source is one voice; the per-event spans are the per-token byte offsets in the mini-string.
 

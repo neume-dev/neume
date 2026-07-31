@@ -23,9 +23,8 @@
 //! re-encoding via
 //! [`crate::bridges::tidal_mini::pattern_to_mini_string_for_bus`]
 //! (bus-aware so melodic voices come back as pitched tokens,
-//! not drum aliases). Expression bodies ride in a
-//! `\neumeExpression "<body>"` sentinel inside the expression
-//! block.
+//! not drum aliases). Opaque expression bodies are rejected because
+//! they have no executable Lilypond representation in this view.
 //!
 //! ## History
 //!
@@ -50,10 +49,8 @@ use crate::registry::{Language, LanguageError, Registry};
 
 use super::{ProgramView, VoiceView};
 
-/// Separator that joins voice name and bus inside the
-/// `\new Voice = "<name>__<bus>"` label. The bus is then recovered
-/// on parse by splitting at the last occurrence of this token.
-const VOICE_NAME_BUS_SEP: &str = "__";
+const LABEL_PREFIX: &str = "neume_";
+const BUS_SEPARATOR: &str = "__bus_";
 
 /// The fixed Lilypond version string we emit in the preamble.
 const LILYPOND_VERSION: &str = "2.24.0";
@@ -76,6 +73,7 @@ fn lilypond_protocol() -> Protocol {
 /// Returns [`LanguageError::Parse`] when schema construction or the
 /// grammar's pretty pass fails.
 pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
+    super::native_pattern::require_native_program(Language::Lilypond, pv)?;
     emit_inner(pv).map_err(LanguageError::Parse)
 }
 
@@ -102,10 +100,10 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
     // Per-voice: named_context (\new Voice = "label") + expression_block ({music}).
     for v in &pv.voices {
         let label = format!(
-            "{name}{sep}{bus}",
-            name = v.name,
-            sep = VOICE_NAME_BUS_SEP,
-            bus = v.bus,
+            "{LABEL_PREFIX}{}_{}{BUS_SEPARATOR}{}",
+            v.name.len(),
+            v.name,
+            v.bus
         );
 
         let nc_id = next_id(&mut counter);
@@ -230,10 +228,6 @@ fn emit_quoted_string(
 ///   [`crate::bridges::tidal_mini::pattern_to_mini_string_for_bus`]
 ///   on the reverse direction; on emit we already have the typed
 ///   `Pattern`, so we just translate each event.
-/// - Otherwise (an expression body like `(kick |> repeat(80))`) we
-///   carry the body verbatim inside a `\neumeExpression "..."`
-///   sentinel that survives Lilypond's parser as an
-///   `escaped_word` + `string` pair.
 fn emit_voice_music(
     mut b: SchemaBuilder,
     block_id: &str,
@@ -241,16 +235,13 @@ fn emit_voice_music(
     counter: &mut usize,
 ) -> Result<SchemaBuilder, String> {
     let trimmed = body.trim();
-    if let Some(mini) = strip_quoted(trimmed)
-        && let Ok(pattern) = mini_string_to_pattern(mini)
-        && !pattern.is_empty()
-    {
-        return emit_pattern_into_block(b, block_id, &pattern, counter);
+    let mini = strip_quoted(trimmed).ok_or_else(|| "opaque Lilypond body".to_owned())?;
+    let pattern = mini_string_to_pattern(mini)?;
+    if pattern.is_empty() {
+        b = emit_symbol(b, block_id, "r", counter)?;
+        return emit_unsigned_integer(b, block_id, "1", counter);
     }
-    // Non-mini body: \neumeExpression "<body verbatim>"
-    b = emit_escaped_word(b, block_id, "\\neumeExpression", counter)?;
-    b = emit_quoted_string(b, block_id, trimmed, counter)?;
-    Ok(b)
+    emit_pattern_into_block(b, block_id, &pattern, counter)
 }
 
 fn emit_pattern_into_block(
@@ -462,9 +453,6 @@ fn block_to_voice_body(
     src: &[u8],
     bus: &str,
 ) -> String {
-    if let Some(verbatim) = neume_expression_body(schema, block) {
-        return verbatim;
-    }
     let sub_schema = sub_schema_for_block(schema, block);
     match lilypond_to_pattern(&sub_schema) {
         Ok(pattern) => format!(
@@ -473,47 +461,6 @@ fn block_to_voice_body(
         ),
         Err(_) => source_slice(src, schema, block.id.as_ref()).unwrap_or_default(),
     }
-}
-
-fn neume_expression_body(schema: &Schema, block: &panproto_schema::Vertex) -> Option<String> {
-    let bid = panproto_gat::Name::from(block.id.as_ref());
-    let kids = schema.outgoing.get(&bid)?;
-    let mut saw_marker = false;
-    for e in kids {
-        let v = schema.vertices.get(&e.tgt)?;
-        let k: &str = v.kind.as_ref();
-        match k {
-            "escaped_word"
-                if literal_value(schema, v.id.as_ref()).as_deref() == Some("\\neumeExpression") =>
-            {
-                saw_marker = true;
-            }
-            "string" if saw_marker => {
-                if let Some(frag) = first_child_of_kind(schema, v.id.as_ref(), "string_fragment") {
-                    return literal_value(schema, frag.id.as_ref());
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn first_child_of_kind<'a>(
-    schema: &'a Schema,
-    parent: &str,
-    kind: &str,
-) -> Option<&'a panproto_schema::Vertex> {
-    let pid = panproto_gat::Name::from(parent);
-    let edges = schema.outgoing.get(&pid)?;
-    for e in edges {
-        let v = schema.vertices.get(&e.tgt)?;
-        let k: &str = v.kind.as_ref();
-        if k == kind {
-            return Some(v);
-        }
-    }
-    None
 }
 
 fn sub_schema_for_block(schema: &Schema, block: &panproto_schema::Vertex) -> Schema {
@@ -557,13 +504,16 @@ fn sub_schema_for_block(schema: &Schema, block: &panproto_schema::Vertex) -> Sch
     sub
 }
 
-fn split_label(label: &str) -> (String, String) {
-    if let Some(idx) = label.find(VOICE_NAME_BUS_SEP) {
-        let name = label[..idx].to_owned();
-        let bus = label[idx + VOICE_NAME_BUS_SEP.len()..].to_owned();
-        return (name, bus);
-    }
-    (label.to_owned(), "drums".to_owned())
+pub(super) fn split_label(label: &str) -> (String, String) {
+    let decoded = || {
+        let encoded = label.strip_prefix(LABEL_PREFIX)?;
+        let (length, payload) = encoded.split_once('_')?;
+        let length = length.parse::<usize>().ok()?;
+        let name = payload.get(..length)?;
+        let bus = payload.get(length..)?.strip_prefix(BUS_SEPARATOR)?;
+        Some((name.to_owned(), bus.to_owned()))
+    };
+    decoded().unwrap_or_else(|| (label.to_owned(), "drums".to_owned()))
 }
 
 fn literal_value(schema: &Schema, vid: &str) -> Option<String> {
@@ -632,13 +582,13 @@ mod tests {
         };
         let text = emit(&pv).expect("emit lilypond");
         eprintln!("EMITTED:\n{text}");
-        // The wrapper tokens (\new, =, "kick__drums") must
+        // The wrapper tokens (\new, =, encoded voice label) must
         // surface; v0.50.0 of panproto-parse is where this became
         // possible.
         assert!(text.contains("\\new"));
         assert!(text.contains("Voice"));
         assert!(text.contains('='));
-        assert!(text.contains("kick__drums"));
+        assert!(text.contains("neume_4_kick__bus_drums"));
         // The music tokens come out of the grammar too. The pretty
         // driver separates a pitch symbol from its octave-mark
         // punctuation with a space (`c ,`), so the assertion matches
@@ -677,7 +627,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_expression_body() {
+    fn opaque_expression_is_not_claimed_as_lilypond_translation() {
         let pv = ProgramView {
             bpm: Some(120),
             voices: vec![VoiceView {
@@ -687,8 +637,12 @@ mod tests {
             }],
             complement: vec![],
         };
-        let text = emit(&pv).expect("emit lilypond");
-        let recovered = parse(&text).expect("parse lilypond");
-        assert_eq!(recovered, pv, "expression body round-trip failed:\n{text}");
+        assert!(matches!(
+            emit(&pv),
+            Err(LanguageError::UnencodableComplement {
+                language: Language::Lilypond,
+                ..
+            })
+        ));
     }
 }
