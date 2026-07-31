@@ -209,6 +209,24 @@ is a separate interface that can represent several `\new Voice` blocks. The
 
 Inputs can also be JSON-shaped `Pattern<MidiEvent>` on stdin (`-i -`); the format selector switches to JSON automatically.
 
+Every successful export prints one compact JSON report to stdout after the
+artifact and any requested provenance commit have completed. The report names
+the target, support status, requested voices, exported voices, any hard voice
+limit, and stable target-owned diagnostic codes for representation boundaries.
+The voice and diagnostic lists use deterministic ordering. Redirect stdout if
+you want to retain the report alongside the artifact:
+
+```text
+neume export -i song.neu -o song.mid -f midi > song.export.json
+```
+
+The scoped multi-voice Lilypond rejection also prints its JSON report before
+the command exits with code 8. Its `lilypond.cli.single_voice_limit` diagnostic
+records the tested one-voice limit and explains why `--track-name` is required.
+No partial Lilypond file is written. Other parser, scheduler, I/O, and writer
+failures continue to use their existing CLI errors and do not claim a completed
+export report.
+
 ### `neume convert --from LANG --to LANG [FILE|-]`
 
 Translates source between music DSLs through the `neume_foreign` hub (`parse_view -> ProgramView -> emit_view`). `LANG` is one of `neume`, `lilypond`, `abc`, `supercollider`, `csound`, `tidal-mini`, `tidal`. The input defaults to stdin (`-`); `--output PATH` writes to a file instead of stdout. A source that fails to parse in `--from`, or a hub program that fails to emit in `--to`, exits non-zero with a diagnostic naming both languages.
@@ -318,6 +336,33 @@ under a `man1` directory.
 The following `--json` shapes are available for automation. Neume is
 prerelease: these are current reference shapes, not backward-compatibility
 promises, and clean architectural changes may replace them.
+
+`neume export` always emits a compact version 1 report on stdout for a
+completed artifact, and before the scoped multi-voice Lilypond rejection. Its
+shape is:
+
+```json
+{
+  "schema_version": 1,
+  "target": "midi",
+  "support_status": "supported",
+  "voices": {
+    "requested": ["bass", "lead"],
+    "exported": ["bass", "lead"],
+    "limit": null
+  },
+  "diagnostics": [
+    {
+      "owner": "neume_output::midi",
+      "code": "midi.section_structure_not_emitted",
+      "summary": "SMF output does not encode Neume section identities or boundaries"
+    }
+  ]
+}
+```
+
+The complete diagnostic array reflects the selected target. The example shows
+one entry only to illustrate the stable shape.
 
 `neume genres list --json`, `neume recipes -a AXIS list --json`, and
 `neume transforms list --json` emit sorted arrays of strings:

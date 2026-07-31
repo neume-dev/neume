@@ -2,6 +2,22 @@
 
 `neume export -i FILE -o PATH -f FORMAT` writes the program to one of five output formats. The writers live in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) and, for Lilypond, in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
 
+On success, the command also prints one compact JSON export report to stdout.
+Its common envelope records the selected target, support status, requested and
+exported voice identities, any hard voice limit, and stable references to
+diagnostics owned by the relevant writer or adapter. Voice and diagnostic
+ordering is deterministic. A supported report cannot omit a requested voice.
+The multi-voice CLI Lilypond limitation is reported as unsupported with no
+exported voices before the command exits, so it never describes a partial file
+as a success.
+
+These score-writer diagnostics do not duplicate the foreign-bridge loss
+vocabularies. `StructuralLossEvidence` and the typed `MusicXmlRoundTripAudit`
+remain authoritative for parse and emit operations through structural foreign
+language lenses. The export report describes one CLI writer invocation.
+Additional adapters can reference target-owned evidence through the same
+descriptor boundary when those operations are integrated.
+
 ## Standard MIDI File
 
 ```text
@@ -86,6 +102,11 @@ block containing pitches, rests, and durations. It does not carry the source
 tempo, metadata, bus label, or multiple voice blocks. A multi-voice source
 without `--track-name` is rejected as ambiguous.
 
+The rejection report carries a `maximum_voices` value of 1 and the stable
+diagnostic code `lilypond.cli.single_voice_limit`. This limit belongs to the
+CLI pattern adapter described here. It is not a claim that the separate
+program-level Lilypond language view can represent only one voice.
+
 This is narrower than the program-level Lilypond language view used by
 `neume convert` and TUI language switching. That separate view emits a
 `\version "2.24.0"` preamble, optional tempo, and one encoded `\new Voice`
@@ -155,11 +176,13 @@ public API, or executable test that owns them.
 | Claim | Command or public API | Executable evidence |
 | --- | --- | --- |
 | Multi-voice MIDI is Type 1 with one track per voice | `neume export -f midi`; `write_multi_voice_midi` | `export_neu_multi_voice_midi_writes_type1_track_per_voice` |
-| MPE combines scheduled notes in one Type 0 MPE track | `neume export -f mpe`; `write_mpe_with_metadata` | The `Format::Mpe` multi-voice dispatch flattens `voices.iter()` into one writer call; `export_named_tuning_as_mpe_emits_nonzero_per_note_bend` separately verifies bend realization |
+| MPE combines scheduled notes in one Type 0 MPE track without dropping event content | `neume export -f mpe`; `write_mpe_with_metadata` | `multi_voice_artifacts_retain_every_requested_note`; `export_named_tuning_as_mpe_emits_nonzero_per_note_bend` separately verifies bend realization |
 | Multi-voice MusicXML has one part per voice | `neume export -f musicxml`; `write_multi_voice_musicxml` | `export_neu_multi_voice_musicxml_writes_part_per_voice` |
 | Reaper export has one track per voice | `neume export -f rpp`; `write_rpp` | `export_neu_multi_voice_rpp_writes_track_per_voice` |
 | CLI Lilypond needs a selected voice for multi-voice input | `neume export -f lilypond --track-name VOICE`; `pattern_to_lilypond` | `export_neu_multi_voice_lilypond_requires_track_name` |
 | The separate Lilypond language view supports multiple voice blocks | `neume convert --to lilypond`; `lilypond_view::emit` | `multi_voice_program_round_trips_through_every_lossless_view` |
+| A supported export report accounts for every requested voice | `ExportReport::supported`; every `neume export` target mapping | `common_envelope_laws_hold_for_every_target`; `successful_cli_reports_account_for_every_voice` |
+| Export report JSON is deterministic for all five target mappings | stdout from `neume export` | `report_json_is_deterministic_for_all_five_target_mappings` |
 
 ## See also
 

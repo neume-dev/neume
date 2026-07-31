@@ -22,7 +22,27 @@ use crate::midi::{
     AbsoluteEvent, Priority, bpm_to_tempo_us, control_events, cycle_marker_events, finish_track,
     tempo_change_events, time_signature_meta,
 };
+use crate::report::TargetDiagnosticDescriptor;
 use crate::{ControlPattern, MidiMetadata, MidiWriteError};
+
+/// Export-report diagnostics owned by the MPE writer.
+pub const MPE_REPORT_DIAGNOSTICS: &[TargetDiagnosticDescriptor] = &[
+    TargetDiagnosticDescriptor::new(
+        "neume_output::mpe",
+        "mpe.source_voice_identity_flattened",
+        "MPE output combines source voices in one Type 0 track",
+    ),
+    TargetDiagnosticDescriptor::new(
+        "neume_output::mpe",
+        "mpe.source_channel_reassigned",
+        "MPE output replaces source channels with lower-zone member channels",
+    ),
+    TargetDiagnosticDescriptor::new(
+        "neume_output::mpe",
+        "mpe.sends_effects_not_emitted",
+        "MPE output does not encode Neume sends or effects",
+    ),
+];
 
 /// Failures while realizing or writing an MPE Standard MIDI File.
 #[derive(Debug, thiserror::Error)]

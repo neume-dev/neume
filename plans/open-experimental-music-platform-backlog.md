@@ -696,7 +696,7 @@ The dependency order is:
 
 ### XCH-001: Finish target-specific score export truth
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** TRUTH-001.
 - **Extends:** `crates/neume-cli/src/export.rs`, `neume-output`,
   LilyPond bridge, existing multi-voice export tests.
@@ -715,6 +715,12 @@ The dependency order is:
   MusicXML, Reaper, and LilyPond paths satisfy the common envelope laws while
   retaining target-owned evidence/details rather than copying them into an
   envelope-owned loss enum.
+- **Evidence:** `neume-output::report` defines only the common target, status,
+  voice-accounting, ordering, and target-diagnostic reference laws. Each
+  writer owns its diagnostic codes. CLI JSON reports cover all five targets,
+  multi-voice artifact tests prove MIDI, MPE, MusicXML, and Reaper retain all
+  requested note content, and LilyPond reports its one-voice limit before a
+  clean rejection with no partial file.
 
 ### XCH-002: Render stems from one frozen session
 

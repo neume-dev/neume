@@ -56,12 +56,12 @@ its remaining acceptance conditions until the named dependency lands.
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
 | PROJ-001 | Partial, dependency-blocked | Owner values exist; waits for APP-001 before selective shared projection extraction. |
 | PROJ-002 | Dependency-blocked | Waits for PROJ-001. |
-| XCH-001 | Partial, ready | Multi-part exporters and truthful target documentation exist; the common report envelope remains. |
+| XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Dependency-blocked | Waits for APP-001; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
 | XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
-| BRIDGE-002 | Dependency-blocked | Waits for BRIDGE-001 and XCH-001; downstream executables are not installed. |
+| BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
@@ -214,6 +214,12 @@ GOV-001 repository policy is prepared in the linked conduct, security,
 governance, and support documents. Diff, prose, and local-link checks pass.
 The item remains open until maintainers verify both private routes and execute
 the pending security and governance tabletop checklists.
+
+XCH-001 completed with eight common-envelope law tests, 51 `neume-output`
+tests, 27 focused CLI export tests, four binary report and artifact tests, and
+strict Clippy for both owners. Reports reject silent or partial voice loss,
+use deterministic JSON, and keep structural foreign-bridge evidence separate
+from score-writer diagnostics.
 
 ## APP-001 extraction decision
 

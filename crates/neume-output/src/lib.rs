@@ -11,6 +11,7 @@ pub mod control;
 pub mod midi;
 pub mod mpe;
 pub mod musicxml;
+pub mod report;
 pub mod rpp;
 
 pub use crate::control::{ControlEvent, ControlPattern};
@@ -26,5 +27,9 @@ pub use crate::mpe::{
 pub use crate::musicxml::{
     MusicXmlError, MusicXmlOptions, write_multi_voice_musicxml, write_musicxml,
     write_musicxml_with_composer,
+};
+pub use crate::report::{
+    EXPORT_REPORT_SCHEMA_VERSION, ExportReport, ExportReportError, ExportSupportStatus,
+    ExportTarget, ExportVoiceFacts, TargetDiagnostic, TargetDiagnosticDescriptor, VoiceLimit,
 };
 pub use crate::rpp::{RppOptions, write_rpp};

@@ -26,6 +26,22 @@ use neume_core::ticks::{BAR, Meter, Ticks};
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event as XmlEvent};
 
+use crate::report::TargetDiagnosticDescriptor;
+
+/// Export-report diagnostics owned by the MusicXML writer.
+pub const MUSICXML_REPORT_DIAGNOSTICS: &[TargetDiagnosticDescriptor] = &[
+    TargetDiagnosticDescriptor::new(
+        "neume_output::musicxml",
+        "musicxml.performance_data_not_emitted",
+        "MusicXML output does not encode velocity, MIDI channel, tempo, or automation",
+    ),
+    TargetDiagnosticDescriptor::new(
+        "neume_output::musicxml",
+        "musicxml.notation_detail_not_emitted",
+        "MusicXML output does not encode dynamics, articulations, slurs, or signature changes",
+    ),
+];
+
 const PITCH_STEPS: [&str; 12] = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
 const PITCH_ALTERS: [i32; 12] = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
 

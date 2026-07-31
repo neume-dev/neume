@@ -15,6 +15,21 @@ use neume_core::{
 };
 
 use crate::control::{ControlEvent, ControlPattern};
+use crate::report::TargetDiagnosticDescriptor;
+
+/// Export-report diagnostics owned by the ordinary MIDI writer.
+pub const MIDI_REPORT_DIAGNOSTICS: &[TargetDiagnosticDescriptor] = &[
+    TargetDiagnosticDescriptor::new(
+        "neume_output::midi",
+        "midi.section_structure_not_emitted",
+        "SMF output does not encode Neume section identities or boundaries",
+    ),
+    TargetDiagnosticDescriptor::new(
+        "neume_output::midi",
+        "midi.sends_effects_not_emitted",
+        "SMF output does not encode Neume sends or effects",
+    ),
+];
 
 /// Errors raised while writing a MIDI file.
 #[derive(Debug, thiserror::Error)]

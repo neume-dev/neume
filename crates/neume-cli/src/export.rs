@@ -9,13 +9,16 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use neume_core::{MidiEvent, Pattern};
+use neume_output::{
+    ExportReport, ExportSupportStatus, ExportTarget, TargetDiagnosticDescriptor, VoiceLimit,
+};
 
 use crate::CliError;
 
 /// Output format for `neume export`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Format {
-    /// Standard MIDI File (Type 0).
+    /// Standard MIDI File, Type 0 or multi-voice Type 1.
     Midi,
     /// Microtonal per-note-expression Standard MIDI File.
     Mpe,
@@ -26,6 +29,24 @@ pub enum Format {
     /// Reaper project file.
     Rpp,
 }
+
+const LILYPOND_SINGLE_VOICE_LIMIT: TargetDiagnosticDescriptor = TargetDiagnosticDescriptor::new(
+    "neume_cli::export::lilypond",
+    "lilypond.cli.single_voice_limit",
+    "CLI Lilypond export accepts one selected voice because its pattern adapter emits one expression block",
+);
+
+const LILYPOND_PERFORMANCE_CONTEXT_NOT_EMITTED: TargetDiagnosticDescriptor =
+    TargetDiagnosticDescriptor::new(
+        "neume_cli::export::lilypond",
+        "lilypond.cli.performance_context_not_emitted",
+        "CLI Lilypond export does not encode tempo, meter, metadata, bus identity, sends, or effects",
+    );
+
+const LILYPOND_REPORT_DIAGNOSTICS: &[TargetDiagnosticDescriptor] = &[
+    LILYPOND_SINGLE_VOICE_LIMIT,
+    LILYPOND_PERFORMANCE_CONTEXT_NOT_EMITTED,
+];
 
 /// `neume export` arguments.
 #[derive(Args, Debug)]
@@ -46,8 +67,8 @@ pub struct ExportArgs {
     /// Pulses per quarter. Overrides any `@ppq` directive in `.neu` input.
     #[arg(long = "ppq")]
     pub ppq: Option<u32>,
-    /// Track or staff name; for `.neu` input, names the voice to export.
-    /// Required when a `.neu` file declares more than one voice.
+    /// Track or staff name; for `.neu` input, selects one voice to export.
+    /// Multi-voice Lilypond export requires a selection.
     #[arg(long = "track-name", default_value = "")]
     pub track_name: String,
     /// Commit the parsed program, render trace, and artifact digest to this
@@ -240,7 +261,7 @@ fn mpe_channel_pool() -> neume_rt::ChannelPool {
     neume_rt::ChannelPool::new(1..16)
 }
 
-/// Run the export subcommand.
+/// Run the export subcommand and print one JSON export report to stdout.
 pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     let source = read_input(&args.input)?;
     let path = if args.input == "-" {
@@ -267,6 +288,14 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
     } else {
         args.track_name.clone()
     };
+    let voice_name = if !track_name.is_empty() {
+        track_name.clone()
+    } else if !pattern.name.is_empty() {
+        pattern.name.clone()
+    } else {
+        "pattern".to_owned()
+    };
+    let report = build_export_report(args.format, vec![voice_name])?;
     emit(
         &pattern,
         args,
@@ -275,7 +304,8 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
         &track_name,
         None,
         &ExportMeta::default(),
-    )
+    )?;
+    print_export_report(&report)
 }
 
 /// Export a `.neu` source. With no `--track-name` and more than one
@@ -288,15 +318,82 @@ fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
     if voice_count == 0 {
         return Err(CliError::NoVoices);
     }
-    if args.track_name.is_empty() && voice_count > 1 {
+    let report = if args.track_name.is_empty() && voice_count > 1 {
+        let requested = sched.voices.keys().cloned().collect::<Vec<_>>();
+        let report = build_export_report(args.format, requested.clone())?;
+        if report.support_status == ExportSupportStatus::Unsupported {
+            print_export_report(&report)?;
+            return Err(CliError::AmbiguousVoice {
+                available: requested,
+            });
+        }
         emit_multi(&sched, args, bpm, ppq)?;
+        report
     } else {
         let (pattern, track_name, min_end_tick, meta) = load_single(&sched, args, bpm, ppq)?;
+        let report = build_export_report(args.format, vec![track_name.clone()])?;
         emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)?;
-    }
+        report
+    };
     if let Some(directory) = &args.provenance {
         commit_provenance(source, args, bpm, ppq, &render_trace, directory)?;
     }
+    print_export_report(&report)
+}
+
+fn build_export_report(format: Format, requested: Vec<String>) -> Result<ExportReport, CliError> {
+    let (target, diagnostics, limit) = match format {
+        Format::Midi => (
+            ExportTarget::Midi,
+            neume_output::midi::MIDI_REPORT_DIAGNOSTICS,
+            None,
+        ),
+        Format::Mpe => (
+            ExportTarget::Mpe,
+            neume_output::mpe::MPE_REPORT_DIAGNOSTICS,
+            None,
+        ),
+        Format::Lilypond => (
+            ExportTarget::Lilypond,
+            LILYPOND_REPORT_DIAGNOSTICS,
+            Some(VoiceLimit::new(1, LILYPOND_SINGLE_VOICE_LIMIT)),
+        ),
+        Format::Musicxml => (
+            ExportTarget::MusicXml,
+            neume_output::musicxml::MUSICXML_REPORT_DIAGNOSTICS,
+            None,
+        ),
+        Format::Rpp => (
+            ExportTarget::ReaperRpp,
+            neume_output::rpp::RPP_REPORT_DIAGNOSTICS,
+            None,
+        ),
+    };
+    let result = if limit
+        .as_ref()
+        .is_some_and(|voice_limit| requested.len() > voice_limit.maximum_voices)
+    {
+        ExportReport::unsupported(
+            target,
+            requested,
+            Vec::new(),
+            limit,
+            diagnostics.iter().copied(),
+        )
+    } else {
+        ExportReport::supported(
+            target,
+            requested.clone(),
+            requested,
+            limit,
+            diagnostics.iter().copied(),
+        )
+    };
+    result.map_err(|error| CliError::Output(format!("export report: {error}")))
+}
+
+fn print_export_report(report: &ExportReport) -> Result<(), CliError> {
+    println!("{}", serde_json::to_string(report)?);
     Ok(())
 }
 

@@ -22,6 +22,22 @@ use std::path::Path;
 use neume_core::ticks::{BAR, Ticks};
 use neume_core::{MidiEvent, Pattern};
 
+use crate::report::TargetDiagnosticDescriptor;
+
+/// Export-report diagnostics owned by the Reaper project writer.
+pub const RPP_REPORT_DIAGNOSTICS: &[TargetDiagnosticDescriptor] = &[
+    TargetDiagnosticDescriptor::new(
+        "neume_output::rpp",
+        "rpp.device_graph_not_emitted",
+        "RPP output does not encode device chains, sends, or explicit routing",
+    ),
+    TargetDiagnosticDescriptor::new(
+        "neume_output::rpp",
+        "rpp.automation_not_emitted",
+        "RPP output does not encode control or tempo automation",
+    ),
+];
+
 const REAPER_PPQ: u32 = 960;
 
 fn ticks_to_seconds(ticks: Ticks, ppq: u32, bpm: f64) -> f64 {
