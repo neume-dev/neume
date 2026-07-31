@@ -189,7 +189,11 @@ impl EffectSlot {
 /// instances; not serialisable.
 pub struct EffectChain {
     sample_rate: f32,
-    nodes: Vec<EffectNode>,
+    // Slots stay present in normal operation. `Option` supplies a
+    // no-allocation move seam for a prepared session replacement: an
+    // unchanged node can move to the candidate chain while the fresh
+    // candidate node moves into preallocated retirement storage.
+    nodes: Vec<Option<EffectNode>>,
 }
 
 struct EffectNode {
@@ -213,6 +217,133 @@ enum EffectInstance {
     Clap(Box<dyn PluginHost>),
     /// VST3 plugin host slot. Same activation contract as `Clap`.
     Vst3(Box<dyn PluginHost>),
+}
+
+/// Counts produced by one prepared effect-chain state transfer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EffectChainTransferReport {
+    /// Runtime nodes whose identity, occurrence, and complete slot
+    /// description matched and whose DSP state moved to the candidate.
+    pub(crate) preserved: usize,
+    /// Candidate nodes that retained their fresh state because their
+    /// source occurrence was new or changed.
+    pub(crate) reset: usize,
+    /// Source nodes with no compatible candidate occurrence. Their
+    /// destruction is deferred in the plan's retirement storage.
+    pub(crate) dropped: usize,
+}
+
+/// A concrete, one-use node transfer prepared from serialised effect
+/// slots. All identity matching and allocation happen in
+/// [`EffectChainTransferPlan::prepare`].
+pub(crate) struct EffectChainTransferPlan {
+    /// Candidate slot index to compatible source slot index.
+    source_for_candidate: Vec<Option<usize>>,
+    source_authored_len: usize,
+    candidate_authored_len: usize,
+    /// Holds every node displaced from the two chains. Its capacity is
+    /// fixed during preparation, so applying the plan only moves values.
+    retired: Vec<EffectNode>,
+    report: EffectChainTransferReport,
+}
+
+impl EffectChainTransferPlan {
+    /// Match effect slots by `(name, kind, occurrence)`, then require
+    /// the complete slot value to agree before preserving runtime
+    /// state. A parameter or enabled-state edit therefore resets that
+    /// occurrence to the candidate's freshly built node.
+    pub(crate) fn prepare(source: &[EffectSlot], candidate: &[EffectSlot]) -> Self {
+        let mut source_for_candidate = Vec::with_capacity(candidate.len());
+        let mut preserved = 0usize;
+
+        for (candidate_index, candidate_slot) in candidate.iter().enumerate() {
+            let occurrence = candidate[..candidate_index]
+                .iter()
+                .filter(|slot| same_effect_identity(slot, candidate_slot))
+                .count();
+            let source_match = source
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| same_effect_identity(slot, candidate_slot))
+                .nth(occurrence)
+                .and_then(|(index, slot)| (slot == candidate_slot).then_some(index));
+            preserved += usize::from(source_match.is_some());
+            source_for_candidate.push(source_match);
+        }
+
+        Self {
+            source_for_candidate,
+            source_authored_len: source.len(),
+            candidate_authored_len: candidate.len(),
+            // Each preserved source node displaces one fresh candidate
+            // node and every other source node is dropped. The sum is
+            // exactly `source.len()`.
+            retired: Vec::with_capacity(source.len()),
+            report: EffectChainTransferReport {
+                preserved,
+                reset: candidate.len().saturating_sub(preserved),
+                dropped: source.len().saturating_sub(preserved),
+            },
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn report(&self) -> EffectChainTransferReport {
+        self.report
+    }
+
+    /// Move compatible nodes into `candidate` without allocating,
+    /// growing a vector, constructing an effect, or destroying a node.
+    /// Displaced and unmatched nodes remain owned by this plan for
+    /// teardown after the callback returns. Runtime-only CLAP and VST3
+    /// suffix nodes added with `push_clap` or `push_vst3` are outside
+    /// the authored [`EffectSlot`] witness and remain in their original
+    /// chain. Their owning plugin runtime transfers them separately.
+    pub(crate) fn apply(
+        &mut self,
+        source: &mut EffectChain,
+        candidate: &mut EffectChain,
+    ) -> EffectChainTransferReport {
+        assert!(
+            self.retired.is_empty(),
+            "an effect transfer plan can only be applied once"
+        );
+        assert!(source.nodes.len() >= self.source_authored_len);
+        assert!(candidate.nodes.len() >= self.candidate_authored_len);
+
+        for (candidate_index, source_index) in self.source_for_candidate.iter().copied().enumerate()
+        {
+            let Some(source_index) = source_index else {
+                continue;
+            };
+            let fresh = candidate.nodes[candidate_index]
+                .take()
+                .expect("prepared candidate effect slot is populated");
+            let preserved = source.nodes[source_index]
+                .take()
+                .expect("compatible source effect slot is populated");
+            self.retired.push(fresh);
+            candidate.nodes[candidate_index] = Some(preserved);
+        }
+        for node in &mut source.nodes[..self.source_authored_len] {
+            if let Some(node) = node.take() {
+                self.retired.push(node);
+            }
+        }
+
+        debug_assert_eq!(self.retired.len(), self.retired.capacity());
+        self.report
+    }
+
+    #[cfg(test)]
+    fn retired_len(&self) -> usize {
+        self.retired.len()
+    }
+}
+
+fn same_effect_identity(left: &EffectSlot, right: &EffectSlot) -> bool {
+    left.name == right.name
+        && std::mem::discriminant(&left.kind) == std::mem::discriminant(&right.kind)
 }
 
 impl EffectChain {
@@ -268,11 +399,11 @@ impl EffectChain {
                 EffectInstance::Limiter(Box::new(l))
             }
         };
-        self.nodes.push(EffectNode {
+        self.nodes.push(Some(EffectNode {
             enabled: slot.enabled,
             instance,
             name: slot.name.clone(),
-        });
+        }));
     }
 
     /// Append an already-activated CLAP plugin host as an effect
@@ -284,22 +415,22 @@ impl EffectChain {
     /// Per-frame block calls keep dispatch simple but can be slow for
     /// plugins that prefer larger blocks.
     pub fn push_clap(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
-        self.nodes.push(EffectNode {
+        self.nodes.push(Some(EffectNode {
             enabled: true,
             instance: EffectInstance::Clap(host),
             name: name.into(),
-        });
+        }));
     }
 
     /// Append an already-activated VST3 plugin host as an effect
     /// slot. Same activation contract and frame-dispatch caveat as
     /// [`EffectChain::push_clap`].
     pub fn push_vst3(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
-        self.nodes.push(EffectNode {
+        self.nodes.push(Some(EffectNode {
             enabled: true,
             instance: EffectInstance::Vst3(host),
             name: name.into(),
-        });
+        }));
     }
 
     /// Display names of the effect slots in chain order. DSP slots
@@ -308,7 +439,10 @@ impl EffectChain {
     /// [`EffectChain::push_vst3`].
     #[must_use]
     pub fn names(&self) -> Vec<&str> {
-        self.nodes.iter().map(|n| n.name.as_str()).collect()
+        self.nodes
+            .iter()
+            .filter_map(|node| node.as_ref().map(|node| node.name.as_str()))
+            .collect()
     }
 
     /// Number of effects in the chain.
@@ -326,7 +460,7 @@ impl EffectChain {
     /// Process one stereo frame through the chain in place.
     #[inline]
     pub fn process_frame(&mut self, left: &mut f32, right: &mut f32) {
-        for node in &mut self.nodes {
+        for node in self.nodes.iter_mut().filter_map(Option::as_mut) {
             if !node.enabled {
                 continue;
             }
@@ -364,6 +498,25 @@ impl EffectChain {
             interleaved[i + 1] = r;
             i += 2;
         }
+    }
+
+    #[cfg(test)]
+    fn instance_addresses(&self) -> Vec<usize> {
+        self.nodes
+            .iter()
+            .filter_map(Option::as_ref)
+            .map(|node| match &node.instance {
+                EffectInstance::Eq(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Compressor(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Reverb(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Delay(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Saturator(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Limiter(value) => std::ptr::from_ref(value.as_ref()).addr(),
+                EffectInstance::Clap(value) | EffectInstance::Vst3(value) => {
+                    std::ptr::from_ref(value.as_ref()).cast::<()>().addr()
+                }
+            })
+            .collect()
     }
 }
 
@@ -416,6 +569,116 @@ mod tests {
         chain.process_frame(&mut l, &mut r);
         // Disabled saturator does not engage the hard clip.
         assert!((l - 0.7).abs() < 1e-6);
+    }
+
+    #[test]
+    fn prepared_transfer_moves_unchanged_tail_and_resets_changed_occurrence() {
+        let mut echo = EffectSlot::new(EffectKind::Delay(DelayParams {
+            time_l_s: 0.002,
+            time_r_s: 0.002,
+            feedback: 0.8,
+            cross_feed: 0.0,
+            lp_hz: 18_000.0,
+            hp_hz: 20.0,
+            mix: 1.0,
+        }));
+        echo.name = "echo".into();
+        let mut room = EffectSlot::new(EffectKind::Reverb(ReverbParams::default()));
+        room.name = "room".into();
+        let mut changed_room = room.clone();
+        if let EffectKind::Reverb(params) = &mut changed_room.kind {
+            params.decay_s += 1.0;
+        }
+
+        let source_slots = vec![echo.clone(), room];
+        // Reordering is permitted. The exact echo occurrence moves;
+        // the edited room occurrence remains the fresh candidate node.
+        let candidate_slots = vec![changed_room, echo];
+        let mut source = EffectChain::from_slots(1_000.0, &source_slots);
+        let mut candidate = EffectChain::from_slots(1_000.0, &candidate_slots);
+        let source_addresses = source.instance_addresses();
+        let candidate_addresses = candidate.instance_addresses();
+
+        let mut impulse = [1.0, 1.0];
+        source.process_buffer(&mut impulse);
+
+        let mut transfer = EffectChainTransferPlan::prepare(&source_slots, &candidate_slots);
+        let retired_capacity = transfer.retired.capacity();
+        let report = transfer.apply(&mut source, &mut candidate);
+
+        assert_eq!(
+            report,
+            EffectChainTransferReport {
+                preserved: 1,
+                reset: 1,
+                dropped: 1,
+            }
+        );
+        assert_eq!(candidate.instance_addresses()[0], candidate_addresses[0]);
+        assert_eq!(candidate.instance_addresses()[1], source_addresses[0]);
+        assert_eq!(transfer.retired_len(), 2);
+        assert_eq!(transfer.retired.capacity(), retired_capacity);
+
+        let mut tail = [0.0; 32];
+        candidate.process_buffer(&mut tail);
+        assert!(
+            tail.iter().any(|sample| sample.abs() > 1.0e-6),
+            "the preserved delay state must still emit its tail"
+        );
+
+        let mut fresh = EffectChain::from_slots(1_000.0, &candidate_slots);
+        let mut silence = [0.0; 32];
+        fresh.process_buffer(&mut silence);
+        assert!(silence.iter().all(|sample| sample.abs() <= 1.0e-9));
+    }
+
+    #[test]
+    fn duplicate_effect_identity_is_matched_by_occurrence() {
+        let mut first = EffectSlot::new(EffectKind::Saturator(SaturatorParams::default()));
+        first.name = "color".into();
+        let mut second = first.clone();
+        if let EffectKind::Saturator(params) = &mut second.kind {
+            params.drive_db = 9.0;
+        }
+        let source_slots = vec![first.clone(), second.clone()];
+        let candidate_slots = vec![first, second];
+        let mut source = EffectChain::from_slots(48_000.0, &source_slots);
+        let source_addresses = source.instance_addresses();
+        let mut candidate = EffectChain::from_slots(48_000.0, &candidate_slots);
+        let mut transfer = EffectChainTransferPlan::prepare(&source_slots, &candidate_slots);
+        let report = transfer.apply(&mut source, &mut candidate);
+        assert_eq!(report.preserved, 2);
+        assert_eq!(candidate.instance_addresses(), source_addresses);
+    }
+
+    #[test]
+    fn runtime_plugin_suffix_stays_outside_authored_slot_transfer() {
+        let slot = EffectSlot::new(EffectKind::Saturator(SaturatorParams::default()));
+        let slots = vec![slot];
+        let mut source = EffectChain::from_slots(48_000.0, &slots);
+        let mut source_host = neume_rt::ClapHost::passthrough();
+        source_host.activate(48_000.0, 64).unwrap();
+        source.push_clap("source plugin", Box::new(source_host));
+        let source_addresses = source.instance_addresses();
+
+        let mut candidate = EffectChain::from_slots(48_000.0, &slots);
+        let mut candidate_host = neume_rt::ClapHost::passthrough();
+        candidate_host.activate(48_000.0, 64).unwrap();
+        candidate.push_clap("candidate plugin", Box::new(candidate_host));
+        let candidate_addresses = candidate.instance_addresses();
+
+        let mut transfer = EffectChainTransferPlan::prepare(&slots, &slots);
+        let retired_capacity = transfer.retired.capacity();
+        let report = transfer.apply(&mut source, &mut candidate);
+
+        assert_eq!(report.preserved, 1, "only the authored node is witnessed");
+        assert_eq!(source.instance_addresses(), vec![source_addresses[1]]);
+        assert_eq!(
+            candidate.instance_addresses(),
+            vec![source_addresses[0], candidate_addresses[1]]
+        );
+        assert_eq!(transfer.retired_len(), 1);
+        assert_eq!(transfer.retired.capacity(), retired_capacity);
     }
 
     #[test]

@@ -113,6 +113,147 @@ struct PendingLaunch {
     intensity: Option<f64>,
 }
 
+/// One scalar launcher state copied into bounded, caller-owned storage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProjectedLaunchState {
+    /// A cell currently owns playback on its track.
+    Playing {
+        /// Source track index.
+        track: usize,
+        /// Source scene index.
+        scene: usize,
+    },
+    /// A cell is waiting for its fire boundary.
+    Pending {
+        /// Source track index.
+        track: usize,
+        /// Source scene index.
+        scene: usize,
+        /// Original absolute fire tick.
+        fire_at: Ticks,
+        /// Optional arrangement intensity.
+        intensity: Option<f64>,
+    },
+}
+
+/// Preallocated launcher-state projection used to copy callback-owned
+/// scalar state without allocation or vector growth.
+#[derive(Debug)]
+pub struct LauncherStateProjection {
+    playing: Vec<ProjectedLaunchState>,
+    pending: Vec<ProjectedLaunchState>,
+}
+
+impl LauncherStateProjection {
+    /// Allocate projection storage on the control side. A short
+    /// capacity is reported explicitly by [`Launcher::project_state`]
+    /// instead of growing inside the callback.
+    #[must_use]
+    pub fn with_capacity(playing: usize, pending: usize) -> Self {
+        Self {
+            playing: Vec::with_capacity(playing),
+            pending: Vec::with_capacity(pending),
+        }
+    }
+
+    /// Projected playing cells in deterministic source-index order.
+    #[must_use]
+    pub fn playing(&self) -> &[ProjectedLaunchState] {
+        &self.playing
+    }
+
+    /// Projected pending cells in fire order.
+    #[must_use]
+    pub fn pending(&self) -> &[ProjectedLaunchState] {
+        &self.pending
+    }
+}
+
+/// Result of a bounded launcher-state projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LauncherProjectionReport {
+    /// Playing cells copied into the projection.
+    pub playing_copied: usize,
+    /// Playing cells omitted because capacity was exhausted.
+    pub playing_overflow: usize,
+    /// Pending cells copied into the projection.
+    pub pending_copied: usize,
+    /// Pending cells omitted because capacity was exhausted.
+    pub pending_overflow: usize,
+}
+
+/// Why a projected launcher state did not enter a candidate session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnmatchedLaunchReason {
+    /// The named track no longer exists.
+    RemovedTrack,
+    /// The named scene no longer exists.
+    RemovedScene,
+    /// The target cell exists but its track kind or clip changed.
+    ChangedCell,
+}
+
+/// One projected state retained for an integrator to report or inspect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnmatchedLaunchState {
+    /// Original projected state.
+    pub state: ProjectedLaunchState,
+    /// Why no compatible candidate cell accepted it.
+    pub reason: UnmatchedLaunchReason,
+}
+
+/// Deterministic report prepared alongside replacement launcher state.
+#[derive(Debug, Default)]
+pub struct LauncherStateTransferReport {
+    /// Playing cells preserved under identity remapping.
+    pub playing_preserved: usize,
+    /// Pending cells preserved under identity remapping.
+    pub pending_preserved: usize,
+    /// Past pending fire times moved to the candidate quantization grid.
+    pub pending_rebased: usize,
+    /// Source state that did not match a compatible candidate cell.
+    pub unmatched: Vec<UnmatchedLaunchState>,
+}
+
+/// Identity validation failures raised during control-side preparation.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LauncherTransferError {
+    /// Track names must be unique within each participating session.
+    #[error("{side} session has duplicate track identity `{name}`")]
+    DuplicateTrack {
+        /// `source` or `candidate`.
+        side: &'static str,
+        /// Repeated track name.
+        name: String,
+    },
+    /// Scene names must be unique within each participating session.
+    #[error("{side} session has duplicate scene identity `{name}`")]
+    DuplicateScene {
+        /// `source` or `candidate`.
+        side: &'static str,
+        /// Repeated scene name.
+        name: String,
+    },
+}
+
+/// Fully allocated launcher replacement. Preparation performs all
+/// identity maps, compatibility checks, sorting, and report building.
+/// Applying it only swaps two owned containers into the candidate.
+pub struct LauncherStateTransfer {
+    playing: HashMap<usize, usize>,
+    queue: Vec<PendingLaunch>,
+    report: LauncherStateTransferReport,
+    applied: bool,
+}
+
+impl LauncherStateTransfer {
+    /// Inspect the prepared preservation and reset decisions.
+    #[must_use]
+    pub fn report(&self) -> &LauncherStateTransferReport {
+        &self.report
+    }
+}
+
 /// Launch queue + scheduler-bridge.
 pub struct Launcher {
     /// Active beat authority. `None` retains the explicit `now` tick
@@ -160,6 +301,199 @@ impl Launcher {
         self.playing.clear();
         self.queue.clear();
         self.audio_events.clear();
+    }
+
+    /// Copy the current playing and pending scalar state into bounded
+    /// caller-owned storage. The method never allocates or grows either
+    /// vector. Overflow is explicit and leaves the copied prefix valid.
+    pub fn project_state(
+        &self,
+        projection: &mut LauncherStateProjection,
+    ) -> LauncherProjectionReport {
+        projection.playing.clear();
+        projection.pending.clear();
+
+        for (&track, &scene) in &self.playing {
+            let state = ProjectedLaunchState::Playing { track, scene };
+            if projection.playing.len() < projection.playing.capacity() {
+                projection.playing.push(state);
+            } else if let Some((largest_index, largest_key)) = projection
+                .playing
+                .iter()
+                .enumerate()
+                .map(|(index, state)| match state {
+                    ProjectedLaunchState::Playing { track, scene } => (index, (*track, *scene)),
+                    ProjectedLaunchState::Pending { .. } => unreachable!(),
+                })
+                .max_by_key(|(_, key)| *key)
+                && (track, scene) < largest_key
+            {
+                projection.playing[largest_index] = state;
+            }
+        }
+        projection
+            .playing
+            .sort_unstable_by_key(|state| match state {
+                ProjectedLaunchState::Playing { track, scene } => (*track, *scene),
+                ProjectedLaunchState::Pending { .. } => unreachable!(),
+            });
+
+        for pending in &self.queue {
+            if projection.pending.len() == projection.pending.capacity() {
+                continue;
+            }
+            projection.pending.push(ProjectedLaunchState::Pending {
+                track: pending.track,
+                scene: pending.scene,
+                fire_at: pending.fire_at,
+                intensity: pending.intensity,
+            });
+        }
+
+        LauncherProjectionReport {
+            playing_copied: projection.playing.len(),
+            playing_overflow: self.playing.len().saturating_sub(projection.playing.len()),
+            pending_copied: projection.pending.len(),
+            pending_overflow: self.queue.len().saturating_sub(projection.pending.len()),
+        }
+    }
+
+    /// Prepare candidate launcher state from a bounded projection.
+    /// Track and scene identities are their unique names. Runtime state
+    /// transfers only when the target track kind and complete clip value
+    /// still agree, so candidate source content wins every incompatible
+    /// edit. All allocations and identity maps are confined to this
+    /// control-side method.
+    pub fn prepare_state_transfer(
+        &self,
+        source: &Session,
+        candidate: &Session,
+        projection: &LauncherStateProjection,
+        now: Ticks,
+    ) -> Result<LauncherStateTransfer, LauncherTransferError> {
+        let _source_tracks = unique_track_names(source, "source")?;
+        let candidate_tracks = unique_track_names(candidate, "candidate")?;
+        let _source_scenes = unique_scene_names(source, "source")?;
+        let candidate_scenes = unique_scene_names(candidate, "candidate")?;
+
+        let mut playing = HashMap::with_capacity(projection.playing.len());
+        let mut queue = Vec::with_capacity(projection.pending.len());
+        let mut report = LauncherStateTransferReport {
+            unmatched: Vec::with_capacity(
+                projection
+                    .playing
+                    .len()
+                    .saturating_add(projection.pending.len()),
+            ),
+            ..LauncherStateTransferReport::default()
+        };
+
+        for state in projection.playing.iter().chain(&projection.pending) {
+            let (source_track, source_scene) = match *state {
+                ProjectedLaunchState::Playing { track, scene }
+                | ProjectedLaunchState::Pending { track, scene, .. } => (track, scene),
+            };
+            let Some(source_track_value) = source.tracks.get(source_track) else {
+                report.unmatched.push(UnmatchedLaunchState {
+                    state: *state,
+                    reason: UnmatchedLaunchReason::RemovedTrack,
+                });
+                continue;
+            };
+            let Some(source_scene_value) = source.scenes.get(source_scene) else {
+                report.unmatched.push(UnmatchedLaunchState {
+                    state: *state,
+                    reason: UnmatchedLaunchReason::RemovedScene,
+                });
+                continue;
+            };
+            let Some(&candidate_track) = candidate_tracks.get(source_track_value.name.as_str())
+            else {
+                report.unmatched.push(UnmatchedLaunchState {
+                    state: *state,
+                    reason: UnmatchedLaunchReason::RemovedTrack,
+                });
+                continue;
+            };
+            let Some(&candidate_scene) = candidate_scenes.get(source_scene_value.name.as_str())
+            else {
+                report.unmatched.push(UnmatchedLaunchState {
+                    state: *state,
+                    reason: UnmatchedLaunchReason::RemovedScene,
+                });
+                continue;
+            };
+            let candidate_track_value = &candidate.tracks[candidate_track];
+            let source_clip = source_track_value
+                .clip_slots
+                .get(source_scene)
+                .and_then(Option::as_ref);
+            let candidate_clip = candidate_track_value
+                .clip_slots
+                .get(candidate_scene)
+                .and_then(Option::as_ref);
+            if source_track_value.kind != candidate_track_value.kind
+                || source_clip.is_none()
+                || source_clip != candidate_clip
+            {
+                report.unmatched.push(UnmatchedLaunchState {
+                    state: *state,
+                    reason: UnmatchedLaunchReason::ChangedCell,
+                });
+                continue;
+            }
+
+            match *state {
+                ProjectedLaunchState::Playing { .. } => {
+                    playing.insert(candidate_track, candidate_scene);
+                    report.playing_preserved += 1;
+                }
+                ProjectedLaunchState::Pending {
+                    fire_at, intensity, ..
+                } => {
+                    let fire_at = if fire_at < now {
+                        report.pending_rebased += 1;
+                        self.next_boundary(
+                            candidate.launch_quantize,
+                            candidate.meter,
+                            default_ppq(candidate),
+                            now,
+                        )
+                    } else {
+                        fire_at
+                    };
+                    queue.push(PendingLaunch {
+                        track: candidate_track,
+                        scene: candidate_scene,
+                        fire_at,
+                        intensity,
+                    });
+                    report.pending_preserved += 1;
+                }
+            }
+        }
+        queue.sort_by_key(|pending| pending.fire_at);
+
+        Ok(LauncherStateTransfer {
+            playing,
+            queue,
+            report,
+            applied: false,
+        })
+    }
+
+    /// Install a fully prepared state transfer. This operation performs
+    /// two bounded container swaps and scalar bookkeeping only. The old
+    /// candidate containers move into `transfer` for destruction after
+    /// the callback returns.
+    pub fn apply_state_transfer(&mut self, transfer: &mut LauncherStateTransfer) {
+        assert!(
+            !transfer.applied,
+            "a launcher transfer can only be applied once"
+        );
+        std::mem::swap(&mut self.playing, &mut transfer.playing);
+        std::mem::swap(&mut self.queue, &mut transfer.queue);
+        transfer.applied = true;
     }
 
     /// Resolve a launch-grid boundary through the wired pulse authority.
@@ -519,6 +853,38 @@ impl Launcher {
     pub fn playing_scene(&self, track: usize) -> Option<usize> {
         self.playing.get(&track).copied()
     }
+}
+
+fn unique_track_names<'a>(
+    session: &'a Session,
+    side: &'static str,
+) -> Result<HashMap<&'a str, usize>, LauncherTransferError> {
+    let mut names = HashMap::with_capacity(session.tracks.len());
+    for (index, track) in session.tracks.iter().enumerate() {
+        if names.insert(track.name.as_str(), index).is_some() {
+            return Err(LauncherTransferError::DuplicateTrack {
+                side,
+                name: track.name.clone(),
+            });
+        }
+    }
+    Ok(names)
+}
+
+fn unique_scene_names<'a>(
+    session: &'a Session,
+    side: &'static str,
+) -> Result<HashMap<&'a str, usize>, LauncherTransferError> {
+    let mut names = HashMap::with_capacity(session.scenes.len());
+    for (index, scene) in session.scenes.iter().enumerate() {
+        if names.insert(scene.name.as_str(), index).is_some() {
+            return Err(LauncherTransferError::DuplicateScene {
+                side,
+                name: scene.name.clone(),
+            });
+        }
+    }
+    Ok(names)
 }
 
 /// PPQ used for the launch grid. PPQ itself is fixed across the
@@ -1316,6 +1682,203 @@ mod tests {
         assert_eq!(
             vel, 100,
             "session-view launch must ignore arrangement intensity"
+        );
+    }
+
+    fn transfer_session(track_names: &[&str], scene_names: &[&str]) -> Session {
+        let mut session = Session::new("transfer");
+        session.launch_quantize = LaunchQuantize::Beat;
+        for scene in scene_names {
+            session.add_scene(scene);
+        }
+        for (track_index, track_name) in track_names.iter().enumerate() {
+            let mut track = Track::midi(track_name, 0);
+            track.clip_slots = scene_names
+                .iter()
+                .enumerate()
+                .map(|(scene_index, scene_name)| {
+                    Some(Clip::Midi {
+                        name: format!("{track_name}:{scene_name}"),
+                        pattern: Pattern::from_events(
+                            [MidiEvent::new(
+                                0,
+                                120,
+                                36 + (track_index * 4 + scene_index) as u8,
+                                100,
+                                0,
+                            )
+                            .unwrap()],
+                            format!("{track_name}:{scene_name}"),
+                        ),
+                        loop_ticks: Some(960),
+                    })
+                })
+                .collect();
+            session.add_track(track);
+        }
+        session
+    }
+
+    fn reordered_transfer_session(source: &Session) -> Session {
+        let mut candidate = Session::new("candidate");
+        candidate.launch_quantize = source.launch_quantize;
+        candidate.meter = source.meter;
+        candidate.scenes.extend(source.scenes.iter().rev().cloned());
+        for source_track in source.tracks.iter().rev() {
+            let mut track = source_track.clone();
+            track.clip_slots.reverse();
+            candidate.tracks.push(track);
+        }
+        candidate
+    }
+
+    #[test]
+    fn transfer_preserves_playing_and_pending_cells_across_reorder() {
+        let source = transfer_session(&["kick", "bass"], &["A", "B"]);
+        let candidate_session = reordered_transfer_session(&source);
+        let mut source_launcher = Launcher::new();
+        source_launcher.playing.insert(0, 0);
+        source_launcher.queue.push(PendingLaunch {
+            track: 1,
+            scene: 1,
+            fire_at: 4_000,
+            intensity: Some(0.75),
+        });
+        let mut projection = LauncherStateProjection::with_capacity(2, 2);
+        assert_eq!(
+            source_launcher.project_state(&mut projection),
+            LauncherProjectionReport {
+                playing_copied: 1,
+                playing_overflow: 0,
+                pending_copied: 1,
+                pending_overflow: 0,
+            }
+        );
+
+        let mut candidate_launcher = Launcher::new();
+        let mut transfer = candidate_launcher
+            .prepare_state_transfer(&source, &candidate_session, &projection, 1_000)
+            .unwrap();
+        assert_eq!(transfer.report().playing_preserved, 1);
+        assert_eq!(transfer.report().pending_preserved, 1);
+        assert!(transfer.report().unmatched.is_empty());
+        let prepared_playing_capacity = transfer.playing.capacity();
+        let prepared_queue_capacity = transfer.queue.capacity();
+        candidate_launcher.apply_state_transfer(&mut transfer);
+
+        // kick/A moved from (0,0) to (1,1), bass/B from (1,1) to
+        // (0,0). Applying only swapped preallocated containers.
+        assert_eq!(candidate_launcher.playing_scene(1), Some(1));
+        assert_eq!(candidate_launcher.next_pending_tick(), Some(4_000));
+        assert_eq!(
+            candidate_launcher.playing.capacity(),
+            prepared_playing_capacity
+        );
+        assert_eq!(candidate_launcher.queue.capacity(), prepared_queue_capacity);
+    }
+
+    #[test]
+    fn transfer_reports_removed_tracks_and_scenes_while_accepting_additions() {
+        let source = transfer_session(&["kick", "bass"], &["A", "B"]);
+        let mut candidate = transfer_session(&["kick", "lead"], &["A", "C"]);
+        // Preserve the one shared cell exactly. Newly added identities
+        // carry only their candidate source state.
+        candidate.tracks[0].clip_slots[0] = source.tracks[0].clip_slots[0].clone();
+        let mut source_launcher = Launcher::new();
+        source_launcher.playing.insert(1, 1);
+        source_launcher.queue.push(PendingLaunch {
+            track: 0,
+            scene: 1,
+            fire_at: 2_000,
+            intensity: None,
+        });
+        let mut projection = LauncherStateProjection::with_capacity(2, 2);
+        source_launcher.project_state(&mut projection);
+
+        let candidate_launcher = Launcher::new();
+        let transfer = candidate_launcher
+            .prepare_state_transfer(&source, &candidate, &projection, 0)
+            .unwrap();
+        assert_eq!(transfer.report().playing_preserved, 0);
+        assert_eq!(transfer.report().pending_preserved, 0);
+        assert!(transfer.report().unmatched.iter().any(|state| {
+            state.reason == UnmatchedLaunchReason::RemovedTrack
+                && matches!(state.state, ProjectedLaunchState::Playing { .. })
+        }));
+        assert!(transfer.report().unmatched.iter().any(|state| {
+            state.reason == UnmatchedLaunchReason::RemovedScene
+                && matches!(state.state, ProjectedLaunchState::Pending { .. })
+        }));
+    }
+
+    #[test]
+    fn transfer_rebases_past_pending_to_candidate_grid() {
+        let source = transfer_session(&["kick"], &["A"]);
+        let candidate = source.clone();
+        let mut source_launcher = Launcher::new();
+        source_launcher.queue.push(PendingLaunch {
+            track: 0,
+            scene: 0,
+            fire_at: 100,
+            intensity: None,
+        });
+        let mut projection = LauncherStateProjection::with_capacity(1, 1);
+        source_launcher.project_state(&mut projection);
+        let mut candidate_launcher = Launcher::new();
+        let mut transfer = candidate_launcher
+            .prepare_state_transfer(&source, &candidate, &projection, 1_001)
+            .unwrap();
+        assert_eq!(transfer.report().pending_rebased, 1);
+        candidate_launcher.apply_state_transfer(&mut transfer);
+        assert_eq!(candidate_launcher.next_pending_tick(), Some(1_440));
+    }
+
+    #[test]
+    fn changed_clip_resets_projected_launcher_state() {
+        let source = transfer_session(&["kick"], &["A"]);
+        let mut candidate = source.clone();
+        if let Some(Clip::Midi { name, .. }) = &mut candidate.tracks[0].clip_slots[0] {
+            *name = "edited".into();
+        }
+        let mut source_launcher = Launcher::new();
+        source_launcher.playing.insert(0, 0);
+        let mut projection = LauncherStateProjection::with_capacity(1, 0);
+        source_launcher.project_state(&mut projection);
+        let candidate_launcher = Launcher::new();
+        let transfer = candidate_launcher
+            .prepare_state_transfer(&source, &candidate, &projection, 0)
+            .unwrap();
+        assert_eq!(transfer.report().playing_preserved, 0);
+        assert_eq!(
+            transfer.report().unmatched[0].reason,
+            UnmatchedLaunchReason::ChangedCell
+        );
+    }
+
+    #[test]
+    fn bounded_projection_never_grows_and_keeps_deterministic_prefix() {
+        let mut launcher = Launcher::new();
+        launcher.playing.extend([(4, 0), (1, 0), (3, 0)]);
+        launcher.queue.extend((0..3).map(|track| PendingLaunch {
+            track,
+            scene: 0,
+            fire_at: 100 + track as Ticks,
+            intensity: None,
+        }));
+        let mut projection = LauncherStateProjection::with_capacity(2, 1);
+        let playing_capacity = projection.playing.capacity();
+        let pending_capacity = projection.pending.capacity();
+        let report = launcher.project_state(&mut projection);
+        assert_eq!(report.playing_overflow, 1);
+        assert_eq!(report.pending_overflow, 2);
+        assert_eq!(projection.playing.capacity(), playing_capacity);
+        assert_eq!(projection.pending.capacity(), pending_capacity);
+        assert_eq!(
+            projection.playing,
+            vec![
+                ProjectedLaunchState::Playing { track: 1, scene: 0 },
+                ProjectedLaunchState::Playing { track: 3, scene: 0 },
+            ]
         );
     }
 }
