@@ -22,7 +22,7 @@ const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
     carrier_prefixes: &[],
 };
 
-fn protocol() -> Protocol {
+pub(crate) fn protocol() -> Protocol {
     Protocol {
         name: "abc".into(),
         schema_theory: "ThAbc".into(),
@@ -167,7 +167,7 @@ fn emit_tune(
     Ok(builder)
 }
 
-fn emit_header(
+pub(crate) fn emit_header(
     mut builder: SchemaBuilder,
     header: &str,
     type_kind: &str,
@@ -251,7 +251,7 @@ fn emit_step(
     Ok(builder)
 }
 
-fn midi_to_abc(pitch: u8) -> (Option<&'static str>, char, String) {
+pub(crate) fn midi_to_abc(pitch: u8) -> (Option<&'static str>, char, String) {
     let (letter, alteration) = match pitch % 12 {
         0 => ('C', None),
         1 => ('C', Some("^")),
@@ -401,7 +401,7 @@ fn start_byte(schema: &Schema, vertex: &str) -> Option<i64> {
         .ok()
 }
 
-fn next_id(counter: &mut usize, prefix: &str) -> String {
+pub(crate) fn next_id(counter: &mut usize, prefix: &str) -> String {
     let id = format!("{prefix}_{}", *counter);
     *counter += 1;
     id

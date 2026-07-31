@@ -68,6 +68,7 @@ pub mod evidence;
 pub mod importers;
 pub mod incremental;
 pub mod registry;
+pub mod routes;
 pub mod structural_lenses;
 pub mod target_schemas;
 pub mod views;

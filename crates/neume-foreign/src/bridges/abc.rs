@@ -17,8 +17,9 @@
 //! Default duration: one quarter note (BAR/4); every note in the
 //! current bridge surface is emitted at that duration.
 
+use neume_core::articulation::{Articulation, EventDecoration};
 use neume_core::ticks::{BAR, Ticks};
-use neume_core::{MidiEvent, Pattern};
+use neume_core::{AnnotatedMidiEvent, Event, MidiEvent, Pattern};
 use panproto_gat::Name;
 use panproto_schema::{Schema, Vertex};
 use thiserror::Error;
@@ -35,6 +36,19 @@ pub enum AbcBridgeError {
     /// MidiEvent construction failed.
     #[error("abc: invalid midi event: {0}")]
     InvalidMidi(String),
+    /// A valid ABC construct is outside the selected annotated score route.
+    #[error("abc: unsupported score construct `{0}`")]
+    UnsupportedConstruct(String),
+}
+
+/// One ABC tune projected to annotated events and its complete rhythmic
+/// extent, including rests after the final sounding event.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AbcPatternProjection {
+    /// Notes and coincident chord tones.
+    pub pattern: Pattern<AnnotatedMidiEvent>,
+    /// Cursor position after consuming all native notes and rests.
+    pub duration_ticks: Ticks,
 }
 
 /// Translate an ABC `note_letter` literal (`C`, `D`, ..., `c`, `d`, ...)
@@ -279,6 +293,431 @@ pub(crate) fn abc_tune_to_pattern(
     tune_id: &str,
 ) -> Result<Pattern<MidiEvent>, AbcBridgeError> {
     abc_to_pattern_in_set(schema, &descendant_ids(schema, tune_id))
+}
+
+/// Translate one ABC tune into annotated events without flattening chords or
+/// discarding its silent extent. Phase one recognizes `!accent!` and ties.
+pub fn abc_tune_to_annotated_pattern(
+    schema: &Schema,
+    tune_id: &str,
+) -> Result<AbcPatternProjection, AbcBridgeError> {
+    let allowed = descendant_ids(schema, tune_id);
+    let unit = exact_unit_note_ticks(schema, &allowed)?;
+    let body = children_of(schema, tune_id)
+        .into_iter()
+        .find(|vertex| vertex.kind.as_ref() == "tune_body")
+        .ok_or_else(|| AbcBridgeError::UnsupportedConstruct("missing tune_body".into()))?;
+    validate_accidental_carry(
+        schema,
+        body.id.as_ref(),
+        &mut std::collections::HashMap::new(),
+    )?;
+    let mut events = Vec::new();
+    let mut cursor = 0;
+    let mut pending = Vec::new();
+    decode_abc_container(
+        schema,
+        body.id.as_ref(),
+        unit,
+        &mut cursor,
+        &mut events,
+        &mut pending,
+    )?;
+    if !pending.is_empty() {
+        return Err(AbcBridgeError::UnsupportedConstruct(
+            "decoration without a following note".into(),
+        ));
+    }
+    Ok(AbcPatternProjection {
+        pattern: Pattern::from_events(events, "abc"),
+        duration_ticks: cursor,
+    })
+}
+
+fn validate_accidental_carry(
+    schema: &Schema,
+    parent: &str,
+    state: &mut std::collections::HashMap<String, i8>,
+) -> Result<(), AbcBridgeError> {
+    let children = children_of(schema, parent);
+    let mut index = 0;
+    while index < children.len() {
+        let vertex = children[index];
+        match vertex.kind.as_ref() {
+            "note_construct" => {
+                if let Some(note) = find_child_of_kind(schema, vertex.id.as_ref(), "note") {
+                    validate_note_accidental(schema, note, state)?;
+                }
+            }
+            "beam" => validate_accidental_carry(schema, vertex.id.as_ref(), state)?,
+            "open_chord" => {
+                let mut scan = index + 1;
+                while scan < children.len() && children[scan].kind.as_ref() == "chord_note" {
+                    if let Some(note) =
+                        find_child_of_kind(schema, children[scan].id.as_ref(), "note")
+                    {
+                        validate_note_accidental(schema, note, state)?;
+                    }
+                    scan += 1;
+                }
+            }
+            "generic_bar_line" => state.clear(),
+            "ERROR" => {
+                for child in children_of(schema, vertex.id.as_ref()) {
+                    if child.kind.as_ref() != "note_letter" {
+                        continue;
+                    }
+                    let letter = vertex_literal(schema, child.id.as_ref()).unwrap_or_default();
+                    if state
+                        .iter()
+                        .any(|(pitch, shift)| pitch.starts_with(&letter) && *shift != 0)
+                    {
+                        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                            "implicit accidental carry for `{letter}`; repeat the accidental explicitly"
+                        )));
+                    }
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    Ok(())
+}
+
+fn validate_note_accidental(
+    schema: &Schema,
+    note: &Vertex,
+    state: &mut std::collections::HashMap<String, i8>,
+) -> Result<(), AbcBridgeError> {
+    if find_child_of_kind(schema, note.id.as_ref(), "rest").is_some() {
+        return Ok(());
+    }
+    let Some(letter_vertex) = find_child_of_kind(schema, note.id.as_ref(), "note_letter") else {
+        return Ok(());
+    };
+    let letter = vertex_literal(schema, letter_vertex.id.as_ref()).unwrap_or_default();
+    let octave = find_child_of_kind(schema, note.id.as_ref(), "octave")
+        .and_then(|vertex| vertex_literal(schema, vertex.id.as_ref()))
+        .unwrap_or_default();
+    let key = format!("{letter}{octave}");
+    if let Some(alteration) = find_child_of_kind(schema, note.id.as_ref(), "alteration")
+        .and_then(|vertex| vertex_literal(schema, vertex.id.as_ref()))
+    {
+        let shift = alteration
+            .chars()
+            .map(|character| match character {
+                '^' => 1,
+                '_' => -1,
+                _ => 0,
+            })
+            .sum();
+        state.insert(key, shift);
+    } else if state.get(&key).is_some_and(|shift| *shift != 0) {
+        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+            "implicit accidental carry for `{key}`; repeat the accidental explicitly"
+        )));
+    }
+    Ok(())
+}
+
+fn exact_unit_note_ticks(
+    schema: &Schema,
+    allowed: &std::collections::HashSet<Name>,
+) -> Result<Ticks, AbcBridgeError> {
+    for vertex in schema.vertices.values() {
+        if !allowed.contains(&vertex.id) || vertex.kind.as_ref() != "tune_header_info_line" {
+            continue;
+        }
+        let children = children_of(schema, vertex.id.as_ref());
+        if !children
+            .iter()
+            .any(|child| child.kind.as_ref() == "unit_note_length")
+        {
+            continue;
+        }
+        let value = children
+            .iter()
+            .find(|child| child.kind.as_ref() == "noCommentText")
+            .and_then(|child| vertex_literal(schema, child.id.as_ref()))
+            .ok_or_else(|| {
+                AbcBridgeError::UnsupportedConstruct("missing unit note length".into())
+            })?;
+        let (numerator, denominator) = value.trim().split_once('/').ok_or_else(|| {
+            AbcBridgeError::UnsupportedConstruct(format!("invalid unit note length `{value}`"))
+        })?;
+        let numerator = numerator.parse::<Ticks>().map_err(|_| {
+            AbcBridgeError::UnsupportedConstruct(format!("invalid unit note length `{value}`"))
+        })?;
+        let denominator = denominator.parse::<Ticks>().map_err(|_| {
+            AbcBridgeError::UnsupportedConstruct(format!("invalid unit note length `{value}`"))
+        })?;
+        if numerator <= 0 || denominator <= 0 {
+            return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                "non-positive unit note length `{value}`"
+            )));
+        }
+        let scaled = BAR.checked_mul(numerator).ok_or_else(|| {
+            AbcBridgeError::UnsupportedConstruct(format!(
+                "unit note length `{value}` overflows ticks"
+            ))
+        })?;
+        if scaled % denominator != 0 {
+            return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                "unit note length `{value}` is not integral at 480 PPQ"
+            )));
+        }
+        return Ok(scaled / denominator);
+    }
+    Ok(BAR / 8)
+}
+
+fn decode_abc_container(
+    schema: &Schema,
+    parent: &str,
+    unit: Ticks,
+    cursor: &mut Ticks,
+    events: &mut Vec<AnnotatedMidiEvent>,
+    pending: &mut Vec<Articulation>,
+) -> Result<(), AbcBridgeError> {
+    let children = children_of(schema, parent);
+    let mut index = 0;
+    while index < children.len() {
+        let vertex = children[index];
+        match vertex.kind.as_ref() {
+            "symbol" => {
+                let value = vertex_literal(schema, vertex.id.as_ref()).unwrap_or_default();
+                match value.as_str() {
+                    "!accent!" => pending.push(Articulation::Accent),
+                    "-" => mark_previous_group_tied(events, *cursor)?,
+                    other => {
+                        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                            "body symbol {other}"
+                        )));
+                    }
+                }
+                index += 1;
+            }
+            "decoration" | "decoration_shorthand" => {
+                let value = vertex_literal(schema, vertex.id.as_ref()).unwrap_or_default();
+                match value.as_str() {
+                    "!accent!" | ">" => pending.push(Articulation::Accent),
+                    other => {
+                        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                            "decoration {other}"
+                        )));
+                    }
+                }
+                index += 1;
+            }
+            "open_chord" => {
+                let start = *cursor;
+                let mut chord_notes = Vec::new();
+                let mut scan = index + 1;
+                while scan < children.len() && children[scan].kind.as_ref() == "chord_note" {
+                    let note = find_child_of_kind(schema, children[scan].id.as_ref(), "note")
+                        .ok_or_else(|| {
+                            AbcBridgeError::UnsupportedConstruct("empty chord note".into())
+                        })?;
+                    let pitch = note_pitch(schema, note.id.as_ref())?.ok_or_else(|| {
+                        AbcBridgeError::UnsupportedConstruct("rest inside chord".into())
+                    })?;
+                    chord_notes.push(pitch);
+                    scan += 1;
+                }
+                if chord_notes.is_empty()
+                    || scan >= children.len()
+                    || children[scan].kind.as_ref() != "close_chord"
+                {
+                    return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                        "malformed chord near {:?}",
+                        children[index..]
+                            .iter()
+                            .take(8)
+                            .map(|vertex| vertex.kind.as_ref())
+                            .collect::<Vec<&str>>()
+                    )));
+                }
+                scan += 1;
+                let duration = if scan < children.len() && children[scan].kind.as_ref() == "rhythm"
+                {
+                    let duration = duration_from_rhythm(schema, children[scan], unit)?;
+                    scan += 1;
+                    duration
+                } else {
+                    unit
+                };
+                let decoration = EventDecoration::from_articulations(std::mem::take(pending));
+                for pitch in chord_notes {
+                    let midi = MidiEvent::new(start, duration, pitch, 100, 0)
+                        .map_err(|error| AbcBridgeError::InvalidMidi(error.to_string()))?;
+                    events.push(AnnotatedMidiEvent::new(midi, decoration.clone(), None));
+                }
+                *cursor += duration;
+                index = scan;
+            }
+            "note_construct" => {
+                decode_note_construct(schema, vertex, unit, cursor, events, pending)?;
+                index += 1;
+            }
+            "beam" => {
+                decode_abc_container(schema, vertex.id.as_ref(), unit, cursor, events, pending)?;
+                index += 1;
+            }
+            "generic_bar_line" => index += 1,
+            "ERROR"
+                if vertex_literal(schema, vertex.id.as_ref())
+                    .is_some_and(|value| value.chars().all(char::is_whitespace)) =>
+            {
+                index += 1;
+            }
+            kind => {
+                return Err(AbcBridgeError::UnsupportedConstruct(kind.to_owned()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn mark_previous_group_tied(
+    events: &mut [AnnotatedMidiEvent],
+    cursor: Ticks,
+) -> Result<(), AbcBridgeError> {
+    let Some(last) = events.last() else {
+        return Err(AbcBridgeError::UnsupportedConstruct(
+            "tie without a preceding note".into(),
+        ));
+    };
+    if last.end_tick() != cursor {
+        return Err(AbcBridgeError::UnsupportedConstruct(
+            "tie after a rhythmic gap".into(),
+        ));
+    }
+    let start = last.start_tick();
+    for event in events
+        .iter_mut()
+        .rev()
+        .take_while(|event| event.start_tick() == start && event.end_tick() == cursor)
+    {
+        event.decoration.push(Articulation::Tie);
+    }
+    Ok(())
+}
+
+fn decode_note_construct(
+    schema: &Schema,
+    construct: &Vertex,
+    unit: Ticks,
+    cursor: &mut Ticks,
+    events: &mut Vec<AnnotatedMidiEvent>,
+    pending: &mut Vec<Articulation>,
+) -> Result<(), AbcBridgeError> {
+    if let Some(decoration) = find_child_of_kind(schema, construct.id.as_ref(), "decoration") {
+        let value = vertex_literal(schema, decoration.id.as_ref()).unwrap_or_default();
+        match value.as_str() {
+            "!accent!" | ">" => pending.push(Articulation::Accent),
+            other => {
+                return Err(AbcBridgeError::UnsupportedConstruct(format!(
+                    "decoration {other}"
+                )));
+            }
+        }
+    }
+    let note = find_child_of_kind(schema, construct.id.as_ref(), "note")
+        .ok_or_else(|| AbcBridgeError::UnsupportedConstruct("empty note construct".into()))?;
+    let rhythm = find_child_of_kind(schema, note.id.as_ref(), "rhythm");
+    let duration = rhythm
+        .map(|rhythm| duration_from_rhythm(schema, rhythm, unit))
+        .transpose()?
+        .unwrap_or(unit);
+    let tied = schema
+        .constraints
+        .get(&construct.id)
+        .into_iter()
+        .flatten()
+        .any(|constraint| {
+            (constraint.sort.as_ref() == "chose-alt-fingerprint"
+                || constraint.sort.as_ref().starts_with("interstitial-"))
+                && constraint.value.trim() == "-"
+        });
+    if tied {
+        pending.push(Articulation::Tie);
+    }
+    if let Some(pitch) = note_pitch(schema, note.id.as_ref())? {
+        let midi = MidiEvent::new(*cursor, duration, pitch, 100, 0)
+            .map_err(|error| AbcBridgeError::InvalidMidi(error.to_string()))?;
+        events.push(AnnotatedMidiEvent::new(
+            midi,
+            EventDecoration::from_articulations(std::mem::take(pending)),
+            None,
+        ));
+    } else if !pending.is_empty() {
+        return Err(AbcBridgeError::UnsupportedConstruct(
+            "decoration on rest".into(),
+        ));
+    }
+    *cursor += duration;
+    Ok(())
+}
+
+fn duration_from_rhythm(
+    schema: &Schema,
+    rhythm: &Vertex,
+    unit: Ticks,
+) -> Result<Ticks, AbcBridgeError> {
+    let value = vertex_literal(schema, rhythm.id.as_ref()).unwrap_or_default();
+    let (numerator, denominator) = if value.chars().all(|character| character.is_ascii_digit()) {
+        (
+            value.parse::<Ticks>().map_err(|_| {
+                AbcBridgeError::UnsupportedConstruct(format!("invalid rhythm `{value}`"))
+            })?,
+            1,
+        )
+    } else if value.chars().all(|character| character == '/') {
+        let shift = u32::try_from(value.len()).map_err(|_| {
+            AbcBridgeError::UnsupportedConstruct(format!("invalid rhythm `{value}`"))
+        })?;
+        let denominator = 1_i64.checked_shl(shift).ok_or_else(|| {
+            AbcBridgeError::UnsupportedConstruct(format!("rhythm `{value}` overflows"))
+        })?;
+        (1, denominator)
+    } else if let Some((numerator, denominator)) = value.split_once('/') {
+        let numerator = if numerator.is_empty() {
+            1
+        } else {
+            numerator.parse::<Ticks>().map_err(|_| {
+                AbcBridgeError::UnsupportedConstruct(format!("invalid rhythm `{value}`"))
+            })?
+        };
+        let denominator = denominator.parse::<Ticks>().map_err(|_| {
+            AbcBridgeError::UnsupportedConstruct(format!("invalid rhythm `{value}`"))
+        })?;
+        (numerator, denominator)
+    } else {
+        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+            "context-dependent rhythm `{value}`"
+        )));
+    };
+    if numerator <= 0 || denominator <= 0 {
+        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+            "non-positive rhythm `{value}`"
+        )));
+    }
+    let scaled = unit.checked_mul(numerator).ok_or_else(|| {
+        AbcBridgeError::UnsupportedConstruct(format!("rhythm `{value}` overflows ticks"))
+    })?;
+    if scaled % denominator != 0 {
+        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+            "rhythm `{value}` is not integral at {unit} ticks per unit note"
+        )));
+    }
+    let duration = scaled / denominator;
+    if duration <= 0 {
+        return Err(AbcBridgeError::UnsupportedConstruct(format!(
+            "rhythm `{value}` has zero duration"
+        )));
+    }
+    Ok(duration)
 }
 
 /// Translate a parsed ABC Schema into a `Pattern<MidiEvent>`.

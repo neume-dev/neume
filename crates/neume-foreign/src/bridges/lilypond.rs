@@ -1,12 +1,12 @@
-//! Lilypond → `Pattern<MidiEvent>` bridge.
+//! LilyPond to `Pattern<MidiEvent>` bridge.
 //!
-//! Walks the parsed Lilypond Schema's `expression_block` children in
+//! Walks the parsed LilyPond Schema's `expression_block` children in
 //! source order. A *note* is a contiguous run of `symbol` (the pitch
 //! name like `c`, `cis`, `des`), zero-or-more `punctuation` octave
 //! modifiers (`'` raises an octave, `,` lowers), and an `unsigned_integer`
 //! duration (`4` = quarter, `8` = eighth, `16` = sixteenth, `1` = whole).
 //!
-//! Pitch resolution follows the Lilypond convention:
+//! Pitch resolution follows the LilyPond convention:
 //!
 //! - Diatonic letters: `c=0, d=2, e=4, f=5, g=7, a=9, b=11` (semitones
 //!   above middle C in the default octave).
@@ -14,11 +14,11 @@
 //! - `es` suffix lowers by one semitone (flat): `des = d♭`, `ees = e♭`.
 //! - Double accidentals: `isis` raises by two, `eses` lowers by two.
 //! - Octave punctuation `'` adds 12; `,` subtracts 12.
-//! - Standard Lilypond absolute octave: bare `c` is C3 (MIDI 48); `c'`
+//! - Standard LilyPond absolute octave: bare `c` is C3 (MIDI 48); `c'`
 //!   is middle C (MIDI 60); `c''` is C5 (MIDI 72). Apostrophes raise by
 //!   12 semitones each; commas lower by 12.
 //!
-//! Lilypond's `4` means a quarter note. With `BAR = PPQ * 4` (one bar
+//! LilyPond's `4` means a quarter note. With `BAR = PPQ * 4` (one bar
 //! is four quarter notes at 4/4), `quarter = BAR / 4`. Therefore
 //! `duration_n_to_ticks(n) = BAR / n`: `1` is whole, `2` is half, `4`
 //! is quarter, and `8` is eighth.
@@ -32,7 +32,7 @@ use panproto_gat::Name;
 use panproto_schema::{Constraint, Schema, Vertex};
 use thiserror::Error;
 
-/// Errors raised by the Lilypond bridge.
+/// Errors raised by the LilyPond bridge.
 #[derive(Debug, Error)]
 pub enum LilypondBridgeError {
     /// The parsed Schema has no `expression_block` root.
@@ -46,7 +46,17 @@ pub enum LilypondBridgeError {
     InvalidMidi(String),
 }
 
-/// Parse a Lilypond pitch-letter symbol (`c`, `cis`, `des`, `eeses`, etc.)
+/// One LilyPond music block projected to annotated events plus its complete
+/// notated extent, including leading, internal, and trailing rests.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LilypondPatternProjection {
+    /// Native notes and coincident chord tones.
+    pub pattern: Pattern<AnnotatedMidiEvent>,
+    /// Cursor position after consuming every note and rest in the block.
+    pub duration_ticks: Ticks,
+}
+
+/// Parse a LilyPond pitch-letter symbol (`c`, `cis`, `des`, `eeses`, etc.)
 /// into a signed semitone offset from middle C (so `c` → 0, `cis` → 1,
 /// `des` → 1, `bes` → 10, `bis` → 12).
 ///
@@ -98,8 +108,8 @@ pub fn parse_lilypond_pitch(sym: &str) -> Option<i32> {
     Some(base + accidental)
 }
 
-/// Parse a Lilypond duration integer (`1` = whole, `2` = half, `4` =
-/// quarter, `8` = eighth, etc.) to ticks. Lilypond ticks-per-whole-note
+/// Parse a LilyPond duration integer (`1` = whole, `2` = half, `4` =
+/// quarter, `8` = eighth, etc.) to ticks. LilyPond ticks-per-whole-note
 /// = BAR (since BAR is one bar of 4/4 = one whole note).
 #[must_use]
 pub fn duration_n_to_ticks(n: u32) -> Ticks {
@@ -109,7 +119,7 @@ pub fn duration_n_to_ticks(n: u32) -> Ticks {
     BAR / Ticks::from(n)
 }
 
-/// Find the root vertex of a parsed Lilypond Schema (the `lilypond_program`).
+/// Find the root vertex of a parsed LilyPond Schema (the `lilypond_program`).
 fn find_root(schema: &Schema) -> Option<&Vertex> {
     schema.vertices.values().find(|v| {
         let k: &str = v.kind.as_ref();
@@ -183,7 +193,7 @@ fn ordered_children<'a>(schema: &'a Schema, parent_id: &str) -> Vec<&'a Vertex> 
     out.into_iter().map(|(v, _)| v).collect()
 }
 
-/// Map a Lilypond articulation mark literal (the symbol AFTER the `-`
+/// Map a LilyPond articulation mark literal (the symbol AFTER the `-`
 /// connector in `c'4-X`) to a neume [`Articulation`].
 ///
 /// Returns `None` for unrecognised marks so the caller can preserve
@@ -199,7 +209,7 @@ pub fn articulation_from_lilypond_mark(mark: &str) -> Option<Articulation> {
     }
 }
 
-/// Map a Lilypond `escaped_word` literal (`\trill`, `\turn`, ...) to a
+/// Map a LilyPond `escaped_word` literal (`\trill`, `\turn`, ...) to a
 /// neume [`Articulation`]. Returns `None` for unrecognised commands so
 /// the caller can preserve them in a NotationHint complement.
 ///
@@ -364,7 +374,7 @@ fn consume_grace_prefix(
     Some((j, pitch_i32 as u8))
 }
 
-/// Translate a parsed Lilypond Schema into a `Pattern<AnnotatedMidiEvent>`,
+/// Translate a parsed LilyPond Schema into a `Pattern<AnnotatedMidiEvent>`,
 /// preserving every recognised articulation as an [`Articulation`]
 /// entry in the event's [`EventDecoration`].
 ///
@@ -387,101 +397,201 @@ pub fn lilypond_to_annotated_pattern(
         return Err(LilypondBridgeError::NoExpressionBlock);
     }
 
-    let mut events: Vec<AnnotatedMidiEvent> = Vec::new();
-    let mut cursor_tick: Ticks = 0;
-    let mut last_duration_ticks: Ticks = BAR / 4;
-
+    let mut pattern = Pattern::empty("lilypond");
+    let mut cursor = 0;
     for block_id in &blocks {
-        let children = ordered_children(schema, block_id);
-        let mut i = 0;
-        // Grace prefix from a preceding `\grace c'8` is pinned to the
-        // next note's decoration as `Articulation::Grace(pitch)`.
-        let mut pending_grace: Option<u8> = None;
-        while i < children.len() {
-            // `\grace <note>` prefix: capture grace pitch, attach on
-            // the next host note.
-            if let Some((after_grace, grace_pitch)) = consume_grace_prefix(&children, i, schema) {
-                pending_grace = Some(grace_pitch);
-                i = after_grace;
-                continue;
-            }
+        let projection = lilypond_block_to_annotated_pattern(schema, block_id)?;
+        pattern = pattern.merge(&projection.pattern.shift(cursor));
+        cursor += projection.duration_ticks;
+    }
+    Ok(pattern)
+}
 
-            let v = children[i];
-            let kind: &str = v.kind.as_ref();
-            if kind != "symbol" {
-                i += 1;
-                continue;
-            }
-            let Some(sym) = vertex_literal(schema, v.id.as_ref()) else {
-                i += 1;
-                continue;
-            };
-            let Some(semitone_offset) = parse_lilypond_pitch(&sym) else {
-                i += 1;
-                continue;
-            };
+/// Project one named LilyPond `expression_block` without conflating it with
+/// sibling voices. Chords become coincident events and rests advance the
+/// returned extent without fabricating MIDI notes.
+pub fn lilypond_block_to_annotated_pattern(
+    schema: &Schema,
+    block_id: &str,
+) -> Result<LilypondPatternProjection, LilypondBridgeError> {
+    let children = ordered_children(schema, block_id);
+    let mut events = Vec::new();
+    let mut cursor_tick = 0;
+    let mut last_duration_ticks = BAR / 4;
+    let mut pending_grace = None;
+    let mut i = 0;
 
-            let mut octave_shift: i32 = 0;
-            let mut duration_ticks: Ticks = last_duration_ticks;
-            let mut j = i + 1;
-            while j < children.len() {
-                let nxt = children[j];
-                let nxt_kind: &str = nxt.kind.as_ref();
-                if nxt_kind == "punctuation" {
-                    let lit = vertex_literal(schema, nxt.id.as_ref()).unwrap_or_default();
-                    match lit.as_str() {
-                        "'" => {
-                            octave_shift += 12;
+    while i < children.len() {
+        if let Some((after_grace, grace_pitch)) = consume_grace_prefix(&children, i, schema) {
+            pending_grace = Some(grace_pitch);
+            i = after_grace;
+            continue;
+        }
+
+        let vertex = children[i];
+        match vertex.kind.as_ref() {
+            "chord" => {
+                let (j, duration_ticks) =
+                    consume_duration(&children, i + 1, last_duration_ticks, schema);
+                let (after_articulations, articulations) =
+                    consume_articulation_run(&children, j, schema);
+                let pitches = pitches_in_chord(schema, vertex.id.as_ref())?;
+                let decoration = EventDecoration::from_articulations(articulations);
+                for pitch in pitches {
+                    let midi = MidiEvent::new(cursor_tick, duration_ticks, pitch, 100, 0)
+                        .map_err(|error| LilypondBridgeError::InvalidMidi(error.to_string()))?;
+                    events.push(AnnotatedMidiEvent::new(midi, decoration.clone(), None));
+                }
+                cursor_tick += duration_ticks;
+                last_duration_ticks = duration_ticks;
+                i = after_articulations;
+            }
+            "symbol" => {
+                let Some(symbol) = vertex_literal(schema, vertex.id.as_ref()) else {
+                    i += 1;
+                    continue;
+                };
+                let mut octave_shift = 0;
+                let mut j = i + 1;
+                while j < children.len() {
+                    match children[j].kind.as_ref() {
+                        "punctuation" => {
+                            let punctuation =
+                                vertex_literal(schema, children[j].id.as_ref()).unwrap_or_default();
+                            match punctuation.as_str() {
+                                "'" => octave_shift += 12,
+                                "," => octave_shift -= 12,
+                                _ => break,
+                            }
                             j += 1;
-                            continue;
-                        }
-                        "," => {
-                            octave_shift -= 12;
-                            j += 1;
-                            continue;
                         }
                         _ => break,
                     }
                 }
-                if nxt_kind == "unsigned_integer" {
-                    let lit = vertex_literal(schema, nxt.id.as_ref()).unwrap_or_default();
-                    if let Ok(n) = lit.parse::<u32>() {
-                        duration_ticks = duration_n_to_ticks(n);
-                    }
-                    j += 1;
-                    break;
+                let (after_duration, duration_ticks) =
+                    consume_duration(&children, j, last_duration_ticks, schema);
+                j = after_duration;
+                if symbol == "r" {
+                    cursor_tick += duration_ticks;
+                    last_duration_ticks = duration_ticks;
+                    i = j;
+                    continue;
                 }
-                break;
+                let Some(semitone_offset) = parse_lilypond_pitch(&symbol) else {
+                    return Err(LilypondBridgeError::UnknownPitch(symbol));
+                };
+                let (after_articulations, mut articulations) =
+                    consume_articulation_run(&children, j, schema);
+                if let Some(grace_pitch) = pending_grace.take() {
+                    articulations.insert(0, Articulation::Grace(grace_pitch));
+                }
+                let pitch = checked_lilypond_pitch(&symbol, semitone_offset, octave_shift)?;
+                let midi = MidiEvent::new(cursor_tick, duration_ticks, pitch, 100, 0)
+                    .map_err(|error| LilypondBridgeError::InvalidMidi(error.to_string()))?;
+                events.push(AnnotatedMidiEvent::new(
+                    midi,
+                    EventDecoration::from_articulations(articulations),
+                    None,
+                ));
+                cursor_tick += duration_ticks;
+                last_duration_ticks = duration_ticks;
+                i = after_articulations;
             }
-
-            let (j_after_art, mut arts) = consume_articulation_run(&children, j, schema);
-            j = j_after_art;
-            if let Some(grace_pitch) = pending_grace.take() {
-                arts.insert(0, Articulation::Grace(grace_pitch));
-            }
-
-            let pitch_i32 = 48 + semitone_offset + octave_shift;
-            if !(0..=127).contains(&pitch_i32) {
-                return Err(LilypondBridgeError::InvalidMidi(format!(
-                    "pitch {pitch_i32} out of MIDI range for symbol `{sym}`"
+            kind => {
+                return Err(LilypondBridgeError::UnknownPitch(format!(
+                    "unsupported block vertex `{kind}`"
                 )));
             }
-            let midi = MidiEvent::new(cursor_tick, duration_ticks, pitch_i32 as u8, 100, 0)
-                .map_err(|e| LilypondBridgeError::InvalidMidi(format!("{e}")))?;
-            let decoration = EventDecoration::from_articulations(arts);
-            events.push(AnnotatedMidiEvent::new(midi, decoration, None));
-            cursor_tick += duration_ticks;
-            last_duration_ticks = duration_ticks;
-
-            i = j;
         }
     }
 
-    let _ = HashSet::<i32>::new(); // satisfy the unused-import lint suppression
-    Ok(Pattern::from_events(events, "lilypond"))
+    Ok(LilypondPatternProjection {
+        pattern: Pattern::from_events(events, "lilypond"),
+        duration_ticks: cursor_tick,
+    })
 }
 
-/// Translate a parsed Lilypond Schema into a `Pattern<MidiEvent>`.
+fn consume_duration(
+    children: &[&Vertex],
+    start: usize,
+    inherited: Ticks,
+    schema: &Schema,
+) -> (usize, Ticks) {
+    let mut index = start;
+    let mut duration = inherited;
+    if let Some(vertex) = children.get(index)
+        && vertex.kind.as_ref() == "unsigned_integer"
+    {
+        let value = vertex_literal(schema, vertex.id.as_ref()).unwrap_or_default();
+        if let Ok(denominator) = value.parse::<u32>() {
+            duration = duration_n_to_ticks(denominator);
+        }
+        index += 1;
+        let mut add = duration / 2;
+        while let Some(dot) = children.get(index)
+            && dot.kind.as_ref() == "punctuation"
+            && vertex_literal(schema, dot.id.as_ref()).as_deref() == Some(".")
+        {
+            duration += add;
+            add /= 2;
+            index += 1;
+        }
+    }
+    (index, duration)
+}
+
+fn checked_lilypond_pitch(
+    symbol: &str,
+    semitone_offset: i32,
+    octave_shift: i32,
+) -> Result<u8, LilypondBridgeError> {
+    let pitch = 48 + semitone_offset + octave_shift;
+    if !(0..=127).contains(&pitch) {
+        return Err(LilypondBridgeError::InvalidMidi(format!(
+            "pitch {pitch} out of MIDI range for symbol `{symbol}`"
+        )));
+    }
+    Ok(pitch as u8)
+}
+
+fn pitches_in_chord(schema: &Schema, chord_id: &str) -> Result<Vec<u8>, LilypondBridgeError> {
+    let children = ordered_children(schema, chord_id);
+    let mut pitches = Vec::new();
+    let mut i = 0;
+    while i < children.len() {
+        if children[i].kind.as_ref() != "symbol" {
+            i += 1;
+            continue;
+        }
+        let symbol = vertex_literal(schema, children[i].id.as_ref()).unwrap_or_default();
+        let semitone_offset = parse_lilypond_pitch(&symbol)
+            .ok_or_else(|| LilypondBridgeError::UnknownPitch(symbol.clone()))?;
+        let mut octave_shift = 0;
+        i += 1;
+        while i < children.len() && children[i].kind.as_ref() == "punctuation" {
+            match vertex_literal(schema, children[i].id.as_ref())
+                .unwrap_or_default()
+                .as_str()
+            {
+                "'" => octave_shift += 12,
+                "," => octave_shift -= 12,
+                _ => break,
+            }
+            i += 1;
+        }
+        pitches.push(checked_lilypond_pitch(
+            &symbol,
+            semitone_offset,
+            octave_shift,
+        )?);
+    }
+    if pitches.is_empty() {
+        return Err(LilypondBridgeError::UnknownPitch("empty chord".into()));
+    }
+    Ok(pitches)
+}
+
+/// Translate a parsed LilyPond Schema into a `Pattern<MidiEvent>`.
 ///
 /// Walks every `expression_block`'s children in source order and emits
 /// one `MidiEvent` per pitch-symbol + duration pair. Octave punctuation
@@ -595,14 +705,14 @@ pub fn lilypond_to_pattern(schema: &Schema) -> Result<Pattern<MidiEvent>, Lilypo
                 break;
             }
 
-            // Lilypond articulation suffix: `-X` where X ∈ {>,.,_,^,!,~,(,)}.
+            // LilyPond articulation suffix: `-X` where X ∈ {>,.,_,^,!,~,(,)}.
             // We consume any trailing run of `-X` punctuation pairs and discard
             // them at the plain-pattern level (the AnnotatedMidiEvent variant
             // preserves them). Slur-open `(` and slur-close `)` are bare
             // punctuation, not prefixed by `-`.
             j = consume_articulation_run(&children, j, schema).0;
 
-            // Construct MidiEvent. Lilypond absolute octave: bare `c`
+            // Construct MidiEvent. LilyPond absolute octave: bare `c`
             // is C3 = MIDI 48; each apostrophe adds 12, each comma
             // subtracts 12. So `c'` = 60 (middle C), `c''` = 72.
             let pitch_i32 = 48 + semitone_offset + octave_shift;
@@ -663,7 +773,7 @@ mod tests {
 
     #[test]
     fn double_accidentals_adjust_by_two_semitones() {
-        // Lilypond's double accidentals are letter + suffix repeated twice.
+        // LilyPond's double accidentals are letter + suffix repeated twice.
         // c-double-sharp = "cisis" (c + is + is): 0 + 2 = 2 (= d).
         // c-double-flat = "ceses" (c + es + es): 0 - 2 = -2 (b♭ below c).
         // e-double-flat = "eeses" (e + es + es): 4 - 2 = 2 (= d).
@@ -700,7 +810,7 @@ mod tests {
             .iter()
             .map(neume_core::MidiEvent::pitch)
             .collect();
-        // Lilypond absolute: bare c is C3 (48); c' adds 12 → middle C = 60,
+        // LilyPond absolute: bare c is C3 (48); c' adds 12 → middle C = 60,
         // d' = 62, e' = 64, f' = 65.
         assert_eq!(pitches, vec![60, 62, 64, 65]);
     }

@@ -62,7 +62,7 @@ const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
 const LILYPOND_VERSION: &str = "2.24.0";
 
 /// Protocol descriptor for the registered Lilypond grammar.
-fn lilypond_protocol() -> Protocol {
+pub(crate) fn lilypond_protocol() -> Protocol {
     Protocol {
         name: "lilypond".into(),
         schema_theory: "ThLilypond".into(),
@@ -169,13 +169,13 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
 //   SchemaBuilder helpers
 // ─────────────────────────────────────────────────────────────────────
 
-fn next_id(counter: &mut usize) -> String {
+pub(crate) fn next_id(counter: &mut usize) -> String {
     let id = format!("n{counter}");
     *counter += 1;
     id
 }
 
-fn emit_escaped_word(
+pub(crate) fn emit_escaped_word(
     b: SchemaBuilder,
     parent: &str,
     literal: &str,
@@ -189,7 +189,7 @@ fn emit_escaped_word(
         .constraint(&id, "literal-value", literal))
 }
 
-fn emit_symbol(
+pub(crate) fn emit_symbol(
     b: SchemaBuilder,
     parent: &str,
     literal: &str,
@@ -203,7 +203,7 @@ fn emit_symbol(
         .constraint(&id, "literal-value", literal))
 }
 
-fn emit_punctuation(
+pub(crate) fn emit_punctuation(
     b: SchemaBuilder,
     parent: &str,
     literal: &str,
@@ -217,7 +217,7 @@ fn emit_punctuation(
         .constraint(&id, "literal-value", literal))
 }
 
-fn emit_unsigned_integer(
+pub(crate) fn emit_unsigned_integer(
     b: SchemaBuilder,
     parent: &str,
     literal: &str,
@@ -231,7 +231,7 @@ fn emit_unsigned_integer(
         .constraint(&id, "literal-value", literal))
 }
 
-fn emit_quoted_string(
+pub(crate) fn emit_quoted_string(
     b: SchemaBuilder,
     parent: &str,
     literal: &str,

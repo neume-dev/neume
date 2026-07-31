@@ -43,7 +43,7 @@ use crate::evidence::{
 const PARSE_BUDGET: Duration = Duration::from_millis(500);
 
 /// Every source language and score format the workspace can parse and emit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     /// Native neume `.neu` source.
