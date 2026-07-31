@@ -21,11 +21,14 @@ use ringbuf::HeapRb;
 use ringbuf::traits::{Producer, Split};
 
 use neume_core::ticks::Ticks;
-use neume_live::{EditRecord, MonitorEvent, UndoableCommand, VisibilityCommand};
+use neume_live::{
+    ActiveRampSnapshot, EditRecord, MonitorEvent, RuntimeSnapshot, UndoableCommand,
+    VisibilityCommand,
+};
 use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor};
 use neume_rt::scheduler::SchedEvent;
 use neume_tui::App;
-use neume_tui::bridge::snapshot::{RampSnapshot, StatusMessage};
+use neume_tui::bridge::snapshot::StatusMessage;
 use neume_tui::theme::Theme;
 use neume_tui::widgets;
 
@@ -172,7 +175,13 @@ fn deterministic_scrub(app: &mut App) {
     // by the dropped runtime so they go with it.
     app.runtime = None;
     app.snapshot.messages.clear();
-    app.snapshot.voice_count = 0;
+    update_runtime(app, |runtime| runtime.voice_count = 0);
+}
+
+fn update_runtime(app: &mut App, update: impl FnOnce(&mut RuntimeSnapshot)) {
+    let mut runtime = app.snapshot.runtime.clone();
+    update(&mut runtime);
+    app.snapshot.install_runtime(runtime);
 }
 
 /// Build a deterministic plugin descriptor.
@@ -225,7 +234,7 @@ fn snapshot_status_bar_happy_path() {
 #[test]
 fn snapshot_status_bar_playing() {
     let mut app = drum_app();
-    app.snapshot.transport.playing = true;
+    update_runtime(&mut app, |runtime| runtime.playing = true);
     let s = render_to_string(120, 1, |f| widgets::status_bar::draw(f, f.area(), &app));
     assert_snapshot("status_bar_playing", &s);
 }
@@ -245,8 +254,10 @@ fn snapshot_status_bar_stopped_with_click() {
 #[test]
 fn snapshot_transport_bar_playing_92() {
     let mut app = App::new();
-    app.snapshot.transport.bpm = 92.0;
-    app.snapshot.transport.playing = true;
+    update_runtime(&mut app, |runtime| {
+        runtime.bpm = 92.0;
+        runtime.playing = true;
+    });
     let s = render_to_string(120, 1, |f| widgets::transport_bar::draw(f, f.area(), &app));
     assert_snapshot("transport_bar_playing_92", &s);
 }
@@ -261,11 +272,13 @@ fn snapshot_transport_bar_stopped() {
 #[test]
 fn snapshot_transport_bar_tempo_ramp() {
     let mut app = App::new();
-    app.snapshot.transport.bpm = 120.0;
-    app.snapshot.transport.playing = true;
-    app.snapshot.transport.active_ramp = Some(RampSnapshot {
-        target_bpm: 140.0,
-        bars_remaining: 12.0,
+    update_runtime(&mut app, |runtime| {
+        runtime.bpm = 120.0;
+        runtime.playing = true;
+        runtime.active_ramp = Some(ActiveRampSnapshot {
+            target_bpm: 140.0,
+            ticks_remaining: 23_040,
+        });
     });
     let s = render_to_string(120, 1, |f| widgets::transport_bar::draw(f, f.area(), &app));
     assert_snapshot("transport_bar_tempo_ramp", &s);
@@ -330,8 +343,10 @@ section 'A' bars 0..2 voices [kick, snare, hat]\n";
         peaks.push(p);
         lufs.push(-18.0 + (i as f32) * 2.5);
     }
-    app.snapshot.track_true_peak = peaks;
-    app.snapshot.track_lufs_short_term = lufs;
+    update_runtime(&mut app, |runtime| {
+        runtime.track_true_peak = peaks;
+        runtime.track_lufs_short_term = lufs;
+    });
     let s = render_to_string(120, 10, |f| widgets::meter_strip::draw(f, f.area(), &app));
     assert_snapshot("meter_strip_three_tracks", &s);
 }
@@ -345,8 +360,9 @@ fn snapshot_timeline_four_bars_one_section() {
     let mut app = drum_app();
     // Position the head inside section A so the rendered marker is
     // highlighted.
-    app.snapshot.transport.tick =
+    let tick =
         i64::from(app.snapshot.transport.ppq) * i64::from(app.snapshot.transport.beats_per_bar) * 2;
+    update_runtime(&mut app, |runtime| runtime.transport_tick = tick);
     let s = render_to_string(120, 3, |f| widgets::timeline::draw(f, f.area(), &app));
     assert_snapshot("timeline_four_bars_one_section", &s);
 }
@@ -767,7 +783,9 @@ fn snapshot_spectrum_synthetic_sine() {
         fft_size: 2048,
         weighting: neume_dsp::Weighting::Z,
     };
-    app.snapshot.master_spectrum = Some(Arc::new(frame));
+    update_runtime(&mut app, |runtime| {
+        runtime.master_spectrum = Some(Arc::new(frame));
+    });
     let s = render_to_string(100, 18, |f| widgets::spectrum::draw(f, f.area(), &app));
     assert_snapshot("spectrum_synthetic_sine", &s);
 }
@@ -779,11 +797,13 @@ fn snapshot_spectrum_synthetic_sine() {
 #[test]
 fn snapshot_lufs_canonical_values() {
     let mut app = App::new();
-    app.snapshot.master_lufs_momentary = -14.20;
-    app.snapshot.master_lufs_short_term = -16.30;
-    app.snapshot.master_lufs_integrated = -23.10;
-    app.snapshot.master_true_peak_l = -1.50;
-    app.snapshot.master_true_peak_r = -1.40;
+    update_runtime(&mut app, |runtime| {
+        runtime.master_lufs_momentary = -14.20;
+        runtime.master_lufs_short_term = -16.30;
+        runtime.master_lufs_integrated = -23.10;
+        runtime.master_true_peak_l = -1.50;
+        runtime.master_true_peak_r = -1.40;
+    });
     // Deterministic seeded sine-shaped history.
     for i in 0..60 {
         app.snapshot

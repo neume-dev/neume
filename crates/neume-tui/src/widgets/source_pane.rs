@@ -109,7 +109,7 @@ fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) 
     if app.voice_spans.is_empty() && app.voice_event_spans.is_empty() {
         return;
     }
-    let tick = app.snapshot.transport.tick;
+    let tick = app.snapshot.effective_transport_tick();
     let active = active_event_spans(schedule, &app.voice_event_spans, &app.voice_spans, tick);
     if active.is_empty() {
         return;
@@ -204,7 +204,7 @@ mod tests {
             "schedule should be populated after reparse"
         );
         // Tick 0: kick's first slot should be firing.
-        app.snapshot.transport.tick = 0;
+        app.snapshot.request_transport_tick(0);
 
         // Build lines via the same pipeline as draw.
         let lines_text = app.source.lines();

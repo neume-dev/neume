@@ -43,7 +43,9 @@ fn track_true_peak_drives_distinct_meter_fills() {
         ),
     )
     .unwrap();
-    app.snapshot.track_true_peak = vec![(-54.0, -52.0), (-26.0, -24.0), (-1.5, -1.0)];
+    let mut runtime = app.snapshot.runtime.clone();
+    runtime.track_true_peak = vec![(-54.0, -52.0), (-26.0, -24.0), (-1.5, -1.0)];
+    app.snapshot.install_runtime(runtime);
 
     let rendered = render_meter_strip(&app);
     assert!(rendered.contains("▓░░░░░░░"), "{rendered}");

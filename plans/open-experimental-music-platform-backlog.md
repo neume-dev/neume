@@ -743,7 +743,7 @@ The dependency order is:
 
 ### PROJ-002: Migrate CLI and TUI to the owner-backed projections
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** PROJ-001.
 - **Extends:** CLI inspect renderers, TUI `Snapshot`/`StructureViewState` and
   widgets.
@@ -754,14 +754,18 @@ The dependency order is:
 - **Acceptance:** existing inspect/TUI tests pass; stable JSON covers the same
   identities and evidence; a repository check finds only one owner for each
   migrated projection.
-- **Partial evidence:** CLI and TUI now consume owner-backed analysis,
+- **Evidence:** CLI and TUI consume owner-backed analysis,
   derivation, realization-result, ranked-candidate, manual-anchor, rejection,
   and frozen-revision values. Superseded TUI-local semantic copies and the
   fabrication path are deleted, and stable JSON plus repository redundancy
-  checks pass for that migrated surface. The item remains open because TUI
-  `Snapshot` still copies runtime-health fields from
-  `neume_live::RuntimeSnapshot`; that final migration is serialized after
-  LIVE-002 because both change `App::refresh_runtime_snapshot`.
+  checks pass for that migrated surface. TUI `Snapshot` now retains the
+  owner-defined `neume_live::RuntimeSnapshot` directly, while its remaining
+  transport grid, launch state, messages, and meter history are UI-owned.
+  Optimistic transport intent is separate from owner telemetry and clears
+  when a complete owner snapshot confirms it. Runtime-health widgets read the
+  retained owner value, and ramp bars are derived from owner ticks at display
+  time. Focused owner, command, widget, snapshot, structure, and realization
+  tests plus the full TUI library suite and strict Clippy pass.
 
 ## Interchange and portability
 

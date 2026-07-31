@@ -19,34 +19,34 @@ fn fresh() -> E2eApp {
 fn bpm_command_sets_transport_bpm() {
     let mut h = fresh();
     h.run_command("bpm 96");
-    assert!((h.app_mut().snapshot.transport.bpm - 96.0).abs() < 1e-6);
+    assert!((h.app_mut().snapshot.effective_bpm() - 96.0).abs() < 1e-6);
 }
 
 #[test]
 fn bpm_command_accepts_floating_point() {
     let mut h = fresh();
     h.run_command("bpm 123.4");
-    assert!((h.app_mut().snapshot.transport.bpm - 123.4).abs() < 1e-6);
+    assert!((h.app_mut().snapshot.effective_bpm() - 123.4).abs() < 1e-6);
 }
 
 #[test]
 fn bpm_command_without_arg_surfaces_error() {
     let mut h = fresh();
-    let before = h.app_mut().snapshot.transport.bpm;
+    let before = h.app_mut().snapshot.effective_bpm();
     let before_msgs = h.app_mut().snapshot.messages.len();
     h.run_command("bpm");
     // Bpm unchanged; an error message posted.
-    assert!((h.app_mut().snapshot.transport.bpm - before).abs() < 1e-6);
+    assert!((h.app_mut().snapshot.effective_bpm() - before).abs() < 1e-6);
     assert!(h.app_mut().snapshot.messages.len() > before_msgs);
 }
 
 #[test]
 fn bpm_command_rejects_non_numeric_arg() {
     let mut h = fresh();
-    let before = h.app_mut().snapshot.transport.bpm;
+    let before = h.app_mut().snapshot.effective_bpm();
     h.run_command("bpm fast");
     // Bpm unchanged.
-    assert!((h.app_mut().snapshot.transport.bpm - before).abs() < 1e-6);
+    assert!((h.app_mut().snapshot.effective_bpm() - before).abs() < 1e-6);
 }
 
 // ---------------------------------------------------------------------------
@@ -171,9 +171,9 @@ fn stop_command_does_not_panic() {
 #[test]
 fn rewind_command_resets_transport_tick() {
     let mut h = fresh();
-    h.app_mut().snapshot.transport.tick = 12345;
+    h.app_mut().snapshot.request_transport_tick(12345);
     h.run_command("rewind");
-    assert_eq!(h.app_mut().snapshot.transport.tick, 0);
+    assert_eq!(h.app_mut().snapshot.effective_transport_tick(), 0);
 }
 
 #[test]

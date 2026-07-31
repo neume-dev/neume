@@ -30,6 +30,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     for (i, track) in session.tracks.iter().enumerate() {
         let (l, r) = app
             .snapshot
+            .runtime
             .track_true_peak
             .get(i)
             .copied()
@@ -39,6 +40,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         let bar = meter_bar(peak_dbtp, 8);
         let st_lufs = app
             .snapshot
+            .runtime
             .track_lufs_short_term
             .get(i)
             .copied()

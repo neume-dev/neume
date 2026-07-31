@@ -489,8 +489,8 @@ fn generic_cli_and_tui_inspection_is_package_agnostic_and_transport_safe() {
         app.realization_editor.select_next();
         app.structure_view.set_pane(StructurePane::Realization);
         app.focus = Focus::Ast;
-        app.snapshot.transport.playing = true;
-        app.snapshot.transport.tick = 1_920;
+        app.snapshot.request_playing(true);
+        app.snapshot.request_transport_tick(1_920);
         app.handle_event(&key(KeyCode::Enter));
 
         let audition = app
@@ -505,8 +505,8 @@ fn generic_cli_and_tui_inspection_is_package_agnostic_and_transport_safe() {
             .expect("the identity resolves through the retained inspection");
         assert_eq!(auditioned, fixture.alternative);
         assert_eq!(auditioned.provenance().package().key(), package);
-        assert!(app.snapshot.transport.playing);
-        assert_eq!(app.snapshot.transport.tick, 1_920);
+        assert!(app.snapshot.effective_playing());
+        assert_eq!(app.snapshot.effective_transport_tick(), 1_920);
     }
 }
 

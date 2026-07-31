@@ -14,7 +14,7 @@ pub fn install(r: &mut CommandRegistry) {
         "play",
         &[],
         Arc::new(|ctx, _| {
-            ctx.app.snapshot.transport.playing = true;
+            ctx.app.snapshot.request_playing(true);
             ctx.app.push_command(Command::Play);
             ctx.app.snapshot.push_message("play", false);
             Ok(())
@@ -24,7 +24,7 @@ pub fn install(r: &mut CommandRegistry) {
         "stop",
         &[],
         Arc::new(|ctx, _| {
-            ctx.app.snapshot.transport.playing = false;
+            ctx.app.snapshot.request_playing(false);
             ctx.app.push_command(Command::Stop);
             ctx.app.snapshot.push_message("stop", false);
             Ok(())
@@ -42,12 +42,14 @@ pub fn install(r: &mut CommandRegistry) {
                 if let Some(arg) = args.first() {
                     let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
                     let bar_ticks = neume_core::ticks::BAR;
-                    let transport_bar = (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+                    let transport_bar =
+                        (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
                     let editor_bar = ctx.app.composition.current_bar;
                     let current_bar = transport_bar.max(editor_bar);
                     let target_bar = current_bar.saturating_sub(n);
-                    ctx.app.snapshot.transport.tick =
-                        neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+                    ctx.app.snapshot.request_transport_tick(
+                        neume_core::ticks::Ticks::from(target_bar) * bar_ticks,
+                    );
                     ctx.app.composition.current_bar = target_bar;
                     ctx.app.push_command(Command::SeekToBar { bar: target_bar });
                     ctx.app
@@ -55,7 +57,7 @@ pub fn install(r: &mut CommandRegistry) {
                         .push_message(format!("rewind to bar {target_bar}"), false);
                     return Ok(());
                 }
-                ctx.app.snapshot.transport.tick = 0;
+                ctx.app.snapshot.request_transport_tick(0);
                 ctx.app.composition.current_bar = 0;
                 ctx.app.push_command(Command::Rewind);
                 Ok(())
@@ -69,7 +71,9 @@ pub fn install(r: &mut CommandRegistry) {
             let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
             let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
             let bar_ticks = neume_core::ticks::BAR;
-            ctx.app.snapshot.transport.tick = neume_core::ticks::Ticks::from(bar) * bar_ticks;
+            ctx.app
+                .snapshot
+                .request_transport_tick(neume_core::ticks::Ticks::from(bar) * bar_ticks);
             ctx.app.composition.current_bar = bar;
             ctx.app.push_command(Command::SeekToBar { bar });
             ctx.app
@@ -92,12 +96,14 @@ pub fn install(r: &mut CommandRegistry) {
                     .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
                 let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
                 let bar_ticks = neume_core::ticks::BAR;
-                let transport_bar = (ctx.app.snapshot.transport.tick.max(0) / bar_ticks) as u32;
+                let transport_bar =
+                    (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
                 let editor_bar = ctx.app.composition.current_bar;
                 let current_bar = transport_bar.max(editor_bar);
                 let target_bar = current_bar.saturating_add(n);
-                ctx.app.snapshot.transport.tick =
-                    neume_core::ticks::Ticks::from(target_bar) * bar_ticks;
+                ctx.app
+                    .snapshot
+                    .request_transport_tick(neume_core::ticks::Ticks::from(target_bar) * bar_ticks);
                 ctx.app.composition.current_bar = target_bar;
                 ctx.app.push_command(Command::SeekToBar { bar: target_bar });
                 ctx.app
@@ -116,7 +122,7 @@ pub fn install(r: &mut CommandRegistry) {
                 .ok_or_else(|| anyhow!("usage: :bpm N"))?
                 .parse()
                 .map_err(|e| anyhow!("bpm parse: {e}"))?;
-            ctx.app.snapshot.transport.bpm = bpm;
+            ctx.app.snapshot.request_bpm(bpm);
             ctx.app.push_command(Command::SetBpm(bpm));
             Ok(())
         }),
@@ -330,7 +336,7 @@ pub fn install(r: &mut CommandRegistry) {
         Arc::new(|ctx, _| {
             let now = elapsed_seconds();
             if let Some(bpm) = ctx.app.improv.record_tap(now) {
-                ctx.app.snapshot.transport.bpm = bpm;
+                ctx.app.snapshot.request_bpm(bpm);
                 ctx.app.push_command(Command::SetBpm(bpm));
                 ctx.app
                     .snapshot
@@ -1098,7 +1104,7 @@ fn save_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), an
         .first()
         .ok_or_else(|| anyhow!("usage: :save-snapshot PATH"))?;
     let snap = crate::commands::improv::SnapshotFile {
-        bpm: ctx.app.snapshot.transport.bpm,
+        bpm: ctx.app.snapshot.effective_bpm(),
         beats_per_bar: ctx.app.snapshot.transport.beats_per_bar,
         beat_unit: ctx.app.snapshot.transport.beat_unit,
         quantize: ctx.app.improv.quantize,
@@ -1117,7 +1123,7 @@ fn load_snapshot(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), an
         .ok_or_else(|| anyhow!("usage: :load-snapshot PATH"))?;
     let raw = std::fs::read_to_string(path)?;
     let snap: SnapshotFile = toml::from_str(&raw).map_err(|e| anyhow!("toml parse: {e}"))?;
-    ctx.app.snapshot.transport.bpm = snap.bpm;
+    ctx.app.snapshot.request_bpm(snap.bpm);
     ctx.app.snapshot.transport.beats_per_bar = snap.beats_per_bar;
     ctx.app.snapshot.transport.beat_unit = snap.beat_unit;
     ctx.app.improv.quantize = snap.quantize;

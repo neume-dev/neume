@@ -56,10 +56,10 @@ fn collect_sections(app: &App) -> Vec<(String, Option<BarRange>)> {
 }
 
 fn current_bar(app: &App) -> u32 {
-    let t = &app.snapshot.transport;
-    let ppq = u64::from(t.ppq.max(1));
-    let bpb = u64::from(t.beats_per_bar.max(1));
-    let bar = (t.tick.max(0) as u64) / (ppq * bpb);
+    let grid = &app.snapshot.transport;
+    let ppq = u64::from(grid.ppq.max(1));
+    let bpb = u64::from(grid.beats_per_bar.max(1));
+    let bar = (app.snapshot.effective_transport_tick().max(0) as u64) / (ppq * bpb);
     u32::try_from(bar).unwrap_or(u32::MAX)
 }
 

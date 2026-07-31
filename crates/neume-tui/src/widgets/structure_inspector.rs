@@ -38,7 +38,7 @@ fn lines(app: &App) -> Vec<Line<'static>> {
     match app.structure_view.pane() {
         StructurePane::Outline => unreachable!("the outline has its own widget"),
         StructurePane::Regions => {
-            let tick = app.snapshot.transport.tick;
+            let tick = app.snapshot.effective_transport_tick();
             nonempty(
                 app.structure_view
                     .regions()

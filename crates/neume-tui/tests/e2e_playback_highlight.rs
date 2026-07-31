@@ -340,7 +340,7 @@ fn source_pane_overlay_renders_without_panic_when_transport_advances() {
     // Step through several ticks. Each frame should render cleanly
     // regardless of which voice (if any) is firing.
     for tick in [0_i64, 100, 480, 960, 1440, 1920, 2400, 5000] {
-        app.snapshot.transport.tick = tick;
+        app.snapshot.request_transport_tick(tick);
         terminal
             .draw(|f| neume_tui::widgets::source_pane::draw(f, f.area(), &mut app))
             .unwrap_or_else(|e| panic!("draw failed at tick {tick}: {e}"));

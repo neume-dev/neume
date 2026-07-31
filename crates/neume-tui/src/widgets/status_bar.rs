@@ -57,7 +57,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     }
     if let Some(runtime) = app.runtime.as_ref() {
         let sr = runtime.sample_rate();
-        let active = app.snapshot.voice_count;
+        let active = app.snapshot.runtime.voice_count;
         spans.push(Span::styled(
             format!(" audio {sr} Hz "),
             theme.style(Role::Clock),
@@ -107,23 +107,26 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             theme.style(Role::ForegroundDim),
         ));
     }
-    if app.runtime.is_some() || app.snapshot.audio_dropouts > 0 || app.snapshot.cpu_pct > 0.0 {
-        let cpu_style = if app.snapshot.cpu_pct >= 0.8 {
+    if app.runtime.is_some()
+        || app.snapshot.runtime.audio_dropouts > 0
+        || app.snapshot.runtime.audio_cpu_load > 0.0
+    {
+        let cpu_style = if app.snapshot.runtime.audio_cpu_load >= 0.8 {
             theme.style(Role::Error)
         } else {
             theme.style(Role::StatusOk)
         };
         spans.push(Span::styled(
-            format!(" cpu {:4.1}% ", app.snapshot.cpu_pct * 100.0),
+            format!(" cpu {:4.1}% ", app.snapshot.runtime.audio_cpu_load * 100.0),
             cpu_style,
         ));
-        let dropout_style = if app.snapshot.audio_dropouts > 0 {
+        let dropout_style = if app.snapshot.runtime.audio_dropouts > 0 {
             theme.style(Role::Error)
         } else {
             theme.style(Role::StatusOk)
         };
         spans.push(Span::styled(
-            format!(" dropouts {} ", app.snapshot.audio_dropouts),
+            format!(" dropouts {} ", app.snapshot.runtime.audio_dropouts),
             dropout_style,
         ));
     }
@@ -160,7 +163,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     // Prompt: when the transport is stopped, surface the universal
     // play key so a fresh user has a one-glance answer to "how do I
     // hear this?". When playing, surface the rewind key instead.
-    let prompt = if app.snapshot.transport.playing {
+    let prompt = if app.snapshot.effective_playing() {
         " F5 stop  F6 rewind "
     } else {
         " F5 play  F1 help "
@@ -222,7 +225,7 @@ mod tests {
     #[test]
     fn shows_stop_prompt_when_playing() {
         let mut app = App::new();
-        app.snapshot.transport.playing = true;
+        app.snapshot.request_playing(true);
         let s = rendered(&app, 120, 1);
         assert!(s.contains("F5 stop"));
         assert!(s.contains("F6 rewind"));
@@ -231,8 +234,10 @@ mod tests {
     #[test]
     fn shows_published_audio_health() {
         let mut app = App::new();
-        app.snapshot.cpu_pct = 0.375;
-        app.snapshot.audio_dropouts = 4;
+        let mut runtime = app.snapshot.runtime.clone();
+        runtime.audio_cpu_load = 0.375;
+        runtime.audio_dropouts = 4;
+        app.snapshot.install_runtime(runtime);
         let s = rendered(&app, 240, 1);
         assert!(s.contains("cpu 37.5%"));
         assert!(s.contains("dropouts 4"));

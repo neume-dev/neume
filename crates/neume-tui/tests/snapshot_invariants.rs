@@ -14,7 +14,7 @@ fn fresh() -> E2eApp {
 #[test]
 fn fresh_snapshot_has_default_bpm() {
     let h = fresh();
-    let bpm = h.app().snapshot.transport.bpm;
+    let bpm = h.app().snapshot.effective_bpm();
     assert!(bpm > 0.0);
     assert!(bpm < 1000.0);
 }
@@ -49,12 +49,12 @@ fn loaded_buffer_preserves_existing_transport_bpm() {
     // So loading a buffer should leave transport bpm at its
     // default (or whatever was set before load).
     let mut h = fresh();
-    let before = h.app_mut().snapshot.transport.bpm;
+    let before = h.app_mut().snapshot.effective_bpm();
     h.load_source("@bpm 96\nvoice v on drums = \"60\"\n");
-    let after = h.app_mut().snapshot.transport.bpm;
+    let after = h.app_mut().snapshot.effective_bpm();
     // BPM either updated to 96 (if load auto-propagates) or
     // stayed at default; both are valid behaviour. The test
-    // pins the invariant: transport.bpm remains a sane positive
+    // pins the invariant: runtime.bpm remains a sane positive
     // value after a successful load.
     let _ = before;
     assert!(after > 0.0 && after < 1000.0);
@@ -89,7 +89,7 @@ fn mode_toggle_preserves_transport_state() {
     h.run_command("bpm 110");
     h.app_mut().toggle_mode();
     h.app_mut().toggle_mode();
-    let bpm = h.app_mut().snapshot.transport.bpm;
+    let bpm = h.app_mut().snapshot.effective_bpm();
     assert!((bpm - 110.0).abs() < 1e-6);
 }
 

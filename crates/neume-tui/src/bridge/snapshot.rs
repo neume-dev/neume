@@ -1,18 +1,14 @@
 //! Typed snapshot the UI reads at 30 Hz.
 //!
-//! The audio thread never blocks the UI thread; instead the UI pulls
-//! a fresh [`Snapshot`] each tick. Every field on the snapshot is a
-//! defensive copy: the audio thread may grow [`neume_rt::Engine`] /
-//! [`neume_live::Session`] over time, but the snapshot's interface
-//! is a stable per-frame value the renderer can lean on without
-//! reaching into engine internals.
+//! The audio thread never blocks the UI thread. The UI retains the
+//! owner-defined [`neume_live::RuntimeSnapshot`] as one per-frame
+//! value and combines it only with interface-owned display state.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 use neume_dsl::{Program, Schedule};
-use neume_live::Session;
-use neume_rt::DispatchedEvent;
+use neume_live::{RuntimeSnapshot, Session};
 
 use crate::bridge::dsl::LoadedProgram;
 
@@ -26,67 +22,68 @@ pub enum Mode {
     Improv,
 }
 
-/// Snapshot of an active tempo ramp - target BPM and bars until the
-/// ramp completes - displayed by the transport bar.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct RampSnapshot {
-    /// BPM at the ramp endpoint.
-    pub target_bpm: f64,
-    /// Bars (under the current meter) until the ramp completes.
-    pub bars_remaining: f64,
-}
-
-/// Transport telemetry copied each frame.
-#[derive(Clone, Debug)]
-pub struct TransportSnapshot {
-    /// Tempo in BPM.
-    pub bpm: f64,
+/// UI-owned transport grid used to display runtime ticks.
+#[derive(Clone, Copy, Debug)]
+pub struct TransportGrid {
     /// Beats per bar (numerator).
     pub beats_per_bar: u32,
     /// Beat unit (denominator).
     pub beat_unit: u32,
     /// Pulses per quarter.
     pub ppq: u32,
-    /// Current play-head tick.
-    pub tick: i64,
-    /// Absolute audio frame counter.
-    pub frame: u64,
-    /// Sample rate in frames per second.
-    pub sample_rate: u32,
-    /// `true` when the transport is rolling.
-    pub playing: bool,
-    /// Active tempo ramp, if any.
-    pub active_ramp: Option<RampSnapshot>,
 }
 
-impl TransportSnapshot {
-    /// Decompose the current `tick` into `(bar, beat, sub)` under the
+impl TransportGrid {
+    /// Decompose `tick` into `(bar, beat, sub)` under the
     /// current meter and PPQ. Bars and beats are 1-based; sub is a
     /// 0-based tick offset within the beat.
     #[must_use]
-    pub fn bars_beats_ticks(&self) -> (u64, u32, u32) {
+    pub fn bars_beats_ticks(&self, tick: neume_core::ticks::Ticks) -> (u64, u32, u32) {
         let ppq = u64::from(self.ppq.max(1));
         let bpb = u64::from(self.beats_per_bar.max(1));
-        let total_beats = (self.tick.max(0) as u64) / ppq;
-        let sub = (self.tick.max(0) as u64) % ppq;
+        let total_beats = (tick.max(0) as u64) / ppq;
+        let sub = (tick.max(0) as u64) % ppq;
         let bar = total_beats / bpb + 1;
         let beat = (total_beats % bpb) as u32 + 1;
         (bar, beat, sub as u32)
     }
 }
 
-impl Default for TransportSnapshot {
+impl Default for TransportGrid {
     fn default() -> Self {
         Self {
-            bpm: neume_rt::DEFAULT_BPM,
             beats_per_bar: 4,
             beat_unit: 4,
             ppq: neume_rt::DEFAULT_PPQ,
-            tick: 0,
-            frame: 0,
-            sample_rate: neume_rt::DEFAULT_SAMPLE_RATE,
-            playing: false,
-            active_ramp: None,
+        }
+    }
+}
+
+/// UI-owned transport intent awaiting confirmation from the runtime.
+///
+/// Commands replace these optional values optimistically without
+/// modifying the last owner-authored [`RuntimeSnapshot`]. Each value
+/// clears when a later owner snapshot reports the requested state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PendingTransportIntent {
+    playing: Option<bool>,
+    tick: Option<PendingTickIntent>,
+    bpm: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingTickIntent {
+    target: neume_core::ticks::Ticks,
+    owner_tick_at_request: neume_core::ticks::Ticks,
+}
+
+impl PendingTickIntent {
+    fn confirmed_by(self, owner_tick: neume_core::ticks::Ticks) -> bool {
+        use std::cmp::Ordering;
+        match self.target.cmp(&self.owner_tick_at_request) {
+            Ordering::Greater => owner_tick >= self.target,
+            Ordering::Less => owner_tick < self.owner_tick_at_request,
+            Ordering::Equal => owner_tick == self.target,
         }
     }
 }
@@ -116,18 +113,13 @@ pub struct Snapshot {
     /// Materialised live session, if the program has been lifted into
     /// one. `None` when the user is still authoring.
     pub session: Option<Arc<Session>>,
-    /// Transport state.
-    pub transport: TransportSnapshot,
-    /// Pending events in the scheduler.
-    pub queued_events: usize,
-    /// Recently-dispatched events (capped at 256).
-    pub recent_dispatched: VecDeque<DispatchedEvent>,
-    /// MIDI output ports discovered at startup.
-    pub midi_ports: Vec<String>,
-    /// Audio buffer underruns reported by the runtime.
-    pub audio_dropouts: u64,
-    /// Smoothed audio-callback CPU load as a fraction in `[0.0, 1.0]`.
-    pub cpu_pct: f32,
+    /// Owner-defined runtime telemetry installed atomically at the UI
+    /// snapshot boundary on each application tick.
+    pub runtime: RuntimeSnapshot,
+    /// UI-owned meter and PPQ used to display owner runtime ticks.
+    pub transport: TransportGrid,
+    /// Optimistic UI intent kept separate from owner runtime telemetry.
+    pending_transport: PendingTransportIntent,
     /// Status / log lines (most recent at the back; capped at 64).
     pub messages: VecDeque<StatusMessage>,
     /// Per-track `(playing_scene, pending_scene)` derived from the
@@ -137,26 +129,6 @@ pub struct Snapshot {
     /// [`crate::widgets::genre_tree`] overlay and other multiline
     /// inspection overlays. `None` hides the overlay.
     pub popup: Option<String>,
-    /// Active synth voices reported by the live runtime.
-    pub voice_count: usize,
-    /// Master EBU R128 momentary loudness, in LUFS.
-    pub master_lufs_momentary: f32,
-    /// Master EBU R128 short-term loudness (3 s), in LUFS.
-    pub master_lufs_short_term: f32,
-    /// Master EBU R128 gated integrated loudness, in LUFS.
-    pub master_lufs_integrated: f32,
-    /// Master true-peak on the left channel, in dBTP.
-    pub master_true_peak_l: f32,
-    /// Master true-peak on the right channel, in dBTP.
-    pub master_true_peak_r: f32,
-    /// Most-recent master spectrum frame.
-    pub master_spectrum: Option<Arc<neume_dsp::SpectrumFrame>>,
-    /// Per-track short-term LUFS, indexed by track position.
-    pub track_lufs_short_term: Vec<f32>,
-    /// Per-track true-peak `(left_dbtp, right_dbtp)`.
-    pub track_true_peak: Vec<(f32, f32)>,
-    /// Per-track latest spectrum frame.
-    pub track_spectrum: Vec<Option<Arc<neume_dsp::SpectrumFrame>>>,
     /// Recent master short-term LUFS values for the LUFS-widget
     /// histogram (newest at the back).
     pub master_lufs_history: VecDeque<f32>,
@@ -198,6 +170,75 @@ pub struct TrackPlayState {
 }
 
 impl Snapshot {
+    /// Install one complete owner-authored runtime value and clear any
+    /// optimistic transport intent that it now confirms.
+    pub fn install_runtime(&mut self, runtime: RuntimeSnapshot) {
+        if self.pending_transport.playing == Some(runtime.playing) {
+            self.pending_transport.playing = None;
+        }
+        if self
+            .pending_transport
+            .tick
+            .is_some_and(|intent| intent.confirmed_by(runtime.transport_tick))
+        {
+            self.pending_transport.tick = None;
+        }
+        if self
+            .pending_transport
+            .bpm
+            .is_some_and(|bpm| (bpm - runtime.bpm).abs() < f64::EPSILON)
+        {
+            self.pending_transport.bpm = None;
+        }
+        self.runtime = runtime;
+    }
+
+    /// Current transport playing state including unconfirmed UI intent.
+    #[must_use]
+    pub fn effective_playing(&self) -> bool {
+        self.pending_transport
+            .playing
+            .unwrap_or(self.runtime.playing)
+    }
+
+    /// Current transport tick including unconfirmed UI intent.
+    #[must_use]
+    pub fn effective_transport_tick(&self) -> neume_core::ticks::Ticks {
+        self.pending_transport
+            .tick
+            .map_or(self.runtime.transport_tick, |intent| intent.target)
+    }
+
+    /// Current BPM including unconfirmed UI intent.
+    #[must_use]
+    pub fn effective_bpm(&self) -> f64 {
+        self.pending_transport.bpm.unwrap_or({
+            if self.runtime.bpm > 0.0 {
+                self.runtime.bpm
+            } else {
+                neume_rt::DEFAULT_BPM
+            }
+        })
+    }
+
+    /// Record an optimistic play-state request without editing telemetry.
+    pub fn request_playing(&mut self, playing: bool) {
+        self.pending_transport.playing = Some(playing);
+    }
+
+    /// Record an optimistic transport-position request without editing telemetry.
+    pub fn request_transport_tick(&mut self, tick: neume_core::ticks::Ticks) {
+        self.pending_transport.tick = Some(PendingTickIntent {
+            target: tick,
+            owner_tick_at_request: self.runtime.transport_tick,
+        });
+    }
+
+    /// Record an optimistic tempo request without editing telemetry.
+    pub fn request_bpm(&mut self, bpm: f64) {
+        self.pending_transport.bpm = Some(bpm);
+    }
+
     /// Push a status message, capping the buffer at 64 entries.
     pub fn push_message(&mut self, text: impl Into<String>, error: bool) {
         if self.messages.len() >= 64 {
@@ -224,26 +265,118 @@ mod tests {
     fn default_snapshot_is_composition_mode() {
         let s = Snapshot::default();
         assert_eq!(s.mode, Mode::Composition);
-        assert!(!s.transport.playing);
+        assert!(!s.runtime.playing);
+        assert!(s.runtime.bpm.abs() < f64::EPSILON);
+        assert!((s.effective_bpm() - neume_rt::DEFAULT_BPM).abs() < f64::EPSILON);
     }
 
     #[test]
     fn bars_beats_ticks_at_origin() {
-        let t = TransportSnapshot::default();
-        assert_eq!(t.bars_beats_ticks(), (1, 1, 0));
+        let grid = TransportGrid::default();
+        assert_eq!(grid.bars_beats_ticks(0), (1, 1, 0));
     }
 
     #[test]
     fn bars_beats_ticks_mid_bar() {
         // 5.5 beats in at 4/4, ppq 480 -> bar 2, beat 2, sub 240.
-        let t = TransportSnapshot {
-            tick: 480 * 5 + 240,
-            ..TransportSnapshot::default()
-        };
-        let (bar, beat, sub) = t.bars_beats_ticks();
+        let grid = TransportGrid::default();
+        let (bar, beat, sub) = grid.bars_beats_ticks(480 * 5 + 240);
         assert_eq!(bar, 2);
         assert_eq!(beat, 2);
         assert_eq!(sub, 240);
+    }
+
+    #[test]
+    fn transport_intent_never_edits_the_owner_snapshot_and_clears_on_confirmation() {
+        let mut snapshot = Snapshot::default();
+        let owner_playing = snapshot.runtime.playing;
+        let owner_tick = snapshot.runtime.transport_tick;
+        let owner_bpm = snapshot.runtime.bpm;
+
+        snapshot.request_playing(true);
+        snapshot.request_transport_tick(960);
+        snapshot.request_bpm(132.0);
+
+        assert_eq!(snapshot.runtime.playing, owner_playing);
+        assert_eq!(snapshot.runtime.transport_tick, owner_tick);
+        assert!((snapshot.runtime.bpm - owner_bpm).abs() < f64::EPSILON);
+        assert!(snapshot.effective_playing());
+        assert_eq!(snapshot.effective_transport_tick(), 960);
+        assert!((snapshot.effective_bpm() - 132.0).abs() < f64::EPSILON);
+
+        let owner = RuntimeSnapshot {
+            playing: true,
+            transport_tick: 960,
+            bpm: 132.0,
+            peak_l: 0.25,
+            schedule_swap_overflow_count: 7,
+            ..RuntimeSnapshot::default()
+        };
+        snapshot.install_runtime(owner);
+
+        assert_eq!(
+            snapshot.pending_transport,
+            PendingTransportIntent::default()
+        );
+        assert!(snapshot.runtime.playing);
+        assert_eq!(snapshot.runtime.transport_tick, 960);
+        assert!((snapshot.runtime.bpm - 132.0).abs() < f64::EPSILON);
+        assert!((snapshot.runtime.peak_l - 0.25).abs() < f32::EPSILON);
+        assert_eq!(snapshot.runtime.schedule_swap_overflow_count, 7);
+    }
+
+    #[test]
+    fn forward_tick_intent_ignores_stale_owner_and_clears_after_crossing_target() {
+        let mut snapshot = Snapshot::default();
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 100,
+            ..RuntimeSnapshot::default()
+        });
+        snapshot.request_transport_tick(1_000);
+
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 100,
+            ..RuntimeSnapshot::default()
+        });
+        assert_eq!(snapshot.effective_transport_tick(), 1_000);
+        assert!(snapshot.pending_transport.tick.is_some());
+
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 1_012,
+            ..RuntimeSnapshot::default()
+        });
+        assert_eq!(snapshot.effective_transport_tick(), 1_012);
+        assert!(snapshot.pending_transport.tick.is_none());
+    }
+
+    #[test]
+    fn rewind_tick_intent_ignores_stale_owner_and_clears_after_backward_jump() {
+        let mut snapshot = Snapshot::default();
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 1_000,
+            ..RuntimeSnapshot::default()
+        });
+        snapshot.request_transport_tick(0);
+
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 1_000,
+            ..RuntimeSnapshot::default()
+        });
+        assert_eq!(snapshot.effective_transport_tick(), 0);
+        assert!(snapshot.pending_transport.tick.is_some());
+
+        snapshot.install_runtime(RuntimeSnapshot {
+            playing: true,
+            transport_tick: 12,
+            ..RuntimeSnapshot::default()
+        });
+        assert_eq!(snapshot.effective_transport_tick(), 12);
+        assert!(snapshot.pending_transport.tick.is_none());
     }
 
     #[test]

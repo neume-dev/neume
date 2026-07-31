@@ -45,7 +45,7 @@ its remaining acceptance conditions until the named dependency lands.
 | CTRL-001 | Ready | APP-001, PROJ-001, and AUDIO-001 are complete; no endpoint namespace exists yet. |
 | CTRL-002 | Dependency-blocked | Waits for CTRL-001; OSC is output-only. |
 | CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
-| CTRL-004 | Dependency-blocked | Waits for PROJ-002 and CTRL-001; no application command/query port exists. |
+| CTRL-004 | Dependency-blocked | Waits for CTRL-001; no application command/query port exists. |
 | CTRL-005 | Dependency-blocked | Waits for EXT-001; real provider evidence also needs separately licensed Link support. |
 | ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
@@ -55,7 +55,7 @@ its remaining acceptance conditions until the named dependency lands.
 | HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
-| PROJ-002 | Partial, ready | Structural copies are deleted; LIVE-002 is complete, so TUI `Snapshot` can now retain owner runtime health directly. |
+| PROJ-002 | Complete | CLI and TUI retain owner projections directly, including one complete `neume_live::RuntimeSnapshot` for TUI runtime health. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Complete | Optional taps copy existing mixer buffers during one frozen offline traversal and emit one aligned canonical manifest. |
 | XCH-003 | Ready | EXT-001 and XCH-002 are complete; the packaging envelope can now include exact project owners and optional stems. |
@@ -350,12 +350,22 @@ frozen plan bindings, field-for-field stable JSON, exact CLI occurrence order,
 and exact TUI equality for the same frozen revision. Focused structure, CLI,
 TUI, realization-editor, and cross-interface tests plus strict Clippy pass.
 
-PROJ-002 is partially complete. Its remaining delta is limited to replacing
-TUI `Snapshot`'s copied runtime-health fields with the existing
-`neume_live::RuntimeSnapshot` owner and deriving display-only ramp rows in the
-widgets. This edit overlaps LIVE-002 in `App::refresh_runtime_snapshot`, so it
-is intentionally serialized after that item rather than implemented through a
-second runtime projection.
+### Completed PROJ-002 evidence
+
+TUI `Snapshot` retains one complete owner-defined
+`neume_live::RuntimeSnapshot`. `App::refresh_runtime_snapshot` installs that
+value whole after deriving only TUI-owned track launch state and bounded meter
+history. CPU load, dropouts, voices, peaks, LUFS, spectrum, active ramps, and
+per-track meters have no TUI-local semantic copies.
+
+The remaining `TransportGrid` owns only display meter and PPQ. Optimistic play,
+seek, and tempo requests live in a separate TUI-only pending intent and never
+modify owner telemetry. A later owner snapshot clears each confirmed intent.
+Widgets derive ramp bars from owner ticks at render time. Tests prove whole
+owner installation, intent isolation and reconciliation, runtime-health
+rendering, transport commands, snapshot stability, structure and realization
+safety, and the complete TUI library suite. Strict Clippy and repository
+redundancy checks pass.
 
 ### Completed LIVE-002 evidence
 

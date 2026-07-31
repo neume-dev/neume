@@ -98,7 +98,7 @@ fn f5_starts_playback_status_bar_updates() {
     // immediately after the keystroke.
     app.render();
     assert!(
-        app.app().snapshot.transport.playing,
+        app.app().snapshot.effective_playing(),
         "F5 should toggle to playing"
     );
     app.assert_screen_contains("F5 stop");
@@ -113,7 +113,7 @@ fn f5_again_stops_playback() {
         .press(&k(KeyCode::F(5)));
     app.render();
     assert!(
-        !app.app().snapshot.transport.playing,
+        !app.app().snapshot.effective_playing(),
         "second F5 should stop"
     );
     app.assert_screen_contains("F5 play");
@@ -126,9 +126,9 @@ fn f6_rewinds_transport_tick_to_zero() {
     app.load_source(SIMPLE_FIXTURE).press(&k(KeyCode::F(5)));
     // Plant a non-zero tick directly so the test does not depend on
     // wall-clock progress from the live runtime; F6 must zero it.
-    app.app_mut().snapshot.transport.tick = 1024;
+    app.app_mut().snapshot.request_transport_tick(1024);
     app.press(&k(KeyCode::F(6)));
-    assert_eq!(app.app().snapshot.transport.tick, 0);
+    assert_eq!(app.app().snapshot.effective_transport_tick(), 0);
 }
 
 // 7.
@@ -147,7 +147,7 @@ fn space_in_source_inserts_literal_space() {
     );
     assert_eq!(app.app().source.lines().len(), before_lines);
     assert!(
-        !app.app().snapshot.transport.playing,
+        !app.app().snapshot.effective_playing(),
         "Space in source must not toggle playback"
     );
 }
@@ -157,11 +157,11 @@ fn space_in_source_inserts_literal_space() {
 fn space_in_improv_toggles_play() {
     let mut app = E2eApp::new(140, 30);
     app.load_source(SIMPLE_FIXTURE).press(&k(KeyCode::F(2))); // switch to improv (focus jumps off Source)
-    assert!(!app.app().snapshot.transport.playing);
+    assert!(!app.app().snapshot.effective_playing());
     app.press(&k(KeyCode::Char(' ')));
-    assert!(app.app().snapshot.transport.playing);
+    assert!(app.app().snapshot.effective_playing());
     app.press(&k(KeyCode::Char(' ')));
-    assert!(!app.app().snapshot.transport.playing);
+    assert!(!app.app().snapshot.effective_playing());
 }
 
 // 9.

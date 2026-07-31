@@ -175,8 +175,8 @@ fn meta_slash_opens_real_registry_completion_and_enter_queues_metadata() {
     app.snapshot.program = Some(std::sync::Arc::new(program()));
     app.install_completion_registry(registry());
     *app.source_completion.context_mut() = context();
-    app.snapshot.transport.playing = true;
-    app.snapshot.transport.tick = 777;
+    app.snapshot.request_playing(true);
+    app.snapshot.request_transport_tick(777);
 
     app.handle_event(&key_mod(KeyCode::Char('/'), KeyModifiers::ALT));
     assert!(app.source_completion.is_open());
@@ -184,6 +184,6 @@ fn meta_slash_opens_real_registry_completion_and_enter_queues_metadata() {
 
     let selected = app.source_completion.take_pending().unwrap();
     assert_eq!(selected.record.package, "org.example.active");
-    assert!(app.snapshot.transport.playing);
-    assert_eq!(app.snapshot.transport.tick, 777);
+    assert!(app.snapshot.effective_playing());
+    assert_eq!(app.snapshot.effective_transport_tick(), 777);
 }

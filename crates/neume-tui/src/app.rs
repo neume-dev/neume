@@ -739,13 +739,13 @@ impl App {
     /// `neume play` which auto-launches the first scene for
     /// session-view files.
     pub fn toggle_play_smart(&mut self) {
-        let was_playing = self.snapshot.transport.playing;
+        let was_playing = self.snapshot.effective_playing();
         let cmd = if was_playing {
             Command::Stop
         } else {
             Command::Play
         };
-        self.snapshot.transport.playing = !was_playing;
+        self.snapshot.request_playing(!was_playing);
         self.push_command(cmd);
         if was_playing {
             return;
@@ -934,19 +934,6 @@ impl App {
             return;
         };
         let snap = runtime.snapshot();
-        self.snapshot.transport.playing = snap.playing;
-        self.snapshot.transport.tick = snap.transport_tick;
-        if snap.bpm > 0.0 {
-            self.snapshot.transport.bpm = snap.bpm;
-        }
-        self.snapshot.transport.active_ramp =
-            snap.active_ramp
-                .map(|r| crate::bridge::snapshot::RampSnapshot {
-                    target_bpm: r.target_bpm,
-                    bars_remaining: (r.ticks_remaining as f64)
-                        / f64::from(self.snapshot.transport.ppq.max(1))
-                        / f64::from(self.snapshot.transport.beats_per_bar.max(1)),
-                });
         // Update per-track playing state.
         let mask = snap.tracks_playing;
         for (i, state) in self.snapshot.track_states.iter_mut().enumerate() {
@@ -957,18 +944,6 @@ impl App {
                 None
             };
         }
-        self.snapshot.voice_count = snap.voice_count;
-        self.snapshot.audio_dropouts = snap.audio_dropouts;
-        self.snapshot.cpu_pct = snap.audio_cpu_load;
-        self.snapshot.master_lufs_momentary = snap.master_lufs_momentary;
-        self.snapshot.master_lufs_short_term = snap.master_lufs_short_term;
-        self.snapshot.master_lufs_integrated = snap.master_lufs_integrated;
-        self.snapshot.master_true_peak_l = snap.master_true_peak_l;
-        self.snapshot.master_true_peak_r = snap.master_true_peak_r;
-        self.snapshot.master_spectrum = snap.master_spectrum;
-        self.snapshot.track_lufs_short_term = snap.track_lufs_short_term;
-        self.snapshot.track_true_peak = snap.track_true_peak;
-        self.snapshot.track_spectrum = snap.track_spectrum;
         // Push a single short-term reading into the rolling history so
         // the LUFS widget can render a recent-values mini-histogram.
         if self.snapshot.master_lufs_history.len() >= 256 {
@@ -977,6 +952,7 @@ impl App {
         self.snapshot
             .master_lufs_history
             .push_back(snap.master_lufs_short_term);
+        self.snapshot.install_runtime(snap);
     }
 
     /// Start (or restart) the live runtime against the current
@@ -2151,7 +2127,7 @@ impl App {
             // F6 rewinds the transport. Universal counterpart to
             // F5, focus-independent.
             (KeyCode::F(6), _) => {
-                self.snapshot.transport.tick = 0;
+                self.snapshot.request_transport_tick(0);
                 self.push_command(Command::Rewind);
                 return;
             }
@@ -2404,7 +2380,7 @@ impl App {
             // Backspace rewinds, with the same focus guard so a
             // source-edit Backspace still deletes a character.
             (KeyCode::Backspace, _) if self.focus != Focus::Source => {
-                self.snapshot.transport.tick = 0;
+                self.snapshot.request_transport_tick(0);
                 self.push_command(Command::Rewind);
                 return;
             }
@@ -2983,8 +2959,8 @@ impl App {
     }
 
     fn nudge_bpm(&mut self, delta: f64) {
-        let next = (self.snapshot.transport.bpm + delta).max(1.0);
-        self.snapshot.transport.bpm = next;
+        let next = (self.snapshot.effective_bpm() + delta).max(1.0);
+        self.snapshot.request_bpm(next);
         self.push_command(Command::SetBpm(next));
     }
 
@@ -4304,15 +4280,15 @@ mod tests {
         let mut app = App::new();
         app.handle_event(&key(KeyCode::F(2)));
         assert_eq!(app.snapshot.mode, Mode::Improv);
-        assert!(!app.snapshot.transport.playing);
+        assert!(!app.snapshot.effective_playing());
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(
-            app.snapshot.transport.playing,
+            app.snapshot.effective_playing(),
             "Space did not start playback"
         );
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(
-            !app.snapshot.transport.playing,
+            !app.snapshot.effective_playing(),
             "Space did not stop playback"
         );
     }
@@ -4325,7 +4301,7 @@ mod tests {
         assert_ne!(app.focus, Focus::Source);
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(
-            app.snapshot.transport.playing,
+            app.snapshot.effective_playing(),
             "Space should toggle play even from composition mode when focus is not on the source editor"
         );
     }
@@ -4338,12 +4314,12 @@ mod tests {
         assert_eq!(app.focus, Focus::Source);
         app.handle_event(&key(KeyCode::F(5)));
         assert!(
-            app.snapshot.transport.playing,
+            app.snapshot.effective_playing(),
             "F5 should start playback from composition mode with Source focus"
         );
         app.handle_event(&key(KeyCode::F(5)));
         assert!(
-            !app.snapshot.transport.playing,
+            !app.snapshot.effective_playing(),
             "F5 should stop playback on the second press"
         );
     }
@@ -4356,7 +4332,7 @@ mod tests {
         let ev = InputEvent::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
         app.handle_event(&ev);
         assert!(
-            app.snapshot.transport.playing,
+            app.snapshot.effective_playing(),
             "Ctrl-Space should start playback from the source editor"
         );
     }
@@ -4379,7 +4355,7 @@ mod tests {
             .map(|s| s.pending)
             .collect();
         app.handle_event(&key(KeyCode::Char(' ')));
-        assert!(app.snapshot.transport.playing);
+        assert!(app.snapshot.effective_playing());
         // Auto-launch should mark scene 0 as pending.
         let pending_after: Vec<_> = app
             .snapshot
@@ -4400,7 +4376,7 @@ mod tests {
         assert_eq!(app.focus, Focus::Source);
         app.handle_event(&key(KeyCode::Char(' ')));
         assert!(
-            !app.snapshot.transport.playing,
+            !app.snapshot.effective_playing(),
             "Space on the source editor must not start the transport"
         );
     }
@@ -4625,7 +4601,7 @@ mod tests {
 
     #[test]
     fn transport_snapshot_default_matches_runtime() {
-        let s = crate::bridge::snapshot::TransportSnapshot::default();
+        let s = crate::bridge::snapshot::TransportGrid::default();
         assert_eq!(s.beats_per_bar, 4);
         assert_eq!(s.ppq, neume_rt::DEFAULT_PPQ);
     }

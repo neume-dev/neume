@@ -53,11 +53,11 @@ fn improv_space_toggles_transport() {
     app.load_buffer("scratch", "voice kick on drums = \"bd ~ bd ~\"\n")
         .unwrap();
     app.handle_event(&key(KeyCode::F(2)));
-    assert!(!app.snapshot.transport.playing);
+    assert!(!app.snapshot.effective_playing());
     app.handle_event(&key(KeyCode::Char(' ')));
-    assert!(app.snapshot.transport.playing);
+    assert!(app.snapshot.effective_playing());
     app.handle_event(&key(KeyCode::Char(' ')));
-    assert!(!app.snapshot.transport.playing);
+    assert!(!app.snapshot.effective_playing());
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn fingerprint(app: &App) -> String {
             app.command_bar_open().to_string(),
             format!("{:?}", app.focus),
             format!("{:?}", app.snapshot.mode),
-            app.snapshot.transport.playing.to_string(),
+            app.snapshot.effective_playing().to_string(),
             app.snapshot.messages.len().to_string(),
             app.modified.to_string(),
         ]

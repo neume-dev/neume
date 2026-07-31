@@ -125,8 +125,8 @@ fn switching_structural_pages_does_not_mutate_program_or_transport() {
     let mut app = App::new();
     app.load_buffer("scratch", "voice lead on synth = \"60 62 64 65\"\n")
         .unwrap();
-    app.snapshot.transport.playing = true;
-    app.snapshot.transport.tick = 731;
+    app.snapshot.request_playing(true);
+    app.snapshot.request_transport_tick(731);
     app.focus = Focus::Ast;
     let program = Arc::clone(app.snapshot.program.as_ref().unwrap());
 
@@ -137,8 +137,8 @@ fn switching_structural_pages_does_not_mutate_program_or_transport() {
         &program,
         app.snapshot.program.as_ref().unwrap()
     ));
-    assert!(app.snapshot.transport.playing);
-    assert_eq!(app.snapshot.transport.tick, 731);
+    assert!(app.snapshot.effective_playing());
+    assert_eq!(app.snapshot.effective_transport_tick(), 731);
 }
 
 #[test]

@@ -32,7 +32,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
 }
 
 fn draw_readings(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let s = &app.snapshot;
+    let s = &app.snapshot.runtime;
     let lines = vec![
         Line::from(vec![
             Span::styled("momentary  ", Style::default().fg(Color::Gray)),
@@ -162,11 +162,13 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         let mut app = App::new();
-        app.snapshot.master_lufs_momentary = -14.0;
-        app.snapshot.master_lufs_short_term = -16.0;
-        app.snapshot.master_lufs_integrated = -23.0;
-        app.snapshot.master_true_peak_l = -1.5;
-        app.snapshot.master_true_peak_r = -1.4;
+        let mut runtime = app.snapshot.runtime.clone();
+        runtime.master_lufs_momentary = -14.0;
+        runtime.master_lufs_short_term = -16.0;
+        runtime.master_lufs_integrated = -23.0;
+        runtime.master_true_peak_l = -1.5;
+        runtime.master_true_peak_r = -1.4;
+        app.snapshot.install_runtime(runtime);
         for i in 0..60 {
             app.snapshot
                 .master_lufs_history

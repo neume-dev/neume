@@ -19,7 +19,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         .title(" spectrum (master, -80..0 dBFS) ")
         .title_style(theme.style(Role::Device));
     let inner = block.inner(area);
-    let Some(spec) = app.snapshot.master_spectrum.as_ref() else {
+    let Some(spec) = app.snapshot.runtime.master_spectrum.as_ref() else {
         let body = Paragraph::new("waiting for audio...").style(theme.style(Role::ForegroundDim));
         frame.render_widget(body.block(block), area);
         return;
@@ -127,7 +127,9 @@ mod tests {
             fft_size: 2048,
             weighting: neume_dsp::Weighting::Z,
         };
-        app.snapshot.master_spectrum = Some(Arc::new(frame));
+        let mut runtime = app.snapshot.runtime.clone();
+        runtime.master_spectrum = Some(Arc::new(frame));
+        app.snapshot.install_runtime(runtime);
         terminal.draw(|f| draw(f, f.area(), &app)).unwrap();
     }
 }
