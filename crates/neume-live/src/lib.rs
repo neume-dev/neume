@@ -37,6 +37,7 @@ pub mod clip;
 pub mod dsp_effect_host;
 pub mod effect;
 pub mod endpoint;
+pub mod endpoint_publication;
 pub mod from_program;
 pub mod kernel_runtime;
 pub mod launcher;
@@ -44,6 +45,7 @@ pub mod live_plugins;
 pub mod mixer;
 pub mod monitors;
 pub mod osc_input;
+pub mod oscquery;
 pub mod param_runtime;
 pub mod perf_log;
 pub mod project;
@@ -64,6 +66,7 @@ pub use endpoint::{
     PluginParameterOwner, ResolvedDeviceOwner, project_endpoint_namespace, write_endpoint,
     write_endpoint_in_namespace,
 };
+pub use endpoint_publication::{EndpointPublication, EndpointPublicationError, EndpointRevision};
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
@@ -76,6 +79,11 @@ pub use monitors::{
 };
 pub use osc_input::{
     OscControlInput, OscControlInputConfig, OscControlInputError, OscControlInputSnapshot,
+};
+pub use oscquery::{
+    OscQueryAuthorization, OscQueryDocumentError, OscQueryLimits, OscQueryMdnsConfig,
+    OscQueryMdnsError, OscQueryOpenError, OscQueryServer, OscQueryServerConfig,
+    OscQueryServerSnapshot,
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use perf_log::{

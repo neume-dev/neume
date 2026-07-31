@@ -2,11 +2,11 @@
 //!
 //! UDP authorization, parsing, source rate limiting, and the first bounded
 //! queue belong to [`neume_rt::OscInput`]. This module consumes those decoded
-//! messages on a control worker, validates them against one immutable
-//! [`EndpointNamespace`], translates bundle timetags through the runtime's
-//! existing [`neume_rt::PulseClock`], and lowers due writes through
-//! [`write_endpoint_in_namespace`]. The audio callback sees only the existing
-//! fixed-capacity runtime command queue.
+//! messages on a control worker, validates them against the current immutable
+//! [`EndpointNamespace`] in one shared endpoint publication, translates bundle
+//! timetags through the runtime's existing [`neume_rt::PulseClock`], and
+//! lowers due writes through [`write_endpoint_in_namespace`]. The audio
+//! callback sees only the existing fixed-capacity runtime command queue.
 
 use std::net::SocketAddr;
 use std::str::FromStr;
@@ -25,6 +25,7 @@ use neume_rt::{
 };
 use thiserror::Error;
 
+use crate::endpoint_publication::EndpointPublication;
 use crate::{EndpointAdapterError, LiveRuntime, write_endpoint_in_namespace};
 
 const NTP_UNIX_EPOCH_OFFSET_SECONDS: u64 = 2_208_988_800;
@@ -156,9 +157,9 @@ impl OscControlMetrics {
 
 /// Running OSC control-input edge.
 ///
-/// The immutable namespace is the exact projection exposed to the remote
-/// controller. Rebuild this worker when an application publishes a new
-/// projection revision.
+/// The shared publication is the exact projection exposed to remote
+/// controllers and discovery adapters. Publishing a newer revision changes
+/// admission without rebuilding this worker.
 pub struct OscControlInput {
     local: SocketAddr,
     network_monitor: OscInputMonitor,
@@ -179,7 +180,7 @@ impl OscControlInput {
     /// authorization/socket failures, or worker spawn failure.
     pub fn bind(
         runtime: Arc<LiveRuntime>,
-        namespace: EndpointNamespace,
+        publication: Arc<EndpointPublication>,
         config: OscControlInputConfig,
     ) -> Result<Self, OscControlInputError> {
         validate_control_config(&config)?;
@@ -187,7 +188,6 @@ impl OscControlInput {
         let local = input.local_addr();
         let network_monitor = input.monitor();
         let pulse = runtime.pulse_clock();
-        let namespace = Arc::new(namespace);
         let metrics = Arc::new(OscControlMetrics::default());
         let worker_metrics = Arc::clone(&metrics);
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -201,7 +201,7 @@ impl OscControlInput {
                 while !worker_shutdown.load(Ordering::Acquire) {
                     dispatch_due(
                         &runtime,
-                        &namespace,
+                        &publication,
                         &worker_metrics,
                         &mut pending,
                         Instant::now(),
@@ -210,7 +210,7 @@ impl OscControlInput {
                     match input.recv_timeout(timeout) {
                         Ok(message) => admit_message(
                             &runtime,
-                            &namespace,
+                            &publication,
                             pulse.as_ref(),
                             &worker_metrics,
                             &mut pending,
@@ -288,32 +288,33 @@ fn next_receive_timeout(
 
 fn admit_message(
     runtime: &LiveRuntime,
-    namespace: &EndpointNamespace,
+    publication: &EndpointPublication,
     pulse: &dyn PulseSource,
     metrics: &OscControlMetrics,
     pending: &mut Vec<ScheduledEndpointWrite>,
     max_pending: usize,
     ingress: &OscIngressMessage,
 ) {
-    let Ok(path) = EndpointPath::from_str(&ingress.message.addr) else {
-        metrics.invalid_addresses.fetch_add(1, Ordering::Relaxed);
-        return;
-    };
-    let Some(descriptor) = namespace.get(&path) else {
-        metrics.unknown_endpoints.fetch_add(1, Ordering::Relaxed);
-        return;
-    };
-    let value = match endpoint_value_from_osc(descriptor, &ingress.message.args) {
-        Ok(value) => value,
-        Err(ValueRejection::Type) => {
+    let revision = publication.snapshot();
+    let admission = match resolve_endpoint_write(revision.namespace(), ingress) {
+        Ok(admission) => admission,
+        Err(IngressRejection::InvalidAddress) => {
+            metrics.invalid_addresses.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        Err(IngressRejection::UnknownEndpoint) => {
+            metrics.unknown_endpoints.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        Err(IngressRejection::Value(ValueRejection::Type)) => {
             metrics.type_rejections.fetch_add(1, Ordering::Relaxed);
             return;
         }
-        Err(ValueRejection::ReadOnly) => {
+        Err(IngressRejection::Value(ValueRejection::ReadOnly)) => {
             metrics.read_only_rejections.fetch_add(1, Ordering::Relaxed);
             return;
         }
-        Err(ValueRejection::Value) => {
+        Err(IngressRejection::Value(ValueRejection::Value)) => {
             metrics.value_rejections.fetch_add(1, Ordering::Relaxed);
             return;
         }
@@ -330,11 +331,11 @@ fn admit_message(
     }
     let write = ScheduledEndpointWrite {
         due: dispatch.due,
-        path,
-        value,
+        path: admission.path,
+        value: admission.value,
     };
     if write.due <= now_instant {
-        apply_write(runtime, namespace, metrics, &write);
+        apply_write(runtime, publication, metrics, &write);
         return;
     }
     if pending.len() >= max_pending {
@@ -369,14 +370,14 @@ fn enqueue_pending(
 
 fn dispatch_due(
     runtime: &LiveRuntime,
-    namespace: &EndpointNamespace,
+    publication: &EndpointPublication,
     metrics: &OscControlMetrics,
     pending: &mut Vec<ScheduledEndpointWrite>,
     now: Instant,
 ) {
     while pending.first().is_some_and(|write| write.due <= now) {
         let write = pending.remove(0);
-        apply_write(runtime, namespace, metrics, &write);
+        apply_write(runtime, publication, metrics, &write);
     }
     metrics
         .pending_writes
@@ -385,11 +386,12 @@ fn dispatch_due(
 
 fn apply_write(
     runtime: &LiveRuntime,
-    namespace: &EndpointNamespace,
+    publication: &EndpointPublication,
     metrics: &OscControlMetrics,
     write: &ScheduledEndpointWrite,
 ) {
-    match write_endpoint_in_namespace(runtime, namespace, &write.path, &write.value) {
+    let revision = publication.snapshot();
+    match write_endpoint_in_namespace(runtime, revision.namespace(), &write.path, &write.value) {
         Ok(()) => {
             metrics.applied_writes.fetch_add(1, Ordering::Relaxed);
         }
@@ -408,6 +410,31 @@ fn apply_write(
             metrics.lowering_rejections.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+struct ResolvedEndpointWrite {
+    path: EndpointPath,
+    value: EndpointValue,
+}
+
+enum IngressRejection {
+    InvalidAddress,
+    UnknownEndpoint,
+    Value(ValueRejection),
+}
+
+fn resolve_endpoint_write(
+    namespace: &EndpointNamespace,
+    ingress: &OscIngressMessage,
+) -> Result<ResolvedEndpointWrite, IngressRejection> {
+    let path = EndpointPath::from_str(&ingress.message.addr)
+        .map_err(|_| IngressRejection::InvalidAddress)?;
+    let descriptor = namespace
+        .get(&path)
+        .ok_or(IngressRejection::UnknownEndpoint)?;
+    let value = endpoint_value_from_osc(descriptor, &ingress.message.args)
+        .map_err(IngressRejection::Value)?;
+    Ok(ResolvedEndpointWrite { path, value })
 }
 
 #[derive(Debug)]
