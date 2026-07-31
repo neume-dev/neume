@@ -29,6 +29,15 @@ const GRAMMAR_CORPUS: &[(Language, &[u8])] = &[
     (Language::Tidal, b"d1 $ s \"bd ~ bd ~\" # gain \"0.8\"\n"),
 ];
 
+fn workspace_panproto_version() -> &'static str {
+    include_str!("../../../Cargo.toml")
+        .lines()
+        .find(|line| line.starts_with("panproto-") && line.contains("tag = \"v"))
+        .and_then(|line| line.split("tag = \"v").nth(1))
+        .and_then(|suffix| suffix.split('"').next())
+        .expect("workspace Panproto dependencies have a versioned Git tag")
+}
+
 fn source_for(language: Language) -> &'static [u8] {
     GRAMMAR_CORPUS
         .iter()
@@ -74,7 +83,7 @@ fn each_grammar_runtime_is_bound_to_its_exact_protolens() {
         else {
             panic!("grammar language must carry a Panproto witness");
         };
-        assert_eq!(panproto_version, "0.65.0");
+        assert_eq!(panproto_version, workspace_panproto_version());
         assert_eq!(protocol, language.protocol_name());
         assert_eq!(name, &bridge.optic().name.to_string());
         assert_eq!(

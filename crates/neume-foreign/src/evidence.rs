@@ -21,7 +21,7 @@ use thiserror::Error;
 use crate::registry::Language;
 
 /// Panproto release against which the built-in witnesses were checked.
-pub const PANPROTO_EVIDENCE_VERSION: &str = "0.65.0";
+pub const PANPROTO_EVIDENCE_VERSION: &str = "0.69.0";
 
 /// Revision of the evidence schema and built-in corpus.
 pub const EVIDENCE_REVISION: u32 = 5;
@@ -116,7 +116,7 @@ pub enum CapabilityEvidence {
 /// Evidence for the three independent capability layers of one bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeCapabilities {
-    /// Result from Panproto v0.65.0's `check_parse_emit`.
+    /// Result from Panproto v0.69.0's `check_parse_emit`.
     pub grammar_round_trip: CapabilityEvidence,
     /// Result for operational parse followed by operational emit.
     pub syntax_preservation: CapabilityEvidence,

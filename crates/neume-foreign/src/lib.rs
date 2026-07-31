@@ -44,7 +44,7 @@
 //!
 //! ## Grammar-driven emission
 //!
-//! As of panproto v0.65.0, every
+//! As of panproto v0.69.0, every
 //! music grammar's `pretty_with_protocol` driver emits
 //! reconstructible source from a hand-built
 //! [`panproto_schema::AbstractSchema`]. The Lilypond view is the

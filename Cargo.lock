@@ -2784,8 +2784,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-check"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "memchr",
  "panproto-gat",
@@ -2800,8 +2800,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-expr"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "rustc-hash",
  "serde",
@@ -2810,8 +2810,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-gat"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "miette",
  "panproto-expr",
@@ -2822,8 +2822,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-grammars"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "cc",
  "serde",
@@ -2834,8 +2834,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-inst"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "bumpalo",
  "panproto-expr",
@@ -2850,8 +2850,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-lens"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2867,8 +2867,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-mig"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "blake3",
  "panproto-expr",
@@ -2882,8 +2882,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-parse"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "memchr",
  "miette",
@@ -2903,8 +2903,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-protocols"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "blake3",
  "panproto-gat",
@@ -2919,8 +2919,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-schema"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "panproto-expr",
  "panproto-gat",
@@ -2932,8 +2932,8 @@ dependencies = [
 
 [[package]]
 name = "panproto-vcs"
-version = "0.65.0"
-source = "git+https://github.com/panproto/panproto.git?tag=v0.65.0#1190fce9f7a9b4b046dadafde59e1d808d0b2d09"
+version = "0.69.0"
+source = "git+https://github.com/panproto/panproto.git?tag=v0.69.0#a7c3ff21bcd2201b8f2c77494ba2aacaf8c41607"
 dependencies = [
  "blake3",
  "panproto-check",
