@@ -134,6 +134,7 @@
 - [DSP effects](reference/dsp-effects.md)
 - [Foreign-language bridges](reference/foreign-languages.md)
 - [File formats](reference/file-formats.md)
+- [Offline stem rendering](reference/offline-stems.md)
 - [Project specification and lock](reference/project-specification.md)
 - [Project file (`.neume-project`)](reference/project-format.md)
 - [Release artifacts](reference/release-artifacts.md)

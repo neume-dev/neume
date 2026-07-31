@@ -48,6 +48,7 @@ pub mod project;
 pub mod routing;
 pub mod runtime;
 pub mod session;
+pub mod stems;
 pub mod swap;
 pub mod track;
 pub mod undo;
@@ -81,6 +82,11 @@ pub use runtime::{
 pub use session::{
     ArrangementSection, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
     MidiClockSessionConfig, Scene, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
+};
+pub use stems::{
+    OfflineStemRender, RenderedStem, StemDestination, StemError, StemManifest, StemManifestEntry,
+    StemRecombinationContract, StemRecombinationLimit, StemRecombinationRole, StemRequest,
+    StemSelection, StemSource, StemStage,
 };
 pub use swap::{
     LiveRevisionClassification, LiveRevisionPercentiles, LiveRevisionPhaseDurations,

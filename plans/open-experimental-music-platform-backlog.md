@@ -795,7 +795,7 @@ The dependency order is:
 
 ### XCH-002: Render stems from one frozen session
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001.
 - **Extends:** `render_offline_inner`, `render_offline_with_stats`,
   `MixDown`'s existing track work buffers, group/send buses, and master output;
@@ -812,6 +812,13 @@ The dependency order is:
   documented nonlinear-effect limits; an instrumented test proves one
   transport advance and one mixer traversal per block regardless of selected
   stem count, while master output remains byte-identical when taps are off.
+- **Evidence:** typed track, group, send, and master taps copy buffers already
+  produced by the single `MixDown` traversal. The shared offline driver still
+  advances one transport and calls one `audio_tick` per block. Canonical
+  manifests record timing, exact stages, contribution order, and nonlinear
+  boundaries. Runtime tests prove legacy master identity, sample alignment,
+  all mixer stages, one traversal per block, contribution recombination, and
+  invalid-request rejection. CLI tests prove aligned WAV and manifest output.
 
 ### XCH-003: Pack and verify a portable project archive
 

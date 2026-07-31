@@ -19,6 +19,8 @@ logs.
 - Runtime command channel over `neume-rt`.
 - Project snapshots and recorded performance replay.
 - Offline and live rendering through built-in or hosted instruments.
+- Sample-aligned offline stem taps from exact mixer stages, captured during
+  the existing master traversal.
 
 ## Use
 
@@ -26,6 +28,8 @@ Most users enter through the CLI or TUI:
 
 ```sh
 cargo run -p neume-cli -- play examples/modal_dorian.neu
+cargo run -p neume-cli -- play examples/golden/synth_groups.neu \
+  --output renders/master.wav --stems renders/stems
 cargo test -p neume-live
 ```
 
@@ -38,3 +42,5 @@ models. It receives validated programs and materialized plans.
 
 See [Arrangement versus session](../../book/src/explanation/arrangement-vs-session.md)
 and [Save and load a project](../../book/src/how-to/save-load-project.md).
+The [offline stem reference](../../book/src/reference/offline-stems.md) defines
+every capture stage, the manifest, and the nonlinear recombination boundary.

@@ -57,8 +57,8 @@ its remaining acceptance conditions until the named dependency lands.
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
 | PROJ-002 | Partial, ready | Structural copies are deleted; LIVE-002 is complete, so TUI `Snapshot` can now retain owner runtime health directly. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
-| XCH-002 | Ready | APP-001 is complete; one renderer exists and is ready for optional taps. |
-| XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
+| XCH-002 | Complete | Optional taps copy existing mixer buffers during one frozen offline traversal and emit one aligned canonical manifest. |
+| XCH-003 | Ready | EXT-001 and XCH-002 are complete; the packaging envelope can now include exact project owners and optional stems. |
 | XCH-004 | Dependency-blocked | Waits for XCH-003; existing VST3 streams must be exposed, not copied. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
@@ -382,3 +382,26 @@ Clippy, global formatting, and redundancy searches. Deterministic fixtures
 cover rapid edits, paste, due-time disk supersession, modified-buffer
 conflicts, invalid source, manual regression paths, and exact swap-policy
 propagation.
+
+### Completed XCH-002 evidence
+
+`neume-live` now owns a typed, canonical offline stem selection and manifest.
+Optional taps observe the existing track, group, send, and master buffers at
+explicit effect, fader, limiter, and final-output stages. They remain inside
+the one `render_offline_inner`, `audio_tick`, and `MixDown` path. No stem
+scheduler, renderer, transport, plugin activation path, project state, or
+export report was added.
+
+The canonical contribution selection omits tracks already owned by a submix,
+rejects VCA groups as non-audio controls, and records ordered additive roles
+at the master pre-effects boundary. The manifest states that master effects
+and the limiter must run once after summation, that diagnostic taps can
+overlap, and that the final master can contain the click overlay. CLI WAV
+artifacts use the existing writer and share one frame origin and length.
+
+Validation includes 409 passing `neume-live` unit and integration tests, 127
+focused CLI library, binary, and stem tests, strict Clippy for both packages,
+package formatting, scoped dependency checks, and diff checks. Tests cover
+legacy master byte identity with taps disabled, selection non-interference,
+all capture stages, ordered recombination, traversal counters, canonical
+request order, invalid requests, and emitted CLI artifacts.

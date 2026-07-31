@@ -27,6 +27,7 @@ This section is the canonical specification of every public surface neume expose
 | [DSP effects](./dsp-effects.md) | Reverb, delay, compressor, EQ, saturator, limiter, bit-crusher, formant, etc. |
 | [Foreign-language bridges](./foreign-languages.md) | Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini view + bridge specs |
 | [File formats](./file-formats.md) | MIDI, MusicXML, Lilypond, Reaper RPP, WAV output formats |
+| [Offline stem rendering](./offline-stems.md) | Aligned mixer taps, canonical contribution sets, manifests, and nonlinear recombination limits |
 | [Project specification and lock](./project-specification.md) | Declarative `.neume-spec.toml` environments, deterministic `.neume-lock.json` resolution, and provenance |
 | [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
 | [Release artifacts](./release-artifacts.md) | Canonical channels, platform matrices, names, checksums, and prerelease status |

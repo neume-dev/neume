@@ -59,6 +59,7 @@ use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::perf_log::{LogEntry, LogHeader, LoggedCommand, PerformanceLog};
 use crate::routing::MixDown;
 use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
+use crate::stems::{OfflineStemRender, StemCapture, StemError, StemSelection};
 use crate::swap::{LiveRevisionClassification, LiveRevisionTiming, ScheduleDelta, SwapPolicy};
 use crate::track::SendMode;
 use crate::undo::{
@@ -124,6 +125,9 @@ pub enum RuntimeError {
     /// A device profile could not be loaded or composed.
     #[error(transparent)]
     DeviceRegistry(#[from] RegistryError),
+    /// An offline stem request was invalid or capture was incomplete.
+    #[error(transparent)]
+    Stem(#[from] StemError),
     /// A resolved device profile has no usable MIDI port role.
     #[error("device profile `{profile}` has no {direction} MIDI port role")]
     DeviceRoute {
@@ -3236,10 +3240,75 @@ pub fn render_offline_with_progress(
             frames_per_block,
             total_frames,
             gather_stats: false,
+            stem_selection: None,
             progress,
         },
     )
-    .map(|(samples, _)| samples)
+    .map(|render| render.samples)
+}
+
+/// Render the existing final master and optional offline stem taps in one
+/// scheduler and mixer traversal per block.
+///
+/// `selection` is validated against the frozen session before transport,
+/// plugin, scheduler, or mixer work begins. Every returned buffer shares the
+/// same frame and transport origin.
+pub fn render_offline_with_stems(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+    selection: &StemSelection,
+) -> Result<OfflineStemRender, RuntimeError> {
+    let mut noop = |_: u64, _: u64| {};
+    render_offline_with_stems_and_progress(
+        session,
+        plugins,
+        options,
+        sample_rate,
+        frames_per_block,
+        total_frames,
+        selection,
+        &mut noop,
+    )
+}
+
+/// Like [`render_offline_with_stems`], reporting completed and total frames
+/// after every block.
+#[allow(clippy::too_many_arguments)]
+pub fn render_offline_with_stems_and_progress(
+    session: Session,
+    plugins: LivePlugins,
+    options: &RuntimeOptions,
+    sample_rate: u32,
+    frames_per_block: u32,
+    total_frames: u64,
+    selection: &StemSelection,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<OfflineStemRender, RuntimeError> {
+    let render = render_offline_inner(
+        session,
+        plugins,
+        OfflineRenderContext {
+            options,
+            sample_rate,
+            frames_per_block,
+            total_frames,
+            gather_stats: false,
+            stem_selection: Some(selection),
+            progress,
+        },
+    )?;
+    let (stems, manifest) = render
+        .stems
+        .expect("stem selection always installs an offline capture");
+    Ok(OfflineStemRender {
+        master: render.samples,
+        stems,
+        manifest,
+    })
 }
 
 /// One track's loudness summary, gathered at the end of an offline
@@ -3301,7 +3370,7 @@ pub fn render_offline_with_stats_and_progress(
     total_frames: u64,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
-    let (samples, stats) = render_offline_inner(
+    let render = render_offline_inner(
         session,
         plugins,
         OfflineRenderContext {
@@ -3310,10 +3379,11 @@ pub fn render_offline_with_stats_and_progress(
             frames_per_block,
             total_frames,
             gather_stats: true,
+            stem_selection: None,
             progress,
         },
     )?;
-    Ok((samples, stats))
+    Ok((render.samples, render.stats))
 }
 
 /// Shared offline-render implementation. Sets up an [`AudioWorld`],
@@ -3326,20 +3396,28 @@ struct OfflineRenderContext<'a> {
     frames_per_block: u32,
     total_frames: u64,
     gather_stats: bool,
+    stem_selection: Option<&'a StemSelection>,
     progress: &'a mut dyn FnMut(u64, u64),
+}
+
+struct OfflineRenderResult {
+    samples: Vec<f32>,
+    stats: Vec<TrackStats>,
+    stems: Option<(Vec<crate::stems::RenderedStem>, crate::stems::StemManifest)>,
 }
 
 fn render_offline_inner(
     session: Session,
     plugins: LivePlugins,
     context: OfflineRenderContext<'_>,
-) -> Result<(Vec<f32>, Vec<TrackStats>), RuntimeError> {
+) -> Result<OfflineRenderResult, RuntimeError> {
     let OfflineRenderContext {
         options,
         sample_rate,
         frames_per_block,
         total_frames,
         gather_stats,
+        stem_selection,
         progress,
     } = context;
     if frames_per_block == 0 {
@@ -3347,6 +3425,17 @@ fn render_offline_inner(
             "frames_per_block must be > 0".to_owned(),
         )));
     }
+    let stem_capture = stem_selection
+        .map(|selection| {
+            StemCapture::new(
+                &session,
+                selection,
+                sample_rate,
+                frames_per_block,
+                total_frames,
+            )
+        })
+        .transpose()?;
     let transport = Transport::new();
     transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
     transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
@@ -3430,6 +3519,9 @@ fn render_offline_inner(
 
     let mut mixdown = MixDown::new(sample_rate as f32, frames_per_block as usize);
     mixdown.rebuild(&session);
+    if let Some(capture) = stem_capture {
+        mixdown.set_offline_stem_capture(capture);
+    }
 
     let track_count = session.tracks.len();
     let mut plugins = plugins;
@@ -3493,6 +3585,8 @@ fn render_offline_inner(
     // Reused per-block scratch that `audio_tick` fills in place; grown
     // only if a larger block ever arrives.
     let mut block_scratch: Vec<f32> = vec![0.0; (frames_per_block as usize) * 2];
+    let mut transport_advances = 0_u64;
+    let mut rendered_blocks = 0_u64;
     while remaining > 0 {
         let this_block = remaining.min(u64::from(frames_per_block)) as u32;
         let need = (this_block as usize) * 2;
@@ -3504,6 +3598,7 @@ fn render_offline_inner(
         // count-in freeze, its metronome frame span, and the tempo-map
         // ramp are resolved here, not re-derived inside `audio_tick`.
         let adv = transport.advance_block(this_block);
+        transport_advances += 1;
         audio_tick(
             &mut world,
             &deps,
@@ -3516,6 +3611,10 @@ fn render_offline_inner(
                 count_in_frames: adv.count_in_frames,
             },
         );
+        rendered_blocks += 1;
+        world
+            .mixdown
+            .finish_offline_stem_block(&block_scratch[..need]);
         out.extend_from_slice(&block_scratch[..need]);
         remaining -= u64::from(this_block);
         progress(total_frames - remaining, total_frames);
@@ -3550,7 +3649,16 @@ fn render_offline_inner(
     } else {
         Vec::new()
     };
-    Ok((out, stats))
+    let stems = world
+        .mixdown
+        .take_offline_stem_capture()
+        .map(|capture| capture.finish(transport_advances, rendered_blocks))
+        .transpose()?;
+    Ok(OfflineRenderResult {
+        samples: out,
+        stats,
+        stems,
+    })
 }
 
 /// Write an interleaved stereo `f32` buffer to a 16-bit PCM WAV file

@@ -77,6 +77,11 @@ pub struct PlayArgs {
     /// block size; duration is taken from `--seconds`.
     #[arg(short = 'o', long = "output", value_name = "WAV_PATH")]
     pub render_to: Option<PathBuf>,
+    /// Also write the canonical, non-overlapping contributions to the master
+    /// input and a `stems.neume-stems.json` manifest into this directory.
+    /// Requires `--output`.
+    #[arg(long = "stems", value_name = "DIRECTORY", requires = "render_to")]
+    pub stem_directory: Option<PathBuf>,
     /// Render duration in seconds. Defaults to the arrangement's
     /// total bar length at the file's BPM, or 16 seconds for
     /// session-mode files. Ignored when `--output` is not given.
@@ -320,6 +325,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             param_mapping_count,
             &plugin_diagnostics,
             &wav_path,
+            args.stem_directory.as_deref(),
             args.render_seconds,
             quiet,
             verbose,
@@ -858,6 +864,7 @@ fn run_render_to_wav(
     param_mapping_count: usize,
     diagnostics: &[neume_live::PluginDiagnostic],
     wav_path: &std::path::Path,
+    stem_directory: Option<&std::path::Path>,
     user_seconds: Option<f32>,
     quiet: bool,
     verbose: bool,
@@ -911,16 +918,52 @@ fn run_render_to_wav(
         verbose,
         SAMPLE_RATE,
     );
-    let samples = neume_live::runtime::render_offline_with_progress(
-        session,
-        plugins,
-        &render_options,
-        SAMPLE_RATE,
-        FRAMES_PER_BLOCK,
-        total_frames,
-        &mut |done, total| progress.update(done, total),
-    )
-    .map_err(|e| map_runtime_err(&e))?;
+    let samples = if let Some(directory) = stem_directory {
+        let selection = neume_live::StemSelection::master_contributions(&session)
+            .map_err(|error| CliError::Runtime(error.to_string()))?;
+        let render = neume_live::runtime::render_offline_with_stems_and_progress(
+            session,
+            plugins,
+            &render_options,
+            SAMPLE_RATE,
+            FRAMES_PER_BLOCK,
+            total_frames,
+            &selection,
+            &mut |done, total| progress.update(done, total),
+        )
+        .map_err(|error| map_runtime_err(&error))?;
+
+        std::fs::create_dir_all(directory)?;
+        for (entry, stem) in render.manifest.stems.iter().zip(&render.stems) {
+            debug_assert_eq!(entry.id, stem.id);
+            neume_live::runtime::write_stereo_wav(
+                &directory.join(&entry.relative_path),
+                &stem.samples,
+                SAMPLE_RATE,
+            )?;
+        }
+        std::fs::write(
+            directory.join("stems.neume-stems.json"),
+            render.manifest.to_canonical_json()?,
+        )?;
+        eprintln!(
+            "neume play: wrote {} aligned stems and manifest to {}",
+            render.stems.len(),
+            directory.display()
+        );
+        render.master
+    } else {
+        neume_live::runtime::render_offline_with_progress(
+            session,
+            plugins,
+            &render_options,
+            SAMPLE_RATE,
+            FRAMES_PER_BLOCK,
+            total_frames,
+            &mut |done, total| progress.update(done, total),
+        )
+        .map_err(|error| map_runtime_err(&error))?
+    };
 
     neume_live::runtime::write_stereo_wav(wav_path, &samples, SAMPLE_RATE)?;
 
@@ -1031,6 +1074,7 @@ mod tests {
             no_loop: false,
             scene: None,
             render_to: None,
+            stem_directory: None,
             render_seconds: None,
             project: None,
             click: false,

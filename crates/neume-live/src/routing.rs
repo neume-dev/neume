@@ -43,6 +43,7 @@ use neume_synth::DefaultSynth;
 use crate::effect::EffectChain;
 use crate::mixer::{db_to_gain, pan_law};
 use crate::session::{Session, TrackGroupState};
+use crate::stems::{ResolvedStemSource, StemCapture, StemStage};
 use crate::track::{SendMode, Track, TrackKind};
 
 /// Floor in dB below which a send level is treated as muted, so that
@@ -110,6 +111,9 @@ pub struct MixDown {
     track_spectrum: Vec<neume_dsp::Spectrum>,
     /// Most-recent per-track spectrum frames; `None` until a hop fires.
     latest_track_spectrum: Vec<Option<std::sync::Arc<neume_dsp::SpectrumFrame>>>,
+    /// Optional offline-only copies of buffers already produced by this
+    /// traversal. Live rendering leaves this unset.
+    offline_stems: Option<StemCapture>,
 }
 
 impl MixDown {
@@ -148,7 +152,22 @@ impl MixDown {
             track_loudness: Vec::new(),
             track_spectrum: Vec::new(),
             latest_track_spectrum: Vec::new(),
+            offline_stems: None,
         }
+    }
+
+    pub(crate) fn set_offline_stem_capture(&mut self, capture: StemCapture) {
+        self.offline_stems = Some(capture);
+    }
+
+    pub(crate) fn finish_offline_stem_block(&mut self, final_output: &[f32]) {
+        if let Some(capture) = &mut self.offline_stems {
+            capture.finish_block(final_output);
+        }
+    }
+
+    pub(crate) fn take_offline_stem_capture(&mut self) -> Option<StemCapture> {
+        self.offline_stems.take()
     }
 
     /// Reinstantiate per-track buffers and effect chains for `session`.
@@ -348,6 +367,9 @@ impl MixDown {
         let frames_usize = frames as usize;
         let stereo_len = frames_usize * 2;
         debug_assert!(stereo_len <= self.master.len());
+        if let Some(capture) = &mut self.offline_stems {
+            capture.begin_block(stereo_len);
+        }
 
         // 1. Zero master + send buses + track work buffers (capped to
         //    this block's `stereo_len`).
@@ -462,6 +484,13 @@ impl MixDown {
             // Always run the effects chain so pre-fader send taps
             // see the post-effect signal.
             self.chains[idx].process_buffer(&mut self.track_bufs[idx][..stereo_len]);
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_copy(
+                    ResolvedStemSource::Track(idx),
+                    StemStage::TrackPostEffectsPreFader,
+                    &self.track_bufs[idx][..stereo_len],
+                );
+            }
 
             // Pre-fader sends tap *before* the fader / pan / mute, so
             // they survive a fader cut and a channel mute. Solo-in-
@@ -488,6 +517,17 @@ impl MixDown {
             // the master or the owning submix bus.
             let effective_db = track.volume_db + gstate.vca_gain_db;
             let effective_pan = (track.pan + gstate.vca_pan).clamp(-1.0, 1.0);
+            let (lpan, rpan) = pan_law(effective_pan);
+            let g = db_to_gain(effective_db);
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_scaled(
+                    ResolvedStemSource::Track(idx),
+                    StemStage::TrackPostEffectsPostFader,
+                    &self.track_bufs[idx][..stereo_len],
+                    g * lpan,
+                    g * rpan,
+                );
+            }
             let dest: &mut [f32] = if let Some(gi) = gstate.submix_owner {
                 &mut self.group_bus[gi][..stereo_len]
             } else {
@@ -505,8 +545,6 @@ impl MixDown {
             // signal. A post-fader send with a `-inf` fader (or a
             // muted channel) contributes zero because the scalar
             // gain collapses to zero, matching the audible contract.
-            let (lpan, rpan) = pan_law(effective_pan);
-            let g = db_to_gain(effective_db);
             tap_sends_with_post_fader_gain(
                 &track.sends,
                 &session.tracks,
@@ -533,12 +571,28 @@ impl MixDown {
             if group.mute && !group.solo {
                 continue;
             }
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_copy(
+                    ResolvedStemSource::Group(gi),
+                    StemStage::GroupPreFader,
+                    &self.group_bus[gi][..stereo_len],
+                );
+            }
             // The group bus is a dry sum. Apply the group fader and
             // pan, then mix it into the master.
             let lpan_rpan = pan_law(group.pan);
             let g_db = db_to_gain(group.volume_db);
             let l_gain = g_db * lpan_rpan.0;
             let r_gain = g_db * lpan_rpan.1;
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_scaled(
+                    ResolvedStemSource::Group(gi),
+                    StemStage::GroupPostFader,
+                    &self.group_bus[gi][..stereo_len],
+                    l_gain,
+                    r_gain,
+                );
+            }
             // Copy the bus into a scratch slice so we can apply the
             // fader into master and also tap sends with the same
             // post-fader signal. The bus itself is held in
@@ -611,6 +665,13 @@ impl MixDown {
                 *w = *b;
                 *b = 0.0;
             }
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_copy(
+                    ResolvedStemSource::Send(idx),
+                    StemStage::SendPreEffectsPreFader,
+                    &self.track_bufs[idx][..stereo_len],
+                );
+            }
             // Send-return hook: the caller can route the summed bus
             // audio through a `DspEffectHost::process` (or any other
             // PluginHost wrapping a Reverb / Delay / Compressor / ...
@@ -622,6 +683,13 @@ impl MixDown {
             let work_buf = &mut self.track_bufs[idx][..stereo_len];
             if !send_effect_hook(idx, work_buf) {
                 self.chains[idx].process_buffer(work_buf);
+            }
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_copy(
+                    ResolvedStemSource::Send(idx),
+                    StemStage::SendPostEffectsPreFader,
+                    &self.track_bufs[idx][..stereo_len],
+                );
             }
             // Return-to-return: only sends to *higher-indexed* return
             // tracks are honored, matching Live's rule. A backward
@@ -636,14 +704,23 @@ impl MixDown {
                 stereo_len,
                 1.0,
             );
+            let (lpan, rpan) = pan_law(track.pan);
+            let g = db_to_gain(track.volume_db);
+            if let Some(capture) = &mut self.offline_stems {
+                capture.capture_scaled(
+                    ResolvedStemSource::Send(idx),
+                    StemStage::SendPostEffectsPostFader,
+                    &self.track_bufs[idx][..stereo_len],
+                    g * lpan,
+                    g * rpan,
+                );
+            }
             let (peak_l, peak_r) = apply_fader_into_master(
                 track,
                 &self.track_bufs[idx][..stereo_len],
                 &mut self.master[..stereo_len],
             );
             self.track_peaks[idx] = (peak_l, peak_r);
-            let (lpan, rpan) = pan_law(track.pan);
-            let g = db_to_gain(track.volume_db);
             tap_sends_higher_only(
                 idx,
                 &track.sends,
@@ -668,6 +745,13 @@ impl MixDown {
         //    There is at most one Master track; if multiple exist,
         //    each is processed in declaration order (the last wins
         //    for peak metering).
+        if let Some(capture) = &mut self.offline_stems {
+            capture.capture_copy(
+                ResolvedStemSource::Master,
+                StemStage::MasterPreEffects,
+                &self.master[..stereo_len],
+            );
+        }
         for (idx, track) in session.tracks.iter().enumerate() {
             if track.kind != TrackKind::Master {
                 continue;
@@ -696,6 +780,13 @@ impl MixDown {
                 i += 2;
             }
             self.track_peaks[idx] = (peak_l, peak_r);
+        }
+        if let Some(capture) = &mut self.offline_stems {
+            capture.capture_copy(
+                ResolvedStemSource::Master,
+                StemStage::MasterPostEffectsPreLimiter,
+                &self.master[..stereo_len],
+            );
         }
 
         // 7. Update per-track LUFS / spectrum from each track's
@@ -737,6 +828,13 @@ impl MixDown {
             *o = *m;
         }
         self.master_limiter.process_buffer(&mut out[..stereo_len]);
+        if let Some(capture) = &mut self.offline_stems {
+            capture.capture_copy(
+                ResolvedStemSource::Master,
+                StemStage::MasterPostLimiter,
+                &out[..stereo_len],
+            );
+        }
     }
 
     /// Most-recent master spectrum frame, if any hop completed since
@@ -980,6 +1078,11 @@ fn tap_sends_higher_only(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::Group;
+    use crate::stems::{
+        RenderedStem, StemDestination, StemManifest, StemRecombinationRole, StemRequest,
+        StemSelection, StemSource,
+    };
     use crate::track::SendSlot;
 
     fn track_midi(name: &str, ch: u8) -> Track {
@@ -1539,5 +1642,219 @@ mod tests {
         let (pl, _) = peak(mix.master_buffer());
         let expected = std::f32::consts::FRAC_1_SQRT_2;
         assert!((pl - expected).abs() < 1e-3, "left {pl}");
+    }
+
+    fn captured_stem<'a>(
+        manifest: &StemManifest,
+        stems: &'a [RenderedStem],
+        source: &StemSource,
+        stage: StemStage,
+    ) -> &'a [f32] {
+        let index = manifest
+            .stems
+            .iter()
+            .position(|entry| &entry.source == source && entry.stage == stage)
+            .expect("requested stem is present");
+        &stems[index].samples
+    }
+
+    #[test]
+    #[allow(clippy::similar_names)]
+    fn offline_stem_taps_match_mixer_stages_and_recombine() {
+        const FRAMES: usize = 32;
+        let mut session = Session::new("stem stages");
+        let inside = track_midi("inside", 0);
+        let mut direct = track_midi("direct", 1);
+        direct.volume_db = -3.0;
+        direct.pan = 0.25;
+        direct.sends.push(SendSlot::new(2, -5.0, SendMode::Pre));
+        let mut send = Track::send_return("verb");
+        send.volume_db = -2.0;
+        send.pan = -0.2;
+        session.tracks.extend([inside, direct, send]);
+        let mut group = Group::submix("band", vec!["inside".into()]);
+        group.volume_db = -4.0;
+        group.pan = 0.1;
+        session.groups.push(group);
+        let mut master = Track::master("master");
+        master.volume_db = -1.0;
+        session.tracks.push(master);
+
+        let selection = StemSelection::new([
+            StemRequest::new(
+                StemSource::Track {
+                    name: "inside".into(),
+                },
+                StemStage::TrackPostEffectsPreFader,
+            ),
+            StemRequest::new(
+                StemSource::Track {
+                    name: "inside".into(),
+                },
+                StemStage::TrackPostEffectsPostFader,
+            ),
+            StemRequest::new(
+                StemSource::Track {
+                    name: "direct".into(),
+                },
+                StemStage::TrackPostEffectsPostFader,
+            ),
+            StemRequest::new(
+                StemSource::Group {
+                    name: "band".into(),
+                },
+                StemStage::GroupPreFader,
+            ),
+            StemRequest::new(
+                StemSource::Group {
+                    name: "band".into(),
+                },
+                StemStage::GroupPostFader,
+            ),
+            StemRequest::new(
+                StemSource::Send {
+                    name: "verb".into(),
+                },
+                StemStage::SendPreEffectsPreFader,
+            ),
+            StemRequest::new(
+                StemSource::Send {
+                    name: "verb".into(),
+                },
+                StemStage::SendPostEffectsPreFader,
+            ),
+            StemRequest::new(
+                StemSource::Send {
+                    name: "verb".into(),
+                },
+                StemStage::SendPostEffectsPostFader,
+            ),
+            StemRequest::new(StemSource::Master, StemStage::MasterPreEffects),
+            StemRequest::new(StemSource::Master, StemStage::MasterPostEffectsPreLimiter),
+            StemRequest::new(StemSource::Master, StemStage::MasterPostLimiter),
+            StemRequest::new(StemSource::Master, StemStage::MasterFinalOutput),
+        ]);
+        let capture =
+            StemCapture::new(&session, &selection, 48_000, FRAMES as u32, FRAMES as u64).unwrap();
+        let mut mix = MixDown::new(48_000.0, FRAMES);
+        mix.rebuild(&session);
+        mix.set_offline_stem_capture(capture);
+        seed_channel(&mut mix, 0, 0.2, 0.2, FRAMES);
+        seed_channel(&mut mix, 1, 0.3, 0.3, FRAMES);
+        let mut out = vec![0.0; FRAMES * 2];
+        mix.render(&session, None, FRAMES as u32, &mut out);
+        mix.finish_offline_stem_block(&out);
+        let (stems, manifest) = mix
+            .take_offline_stem_capture()
+            .unwrap()
+            .finish(1, 1)
+            .unwrap();
+
+        let inside_source = StemSource::Track {
+            name: "inside".into(),
+        };
+        let group_source = StemSource::Group {
+            name: "band".into(),
+        };
+        let send_source = StemSource::Send {
+            name: "verb".into(),
+        };
+        let inside_pre = captured_stem(
+            &manifest,
+            &stems,
+            &inside_source,
+            StemStage::TrackPostEffectsPreFader,
+        );
+        let inside_post = captured_stem(
+            &manifest,
+            &stems,
+            &inside_source,
+            StemStage::TrackPostEffectsPostFader,
+        );
+        let group_pre = captured_stem(&manifest, &stems, &group_source, StemStage::GroupPreFader);
+        let group_post = captured_stem(&manifest, &stems, &group_source, StemStage::GroupPostFader);
+        assert!((inside_pre[0] - 0.2).abs() < 1.0e-6);
+        assert!((inside_post[0] - 0.2 * std::f32::consts::FRAC_1_SQRT_2).abs() < 1.0e-6);
+        assert_eq!(inside_post, group_pre);
+        let (group_lpan, group_rpan) = pan_law(0.1);
+        assert!((group_post[0] - group_pre[0] * db_to_gain(-4.0) * group_lpan).abs() < 1.0e-6);
+        assert!((group_post[1] - group_pre[1] * db_to_gain(-4.0) * group_rpan).abs() < 1.0e-6);
+
+        let send_pre = captured_stem(
+            &manifest,
+            &stems,
+            &send_source,
+            StemStage::SendPreEffectsPreFader,
+        );
+        let send_post_effects = captured_stem(
+            &manifest,
+            &stems,
+            &send_source,
+            StemStage::SendPostEffectsPreFader,
+        );
+        let send_post_fader = captured_stem(
+            &manifest,
+            &stems,
+            &send_source,
+            StemStage::SendPostEffectsPostFader,
+        );
+        assert_eq!(send_pre, send_post_effects);
+        assert!((send_pre[0] - 0.3 * db_to_gain(-5.0)).abs() < 1.0e-6);
+        let (send_lpan, send_rpan) = pan_law(-0.2);
+        assert!((send_post_fader[0] - send_pre[0] * db_to_gain(-2.0) * send_lpan).abs() < 1.0e-6);
+        assert!((send_post_fader[1] - send_pre[1] * db_to_gain(-2.0) * send_rpan).abs() < 1.0e-6);
+
+        let master_pre = captured_stem(
+            &manifest,
+            &stems,
+            &StemSource::Master,
+            StemStage::MasterPreEffects,
+        );
+        let mut contributions = manifest
+            .stems
+            .iter()
+            .enumerate()
+            .filter_map(|(index, entry)| match &entry.recombination {
+                StemRecombinationRole::Contribution {
+                    destination: StemDestination::MasterPreEffects,
+                    order,
+                } => Some((*order, &stems[index].samples)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        contributions.sort_by_key(|(order, _)| *order);
+        let mut recombined = vec![0.0_f32; FRAMES * 2];
+        for (_, contribution) in contributions {
+            for (sum, sample) in recombined.iter_mut().zip(contribution) {
+                *sum += *sample;
+            }
+        }
+        for (actual, expected) in recombined.iter().zip(master_pre) {
+            assert!((actual - expected).abs() <= manifest.recombination.absolute_tolerance);
+        }
+
+        let master_post = captured_stem(
+            &manifest,
+            &stems,
+            &StemSource::Master,
+            StemStage::MasterPostEffectsPreLimiter,
+        );
+        let master_gain = db_to_gain(-1.0) * std::f32::consts::FRAC_1_SQRT_2;
+        assert!((master_post[0] - master_pre[0] * master_gain).abs() < 1.0e-6);
+        let post_limiter = captured_stem(
+            &manifest,
+            &stems,
+            &StemSource::Master,
+            StemStage::MasterPostLimiter,
+        );
+        let final_output = captured_stem(
+            &manifest,
+            &stems,
+            &StemSource::Master,
+            StemStage::MasterFinalOutput,
+        );
+        assert_eq!(post_limiter, final_output);
+        assert_eq!(final_output, out);
+        assert_eq!(manifest.mixer_traversals, 1);
     }
 }
