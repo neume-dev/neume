@@ -36,6 +36,7 @@ pub mod builtin_synth_host;
 pub mod clip;
 pub mod dsp_effect_host;
 pub mod effect;
+pub mod endpoint;
 pub mod from_program;
 pub mod kernel_runtime;
 pub mod launcher;
@@ -56,6 +57,10 @@ pub mod undo;
 pub use anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
 pub use clip::Clip;
 pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
+pub use endpoint::{
+    EndpointAdapterError, EndpointOwnerFacts, EndpointProjectionError, NamedTypedBus,
+    PluginParameterOwner, ResolvedDeviceOwner, project_endpoint_namespace, write_endpoint,
+};
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
