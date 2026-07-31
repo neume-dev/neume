@@ -10,6 +10,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Deref;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use neume_core::ticks::Ticks;
@@ -666,6 +667,7 @@ impl Scheduler {
 pub(crate) struct ScheduleCommand {
     pub tick: Ticks,
     pub event: SchedEvent,
+    generation: u64,
 }
 
 /// Preallocated scheduler used by [`crate::Engine`].
@@ -679,6 +681,7 @@ pub(crate) struct ScheduleCommand {
 pub(crate) struct RealtimeScheduler {
     deferred_tx: crossbeam_channel::Sender<ScheduleCommand>,
     deferred_rx: crossbeam_channel::Receiver<ScheduleCommand>,
+    generation: AtomicU64,
 }
 
 impl RealtimeScheduler {
@@ -687,7 +690,44 @@ impl RealtimeScheduler {
         Self {
             deferred_tx,
             deferred_rx,
+            generation: AtomicU64::new(0),
         }
+    }
+
+    /// Stamp one producer submission with the generation that is current at
+    /// this call's atomic load.
+    ///
+    /// A producer that pauses after this method and resumes after a generation
+    /// cut still submits its old stamp. The callback will discard that command
+    /// instead of admitting it into the new schedule.
+    pub(crate) fn stamp(&self, tick: Ticks, event: SchedEvent) -> ScheduleCommand {
+        ScheduleCommand {
+            tick,
+            event,
+            generation: self.generation.load(Ordering::Acquire),
+        }
+    }
+
+    /// Return the current schedule generation.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// Commit a schedule generation cut without allocating or touching either
+    /// bounded event queue.
+    ///
+    /// The successful atomic update is the cut's linearization point. Commands
+    /// stamped before it are stale even when a concurrent producer submits them
+    /// afterward. Commands stamped after it belong to the returned generation.
+    /// Generations never wrap: exhaustion leaves the current generation
+    /// unchanged and returns `None`.
+    pub(crate) fn cut_generation(&self) -> Option<u64> {
+        self.generation
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |generation| {
+                generation.checked_add(1)
+            })
+            .ok()
+            .map(|previous| previous + 1)
     }
 
     pub(crate) fn dispatch_into(
@@ -748,6 +788,14 @@ impl RealtimeScheduler {
         out: &mut Vec<DispatchedEvent>,
         dropped: &mut u64,
     ) {
+        // Read for each command rather than once per block. This makes a cut
+        // that precedes classification immediately authoritative, including
+        // for a producer that loaded the old generation before the cut but did
+        // not submit until afterward.
+        if command.generation != self.generation.load(Ordering::Acquire) {
+            *dropped += 1;
+            return;
+        }
         // A command behind the current window can never become audible:
         // this occurs after a forward transport seek or when a producer
         // misses its block deadline. Release it instead of recirculating it
@@ -1042,10 +1090,7 @@ mod tests {
 
         for tick in [50, 60] {
             incoming_tx
-                .try_send(ScheduleCommand {
-                    tick,
-                    event: note(0, 60, 100),
-                })
+                .try_send(scheduler.stamp(tick, note(0, 60, 100)))
                 .unwrap();
         }
         assert_eq!(
@@ -1064,10 +1109,7 @@ mod tests {
         // The released slots can now retain genuinely future commands.
         for tick in [120, 130] {
             incoming_tx
-                .try_send(ScheduleCommand {
-                    tick,
-                    event: note(0, 62, 100),
-                })
+                .try_send(scheduler.stamp(tick, note(0, 62, 100)))
                 .unwrap();
         }
         assert_eq!(
@@ -1075,6 +1117,92 @@ mod tests {
             0
         );
         assert_eq!(scheduler.deferred_rx.len(), 2);
+    }
+
+    #[test]
+    fn realtime_generation_cut_discards_stale_storage_without_growth() {
+        let transport = Transport::new();
+        let scheduler = RealtimeScheduler::new(4);
+        let (incoming_tx, incoming_rx) = crossbeam_channel::bounded(4);
+        let mut out = Vec::with_capacity(4);
+        let out_capacity = out.capacity();
+        let incoming_capacity = incoming_rx.capacity();
+        let deferred_capacity = scheduler.deferred_rx.capacity();
+
+        for tick in [100, 110, 120, 130] {
+            incoming_tx
+                .try_send(scheduler.stamp(tick, note(0, 60, 100)))
+                .unwrap();
+        }
+        assert_eq!(
+            scheduler.dispatch_into(&incoming_rx, 0, 10, 64, &transport, &mut out),
+            0
+        );
+        assert_eq!(scheduler.deferred_rx.len(), 4);
+
+        assert_eq!(scheduler.cut_generation(), Some(1));
+        assert_eq!(scheduler.deferred_rx.len(), 4);
+        assert_eq!(scheduler.deferred_rx.capacity(), deferred_capacity);
+        assert_eq!(incoming_rx.capacity(), incoming_capacity);
+
+        assert_eq!(
+            scheduler.dispatch_into(&incoming_rx, 10, 200, 256, &transport, &mut out),
+            4
+        );
+        assert!(out.is_empty());
+        assert_eq!(out.capacity(), out_capacity);
+        assert_eq!(scheduler.deferred_rx.len(), 0);
+        assert_eq!(scheduler.deferred_rx.capacity(), deferred_capacity);
+        assert_eq!(incoming_rx.capacity(), incoming_capacity);
+    }
+
+    #[test]
+    fn concurrent_producer_cannot_resurrect_a_cut_generation() {
+        use std::sync::{Arc, Barrier};
+
+        let scheduler = Arc::new(RealtimeScheduler::new(4));
+        let (incoming_tx, incoming_rx) = crossbeam_channel::bounded(4);
+        let stamped = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+
+        let producer_scheduler = Arc::clone(&scheduler);
+        let producer_stamped = Arc::clone(&stamped);
+        let producer_release = Arc::clone(&release);
+        let producer = std::thread::spawn(move || {
+            let stale = producer_scheduler.stamp(20, note(0, 60, 100));
+            producer_stamped.wait();
+            producer_release.wait();
+            incoming_tx.try_send(stale).unwrap();
+            incoming_tx
+                .try_send(producer_scheduler.stamp(10, note(0, 62, 100)))
+                .unwrap();
+        });
+
+        stamped.wait();
+        assert_eq!(scheduler.cut_generation(), Some(1));
+        release.wait();
+        producer.join().unwrap();
+
+        let mut out = Vec::with_capacity(4);
+        let dropped =
+            scheduler.dispatch_into(&incoming_rx, 0, 100, 100, &Transport::new(), &mut out);
+        assert_eq!(dropped, 1);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].tick, 10);
+        assert!(matches!(out[0].event, SchedEvent::NoteOn { key: 62, .. }));
+    }
+
+    #[test]
+    fn schedule_generation_is_monotonic_and_never_wraps() {
+        let scheduler = RealtimeScheduler::new(1);
+        assert_eq!(scheduler.generation(), 0);
+        assert_eq!(scheduler.cut_generation(), Some(1));
+        assert_eq!(scheduler.cut_generation(), Some(2));
+        assert_eq!(scheduler.generation(), 2);
+
+        scheduler.generation.store(u64::MAX, Ordering::Release);
+        assert_eq!(scheduler.cut_generation(), None);
+        assert_eq!(scheduler.generation(), u64::MAX);
     }
 
     #[test]

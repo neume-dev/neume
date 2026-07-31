@@ -165,17 +165,46 @@ impl Engine {
 
     /// Schedule an event at the given absolute tick.
     pub fn schedule(&self, tick: Ticks, event: SchedEvent) {
-        if self
-            .schedule_tx
-            .try_send(ScheduleCommand { tick, event })
-            .is_err()
-        {
+        let command = self.scheduler.stamp(tick, event);
+        if self.schedule_tx.try_send(command).is_err() {
             self.dropped_schedule_events.fetch_add(1, Ordering::Relaxed);
         }
     }
 
-    /// Number of schedule submissions rejected because the bounded feed
-    /// or fixed audio-owned scheduler was full.
+    /// Return the generation stamped onto new schedule submissions.
+    ///
+    /// The value starts at zero and increases only after successful calls to
+    /// [`cut_schedule_generation`](Self::cut_schedule_generation).
+    #[must_use]
+    pub fn schedule_generation(&self) -> u64 {
+        self.scheduler.generation()
+    }
+
+    /// Invalidate every queued event from the current schedule generation.
+    ///
+    /// This is an O(1), allocation-free callback-side commit primitive. The
+    /// successful atomic update is the cut point: producer submissions stamped
+    /// before it are discarded on the callback even when they reach the feed
+    /// afterward, while submissions stamped after it remain eligible. Stale
+    /// queue entries are released incrementally by the next bounded scheduler
+    /// pump.
+    ///
+    /// Call this from the same callback execution context that pumps blocks,
+    /// before pumping the first block of a replacement session. This ordering
+    /// prevents an already-produced dispatch batch from crossing the session
+    /// commit. The method returns the new generation, or `None` only if the
+    /// `u64` generation space has been exhausted. Exhaustion never wraps and
+    /// leaves the active generation unchanged.
+    #[must_use]
+    pub fn cut_schedule_generation(&self) -> Option<u64> {
+        self.scheduler.cut_generation()
+    }
+
+    /// Number of schedule submissions that could not dispatch.
+    ///
+    /// This includes full bounded storage, events made stale by a forward seek,
+    /// dispatch scratch overflow, and events invalidated by a schedule
+    /// generation cut.
     #[must_use]
     pub fn dropped_schedule_events(&self) -> u64 {
         self.dropped_schedule_events.load(Ordering::Relaxed)
@@ -1295,6 +1324,53 @@ mod tests {
             interned_ptr,
             "audio dispatch must preserve the interned handle"
         );
+    }
+
+    #[test]
+    fn generation_cut_invalidates_old_future_note_and_keeps_new_schedule() {
+        let engine = Engine::new(transport_playing());
+        let destination = Destination::intern("synth:generation");
+        engine.schedule(
+            100,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination,
+            },
+        );
+
+        assert!(engine.pump_block_window(0, 10, 64).is_empty());
+        assert_eq!(engine.schedule_generation(), 0);
+        assert_eq!(engine.cut_schedule_generation(), Some(1));
+        assert_eq!(engine.schedule_generation(), 1);
+
+        engine.schedule(
+            30,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 64,
+                velocity: 100,
+                destination,
+            },
+        );
+        engine.schedule(
+            20,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 62,
+                velocity: 100,
+                destination,
+            },
+        );
+        let batch = engine.pump_block_window(10, 101, 256);
+
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].tick, 20);
+        assert_eq!(batch[1].tick, 30);
+        assert!(matches!(batch[0].event, SchedEvent::NoteOn { key: 62, .. }));
+        assert!(matches!(batch[1].event, SchedEvent::NoteOn { key: 64, .. }));
+        assert_eq!(engine.dropped_schedule_events(), 1);
     }
 
     #[test]
