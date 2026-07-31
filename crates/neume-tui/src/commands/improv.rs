@@ -997,7 +997,7 @@ fn parse_send_mode(raw: &str) -> Result<neume_live::SendMode, anyhow::Error> {
     }
 }
 
-fn parse_quantize(raw: &str) -> Result<LaunchQuantize, anyhow::Error> {
+pub(crate) fn parse_quantize(raw: &str) -> Result<LaunchQuantize, anyhow::Error> {
     Ok(match raw {
         "none" => LaunchQuantize::None,
         "1/16" => LaunchQuantize::Sixteenth,

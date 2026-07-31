@@ -95,6 +95,13 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 | Command | Action |
 | --- | --- |
 | `:parse` | Re-parse and show the declaration summary. |
+| `:autoreparse on [MILLISECONDS]` | Opt into debounced reparsing after source edits. The default delay is 150 ms. |
+| `:autoreparse off` | Disable editor-buffer automatic reparsing. This is the default. |
+| `:watch on \| off` | Enable or disable bounded polling of the bound source file. Watching is off by default. |
+| `:swap-policy session` | Follow the scheduled session's launch boundary. This is the default. |
+| `:swap-policy cut` | Apply eligible sparse edits at the next audio boundary. |
+| `:swap-policy boundary <none \| 1/16 \| 1/4 \| 1/2 \| 1>` | Apply eligible sparse edits at an explicit musical boundary. |
+| `:swap-policy crossfade TICKS` | Crossfade an eligible sparse edit over a positive tick duration. |
 | `:save [PATH]` (alias `:w`) | Save the buffer. |
 | `:open PATH` (alias `:e`) | Open a different file. |
 | `:export <fmt> <path> [--voice NAME] [--bpm N] [--ppq N]` | Export to `midi` / `lilypond` / `musicxml` / `rpp`. |
@@ -111,6 +118,27 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 | `:click on \| off` | Click track. |
 | `:count-in BARS` | Arm an N-bar count-in. |
 | `:quit` (alias `:q`) | Exit. |
+
+### Automatic source revisions
+
+Automatic reparsing is opt-in. Each source edit advances one monotonic buffer
+generation and replaces any older pending generation before parsing begins.
+Only the newest generation reaches the existing parse, schedule, sparse-delta,
+or full-reload path. `:parse`, `Alt-r`, and saving cancel a pending automatic
+revision and process the current buffer immediately.
+
+`:watch on` polls the currently bound source file on the TUI's existing tick.
+An external change replaces an unmodified editor buffer, waits for the same
+debounce boundary, and enters the same reparse path. If the editor contains
+unsaved changes, the TUI reports an explicit conflict and retains both the
+editor text and the sounding revision. Use save to keep the editor version or
+`Alt-o` to reload the disk version. Invalid automatic or watched source keeps
+the last-known-good sound and publishes the normal source diagnostic.
+
+The selected `:swap-policy` affects eligible sparse deltas only. Structural
+changes still use the existing full session-replacement path. Crossfade and
+quantized-boundary semantics come from `neume-live::SwapPolicy`; the TUI does
+not implement a separate swap engine.
 
 ### Improv mode commands
 

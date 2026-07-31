@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail};
 use neume_core::{MidiEvent, Pattern};
@@ -12,6 +13,7 @@ use neume_output::{
     write_multi_voice_midi, write_multi_voice_musicxml, write_rpp,
 };
 
+use crate::commands::improv::parse_quantize;
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every composition command into `r`.
@@ -24,6 +26,13 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
+    r.register(
+        "autoreparse",
+        &["auto-parse"],
+        Arc::new(configure_autoreparse),
+    );
+    r.register("watch", &[], Arc::new(configure_watch));
+    r.register("swap-policy", &["swap"], Arc::new(configure_swap_policy));
     r.register(
         "save",
         &["w"],
@@ -138,6 +147,105 @@ pub fn install(r: &mut CommandRegistry) {
     r.register("click", &[], Arc::new(click_command));
     r.register("count-in", &[], Arc::new(count_in_command));
     r.register("panic", &[], Arc::new(panic_command));
+}
+
+fn configure_autoreparse(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    match args {
+        [] => {
+            let status = ctx.app.auto_reparse_delay.map_or_else(
+                || "off".to_owned(),
+                |delay| format!("on ({} ms)", delay.as_millis()),
+            );
+            ctx.app.snapshot.push_message(
+                format!(
+                    "autoreparse {status}; usage: :autoreparse on [milliseconds]|off (default off, default delay {} ms)",
+                    crate::app::DEFAULT_SOURCE_REPARSE_DEBOUNCE.as_millis()
+                ),
+                false,
+            );
+        }
+        [mode] if mode == "off" => ctx.app.set_auto_reparse_delay(None),
+        [mode] if mode == "on" => ctx
+            .app
+            .set_auto_reparse_delay(Some(crate::app::DEFAULT_SOURCE_REPARSE_DEBOUNCE)),
+        [mode, milliseconds] if mode == "on" => {
+            let milliseconds = milliseconds
+                .parse::<u64>()
+                .map_err(|error| anyhow!("invalid debounce milliseconds: {error}"))?;
+            if milliseconds == 0 {
+                bail!("debounce milliseconds must be greater than zero");
+            }
+            ctx.app
+                .set_auto_reparse_delay(Some(Duration::from_millis(milliseconds)));
+        }
+        _ => bail!("usage: :autoreparse on [milliseconds]|off"),
+    }
+    Ok(())
+}
+
+fn configure_watch(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {
+    match args {
+        [] => ctx.app.snapshot.push_message(
+            format!(
+                "source watch {}; usage: :watch on|off (default off)",
+                if ctx.app.watch_source_file {
+                    "on"
+                } else {
+                    "off"
+                }
+            ),
+            false,
+        ),
+        [mode] if mode == "on" => ctx.app.set_source_watch_enabled(true)?,
+        [mode] if mode == "off" => ctx.app.set_source_watch_enabled(false)?,
+        _ => bail!("usage: :watch on|off"),
+    }
+    Ok(())
+}
+
+fn configure_swap_policy(
+    ctx: &mut CommandContext<'_>,
+    args: &[String],
+) -> Result<(), anyhow::Error> {
+    match args {
+        [] => ctx.app.snapshot.push_message(
+            format!(
+                "swap policy {}; usage: :swap-policy session|cut|boundary QUANTIZE|crossfade TICKS",
+                ctx.app.live_swap_policy_description()
+            ),
+            false,
+        ),
+        [mode] if mode == "session" => {
+            ctx.app.set_live_swap_policy(None);
+        }
+        [mode] if mode == "cut" => {
+            ctx.app
+                .set_live_swap_policy(Some(neume_live::SwapPolicy::Cut));
+        }
+        [mode, quantize] if mode == "boundary" => {
+            ctx.app
+                .set_live_swap_policy(Some(neume_live::SwapPolicy::Boundary(parse_quantize(
+                    quantize,
+                )?)));
+        }
+        [mode, ticks] if mode == "crossfade" => {
+            let over = ticks
+                .strip_suffix("ticks")
+                .unwrap_or(ticks)
+                .parse::<neume_core::ticks::Ticks>()
+                .map_err(|error| anyhow!("invalid crossfade ticks: {error}"))?;
+            if over <= 0 {
+                bail!("crossfade ticks must be greater than zero");
+            }
+            ctx.app
+                .set_live_swap_policy(Some(neume_live::SwapPolicy::Crossfade { over }));
+        }
+        _ => bail!("usage: :swap-policy session|cut|boundary QUANTIZE|crossfade TICKS"),
+    }
+    Ok(())
 }
 
 fn click_command(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {

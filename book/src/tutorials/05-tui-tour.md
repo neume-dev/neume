@@ -54,9 +54,35 @@ These work from any focus, in any mode:
 
 Click into the source pane or press Tab to give it focus. The cursor appears; type normally. The source pane uses [tui-textarea](https://github.com/rhysd/tui-textarea), so the keybindings inside it follow emacs conventions: `Ctrl-a` to start of line, `Ctrl-e` to end of line, `Ctrl-k` to kill to end of line, `Ctrl-y` to yank, `Ctrl-u` / `Ctrl-r` to undo / redo character edits.
 
-Save with **Alt-s**. Reparse with **Alt-r** (you can edit without reparsing; the playback runs against the last parsed schedule until you ask for a refresh). Reload from disk with **Alt-o**.
+Save with **Alt-s**. Reparse with **Alt-r**. By default you can edit without
+reparsing, and playback continues against the last parsed schedule until you
+ask for a refresh. Reload from disk with **Alt-o**.
 
 Type `:save` (colon, then save, then Enter) in the command bar as an alternative.
+
+For an opt-in live-coding loop, type `:autoreparse on`. The TUI waits for a
+150 ms quiet period, discards superseded edit generations before compilation,
+and reparses only the newest buffer. Try changing a pitch while playback is
+running. A valid body-only edit uses the existing sparse live-swap path. A
+syntax error leaves the current sound running and appears in the diagnostic
+pane. Return to the manual workflow with `:autoreparse off`.
+
+If another editor writes the same file, enable `:watch on`. Disk changes enter
+the same debounced path. The TUI will not overwrite an unsaved local edit: it
+reports a conflict and keeps both your editor text and the sounding revision.
+Use `Alt-o` when you deliberately want the disk version.
+
+Choose how eligible sparse edits become audible with `:swap-policy`:
+
+| Command | Result |
+| --- | --- |
+| `:swap-policy session` | Follow the session's launch boundary. |
+| `:swap-policy cut` | Commit at the next audio boundary. |
+| `:swap-policy boundary 1/4` | Commit at the next beat boundary. |
+| `:swap-policy crossfade 480` | Crossfade over 480 ticks. |
+
+Structural edits still use full session replacement, regardless of the sparse
+swap policy.
 
 ## The command bar
 
@@ -65,6 +91,9 @@ Type `:save` (colon, then save, then Enter) in the command bar as an alternative
 | Command | What it does |
 | --- | --- |
 | `:parse` | Re-run the parser and show the declaration summary. |
+| `:autoreparse on [milliseconds]` / `off` | Configure debounced buffer reparsing. |
+| `:watch on` / `off` | Configure bounded external source-file polling. |
+| `:swap-policy session \| cut \| boundary ... \| crossfade ticks` | Select the sparse live-swap policy. |
 | `:schedule` | Print the resolved schedule (every voice's `Pattern<MidiEvent>`). |
 | `:theory` | Show the active theory model with axiom-check results. |
 | `:goto NAME` | Jump the transport to the named section on the next bar boundary. |

@@ -31,18 +31,18 @@ its remaining acceptance conditions until the named dependency lands.
 | APP-001 | Complete | `neume-app` owns the one generic root, `neume-standard` owns the concrete selection, and the CLI facade was deleted. |
 | APP-002 | Complete | Python uses the single frozen standard traced path and returns matching event and provenance identities for a bundled serial fixture. |
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
-| LIVE-002 | Ready | LIVE-001 is complete; no watcher, debounce, or revision coalescing exists yet. |
+| LIVE-002 | Complete | One TUI-owned generation and pending trigger coalesce opt-in buffer and watched-file changes through the existing reparse and swap paths. |
 | LIVE-003 | Ready | APP-001 and LIVE-001 are complete; no structured full-reload transfer plan exists yet. |
-| LIVE-004 | Dependency-blocked | Waits for LIVE-002/003; existing replay has no live-revision events. |
+| LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Ready | EXT-001 is complete; the bounded Wasm host is ready to consume verified locked components through the application edge. |
 | EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
-| AUDIO-002 | Dependency-blocked | Waits for AUDIO-001 and EXT-001. |
+| AUDIO-002 | Ready | AUDIO-001 and EXT-001 are complete; no explicit persisted audio profile exists yet. |
 | AUDIO-003 | Dependency-blocked | Waits for AUDIO-002 and CTRL-001. |
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
 | AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
-| CTRL-001 | Dependency-blocked | Waits for APP-001, PROJ-001, and AUDIO-001; no endpoint namespace exists. |
+| CTRL-001 | Ready | APP-001, PROJ-001, and AUDIO-001 are complete; no endpoint namespace exists yet. |
 | CTRL-002 | Dependency-blocked | Waits for CTRL-001; OSC is output-only. |
 | CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
 | CTRL-004 | Dependency-blocked | Waits for PROJ-002 and CTRL-001; no application command/query port exists. |
@@ -55,7 +55,7 @@ its remaining acceptance conditions until the named dependency lands.
 | HOST-002 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002; SuperCollider tools are not installed. |
 | HOST-003 | Dependency-blocked | Waits for EXT-001 and CTRL-001/002/003; Pure Data is not installed. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
-| PROJ-002 | Partial, ready after LIVE-002 | Structural copies are deleted; TUI `Snapshot` still copies runtime health and its app overlap is serialized behind active LIVE-002 work. |
+| PROJ-002 | Partial, ready | Structural copies are deleted; LIVE-002 is complete, so TUI `Snapshot` can now retain owner runtime health directly. |
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Ready | APP-001 is complete; one renderer exists and is ready for optional taps. |
 | XCH-003 | Dependency-blocked | Waits for EXT-001 and XCH-002. |
@@ -356,3 +356,29 @@ TUI `Snapshot`'s copied runtime-health fields with the existing
 widgets. This edit overlaps LIVE-002 in `App::refresh_runtime_snapshot`, so it
 is intentionally serialized after that item rather than implemented through a
 second runtime projection.
+
+### Completed LIVE-002 evidence
+
+The TUI extends its existing `App::reparse` orchestration with one monotonic
+source generation, one replace-on-newer pending trigger, and deadlines pumped
+by the existing 33 millisecond tick. `:autoreparse` and `:watch` are opt-in.
+File watching performs a final read when a pending revision becomes due, so a
+newer disk write cannot enter parse or scheduling under an older generation.
+No watcher thread, service, channel variant, reload transaction, scheduler,
+crate, or dependency was added.
+
+Every accepted automatic revision enters the existing parse, traced schedule,
+`ScheduleDelta`, sparse admission, or full session-replacement path. Modified
+editor buffers cause explicit disk conflicts and suppress automatic work until
+save, reload, or watch disablement resolves the conflict. Invalid buffer or
+disk source retains last-known-good sound and produces the normal diagnostic
+and rejected revision timing. The normal command surface exposes session,
+cut, boundary, and crossfade policies while Save, Alt-r, `Alt-o`, and `:parse`
+retain their manual behavior.
+
+Validation includes all 242 TUI library tests, seven command parser tests,
+14 save/open tests, 31 end-to-end scenarios, strict all-target all-feature
+Clippy, global formatting, and redundancy searches. Deterministic fixtures
+cover rapid edits, paste, due-time disk supersession, modified-buffer
+conflicts, invalid source, manual regression paths, and exact swap-policy
+propagation.

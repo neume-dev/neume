@@ -6,7 +6,9 @@
 //!
 //! Each crossterm event is mapped to a typed [`InputEvent`] before
 //! being posted onto the channel; the App layer dispatches each
-//! variant through the active mode's keymap.
+//! variant through the active mode's keymap. Optional source-file
+//! watching remains a bounded poll in the App's existing tick instead
+//! of adding another reader thread or event channel.
 
 use std::time::Duration;
 

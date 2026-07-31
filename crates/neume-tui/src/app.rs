@@ -101,6 +101,35 @@ enum ReparseRuntimeUpdate {
     },
 }
 
+/// Default quiet period for opt-in editor and watched-file reparsing.
+pub const DEFAULT_SOURCE_REPARSE_DEBOUNCE: Duration = Duration::from_millis(150);
+
+/// Minimum interval between opt-in source-file reads on the existing TUI tick.
+pub const SOURCE_WATCH_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SourceReparseTrigger {
+    BufferEdit,
+    ExternalFile,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingSourceReparse {
+    generation: u64,
+    due_at: Instant,
+    trigger: SourceReparseTrigger,
+}
+
+fn launch_quantize_label(quantize: neume_live::LaunchQuantize) -> &'static str {
+    match quantize {
+        neume_live::LaunchQuantize::None => "none",
+        neume_live::LaunchQuantize::Sixteenth => "1/16",
+        neume_live::LaunchQuantize::Beat => "1/4",
+        neume_live::LaunchQuantize::HalfBar => "1/2",
+        neume_live::LaunchQuantize::Bar => "1",
+    }
+}
+
 fn plan_reparse_runtime_update(
     previous_schedule: Option<&neume_dsl::Schedule>,
     new_schedule: Option<&neume_dsl::Schedule>,
@@ -108,15 +137,13 @@ fn plan_reparse_runtime_update(
     new_session: &neume_live::Session,
     program: &Arc<neume_dsl::Program>,
     label: &str,
+    policy: neume_live::SwapPolicy,
 ) -> Option<ReparseRuntimeUpdate> {
     match (previous_schedule, new_schedule, previous_session) {
         (Some(old_schedule), Some(new_schedule), Some(old_session)) => {
             let delta = neume_live::diff_schedules(old_schedule, new_schedule);
             if neume_live::swap::session_matches_delta(old_session, new_session, &delta) {
-                (!delta.is_identity()).then_some(ReparseRuntimeUpdate::Delta {
-                    delta,
-                    policy: neume_live::SwapPolicy::Boundary(new_session.launch_quantize),
-                })
+                (!delta.is_identity()).then_some(ReparseRuntimeUpdate::Delta { delta, policy })
             } else {
                 Some(ReparseRuntimeUpdate::Full {
                     program: Arc::clone(program),
@@ -232,6 +259,26 @@ pub struct App {
     /// the runtime so this view observes the eventual audio-boundary commit.
     /// It is diagnostic evidence, never authoritative application state.
     pub last_live_revision_timing: Option<neume_live::LiveRevisionTiming>,
+    /// Opt-in quiet period for automatic editor-buffer reparsing.
+    pub auto_reparse_delay: Option<Duration>,
+    /// Whether the existing TUI tick polls the bound source file for changes.
+    pub watch_source_file: bool,
+    /// Explicit live sparse-swap policy. `None` preserves the existing default
+    /// of following the newly scheduled session's launch quantization.
+    pub live_swap_policy: Option<neume_live::SwapPolicy>,
+    /// Bound path whose external change conflicts with a modified editor.
+    /// Cleared by save, reload, or disabling the watch.
+    pub source_watch_conflict: Option<PathBuf>,
+    /// Monotonic identity of the current editor contents.
+    source_generation: u64,
+    /// Most recent generation that reached the existing reparse pipeline.
+    last_reparse_generation: Option<u64>,
+    /// Newest scheduled automatic reparse. A later edit replaces this value.
+    pending_source_reparse: Option<PendingSourceReparse>,
+    /// Last source text observed on disk for the bound path.
+    watched_disk_source: Option<String>,
+    /// Last bounded file-watch poll on the existing TUI tick.
+    last_source_watch_poll: Instant,
     /// Main-thread window-manager handle. `None` for the test harness
     /// (no platform loop); `Some` when the binary boots through
     /// [`neume_rt::run_main_thread`]. The dispatcher passes it into
@@ -416,6 +463,15 @@ impl App {
             command_rx: rx,
             runtime: None,
             last_live_revision_timing: None,
+            auto_reparse_delay: None,
+            watch_source_file: false,
+            live_swap_policy: None,
+            source_watch_conflict: None,
+            source_generation: 0,
+            last_reparse_generation: None,
+            pending_source_reparse: None,
+            watched_disk_source: None,
+            last_source_watch_poll: Instant::now(),
             window_manager: None,
             registry: CommandRegistry::with_defaults(),
             completion_registry: None,
@@ -659,7 +715,7 @@ impl App {
                 let outcome = insert_into_source(&mut text, cursor_row, &descriptor);
                 self.source =
                     TextArea::from(text.split('\n').map(str::to_owned).collect::<Vec<_>>());
-                self.modified = true;
+                self.note_source_edit();
                 let msg = match &outcome {
                     InsertOutcome::Inserted { name, row } => {
                         format!("inserted send `{name}` on row {}", row + 1)
@@ -1050,8 +1106,19 @@ impl App {
         self.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
         self.tidal_mini_projection = None;
         self.ast_scroll = 0;
+        if path.is_none() {
+            self.watch_source_file = false;
+        }
         self.path = path;
         self.modified = false;
+        self.source_generation = self
+            .source_generation
+            .checked_add(1)
+            .expect("source generation exhausted");
+        self.pending_source_reparse = None;
+        self.last_reparse_generation = None;
+        self.watched_disk_source = self.path.as_ref().map(|_| source.to_owned());
+        self.source_watch_conflict = None;
         let editor_source = self.current_source();
         self.refresh_source_spans(&editor_source);
         self.checkpoint_source("load");
@@ -1183,6 +1250,198 @@ impl App {
         self.source.lines().join("\n")
     }
 
+    fn advance_source_generation(&mut self) -> u64 {
+        self.source_generation = self
+            .source_generation
+            .checked_add(1)
+            .expect("source generation exhausted");
+        self.source_generation
+    }
+
+    fn queue_source_reparse_at(
+        &mut self,
+        trigger: SourceReparseTrigger,
+        delay: Duration,
+        now: Instant,
+    ) {
+        self.pending_source_reparse = Some(PendingSourceReparse {
+            generation: self.source_generation,
+            due_at: now + delay,
+            trigger,
+        });
+    }
+
+    fn note_source_edit_at(&mut self, now: Instant) {
+        self.modified = true;
+        self.advance_source_generation();
+        if let Some(delay) = self
+            .auto_reparse_delay
+            .filter(|_| self.source_watch_conflict.is_none())
+        {
+            self.queue_source_reparse_at(SourceReparseTrigger::BufferEdit, delay, now);
+        }
+    }
+
+    fn note_source_edit(&mut self) {
+        self.note_source_edit_at(Instant::now());
+    }
+
+    /// Enable editor-buffer autoreparse with `delay`, or disable it with
+    /// `None`. Enabling while the buffer is already modified schedules the
+    /// current generation immediately through the same debounce path.
+    pub fn set_auto_reparse_delay(&mut self, delay: Option<Duration>) {
+        self.auto_reparse_delay = delay;
+        if let Some(delay) = delay {
+            if self.modified && self.source_watch_conflict.is_none() {
+                self.queue_source_reparse_at(
+                    SourceReparseTrigger::BufferEdit,
+                    delay,
+                    Instant::now(),
+                );
+            }
+            self.snapshot
+                .push_message(format!("autoreparse on ({} ms)", delay.as_millis()), false);
+        } else {
+            if self
+                .pending_source_reparse
+                .is_some_and(|pending| pending.trigger == SourceReparseTrigger::BufferEdit)
+            {
+                self.pending_source_reparse = None;
+            }
+            self.snapshot.push_message("autoreparse off", false);
+        }
+    }
+
+    /// Enable or disable bounded polling of the currently bound source file.
+    pub fn set_source_watch_enabled(&mut self, enabled: bool) -> Result<(), AppError> {
+        self.set_source_watch_enabled_at(enabled, Instant::now())
+    }
+
+    fn set_source_watch_enabled_at(&mut self, enabled: bool, now: Instant) -> Result<(), AppError> {
+        if enabled {
+            let path = self.path.as_ref().ok_or_else(|| {
+                AppError::Bridge(anyhow!("no path bound; save or open a source file first"))
+            })?;
+            if self.watched_disk_source.is_none() {
+                self.watched_disk_source = Some(read_source_file(path)?);
+            }
+            self.watch_source_file = true;
+            self.last_source_watch_poll = now;
+            self.snapshot
+                .push_message(format!("watching {}", path.display()), false);
+        } else {
+            self.watch_source_file = false;
+            self.source_watch_conflict = None;
+            if self
+                .pending_source_reparse
+                .is_some_and(|pending| pending.trigger == SourceReparseTrigger::ExternalFile)
+            {
+                self.pending_source_reparse = None;
+            }
+            self.snapshot.push_message("source watch off", false);
+        }
+        Ok(())
+    }
+
+    /// Select an explicit sparse-swap policy. `None` follows the scheduled
+    /// session's launch quantization, which is the original TUI behavior.
+    pub fn set_live_swap_policy(&mut self, policy: Option<neume_live::SwapPolicy>) {
+        self.live_swap_policy = policy;
+        self.snapshot.push_message(
+            format!("swap policy {}", self.live_swap_policy_description()),
+            false,
+        );
+    }
+
+    /// Human-readable current sparse-swap policy for the command surface.
+    #[must_use]
+    pub fn live_swap_policy_description(&self) -> String {
+        match self.live_swap_policy {
+            None => "boundary session (default)".to_owned(),
+            Some(neume_live::SwapPolicy::Cut) => "cut".to_owned(),
+            Some(neume_live::SwapPolicy::Boundary(quantize)) => {
+                format!("boundary {}", launch_quantize_label(quantize))
+            }
+            Some(neume_live::SwapPolicy::Crossfade { over }) => {
+                format!("crossfade {over} ticks")
+            }
+        }
+    }
+
+    fn pump_source_automation_at(&mut self, now: Instant) {
+        let pending_is_due = self
+            .pending_source_reparse
+            .is_some_and(|pending| pending.due_at <= now);
+        let watch_poll_is_due = now.saturating_duration_since(self.last_source_watch_poll)
+            >= SOURCE_WATCH_POLL_INTERVAL;
+        if self.watch_source_file && (watch_poll_is_due || pending_is_due) {
+            self.last_source_watch_poll = now;
+            if !self.poll_watched_source_at(now) {
+                if pending_is_due && let Some(pending) = self.pending_source_reparse.as_mut() {
+                    pending.due_at = now + SOURCE_WATCH_POLL_INTERVAL;
+                }
+                return;
+            }
+        }
+
+        let Some(pending) = self.pending_source_reparse else {
+            return;
+        };
+        if pending.due_at > now {
+            return;
+        }
+        self.pending_source_reparse = None;
+        if pending.generation != self.source_generation {
+            return;
+        }
+        if let Err(error) = self.reparse_generation(pending.generation) {
+            self.snapshot
+                .push_message(format!("automatic reparse: {error}"), true);
+        }
+    }
+
+    fn poll_watched_source_at(&mut self, now: Instant) -> bool {
+        let Some(path) = self.path.clone() else {
+            self.watch_source_file = false;
+            return false;
+        };
+        let source = match read_source_file(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                self.snapshot
+                    .push_message(format!("source watch: {error}"), true);
+                return false;
+            }
+        };
+        if self.watched_disk_source.as_deref() == Some(source.as_str()) {
+            return true;
+        }
+        self.watched_disk_source = Some(source.clone());
+        if self.modified {
+            self.source_watch_conflict = Some(path.clone());
+            self.pending_source_reparse = None;
+            self.snapshot.push_message(
+                format!(
+                    "external change conflict for {}; editor and sounding revision retained",
+                    path.display()
+                ),
+                true,
+            );
+            return true;
+        }
+
+        self.install_source_buffer(Some(path.clone()), &source);
+        let delay = self
+            .auto_reparse_delay
+            .unwrap_or(DEFAULT_SOURCE_REPARSE_DEBOUNCE);
+        self.queue_source_reparse_at(SourceReparseTrigger::ExternalFile, delay, now);
+        self.snapshot.push_message(
+            format!("external source update queued from {}", path.display()),
+            false,
+        );
+        true
+    }
+
     /// Push a snapshot of the current buffer text onto the source
     /// history ring with the given label. Deduplicates against the
     /// most recent entry: an unchanged buffer does not produce a new
@@ -1209,7 +1468,7 @@ impl App {
         let (label, text) = self.source_history.pop_back()?;
         let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
         self.source = TextArea::from(lines);
-        self.modified = true;
+        self.note_source_edit();
         self.refresh_source_spans(&text);
         self.snapshot
             .push_message(format!("reverted to checkpoint '{label}'"), false);
@@ -1272,10 +1531,13 @@ impl App {
                 "no path bound; use `:save <path>`"
             )));
         };
-        std::fs::write(&path, self.current_source())?;
+        let source = self.current_source();
+        std::fs::write(&path, &source)?;
         self.checkpoint_source(format!("save {}", path.display()));
         self.path = Some(path.clone());
-        if let Ok(program) = neume_dsl::parse(&self.current_source()) {
+        self.watched_disk_source = Some(source.clone());
+        self.source_watch_conflict = None;
+        if let Ok(program) = neume_dsl::parse(&source) {
             self.eval_session
                 .load_program(program)
                 .map_err(|error| AppError::Bridge(anyhow!(error)))?;
@@ -1406,6 +1668,15 @@ impl App {
 
     /// Re-parse + re-walk + re-schedule the in-buffer source.
     pub fn reparse(&mut self) -> Result<(), AppError> {
+        self.pending_source_reparse = None;
+        self.reparse_generation(self.source_generation)
+    }
+
+    fn reparse_generation(&mut self, generation: u64) -> Result<(), AppError> {
+        if generation != self.source_generation {
+            return Ok(());
+        }
+        self.last_reparse_generation = Some(generation);
         let label = self.label_for_status();
         let source = self.current_source();
         let revision_timing = neume_live::LiveRevisionTiming::begin();
@@ -1453,6 +1724,9 @@ impl App {
         match session_from_program(loaded.program.as_ref(), &label) {
             Ok(session) => {
                 if loaded.schedule_error.is_none() {
+                    let policy = self
+                        .live_swap_policy
+                        .unwrap_or(neume_live::SwapPolicy::Boundary(session.launch_quantize));
                     runtime_update = plan_reparse_runtime_update(
                         previous_schedule.as_deref(),
                         loaded.schedule.as_deref(),
@@ -1460,6 +1734,7 @@ impl App {
                         &session,
                         &loaded.program,
                         &label,
+                        policy,
                     );
                 }
                 let session = Arc::new(session);
@@ -1635,12 +1910,41 @@ impl App {
     pub fn handle_event(&mut self, event: &InputEvent) {
         match event {
             InputEvent::Key(k) => self.handle_key(*k),
+            InputEvent::Paste(text) => self.handle_paste(text),
             InputEvent::Tick
             | InputEvent::Resize(_, _)
             | InputEvent::FocusGained
             | InputEvent::FocusLost
-            | InputEvent::Paste(_)
             | InputEvent::Mouse(_) => {}
+        }
+    }
+
+    fn handle_paste(&mut self, text: &str) {
+        if self.command_bar_open() {
+            for character in text.chars() {
+                self.command_insert(character);
+            }
+            return;
+        }
+        let source_modal_open = self.undo_list.is_some()
+            || self.effect_picker.open
+            || self.snapshot.popup.is_some()
+            || self.source_completion.is_open()
+            || self.instrument_picker.open
+            || self.show_language_view
+            || self.preset_picker.is_some();
+        if source_modal_open
+            || self.snapshot.mode != Mode::Composition
+            || self.focus != Focus::Source
+        {
+            return;
+        }
+        let before = self.current_source();
+        let _ = self.source.insert_str(text);
+        let after = self.current_source();
+        if after != before {
+            self.update_foreign_edit_projection(&after);
+            self.note_source_edit();
         }
     }
 
@@ -2491,8 +2795,8 @@ impl App {
             }
             let after = self.source.lines().join("\n");
             if before != after {
-                self.modified = true;
                 self.update_foreign_edit_projection(&after);
+                self.note_source_edit();
             }
             return;
         }
@@ -3052,7 +3356,7 @@ impl App {
         let statement = format_bus_statement(&name, &descriptor);
         self.insert_bus_line(&statement);
         self.instrument_picker.close();
-        self.modified = true;
+        self.note_source_edit();
         if let Err(err) = self.reparse() {
             self.snapshot.push_message(err.to_string(), true);
         }
@@ -3256,7 +3560,7 @@ impl App {
         for _ in 0..clamped_col {
             self.source.move_cursor(tui_textarea::CursorMove::Forward);
         }
-        self.modified = true;
+        self.note_source_edit();
         self.snapshot.push_message(
             format!(
                 "inserted preset `{preset_path}` on bus `{}`",
@@ -3297,6 +3601,7 @@ impl App {
     /// frames; without the command pump nothing calls `runtime.play()`
     /// when Space / F5 enqueues a `Command::Play`.
     pub fn run_tick(&mut self) {
+        self.pump_source_automation_at(Instant::now());
         self.pump_runtime_commands();
         self.refresh_runtime_snapshot();
         self.collect_finished_recordings();
@@ -3561,7 +3866,8 @@ fn resolve_project_source(project_path: &Path, source_file: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::event::key;
+    use crate::event::{key, key_mod};
+    use crossterm::event::KeyModifiers;
 
     fn scheduled_program(source: &str) -> (Arc<neume_dsl::Program>, Arc<neume_dsl::Schedule>) {
         let program = Arc::new(neume_dsl::parse(source).unwrap());
@@ -3585,6 +3891,7 @@ mod tests {
             &new_session,
             &new_program,
             "same",
+            neume_live::SwapPolicy::Boundary(new_session.launch_quantize),
         );
         let Some(ReparseRuntimeUpdate::Delta { delta, policy }) = plan else {
             panic!("body-only edit should take sparse delta path");
@@ -3612,9 +3919,300 @@ mod tests {
                 &new_session,
                 &new_program,
                 "same",
+                neume_live::SwapPolicy::Boundary(new_session.launch_quantize),
             ),
             Some(ReparseRuntimeUpdate::Full { .. })
         ));
+    }
+
+    fn replace_editor_source_at(app: &mut App, source: &str, now: Instant) {
+        app.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
+        app.note_source_edit_at(now);
+    }
+
+    #[test]
+    fn explicit_swap_policy_reaches_the_existing_sparse_plan() {
+        let (old_program, old_schedule) = scheduled_program("voice a on default = \"60\"\n");
+        let (new_program, new_schedule) = scheduled_program("voice a on default = \"62\"\n");
+        let old_session = session_from_program(old_program.as_ref(), "same").unwrap();
+        let new_session = session_from_program(new_program.as_ref(), "same").unwrap();
+        let requested = neume_live::SwapPolicy::Crossfade { over: 480 };
+
+        let Some(ReparseRuntimeUpdate::Delta { policy, .. }) = plan_reparse_runtime_update(
+            Some(&old_schedule),
+            Some(&new_schedule),
+            Some(&old_session),
+            &new_session,
+            &new_program,
+            "same",
+            requested,
+        ) else {
+            panic!("body-only edit should take sparse delta path");
+        };
+
+        assert_eq!(policy, requested);
+    }
+
+    #[test]
+    fn rapid_buffer_edits_coalesce_before_the_existing_reparse_pipeline() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const SUPERSEDED: &str = "voice a on default = \"62\"";
+        const NEWEST: &str = "voice a on default = \"64\"";
+        let mut app = App::new();
+        app.load_buffer("scratch", ORIGINAL).unwrap();
+        app.auto_reparse_delay = Some(Duration::from_millis(100));
+        let start = Instant::now();
+
+        replace_editor_source_at(&mut app, SUPERSEDED, start);
+        let superseded_generation = app.source_generation;
+        replace_editor_source_at(&mut app, NEWEST, start + Duration::from_millis(10));
+        let newest_generation = app.source_generation;
+
+        assert!(newest_generation > superseded_generation);
+        assert_eq!(
+            app.pending_source_reparse.map(|pending| pending.generation),
+            Some(newest_generation)
+        );
+        app.pump_source_automation_at(start + Duration::from_millis(105));
+        assert_eq!(app.loaded.as_ref().unwrap().source, ORIGINAL);
+
+        app.pump_source_automation_at(start + Duration::from_millis(111));
+        assert_eq!(app.loaded.as_ref().unwrap().source, NEWEST);
+        assert_eq!(app.last_reparse_generation, Some(newest_generation));
+        assert!(app.pending_source_reparse.is_none());
+    }
+
+    #[test]
+    fn editor_key_and_paste_events_replace_the_pending_generation() {
+        let mut app = App::new();
+        app.auto_reparse_delay = Some(Duration::from_millis(100));
+
+        app.handle_event(&key(KeyCode::Char('a')));
+        let key_generation = app.source_generation;
+        app.handle_event(&InputEvent::Paste("bc".to_owned()));
+
+        assert_eq!(app.current_source(), "abc");
+        assert!(app.source_generation > key_generation);
+        assert_eq!(
+            app.pending_source_reparse.map(|pending| pending.generation),
+            Some(app.source_generation)
+        );
+    }
+
+    #[test]
+    fn invalid_debounced_buffer_keeps_last_known_good_and_reports_diagnostic() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const INVALID: &str = "voice a on default = \"60\" |>";
+        let mut app = App::new();
+        app.load_buffer("scratch", ORIGINAL).unwrap();
+        let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
+        app.auto_reparse_delay = Some(Duration::from_millis(20));
+        let start = Instant::now();
+
+        replace_editor_source_at(&mut app, INVALID, start);
+        app.pump_source_automation_at(start + Duration::from_millis(21));
+
+        assert!(Arc::ptr_eq(
+            &last_known_good,
+            &app.loaded.as_ref().unwrap().program
+        ));
+        assert!(app.source_diagnostic.is_some());
+        let evidence = app
+            .last_live_revision_timing
+            .as_ref()
+            .and_then(neume_live::LiveRevisionTiming::snapshot)
+            .expect("automatic parse rejection is classified");
+        assert_eq!(
+            evidence.classification,
+            neume_live::LiveRevisionClassification::RejectedLastKnownGood
+        );
+        assert!(evidence.boundary_committed.is_none());
+    }
+
+    #[test]
+    fn watched_file_updates_coalesce_before_reparse() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const SUPERSEDED: &str = "voice a on default = \"62\"";
+        const NEWEST: &str = "voice a on default = \"64\"";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("watched.neu");
+        std::fs::write(&path, ORIGINAL).unwrap();
+        let mut app = App::new();
+        app.open(&path).unwrap();
+        let start = Instant::now();
+        app.set_source_watch_enabled_at(true, start).unwrap();
+
+        std::fs::write(&path, SUPERSEDED).unwrap();
+        app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL);
+        let superseded_generation = app.source_generation;
+        app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL * 2);
+        std::fs::write(&path, NEWEST).unwrap();
+        app.pump_source_automation_at(start + Duration::from_millis(250));
+        let newest_generation = app.source_generation;
+
+        assert!(newest_generation > superseded_generation);
+        assert_eq!(app.current_source(), NEWEST);
+        assert_eq!(
+            app.pending_source_reparse.map(|pending| pending.generation),
+            Some(newest_generation)
+        );
+        app.pump_source_automation_at(start + Duration::from_millis(399));
+        assert_eq!(app.loaded.as_ref().unwrap().source, ORIGINAL);
+        app.pump_source_automation_at(start + Duration::from_millis(401));
+        assert_eq!(app.loaded.as_ref().unwrap().source, NEWEST);
+        assert_eq!(app.last_reparse_generation, Some(newest_generation));
+    }
+
+    #[test]
+    fn watched_file_conflict_retains_editor_and_sounding_revision() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const LOCAL: &str = "voice a on default = \"62\"";
+        const LOCAL_AFTER_CONFLICT: &str = "voice a on default = \"63\"";
+        const EXTERNAL: &str = "voice a on default = \"64\"";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("conflict.neu");
+        std::fs::write(&path, ORIGINAL).unwrap();
+        let mut app = App::new();
+        app.open(&path).unwrap();
+        let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
+        let start = Instant::now();
+        app.set_source_watch_enabled_at(true, start).unwrap();
+        app.auto_reparse_delay = Some(Duration::from_millis(150));
+        replace_editor_source_at(&mut app, LOCAL, start + Duration::from_millis(1));
+        assert!(app.pending_source_reparse.is_some());
+
+        std::fs::write(&path, EXTERNAL).unwrap();
+        app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL);
+
+        assert_eq!(app.current_source(), LOCAL);
+        assert!(Arc::ptr_eq(
+            &last_known_good,
+            &app.loaded.as_ref().unwrap().program
+        ));
+        assert_eq!(app.source_watch_conflict.as_deref(), Some(path.as_path()));
+        assert!(app.pending_source_reparse.is_none());
+        replace_editor_source_at(
+            &mut app,
+            LOCAL_AFTER_CONFLICT,
+            start + Duration::from_millis(101),
+        );
+        assert!(app.pending_source_reparse.is_none());
+        let message = app.snapshot.last_message().unwrap();
+        assert!(message.error);
+        assert!(message.text.contains("external change conflict"));
+    }
+
+    #[test]
+    fn invalid_watched_source_keeps_last_known_good_and_reports_diagnostic() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const INVALID: &str = "voice a on default = \"60\" |>";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("invalid.neu");
+        std::fs::write(&path, ORIGINAL).unwrap();
+        let mut app = App::new();
+        app.open(&path).unwrap();
+        let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
+        let start = Instant::now();
+        app.set_source_watch_enabled_at(true, start).unwrap();
+
+        std::fs::write(&path, INVALID).unwrap();
+        app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL);
+        app.pump_source_automation_at(
+            start + SOURCE_WATCH_POLL_INTERVAL + DEFAULT_SOURCE_REPARSE_DEBOUNCE,
+        );
+
+        assert_eq!(app.current_source(), INVALID);
+        assert!(Arc::ptr_eq(
+            &last_known_good,
+            &app.loaded.as_ref().unwrap().program
+        ));
+        assert!(app.source_diagnostic.is_some());
+        assert!(
+            app.snapshot
+                .messages
+                .iter()
+                .any(|message| message.error && message.text.contains("automatic reparse"))
+        );
+    }
+
+    #[test]
+    fn manual_parse_alt_r_and_save_cancel_pending_automatic_reparse() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        const PARSED: &str = "voice a on default = \"62\"";
+        const ALT_REPARSED: &str = "voice a on default = \"64\"";
+        const SAVED: &str = "voice a on default = \"65\"";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("manual.neu");
+        let mut app = App::new();
+        app.load_buffer("scratch", ORIGINAL).unwrap();
+        app.auto_reparse_delay = Some(Duration::from_secs(30));
+        let start = Instant::now();
+
+        replace_editor_source_at(&mut app, PARSED, start);
+        assert!(app.pending_source_reparse.is_some());
+        app.run_command_line("parse");
+        assert_eq!(app.loaded.as_ref().unwrap().source, PARSED);
+        assert!(app.pending_source_reparse.is_none());
+
+        replace_editor_source_at(&mut app, ALT_REPARSED, start + Duration::from_millis(1));
+        assert!(app.pending_source_reparse.is_some());
+        app.handle_event(&key_mod(KeyCode::Char('r'), KeyModifiers::ALT));
+        assert_eq!(app.loaded.as_ref().unwrap().source, ALT_REPARSED);
+        assert!(app.pending_source_reparse.is_none());
+
+        replace_editor_source_at(&mut app, SAVED, start + Duration::from_millis(2));
+        assert!(app.pending_source_reparse.is_some());
+        app.save(Some(&path)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), SAVED);
+        assert_eq!(app.loaded.as_ref().unwrap().source, SAVED);
+        assert!(app.pending_source_reparse.is_none());
+    }
+
+    #[test]
+    fn normal_command_workflow_exposes_all_sparse_swap_policies() {
+        let mut app = App::new();
+
+        app.run_command_line("swap-policy cut");
+        assert_eq!(app.live_swap_policy, Some(neume_live::SwapPolicy::Cut));
+        app.run_command_line("swap-policy boundary 1/16");
+        assert_eq!(
+            app.live_swap_policy,
+            Some(neume_live::SwapPolicy::Boundary(
+                neume_live::LaunchQuantize::Sixteenth
+            ))
+        );
+        app.run_command_line("swap-policy crossfade 480ticks");
+        assert_eq!(
+            app.live_swap_policy,
+            Some(neume_live::SwapPolicy::Crossfade { over: 480 })
+        );
+        app.run_command_line("swap-policy session");
+        assert_eq!(app.live_swap_policy, None);
+        assert_eq!(
+            app.live_swap_policy_description(),
+            "boundary session (default)"
+        );
+    }
+
+    #[test]
+    fn normal_command_workflow_configures_source_automation() {
+        const ORIGINAL: &str = "voice a on default = \"60\"";
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("commands.neu");
+        std::fs::write(&path, ORIGINAL).unwrap();
+        let mut app = App::new();
+        app.open(&path).unwrap();
+
+        assert_eq!(app.auto_reparse_delay, None);
+        assert!(!app.watch_source_file);
+        app.run_command_line("autoreparse on 25");
+        assert_eq!(app.auto_reparse_delay, Some(Duration::from_millis(25)));
+        app.run_command_line("watch on");
+        assert!(app.watch_source_file);
+        app.run_command_line("watch off");
+        assert!(!app.watch_source_file);
+        app.run_command_line("autoreparse off");
+        assert_eq!(app.auto_reparse_delay, None);
     }
 
     #[test]

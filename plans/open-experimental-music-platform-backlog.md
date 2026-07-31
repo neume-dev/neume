@@ -289,7 +289,7 @@ The dependency order is:
 
 ### LIVE-002: Add opt-in automatic and watched-file reparsing
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** LIVE-001.
 - **Extends:** `neume-tui/src/app.rs`, `event.rs`, existing `App::reparse`,
   `ScheduleDelta`, and `SwapPolicy`.
@@ -300,6 +300,17 @@ The dependency order is:
 - **Acceptance:** rapid edits never queue stale revisions, invalid source
   keeps sounding with visible diagnostics, and accepted changes enter the
   existing sparse/full paths. Save, Alt-r, and `:parse` still work.
+- **Evidence:** the TUI owns one monotonic source generation and one
+  replace-on-newer pending trigger on its existing bounded tick. Opt-in buffer
+  reparsing and content-based file watching enter the same `App::reparse`,
+  `ScheduleDelta`, and `SwapPolicy` paths as manual work. A final due-time file
+  read prevents a superseded disk generation from compiling. Modified-buffer
+  conflicts and invalid sources retain last-known-good sound with visible
+  diagnostics. Commands expose cut, explicit musical boundaries, crossfade,
+  and the session default. All 242 TUI library tests, 52 focused command,
+  save/open, and end-to-end tests, strict all-feature Clippy, formatting, and
+  redundancy checks pass with no new service, thread, channel, crate, or
+  dependency.
 
 ### LIVE-003: Define full-reload state transfer
 

@@ -17,6 +17,10 @@ language views.
 - Composition and improvisation modes.
 - Source editor with live event highlighting, retained foreign parse state,
   and last-known-good recovery.
+- Opt-in debounced buffer reparsing and bounded source-file watching with
+  explicit modified-buffer conflict reporting.
+- Selectable cut, quantized-boundary, and crossfade policies for sparse live
+  schedule swaps.
 - Command bar, contextual completion, undo, and structural inspectors.
 - Instrument, effect, preset, plugin, language-view, scope, spectrum, LUFS,
   and MIDI-monitor panels.
@@ -34,7 +38,9 @@ cargo test -p neume-tui --all-features
 
 The TUI edits source and controls application state through shared DSL and
 runtime bridges. It does not duplicate their parsers, registries, or musical
-semantics.
+semantics. Automatic edits enter the same `App::reparse`, schedule-delta, and
+live swap path as manual parsing. File watching uses the existing bounded UI
+tick and does not add a watcher thread or reload service.
 
 ## Documentation
 
