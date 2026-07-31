@@ -118,8 +118,8 @@ pub use signal_events::{signal_to_cc, signal_to_channel_pressure, signal_to_pitc
 pub use stream_source::StreamSource;
 pub use tempo_map::{ActiveRamp, RampSegment, TempoMap, TempoPoint};
 pub use transport::{
-    BlockAdvance, DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, Transport, frames_to_ticks,
-    ticks_to_frames,
+    BlockAdvance, DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, PreparedTempoMap, Transport,
+    frames_to_ticks, ticks_to_frames,
 };
 pub use voice_clock::{ClockTransferError, ClockedSource, TRANSFER_HORIZON_TICKS, VoiceClock};
 pub use vst3_host::Vst3Host;

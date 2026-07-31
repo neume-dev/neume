@@ -3,8 +3,8 @@
 //! Builds on the per-record inverse-derivation tests inside the
 //! `undo` module by exercising multi-step histories: chained
 //! undo/redo, redo-tail truncation, ring eviction, the visibility
-//! skip, session swap mid-sequence, the empty-manager no-op, save-
-//! after-undo capture, large-payload memory bounds, and the inverse-
+//! skip, the empty-manager no-op, save-after-undo capture, bounded
+//! history memory, and the inverse-
 //! free fallback for unmodelled commands.
 //!
 //! The manager is driven directly so these tests stay deterministic
@@ -171,67 +171,7 @@ fn visibility_commands_skipped_by_undo() {
     assert!(m.undo().is_none() || m.done_len() == kept);
 }
 
-// ---------- 5. Session swap with plugin param straddling ----------
-
-#[test]
-fn undo_preserves_plugin_param_through_session_swap_redo() {
-    let mut m = UndoManager::new();
-    // Step 1: set a plugin parameter on track 0; inverse restores the
-    // prior plain value.
-    m.push_undoable(
-        UndoableCommand::SetPluginParam {
-            track_idx: 0,
-            param_id: 7,
-            value: 0.42,
-        },
-        UndoableCommand::SetPluginParam {
-            track_idx: 0,
-            param_id: 7,
-            value: 0.10,
-        },
-        "param cutoff 0.42",
-    );
-    // Step 2: load a fresh session; inverse swaps the prior one back
-    // in. (In the real runtime the prior session is captured under
-    // the world lock; we substitute hand-built sessions here.)
-    let prior = two_track_session();
-    let mut new_session = Session::new("new");
-    new_session.add_track(Track::midi("only", 1));
-    m.push_undoable(
-        UndoableCommand::LoadSession(Box::new(new_session.clone())),
-        UndoableCommand::LoadSession(Box::new(prior.clone())),
-        "load session 'new'",
-    );
-
-    // Undo: restores prior session (we get its LoadSession back).
-    let undo_load = m.undo().expect("undo load");
-    match undo_load {
-        Command::LoadSession(s) => assert_eq!(s.name, prior.name),
-        other => panic!("expected LoadSession, got {other:?}"),
-    }
-    // Redo: re-applies the LoadSession to the 'new' session.
-    let redo_load = m.redo().expect("redo load");
-    match redo_load {
-        Command::LoadSession(s) => assert_eq!(s.name, "new"),
-        other => panic!("expected LoadSession, got {other:?}"),
-    }
-    // Undo again: load swap, then the param edit (chain tracks).
-    let _ = m.undo().expect("undo load again");
-    let undo_param = m.undo().expect("undo param");
-    match undo_param {
-        Command::SetPluginParam {
-            value,
-            param_id,
-            track_idx,
-        } => {
-            assert_eq!((track_idx, param_id), (0, 7));
-            assert!((value - 0.10).abs() < 1e-6, "got {value}");
-        }
-        other => panic!("expected SetPluginParam, got {other:?}"),
-    }
-}
-
-// ---------- 6. Empty manager is a no-op, not a panic ----------
+// ---------- 5. Empty manager is a no-op, not a panic ----------
 
 #[test]
 fn bounded_ring_zero_panic_when_empty() {
@@ -314,26 +254,23 @@ fn undo_then_save_project_captures_undone_state() {
     );
 }
 
-// ---------- 9. Large payloads do not explode memory ----------
+// ---------- 8. History remains bounded ----------
 
 #[test]
-fn large_command_payload_does_not_explode_memory() {
-    // Pushing 100 LoadSession records each carrying a 1k-track session
-    // would balloon naively, but the ring is bounded so it stops at
-    // `capacity`. We confirm the manager honours that bound and the
-    // ring is happy to evict heavy payloads.
+fn command_history_remains_bounded() {
     let capacity = 10;
     let mut m = UndoManager::with_capacity(capacity);
-    let prior = two_track_session();
     for i in 0..100usize {
-        let mut big = Session::new(&format!("big-{i}"));
-        for t in 0..1000 {
-            big.add_track(Track::midi(&format!("t{t}"), 1));
-        }
         m.push_undoable(
-            UndoableCommand::LoadSession(Box::new(big)),
-            UndoableCommand::LoadSession(Box::new(prior.clone())),
-            format!("load big-{i}"),
+            UndoableCommand::SetVolume {
+                track: 0,
+                db: i as f32,
+            },
+            UndoableCommand::SetVolume {
+                track: 0,
+                db: i.saturating_sub(1) as f32,
+            },
+            format!("volume {i}"),
         );
     }
     assert_eq!(
@@ -341,20 +278,11 @@ fn large_command_payload_does_not_explode_memory() {
         capacity,
         "ring is capped at {capacity} entries regardless of push count"
     );
-    // Undo / redo still works through the surviving slice.
-    let undo = m.undo().expect("undo");
-    match undo {
-        Command::LoadSession(s) => assert_eq!(s.name, prior.name),
-        other => panic!("unexpected {other:?}"),
-    }
-    let redo = m.redo().expect("redo");
-    match redo {
-        Command::LoadSession(s) => assert!(s.name.starts_with("big-"), "got {}", s.name),
-        other => panic!("unexpected {other:?}"),
-    }
+    assert!(matches!(m.undo(), Some(Command::SetVolume { .. })));
+    assert!(matches!(m.redo(), Some(Command::SetVolume { .. })));
 }
 
-// ---------- 10. Inverseless commands fall through visibility ----------
+// ---------- 9. Inverseless commands fall through visibility ----------
 
 #[test]
 fn command_with_no_inverse_falls_to_visibility() {

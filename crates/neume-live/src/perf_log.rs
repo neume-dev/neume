@@ -417,8 +417,7 @@ impl LoggedCommand {
             | Command::SetEffectEnabled { .. }
             | Command::ClearEffects { .. }
             | Command::SetSynthTuning { .. }
-            | Command::LoadSession(_)
-            | Command::LoadSessionWithPlugins { .. } => return None,
+            | Command::CommitSessionLoad(_) => return None,
         })
     }
 

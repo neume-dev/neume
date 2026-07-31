@@ -172,6 +172,7 @@ fn discovered_metadata_and_osc_writes_share_one_atomic_endpoint_revision() {
         instruments: vec![Some(Box::new(host))],
         param_mappings: Vec::new(),
         drum_mod_mappings: Vec::new(),
+        plugin_instances: Vec::new(),
         diagnostics: Vec::new(),
     };
     let runtime = match LiveRuntime::start_with_plugins(

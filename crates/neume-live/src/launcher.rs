@@ -191,6 +191,9 @@ pub enum UnmatchedLaunchReason {
     RemovedScene,
     /// The target cell exists but its track kind or clip changed.
     ChangedCell,
+    /// A full reload cut the scheduler generation and no independent audio
+    /// cursor transfer preserved this sounding state.
+    ScheduleGenerationInvalidated,
 }
 
 /// One projected state retained for an integrator to report or inspect.
@@ -203,7 +206,7 @@ pub struct UnmatchedLaunchState {
 }
 
 /// Deterministic report prepared alongside replacement launcher state.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LauncherStateTransferReport {
     /// Playing cells preserved under identity remapping.
     pub playing_preserved: usize,
@@ -267,6 +270,10 @@ pub struct Launcher {
     /// [`Self::take_audio_events`] drain, in emission order. The audio
     /// renderer consumes these to install / drop clip-player voices.
     audio_events: Vec<AudioClipEvent>,
+    /// Monotonic owner revision for playing and pending state. Full-session
+    /// preparation captures this scalar so callback-owned launch progress
+    /// cannot be overwritten by an older projection.
+    state_revision: u64,
 }
 
 impl Default for Launcher {
@@ -284,6 +291,7 @@ impl Launcher {
             playing: HashMap::new(),
             queue: Vec::new(),
             audio_events: Vec::new(),
+            state_revision: 0,
         }
     }
 
@@ -298,9 +306,34 @@ impl Launcher {
 
     /// Clear all launch state while retaining the wired pulse source.
     pub fn reset(&mut self) {
+        let changed = !self.playing.is_empty() || !self.queue.is_empty();
         self.playing.clear();
         self.queue.clear();
         self.audio_events.clear();
+        if changed {
+            self.mark_state_mutated();
+        }
+    }
+
+    /// Monotonic revision of actual playing and pending queue state.
+    #[must_use]
+    pub fn state_revision(&self) -> u64 {
+        self.state_revision
+    }
+
+    fn mark_state_mutated(&mut self) {
+        self.state_revision = self
+            .state_revision
+            .checked_add(1)
+            .expect("launcher state revision exhausted");
+    }
+
+    /// Exact playing and pending cardinalities used to size a control-side
+    /// projection before its bounded copy. This reads two container lengths
+    /// and performs no allocation.
+    #[must_use]
+    pub fn projection_cardinality(&self) -> (usize, usize) {
+        (self.playing.len(), self.queue.len())
     }
 
     /// Copy the current playing and pending scalar state into bounded
@@ -370,6 +403,44 @@ impl Launcher {
         candidate: &Session,
         projection: &LauncherStateProjection,
         now: Ticks,
+    ) -> Result<LauncherStateTransfer, LauncherTransferError> {
+        self.prepare_state_transfer_with_playing_policy(
+            source,
+            candidate,
+            projection,
+            now,
+            |_, _| true,
+        )
+    }
+
+    /// Prepare launcher state for a full reload that will cut the scheduler
+    /// generation. Pending launches remain valid because they schedule after
+    /// the cut. A playing cell is retained only when the mixer independently
+    /// proved that its active audio cursor will move.
+    pub(crate) fn prepare_state_transfer_for_generation_cut(
+        &self,
+        source: &Session,
+        candidate: &Session,
+        projection: &LauncherStateProjection,
+        now: Ticks,
+        preserve_playing_audio: impl Fn(usize, usize) -> bool,
+    ) -> Result<LauncherStateTransfer, LauncherTransferError> {
+        self.prepare_state_transfer_with_playing_policy(
+            source,
+            candidate,
+            projection,
+            now,
+            preserve_playing_audio,
+        )
+    }
+
+    fn prepare_state_transfer_with_playing_policy(
+        &self,
+        source: &Session,
+        candidate: &Session,
+        projection: &LauncherStateProjection,
+        now: Ticks,
+        preserve_playing: impl Fn(usize, usize) -> bool,
     ) -> Result<LauncherStateTransfer, LauncherTransferError> {
         let _source_tracks = unique_track_names(source, "source")?;
         let candidate_tracks = unique_track_names(candidate, "candidate")?;
@@ -445,6 +516,13 @@ impl Launcher {
 
             match *state {
                 ProjectedLaunchState::Playing { .. } => {
+                    if !preserve_playing(source_track, source_scene) {
+                        report.unmatched.push(UnmatchedLaunchState {
+                            state: *state,
+                            reason: UnmatchedLaunchReason::ScheduleGenerationInvalidated,
+                        });
+                        continue;
+                    }
                     playing.insert(candidate_track, candidate_scene);
                     report.playing_preserved += 1;
                 }
@@ -493,6 +571,7 @@ impl Launcher {
         );
         std::mem::swap(&mut self.playing, &mut transfer.playing);
         std::mem::swap(&mut self.queue, &mut transfer.queue);
+        self.mark_state_mutated();
         transfer.applied = true;
     }
 
@@ -663,6 +742,7 @@ impl Launcher {
             intensity: None,
         });
         self.queue.sort_by_key(|p| p.fire_at);
+        self.mark_state_mutated();
     }
 
     /// Queue a full-scene launch: fire every non-empty slot in
@@ -678,6 +758,7 @@ impl Launcher {
             return Err(LaunchError::NoScene(scene));
         }
         let fire_at = self.quantized_tick(session, now);
+        let mut changed = false;
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute && !is_unplayable_audio(t, scene) {
                 // Single-clip-per-track: evict this track's prior
@@ -692,9 +773,13 @@ impl Launcher {
                     fire_at,
                     intensity: None,
                 });
+                changed = true;
             }
         }
         self.queue.sort_by_key(|p| p.fire_at);
+        if changed {
+            self.mark_state_mutated();
+        }
         Ok(fire_at)
     }
 
@@ -716,6 +801,7 @@ impl Launcher {
         if scene >= session.scenes.len() {
             return Err(LaunchError::NoScene(scene));
         }
+        let mut changed = false;
         for (track_idx, t) in session.tracks.iter().enumerate() {
             if t.has_clip(scene) && !t.mute {
                 // Arrangement sections are all enqueued up front at
@@ -731,9 +817,13 @@ impl Launcher {
                     fire_at,
                     intensity,
                 });
+                changed = true;
             }
         }
         self.queue.sort_by_key(|p| p.fire_at);
+        if changed {
+            self.mark_state_mutated();
+        }
         Ok(fire_at)
     }
 
@@ -779,6 +869,7 @@ impl Launcher {
             }
             fired.push(launch);
         }
+        let state_changed = !fired.is_empty();
         // Clips with a positive `loop_ticks` self-requeue at
         // `fire_at + loop_ticks` (session-view behaviour). Clips with
         // `None` play once (arrangement behaviour). Requeue only the
@@ -811,15 +902,22 @@ impl Launcher {
         }
         still_pending.sort_by_key(|p| p.fire_at);
         self.queue = still_pending;
+        if state_changed {
+            self.mark_state_mutated();
+        }
     }
 
     /// Stop playback on a track immediately by clearing any future
     /// launches for it. Existing scheduled note-offs in the engine
     /// still fire to release held notes.
     pub fn stop_track(&mut self, track: usize) {
-        self.playing.remove(&track);
+        let playing_removed = self.playing.remove(&track).is_some();
+        let pending_before = self.queue.len();
         self.queue.retain(|p| p.track != track);
         self.audio_events.push(AudioClipEvent::Stop { track });
+        if playing_removed || self.queue.len() != pending_before {
+            self.mark_state_mutated();
+        }
     }
 
     /// Number of pending (un-fired) launches.
@@ -843,9 +941,13 @@ impl Launcher {
     /// any arrangement scenes whose start point covers the new
     /// transport position.
     pub fn clear(&mut self) {
+        let changed = !self.queue.is_empty() || !self.playing.is_empty();
         self.queue.clear();
         self.playing.clear();
         self.audio_events.push(AudioClipEvent::StopAll);
+        if changed {
+            self.mark_state_mutated();
+        }
     }
 
     /// Which scene is currently playing on `track`, if any.
@@ -1853,6 +1955,48 @@ mod tests {
             transfer.report().unmatched[0].reason,
             UnmatchedLaunchReason::ChangedCell
         );
+    }
+
+    #[test]
+    fn generation_cut_report_matches_dropped_midi_dispatch() {
+        let source = transfer_session(&["lead"], &["A"]);
+        let candidate = source.clone();
+        let mut source_launcher = Launcher::new();
+        source_launcher.playing.insert(0, 0);
+        let mut projection = LauncherStateProjection::with_capacity(1, 0);
+        source_launcher.project_state(&mut projection);
+        let mut candidate_launcher = Launcher::new();
+        let mut transfer = candidate_launcher
+            .prepare_state_transfer_for_generation_cut(
+                &source,
+                &candidate,
+                &projection,
+                0,
+                |_, _| false,
+            )
+            .unwrap();
+        assert_eq!(transfer.report().playing_preserved, 0);
+        assert_eq!(
+            transfer.report().unmatched[0].reason,
+            UnmatchedLaunchReason::ScheduleGenerationInvalidated
+        );
+
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+        engine.schedule(
+            100,
+            SchedEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                destination: "synth:default".into(),
+            },
+        );
+        assert_eq!(engine.cut_schedule_generation(), Some(1));
+        candidate_launcher.apply_state_transfer(&mut transfer);
+
+        assert_eq!(candidate_launcher.playing_scene(0), None);
+        assert!(engine.pump_block_window(0, 200, 200).is_empty());
     }
 
     #[test]

@@ -548,6 +548,7 @@ fn writes_resolve_current_track_identity_and_call_typed_runtime_methods() {
         instruments: vec![Some(Box::new(host))],
         param_mappings: Vec::new(),
         drum_mod_mappings: Vec::new(),
+        plugin_instances: Vec::new(),
         diagnostics: Vec::new(),
     };
     let Ok(runtime) = LiveRuntime::start_with_plugins(

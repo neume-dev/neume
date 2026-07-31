@@ -72,9 +72,8 @@ pub struct ParamMappingSnapshot {
 /// The subset of [`Command`] variants that the undo manager knows how
 /// to reverse. The variants exclude commands that do not have a
 /// well-defined inverse (`Play`, `Stop`, `Rewind`, `SetBpm`,
-/// `SetMeter`, `FireCue`) or that carry non-cloneable payloads
-/// (`LoadSessionWithPlugins` carries a `LivePlugins` value that owns
-/// dynamic plugin hosts).
+/// `SetMeter`, `FireCue`) or that carry a prepared resource transaction
+/// (`CommitSessionLoad` owns live plugin hosts, mixers, and transfer plans).
 ///
 /// Each variant mirrors the matching `Command` variant exactly so the
 /// `From`/`Into` conversion between the two is a simple pattern match.
@@ -230,9 +229,6 @@ pub enum UndoableCommand {
         /// Prior per-track launcher states to restore.
         states: Vec<LauncherTrackState>,
     },
-    /// Mirrors [`Command::LoadSession`]. Sessions are clonable values
-    /// (no live plugin handles), so swap-and-undo round-trips work.
-    LoadSession(Box<Session>),
 }
 
 impl From<UndoableCommand> for Command {
@@ -335,7 +331,6 @@ impl From<UndoableCommand> for Command {
                 param_id,
             },
             UndoableCommand::RestoreLauncher { states } => Command::RestoreLauncher { states },
-            UndoableCommand::LoadSession(s) => Command::LoadSession(s),
         }
     }
 }
@@ -582,8 +577,7 @@ impl UndoManager {
         self.redo.iter()
     }
 
-    /// Clear both stacks. Used when the runtime swaps a fresh
-    /// session in via `LoadSession`/`LoadSessionWithPlugins`.
+    /// Clear both stacks after an atomic session-load transaction commits.
     pub fn clear(&mut self) {
         self.done.clear();
         self.redo.clear();
@@ -712,9 +706,6 @@ pub fn inverse_against_session(
             track: *track,
             send_index: *send_index,
         }),
-        UndoableCommand::LoadSession(_) => {
-            Some(UndoableCommand::LoadSession(Box::new(prior.clone())))
-        }
         // Plugin-host inverses are composed by the runtime which has
         // direct access to the host; this helper sticks to session
         // state. `RestoreLauncher` is only ever synthesised as the
@@ -1055,17 +1046,6 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(no_prior, UndoableCommand::StopTrack { track: 0 }));
-    }
-
-    #[test]
-    fn load_session_inverse_returns_prior_session() {
-        let prior = session_with_two_tracks();
-        let fwd = UndoableCommand::LoadSession(Box::new(Session::new("new")));
-        let inv = inverse_against_session(&fwd, &prior, None).unwrap();
-        match inv {
-            UndoableCommand::LoadSession(s) => assert_eq!(s.name, "t"),
-            other => panic!("unexpected inverse {other:?}"),
-        }
     }
 
     #[test]

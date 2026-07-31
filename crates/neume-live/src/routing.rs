@@ -63,6 +63,43 @@ pub struct MixDownStateProjection {
     pub max_frames: usize,
 }
 
+/// Bounded control-side projection of mixer state that cannot be inferred
+/// from the session source alone.
+///
+/// Callers allocate this once with [`Self::with_capacity`], then
+/// [`MixDown::project_runtime_state`] fills it without growing. The projected
+/// clip identities let a full-session reload decide every cursor
+/// preservation or reset outcome before its callback-time commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MixDownRuntimeStateProjection {
+    active_audio_clips: Vec<ProjectedAudioClipState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProjectedAudioClipState {
+    track: usize,
+    scene: Option<usize>,
+}
+
+impl MixDownRuntimeStateProjection {
+    /// Allocate room for at most `track_capacity` active clip players.
+    #[must_use]
+    pub fn with_capacity(track_capacity: usize) -> Self {
+        Self {
+            active_audio_clips: Vec::with_capacity(track_capacity),
+        }
+    }
+}
+
+/// Result of one bounded mixer runtime-state projection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MixDownRuntimeProjectionReport {
+    /// Active players copied into the projection.
+    pub copied: usize,
+    /// Active players omitted because the supplied capacity was too small.
+    pub overflow: usize,
+}
+
 /// Why an active source audio player could not move to the candidate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioClipTransferResetReason {
@@ -91,7 +128,7 @@ pub struct UnmatchedAudioClipState {
 }
 
 /// Preservation decisions for one applied mixer state transfer.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct MixDownStateTransferReport {
     /// Effect nodes moved with their live DSP state and tails.
     pub effects_preserved: usize,
@@ -115,6 +152,7 @@ struct ClipCellTransfer {
 struct TrackStateTransfer {
     candidate_track: Option<usize>,
     clip_cells: Vec<ClipCellTransfer>,
+    active_clip: Option<(usize, usize, usize)>,
     effects: Option<EffectChainTransferPlan>,
 }
 
@@ -134,6 +172,15 @@ impl MixDownStateTransfer {
     #[must_use]
     pub fn report(&self) -> &MixDownStateTransferReport {
         &self.report
+    }
+
+    /// Whether preparation proved that this exact source audio cell owns a
+    /// live player whose cursor will move into the candidate mixer.
+    pub(crate) fn preserves_source_audio_cell(&self, track: usize, scene: usize) -> bool {
+        self.tracks
+            .get(track)
+            .and_then(|transfer| transfer.active_clip)
+            .is_some_and(|(source_scene, _, _)| source_scene == scene)
     }
 }
 
@@ -284,7 +331,7 @@ impl MixDown {
 
     /// Reinstantiate per-track buffers and effect chains for `session`.
     /// Called from the audio thread when the session is initially
-    /// loaded and again on every `Command::LoadSession`.
+    /// loaded and again for every prepared full-session commit.
     pub fn rebuild(&mut self, session: &Session) {
         let n = session.tracks.len();
         let stereo_len = self.max_frames * 2;
@@ -425,6 +472,38 @@ impl MixDown {
         }
     }
 
+    /// Copy active audio-player identities into caller-owned bounded storage.
+    /// Player cursors and DSP state remain in place until the prepared transfer
+    /// is committed.
+    pub fn project_runtime_state(
+        &self,
+        projection: &mut MixDownRuntimeStateProjection,
+    ) -> MixDownRuntimeProjectionReport {
+        projection.active_audio_clips.clear();
+        let mut overflow = 0usize;
+        for (track, (player, &scene)) in self
+            .clip_players
+            .iter()
+            .zip(&self.clip_player_scenes)
+            .enumerate()
+        {
+            if player.is_none() {
+                continue;
+            }
+            if projection.active_audio_clips.len() == projection.active_audio_clips.capacity() {
+                overflow = overflow.saturating_add(1);
+                continue;
+            }
+            projection
+                .active_audio_clips
+                .push(ProjectedAudioClipState { track, scene });
+        }
+        MixDownRuntimeProjectionReport {
+            copied: projection.active_audio_clips.len(),
+            overflow,
+        }
+    }
+
     /// Prepare all track, effect-occurrence, and audio-cell identity
     /// maps for a later callback-time move. The candidate mixer must
     /// already have been built off-thread from `candidate_session`.
@@ -433,6 +512,7 @@ impl MixDown {
         candidate_session: &Session,
         source_mix: MixDownStateProjection,
         candidate_mix: MixDownStateProjection,
+        source_runtime: &MixDownRuntimeStateProjection,
     ) -> Result<MixDownStateTransfer, MixDownTransferError> {
         let _source_tracks = unique_mix_track_names(source_session, "source")?;
         let candidate_tracks = unique_mix_track_names(candidate_session, "candidate")?;
@@ -517,6 +597,7 @@ impl MixDown {
             tracks.push(TrackStateTransfer {
                 candidate_track,
                 clip_cells,
+                active_clip: None,
                 effects,
             });
         }
@@ -526,15 +607,55 @@ impl MixDown {
                 effects_reset += candidate_track.effects.len();
             }
         }
+        let mut report = MixDownStateTransferReport {
+            effects_preserved,
+            effects_reset,
+            effects_dropped,
+            audio_clips_preserved: 0,
+            unmatched_audio_clips: Vec::with_capacity(source_session.tracks.len()),
+        };
+        for projected in &source_runtime.active_audio_clips {
+            let Some(track_transfer) = tracks.get_mut(projected.track) else {
+                report.unmatched_audio_clips.push(UnmatchedAudioClipState {
+                    track: projected.track,
+                    scene: projected.scene,
+                    reason: AudioClipTransferResetReason::RemovedOrChangedTrack,
+                });
+                continue;
+            };
+            let Some(source_scene) = projected.scene else {
+                report.unmatched_audio_clips.push(UnmatchedAudioClipState {
+                    track: projected.track,
+                    scene: None,
+                    reason: AudioClipTransferResetReason::UnknownScene,
+                });
+                continue;
+            };
+            let Some(cell_transfer) = track_transfer.clip_cells.get(source_scene) else {
+                report.unmatched_audio_clips.push(UnmatchedAudioClipState {
+                    track: projected.track,
+                    scene: projected.scene,
+                    reason: AudioClipTransferResetReason::RemovedScene,
+                });
+                continue;
+            };
+            let (Some(candidate_track), Some(candidate_scene)) =
+                (cell_transfer.candidate_track, cell_transfer.candidate_scene)
+            else {
+                report.unmatched_audio_clips.push(UnmatchedAudioClipState {
+                    track: projected.track,
+                    scene: projected.scene,
+                    reason: cell_transfer.reset_reason,
+                });
+                continue;
+            };
+            track_transfer.active_clip = Some((source_scene, candidate_track, candidate_scene));
+            report.audio_clips_preserved = report.audio_clips_preserved.saturating_add(1);
+        }
+
         Ok(MixDownStateTransfer {
             tracks,
-            report: MixDownStateTransferReport {
-                effects_preserved,
-                effects_reset,
-                effects_dropped,
-                audio_clips_preserved: 0,
-                unmatched_audio_clips: Vec::with_capacity(source_session.tracks.len()),
-            },
+            report,
             audio_configuration_compatible,
             applied: false,
         })
@@ -555,10 +676,6 @@ impl MixDown {
             "a mixer transfer can only be applied once"
         );
         assert_eq!(self.chains.len(), transfer.tracks.len());
-        assert_eq!(
-            transfer.report.unmatched_audio_clips.capacity(),
-            transfer.tracks.len()
-        );
         debug_assert_eq!(
             self.project_state() == candidate.project_state(),
             transfer.audio_configuration_compatible
@@ -575,43 +692,7 @@ impl MixDown {
                 );
             }
 
-            if self.clip_players[source_track].is_none() {
-                continue;
-            }
-            let source_scene = self.clip_player_scenes[source_track];
-            let Some(source_scene_index) = source_scene else {
-                transfer
-                    .report
-                    .unmatched_audio_clips
-                    .push(UnmatchedAudioClipState {
-                        track: source_track,
-                        scene: None,
-                        reason: AudioClipTransferResetReason::UnknownScene,
-                    });
-                continue;
-            };
-            let Some(cell_transfer) = track_transfer.clip_cells.get(source_scene_index) else {
-                transfer
-                    .report
-                    .unmatched_audio_clips
-                    .push(UnmatchedAudioClipState {
-                        track: source_track,
-                        scene: source_scene,
-                        reason: AudioClipTransferResetReason::RemovedScene,
-                    });
-                continue;
-            };
-            let (Some(candidate_track), Some(candidate_scene)) =
-                (cell_transfer.candidate_track, cell_transfer.candidate_scene)
-            else {
-                transfer
-                    .report
-                    .unmatched_audio_clips
-                    .push(UnmatchedAudioClipState {
-                        track: source_track,
-                        scene: source_scene,
-                        reason: cell_transfer.reset_reason,
-                    });
+            let Some((_, candidate_track, candidate_scene)) = track_transfer.active_clip else {
                 continue;
             };
 
@@ -622,7 +703,6 @@ impl MixDown {
             let candidate_old_scene =
                 candidate.clip_player_scenes[candidate_track].replace(candidate_scene);
             self.clip_player_scenes[source_track] = candidate_old_scene;
-            transfer.report.audio_clips_preserved += 1;
         }
         transfer.applied = true;
     }
@@ -1548,11 +1628,20 @@ mod tests {
         candidate.rebuild(&candidate_session);
         let source_clip_capacity = source.clip_players.capacity();
         let candidate_clip_capacity = candidate.clip_players.capacity();
+        let mut runtime_projection =
+            MixDownRuntimeStateProjection::with_capacity(source_session.tracks.len());
+        assert_eq!(
+            source
+                .project_runtime_state(&mut runtime_projection)
+                .overflow,
+            0
+        );
         let mut transfer = MixDown::prepare_state_transfer(
             &source_session,
             &candidate_session,
             source.project_state(),
             candidate.project_state(),
+            &runtime_projection,
         )
         .unwrap();
         let unmatched_capacity = transfer.report.unmatched_audio_clips.capacity();
@@ -1583,11 +1672,20 @@ mod tests {
         source.activate_audio_clip_cell(0, 0, audio_source_from_cell(&source_session), true);
         let mut candidate = MixDown::new(48_000.0, 8);
         candidate.rebuild(&candidate_session);
+        let mut runtime_projection =
+            MixDownRuntimeStateProjection::with_capacity(source_session.tracks.len());
+        assert_eq!(
+            source
+                .project_runtime_state(&mut runtime_projection)
+                .overflow,
+            0
+        );
         let mut transfer = MixDown::prepare_state_transfer(
             &source_session,
             &candidate_session,
             source.project_state(),
             candidate.project_state(),
+            &runtime_projection,
         )
         .unwrap();
 
@@ -1642,11 +1740,20 @@ mod tests {
         candidate.rebuild(&candidate_session);
         let source_chain_capacity = source.chains.capacity();
         let candidate_chain_capacity = candidate.chains.capacity();
+        let mut runtime_projection =
+            MixDownRuntimeStateProjection::with_capacity(source_session.tracks.len());
+        assert_eq!(
+            source
+                .project_runtime_state(&mut runtime_projection)
+                .overflow,
+            0
+        );
         let mut transfer = MixDown::prepare_state_transfer(
             &source_session,
             &candidate_session,
             source.project_state(),
             candidate.project_state(),
+            &runtime_projection,
         )
         .unwrap();
 
@@ -1676,11 +1783,20 @@ mod tests {
         source.activate_audio_clip_cell(0, 0, audio_source_from_cell(&source_session), true);
         let mut candidate = MixDown::new(48_000.0, 8);
         candidate.rebuild(&candidate_session);
+        let mut runtime_projection =
+            MixDownRuntimeStateProjection::with_capacity(source_session.tracks.len());
+        assert_eq!(
+            source
+                .project_runtime_state(&mut runtime_projection)
+                .overflow,
+            0
+        );
         let mut transfer = MixDown::prepare_state_transfer(
             &source_session,
             &candidate_session,
             source.project_state(),
             candidate.project_state(),
+            &runtime_projection,
         )
         .unwrap();
 

@@ -29,8 +29,11 @@
 //! fixed copy or swap: it never runs an arbitrary caller closure and
 //! never performs a slow plugin introspection call while holding it.
 
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -48,19 +51,33 @@ use neume_rt::{
     AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError, AudioSink,
     AudioSourceIntent, BlockFn, BlockWindow, ClockAuthority, ClockOutScheduler, Engine,
     LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent,
-    MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo, PulseClock, Transport,
-    WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource, enumerate_audio_devices,
-    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
+    MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo, PreparedTempoMap,
+    PulseClock, Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
+    enumerate_audio_devices, midi_clock::ClockInSnapshot, resolve_and_negotiate,
+    scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
-use crate::launcher::Launcher;
-use crate::live_plugins::LivePlugins;
+use crate::launcher::{
+    Launcher, LauncherStateProjection, LauncherStateTransfer, LauncherStateTransferReport,
+    LauncherTransferError,
+};
+use crate::live_plugins::{
+    LivePluginPrepareError, LivePlugins, ParameterMappingSlot, ParameterMappingTransfer,
+};
 use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::perf_log::{LogEntry, LogHeader, LoggedCommand, PerformanceLog};
-use crate::routing::MixDown;
+use crate::routing::{
+    MixDown, MixDownRuntimeStateProjection, MixDownStateTransfer, MixDownStateTransferReport,
+    MixDownTransferError,
+};
 use crate::session::{MidiClockSessionConfig, Session, SessionTempoMap};
+use crate::state_transfer::{
+    AuthoredState, ManualLiveState, ManualOverrideField, ManualOverrideProvenance,
+    PluginInstanceFingerprint, PreparedStateTransfer, StateTransferCandidate, StateTransferError,
+    StateTransferReport, StateTransferSource, prepare_state_transfer,
+};
 use crate::stems::{OfflineStemRender, StemCapture, StemError, StemSelection};
 use crate::swap::{LiveRevisionClassification, LiveRevisionTiming, ScheduleDelta, SwapPolicy};
 use crate::track::SendMode;
@@ -70,43 +87,46 @@ use crate::undo::{
 };
 use neume_rt::plugin_host::PluginParam;
 
-/// Seed each track's synth preset from its `synth:<preset>` (or
-/// `synth:<preset>#<bus>`) output tag. The `#<bus>` suffix only makes
-/// per-bus output strings unique even when they share a preset; the
-/// central synth keys on the preset portion alone, so it is stripped
-/// here. Shared by the live and offline setup paths so the two cannot
-/// drift on how they derive the preset key.
-///
-/// Droppable `try_send`: both call sites seed at most `tracks.len() + 1`
-/// commands into a fresh 256-slot channel before anything drains it, so
-/// the channel is never full and nothing actually drops.
-fn seed_synth_programs(session: &Session, cmd_tx: &Sender<Command>) {
+/// Construct the built-in synth completely on the control side. Session
+/// programs and tunings are installed before the owner can reach the callback,
+/// so startup and full reload never need a pre-admission command sequence.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("track `{track}` selects unknown synth preset `{preset}` on MIDI channel {channel}")]
+pub struct SynthProgramPrepareError {
+    /// Candidate track carrying the invalid output tag.
+    pub track: String,
+    /// Zero-based MIDI channel.
+    pub channel: u8,
+    /// Unknown preset key.
+    pub preset: String,
+}
+
+fn prepare_session_synth(
+    session: &Session,
+    sample_rate: f32,
+) -> Result<DefaultSynth, SynthProgramPrepareError> {
+    let mut synth = DefaultSynth::new(sample_rate);
     for track in &session.tracks {
         if let Some(rest) = track.output.strip_prefix("synth:") {
             let preset = rest.split('#').next().unwrap_or(rest);
-            let _ = cmd_tx.try_send(Command::SetSynthProgram {
-                channel: track.midi_channel,
-                preset: preset.to_owned(),
-            });
+            synth
+                .set_program(track.midi_channel, preset)
+                .map_err(|preset| SynthProgramPrepareError {
+                    track: track.name.clone(),
+                    channel: track.midi_channel,
+                    preset,
+                })?;
         }
     }
-}
-
-/// Resolve the session's global tuning on the control thread and queue one
-/// pointer assignment per MIDI channel. The audio thread never constructs a
-/// table or clones its degree vector.
-fn seed_synth_tunings(session: &Session, cmd_tx: &Sender<Command>) {
     let tuning = session
         .tuning
         .as_deref()
         .and_then(TuningTable::named)
         .map(Arc::new);
     for channel in 0..16 {
-        let _ = cmd_tx.try_send(Command::SetSynthTuning {
-            channel,
-            tuning: tuning.as_ref().map(Arc::clone),
-        });
+        synth.set_channel_tuning(channel, tuning.as_ref().map(Arc::clone));
     }
+    Ok(synth)
 }
 
 /// Errors raised when constructing or driving the live runtime.
@@ -139,6 +159,15 @@ pub enum RuntimeError {
     /// An offline stem request was invalid or capture was incomplete.
     #[error(transparent)]
     Stem(#[from] StemError),
+    /// A plugin sidecar could not be prepared for the negotiated output.
+    #[error(transparent)]
+    PluginPrepare(#[from] LivePluginPrepareError),
+    /// A built-in synth output names an unknown preset.
+    #[error(transparent)]
+    SynthPrepare(#[from] SynthProgramPrepareError),
+    /// Initial authored-state capture rejected an invalid session identity.
+    #[error(transparent)]
+    StateTransfer(#[from] StateTransferError),
     /// A resolved device profile has no usable MIDI port role.
     #[error("device profile `{profile}` has no {direction} MIDI port role")]
     DeviceRoute {
@@ -169,6 +198,283 @@ pub enum DeliveryError {
     /// so the command was not enqueued.
     #[error("command channel saturated past the delivery deadline; command dropped")]
     ChannelFull,
+}
+
+/// Physical/runtime topology change that cannot be crossed by an in-place
+/// full reload. The caller must build a fresh runtime so device ownership is
+/// transactional as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionLoadRestartReason {
+    /// MIDI input, MIDI clock, or MIDI output-port topology changed.
+    MidiTopology,
+    /// Required audio input/output intent changed.
+    AudioTopology,
+    /// OSC remote endpoints or destination identities changed.
+    OscTopology,
+}
+
+/// Route validation failure found while preparing a candidate session.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SessionRouteError {
+    /// A route names no candidate input source.
+    #[error("route source `{0}` does not match a candidate input")]
+    UnknownSource(String),
+    /// A bus route names no candidate track.
+    #[error("route bus target `{0}` does not match a candidate track")]
+    UnknownBus(String),
+    /// A parameter route names no candidate plugin host.
+    #[error("route parameter host `{0}` does not match a candidate plugin track")]
+    UnknownParameterHost(String),
+    /// A scene route uses an out-of-range scene index.
+    #[error("route scene index {index} is out of range for {scene_count} candidate scenes")]
+    UnknownScene {
+        /// Invalid zero-based scene index.
+        index: usize,
+        /// Candidate scene count.
+        scene_count: usize,
+    },
+    /// A clip route names no candidate track.
+    #[error("route clip target track `{0}` does not exist")]
+    UnknownClipTrack(String),
+    /// A clip route uses an out-of-range scene index.
+    #[error("route clip scene index {index} is out of range for {scene_count} candidate scenes")]
+    UnknownClipScene {
+        /// Invalid zero-based scene index.
+        index: usize,
+        /// Candidate scene count.
+        scene_count: usize,
+    },
+    /// A command route names no supported callback command.
+    #[error("route command `{0}` is not one of play, stop, or rewind")]
+    UnknownCommand(String),
+}
+
+/// Control-side rejection while building an atomic full-session load.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionLoadPrepareError {
+    /// Device profile resolution failed before any candidate resource opened.
+    #[error(transparent)]
+    DeviceRegistry(#[from] RegistryError),
+    /// A resolved device profile lacks the required MIDI direction.
+    #[error("device profile `{profile}` has no {direction} MIDI port role")]
+    DeviceRoute {
+        /// Resolved profile name.
+        profile: String,
+        /// Missing direction.
+        direction: &'static str,
+    },
+    /// Pure identity/state planning rejected the candidate.
+    #[error(transparent)]
+    StateTransfer(#[from] StateTransferError),
+    /// Candidate group membership is missing or cyclic.
+    #[error(transparent)]
+    Group(#[from] crate::session::GroupError),
+    /// Candidate routes do not resolve completely.
+    #[error(transparent)]
+    Route(#[from] SessionRouteError),
+    /// Physical topology differs from the running runtime.
+    #[error("session load requires a runtime restart: {0:?}")]
+    RestartRequired(SessionLoadRestartReason),
+    /// Current launcher projection exceeded its explicitly bounded storage.
+    #[error("launcher projection overflowed ({playing} playing, {pending} pending states omitted)")]
+    LauncherProjectionOverflow {
+        /// Omitted active cells.
+        playing: usize,
+        /// Omitted queued launches.
+        pending: usize,
+    },
+    /// Current mixer runtime projection exceeded its explicitly bounded
+    /// storage.
+    #[error("mixer runtime projection overflowed ({active_audio_clips} active clips omitted)")]
+    MixDownProjectionOverflow {
+        /// Omitted active clip players.
+        active_audio_clips: usize,
+    },
+    /// Launcher transfer identities are ambiguous.
+    #[error(transparent)]
+    Launcher(#[from] LauncherTransferError),
+    /// Mixer transfer identities are ambiguous.
+    #[error(transparent)]
+    MixDown(#[from] MixDownTransferError),
+    /// Candidate plugins could not be activated at the exact device facts.
+    #[error(transparent)]
+    Plugin(#[from] LivePluginPrepareError),
+    /// Candidate built-in synth preparation failed.
+    #[error(transparent)]
+    Synth(#[from] SynthProgramPrepareError),
+    /// An active recording's stable target was removed or structurally changed.
+    #[error("active recording track `{track}` is absent or incompatible in the candidate")]
+    ActiveRecordingIncompatible {
+        /// Stable source track name.
+        track: String,
+    },
+    /// A plugin required for exact reuse is temporarily checked out while its
+    /// GUI is attaching.
+    #[error("plugin host on track `{track}` is temporarily unavailable during GUI attach")]
+    PluginGuiBusy {
+        /// Stable track identity.
+        track: String,
+    },
+}
+
+/// Result of the callback's single atomic commit attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SessionLoadStatus {
+    /// Command is admitted but has not reached a callback boundary.
+    Pending = 0,
+    /// Candidate committed in full.
+    Committed = 1,
+    /// Captured revision or another mutable precondition changed.
+    Stale = 2,
+    /// Schedule-generation space was exhausted before any state changed.
+    ScheduleGenerationExhausted = 3,
+    /// The must-deliver channel remained saturated through its deadline.
+    AdmissionChannelFull = 4,
+    /// The audio stream was already dead, so no callback could commit.
+    AdmissionStreamDead = 5,
+    /// The admitted owner was dropped during runtime shutdown before a
+    /// callback consumed it.
+    Cancelled = 6,
+}
+
+/// Unified, deterministic preservation and reset report for one complete
+/// session reload.
+#[derive(Clone, Debug, Default)]
+pub struct SessionLoadReport {
+    /// Pure authored and manual state decisions.
+    pub state: StateTransferReport,
+    /// Playing and queued launcher decisions.
+    pub launcher: LauncherStateTransferReport,
+    /// Stateful mixer effects and active audio-cursor decisions.
+    pub mixdown: MixDownStateTransferReport,
+}
+
+struct SessionLoadReceiptInner {
+    status: AtomicU8,
+    expected_revision: u64,
+    committed_revision: AtomicU64,
+    report: Arc<SessionLoadReport>,
+}
+
+impl SessionLoadReceiptInner {
+    fn cancel_if_pending(&self) {
+        let _ = self.status.compare_exchange(
+            SessionLoadStatus::Pending as u8,
+            SessionLoadStatus::Cancelled as u8,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+    }
+}
+
+/// Pollable control-side receipt for one admitted full-session load.
+#[derive(Clone)]
+pub struct SessionLoadReceipt {
+    inner: Arc<SessionLoadReceiptInner>,
+}
+
+impl std::fmt::Debug for SessionLoadReceipt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionLoadReceipt")
+            .field("expected_revision", &self.expected_revision())
+            .field("committed_revision", &self.committed_revision())
+            .field("status", &self.status())
+            .finish()
+    }
+}
+
+impl SessionLoadReceipt {
+    /// Latest commit state published by the audio callback.
+    #[must_use]
+    pub fn status(&self) -> SessionLoadStatus {
+        match self.inner.status.load(Ordering::Acquire) {
+            1 => SessionLoadStatus::Committed,
+            2 => SessionLoadStatus::Stale,
+            3 => SessionLoadStatus::ScheduleGenerationExhausted,
+            4 => SessionLoadStatus::AdmissionChannelFull,
+            5 => SessionLoadStatus::AdmissionStreamDead,
+            6 => SessionLoadStatus::Cancelled,
+            _ => SessionLoadStatus::Pending,
+        }
+    }
+
+    /// Revision captured by control-side preparation.
+    #[must_use]
+    pub fn expected_revision(&self) -> u64 {
+        self.inner.expected_revision
+    }
+
+    /// Published revision after a successful commit.
+    #[must_use]
+    pub fn committed_revision(&self) -> Option<u64> {
+        (self.status() == SessionLoadStatus::Committed)
+            .then(|| self.inner.committed_revision.load(Ordering::Acquire))
+    }
+
+    /// Deterministic preservation/reset matrix prepared before admission.
+    #[must_use]
+    pub fn report(&self) -> &SessionLoadReport {
+        &self.inner.report
+    }
+}
+
+/// Failed must-deliver admission together with its terminal, correlated
+/// receipt. Callers can publish one uniform receipt path without hanging on a
+/// command that never reached the callback.
+#[derive(Debug, thiserror::Error)]
+#[error("session-load admission failed: {source}")]
+pub struct SessionLoadAdmissionError {
+    /// Must-deliver channel failure.
+    pub source: DeliveryError,
+    receipt: SessionLoadReceipt,
+}
+
+impl SessionLoadAdmissionError {
+    /// Terminal receipt carrying the prepared revision and report.
+    #[must_use]
+    pub fn receipt(&self) -> &SessionLoadReceipt {
+        &self.receipt
+    }
+
+    /// Consume the error and retain its terminal receipt.
+    #[must_use]
+    pub fn into_receipt(self) -> SessionLoadReceipt {
+        self.receipt
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct MidiTopology {
+    inputs: Vec<crate::session::InputSource>,
+    clocks: Vec<MidiClockSessionConfig>,
+    output_ports: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OscTopology {
+    remotes: Vec<(String, Vec<String>)>,
+}
+
+impl OscTopology {
+    fn capture(session: &Session) -> Self {
+        let mut remotes = collect_osc_buses(session);
+        for (_, destinations) in &mut remotes {
+            destinations.sort_unstable();
+        }
+        remotes.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        Self { remotes }
+    }
+}
+
+impl MidiTopology {
+    fn capture(session: &Session) -> Self {
+        Self {
+            inputs: session.inputs.clone(),
+            clocks: session.midi_clocks.clone(),
+            output_ports: derive_midi_ports(session, &[]),
+        }
+    }
 }
 
 /// Deadline for a must-deliver enqueue. A healthy audio thread drains
@@ -338,6 +644,171 @@ pub struct FinishedRecording {
     /// Finalised audio source. Use
     /// [`crate::Clip::from_audio_source`] to wrap it in a clip.
     pub source: ClipSource,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PluginReuse {
+    source_track: usize,
+    candidate_track: usize,
+}
+
+struct PreparedAudioScratch {
+    out_buf: Vec<f32>,
+    plugin_track_bufs: Vec<Vec<f32>>,
+    plugin_event_scratch: Vec<Vec<PluginEvent>>,
+    plugin_silent_input: Vec<f32>,
+    send_effect_scratch: Vec<f32>,
+}
+
+/// Rollback owner for an exactly activated candidate plugin sidecar. Every
+/// `?` after activation drops this guard and explicitly ends every host
+/// lifecycle. A successful preparation disarms it only when ownership moves
+/// into [`PreparedSessionLoad`].
+struct CandidatePluginOwner {
+    plugins: Option<LivePlugins>,
+}
+
+impl CandidatePluginOwner {
+    fn new(plugins: LivePlugins) -> Self {
+        Self {
+            plugins: Some(plugins),
+        }
+    }
+
+    fn into_inner(mut self) -> LivePlugins {
+        self.plugins
+            .take()
+            .expect("candidate plugin owner is consumed once")
+    }
+}
+
+impl std::ops::Deref for CandidatePluginOwner {
+    type Target = LivePlugins;
+
+    fn deref(&self) -> &Self::Target {
+        self.plugins
+            .as_ref()
+            .expect("candidate plugin owner remains armed")
+    }
+}
+
+impl std::ops::DerefMut for CandidatePluginOwner {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.plugins
+            .as_mut()
+            .expect("candidate plugin owner remains armed")
+    }
+}
+
+impl Drop for CandidatePluginOwner {
+    fn drop(&mut self) {
+        if let Some(plugins) = self.plugins.as_mut() {
+            plugins.deactivate_all();
+        }
+    }
+}
+
+struct SessionLoadSourceSnapshot {
+    session: Session,
+    authored: AuthoredState,
+    plugin_instances: Vec<PluginInstanceFingerprint>,
+    parameter_mappings: Vec<crate::state_transfer::ParameterMappingState>,
+    parameter_mapping_slots: Vec<(
+        crate::state_transfer::ParameterMappingIdentity,
+        ParameterMappingSlot,
+    )>,
+    manual_state: ManualLiveState,
+    manual_provenance: ManualOverrideProvenance,
+    synth_tunings: [Option<Arc<TuningTable>>; 16],
+    launcher_projection: LauncherStateProjection,
+    mix_projection: crate::routing::MixDownStateProjection,
+    mix_runtime_projection: MixDownRuntimeStateProjection,
+    preconditions: SessionLoadPreconditions,
+    midi_topology: MidiTopology,
+    audio_intent: AudioSourceIntent,
+    osc_topology: OscTopology,
+    plugin_available: Vec<bool>,
+    plugin_gui_windows: HashMap<usize, WindowId>,
+    extra_routes: Vec<crate::session::InputRoute>,
+    world_snapshot: Arc<WorldSnapshot>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SessionLoadPreconditions {
+    session_revision: u64,
+    state_epoch: u64,
+    plugin_generation: u64,
+    plugin_gui_epoch: u64,
+    launcher_revision: u64,
+    active_recording: Option<usize>,
+}
+
+/// Single owning candidate produced by full-reload preparation. Every map,
+/// host, effect, buffer, and transfer plan is complete before this value can
+/// enter [`Command::CommitSessionLoad`].
+pub struct PreparedSessionLoad {
+    preconditions: SessionLoadPreconditions,
+    session: Box<Session>,
+    plugins: Box<LivePlugins>,
+    synth: Box<Option<DefaultSynth>>,
+    launcher: Box<Launcher>,
+    launcher_transfer: LauncherStateTransfer,
+    mixdown: Box<MixDown>,
+    mixdown_transfer: MixDownStateTransfer,
+    parameter_mapping_transfer: ParameterMappingTransfer,
+    scratch: PreparedAudioScratch,
+    plugin_reuse: Vec<PluginReuse>,
+    active_recording: Option<usize>,
+    authored: AuthoredState,
+    manual_provenance: ManualOverrideProvenance,
+    tempo: PreparedTempoMap,
+    meter: (u32, u32),
+    launch_quantize: crate::session::LaunchQuantize,
+    click: crate::project::ClickState,
+    synth_tuning_ids: [Option<String>; 16],
+    world_snapshot: Option<Arc<WorldSnapshot>>,
+    retired_world_snapshot: Option<Arc<WorldSnapshot>>,
+    plugin_gui_windows: HashMap<usize, WindowId>,
+    retained_gui_ids: Vec<WindowId>,
+    window_handle: Option<WindowManagerHandle>,
+    receipt: Arc<SessionLoadReceiptInner>,
+    revision_timing: Option<LiveRevisionTiming>,
+}
+
+impl std::fmt::Debug for PreparedSessionLoad {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedSessionLoad")
+            .field("preconditions", &self.preconditions)
+            .field("session", &self.session.name)
+            .field("track_count", &self.session.tracks.len())
+            .field("plugin_reuse", &self.plugin_reuse)
+            .field("active_recording", &self.active_recording)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PreparedSessionLoad {
+    /// Deterministic whole-reload report available before admission. A UI can
+    /// inspect this value to explain the pending change, then use the
+    /// correlated [`SessionLoadReceipt`] to gate publication on the callback's
+    /// terminal result.
+    #[must_use]
+    pub fn report(&self) -> &SessionLoadReport {
+        &self.receipt.report
+    }
+
+    /// Active session revision against which this owner was prepared.
+    #[must_use]
+    pub fn expected_revision(&self) -> u64 {
+        self.preconditions.session_revision
+    }
+}
+
+impl Drop for PreparedSessionLoad {
+    fn drop(&mut self) {
+        self.receipt.cancel_if_pending();
+        self.plugins.deactivate_all();
+    }
 }
 
 /// Control-thread → audio-thread command.
@@ -594,23 +1065,10 @@ pub enum Command {
         /// Resolved table, or `None` for ordinary MIDI 12-EDO.
         tuning: Option<Arc<TuningTable>>,
     },
-    /// Swap the currently-loaded session for a new one. The audio
-    /// thread silences in-flight notes, drops launches, and adopts the
-    /// new session as the source of truth on its next block.
-    LoadSession(Box<Session>),
-    /// Swap session **and** plugin-host sidecar atomically. Used when
-    /// a reloaded program changes its plugin-instrument buses or
-    /// parameter mappings; the audio thread silences in-flight notes
-    /// on both the synth and any live plugin instruments before
-    /// adopting the new state.
-    LoadSessionWithPlugins {
-        /// New session (tracks, scenes, arrangement, cues, ...).
-        session: Box<Session>,
-        /// New plugin sidecar (instrument hosts + param mappings).
-        plugins: Box<LivePlugins>,
-        /// Non-authoritative live-edit timing evidence.
-        revision_timing: Option<LiveRevisionTiming>,
-    },
+    /// Commit one completely prepared full-session replacement at a callback
+    /// boundary. The callback performs no construction or validation beyond
+    /// captured scalar preconditions.
+    CommitSessionLoad(Box<PreparedSessionLoad>),
     /// Fire an `on cue 'name': body` handler. The runtime
     /// schedules the cue's pre-evaluated pattern at the current
     /// transport tick.
@@ -933,8 +1391,19 @@ struct AudioWorld {
     /// were saturated. At most one exists: command draining stops as soon as
     /// this slot is populated, and retries it before receiving another
     /// command on the next block.
-    deferred_session_command: Option<Command>,
+    deferred_session_load: Option<Box<PreparedSessionLoad>>,
     session: Session,
+    /// Monotonic committed-source revision used by prepared-load receipts.
+    session_revision: u64,
+    /// Bumped for every callback command and direct mutable-route edit so a
+    /// control-side snapshot cannot commit across an intervening live change.
+    state_epoch: u64,
+    /// Authored facts retained from the source that produced `session`.
+    authored: AuthoredState,
+    /// Explicit live-control authority retained across compatible reloads.
+    manual_override_provenance: ManualOverrideProvenance,
+    /// Stable display identities for the current per-channel tuning tables.
+    synth_tuning_ids: [Option<String>; 16],
     audio_recorder: Option<LoopRecorder>,
     active_recording: Option<usize>,
     take_counter: u32,
@@ -942,11 +1411,6 @@ struct AudioWorld {
     /// `param ... = ...` evaluators that drive plugin parameters per
     /// audio block.
     plugins: LivePlugins,
-    /// `true` once every active plugin host has been activated against
-    /// the current device sample rate + block size. Flips back to
-    /// `false` on device-swap so the new device's parameters get
-    /// committed into each host.
-    plugins_activated: bool,
     /// Per-track plugin output buffer, sized to `2 * max_frames`.
     /// Reused every block; allocated lazily once the device frame
     /// count is known.
@@ -980,6 +1444,8 @@ struct AudioWorld {
     /// by [`LiveRuntime::close_plugin_gui`]. Kept inside `AudioWorld` so
     /// the same lock that guards `plugins` also covers GUI state.
     plugin_gui_windows: std::collections::HashMap<usize, WindowId>,
+    /// Bumped whenever GUI host checkout/check-in or window ownership changes.
+    plugin_gui_epoch: u64,
     /// Master-side MIDI-clock scheduler + dedicated sink. `None`
     /// unless the session declared `@midi-clock master on '<port>'`
     /// (or the CLI passed `--midi-clock-master`). The scheduler is
@@ -1117,15 +1583,10 @@ struct PreparedNoteOff {
 /// Owning values retired by the audio callback and dropped by the dedicated
 /// teardown worker.
 enum TeardownItem {
-    /// A full session and plugin-sidecar replacement. The boxes arrive in the
-    /// command and leave the callback still boxed, now containing the old
-    /// values, so even the box allocation is freed off-thread.
-    SessionWithPlugins {
-        session: Box<Session>,
-        plugins: Box<LivePlugins>,
-    },
-    /// A session-only replacement which preserves the active plugin sidecar.
-    Session(Box<Session>),
+    /// A committed or rejected prepared full-session owner. After commit its
+    /// fields contain every displaced live resource; after rejection they
+    /// still contain the untouched candidate. Both cases tear down off-thread.
+    SessionLoad(Box<PreparedSessionLoad>),
     /// A schedule swap whose replacement vectors now contain the retired clip
     /// slots after the callback's ownership exchange.
     ScheduleSwap(PreparedScheduleSwap),
@@ -1135,17 +1596,27 @@ enum TeardownItem {
 /// value. Runs on the dedicated teardown thread, never on the cpal callback.
 fn drain_teardown_item(item: TeardownItem) {
     match item {
-        TeardownItem::SessionWithPlugins {
-            session,
-            mut plugins,
-        } => {
-            for host in plugins.instruments.iter_mut().flatten() {
-                host.deactivate();
+        TeardownItem::SessionLoad(mut load) => {
+            if load.receipt.status.load(Ordering::Acquire) == SessionLoadStatus::Committed as u8 {
+                for (&track, &window_id) in &load.plugin_gui_windows {
+                    if load.retained_gui_ids.contains(&window_id) {
+                        continue;
+                    }
+                    if let Some(host) = load
+                        .plugins
+                        .instruments
+                        .get_mut(track)
+                        .and_then(Option::as_mut)
+                    {
+                        let _ = host.close_gui();
+                    }
+                    if let Some(handle) = &load.window_handle {
+                        let _ = handle.post(WindowRequest::Close { id: window_id });
+                    }
+                }
             }
-            drop(session);
-            drop(plugins);
+            drop(load);
         }
-        TeardownItem::Session(session) => drop(session),
         TeardownItem::ScheduleSwap(swap) => drop(swap),
     }
     // Session sample buffers, Pattern event vectors, plugin boxes (including
@@ -1336,8 +1807,11 @@ pub(crate) type WorldSnapshotCell = arc_swap::ArcSwap<WorldSnapshot>;
 /// captures each host's lock-free value cache as an `Arc` handle, and
 /// control-side readers pull the current value from that cache.
 fn build_world_snapshot(world: &AudioWorld) -> WorldSnapshot {
-    let plugins = world
-        .plugins
+    build_world_snapshot_from_plugins(&world.plugins)
+}
+
+fn build_world_snapshot_from_plugins(plugins: &LivePlugins) -> WorldSnapshot {
+    let plugins = plugins
         .instruments
         .iter()
         .map(|slot| {
@@ -1428,6 +1902,121 @@ impl MidiInputs {
     }
 }
 
+fn validate_session_routes(
+    session: &Session,
+    plugins: &LivePlugins,
+    extra_routes: &[crate::session::InputRoute],
+) -> Result<(), SessionRouteError> {
+    use neume_dsl::ast::RouteTarget;
+    for route in session.routes.iter().chain(extra_routes) {
+        if !session
+            .inputs
+            .iter()
+            .any(|input| input.name == route.source)
+        {
+            return Err(SessionRouteError::UnknownSource(route.source.clone()));
+        }
+        match &route.target {
+            RouteTarget::Bus { name } => {
+                if !session.tracks.iter().any(|track| track.name == *name) {
+                    return Err(SessionRouteError::UnknownBus(name.clone()));
+                }
+            }
+            RouteTarget::Param { host, .. } => {
+                let valid = session
+                    .tracks
+                    .iter()
+                    .position(|track| track.name == *host)
+                    .and_then(|index| plugins.instruments.get(index))
+                    .is_some_and(Option::is_some);
+                if !valid {
+                    return Err(SessionRouteError::UnknownParameterHost(host.clone()));
+                }
+            }
+            RouteTarget::Command { name } => {
+                if !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "play" | "stop" | "rewind"
+                ) {
+                    return Err(SessionRouteError::UnknownCommand(name.clone()));
+                }
+            }
+            RouteTarget::Scene { index } => {
+                if *index >= session.scenes.len() {
+                    return Err(SessionRouteError::UnknownScene {
+                        index: *index,
+                        scene_count: session.scenes.len(),
+                    });
+                }
+            }
+            RouteTarget::LaunchClip { track, scene } => {
+                if !session
+                    .tracks
+                    .iter()
+                    .any(|candidate| candidate.name == *track)
+                {
+                    return Err(SessionRouteError::UnknownClipTrack(track.clone()));
+                }
+                if *scene >= session.scenes.len() {
+                    return Err(SessionRouteError::UnknownClipScene {
+                        index: *scene,
+                        scene_count: session.scenes.len(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn prepare_audio_scratch(
+    track_count: usize,
+    max_frames: usize,
+    event_capacity: usize,
+) -> PreparedAudioScratch {
+    let stereo_len = max_frames.saturating_mul(2);
+    PreparedAudioScratch {
+        out_buf: vec![0.0; stereo_len],
+        plugin_track_bufs: (0..track_count).map(|_| vec![0.0; stereo_len]).collect(),
+        plugin_event_scratch: (0..track_count)
+            .map(|_| Vec::with_capacity(event_capacity))
+            .collect(),
+        plugin_silent_input: vec![0.0; stereo_len],
+        send_effect_scratch: vec![0.0; stereo_len],
+    }
+}
+
+fn apply_manual_click_state(
+    candidate_enabled: bool,
+    current: Option<&crate::project::ClickState>,
+    provenance: ManualOverrideProvenance,
+) -> crate::project::ClickState {
+    let mut click = crate::project::ClickState {
+        enabled: candidate_enabled,
+        volume_db: neume_rt::ClickSynth::DEFAULT_VOLUME_DB,
+        regular_hz: neume_rt::ClickSynth::DEFAULT_FREQUENCY_HZ,
+        accent_hz: neume_rt::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
+        accent_beat: 1,
+    };
+    let Some(current) = current else {
+        return click;
+    };
+    if provenance.contains(ManualOverrideField::ClickEnabled) {
+        click.enabled = current.enabled;
+    }
+    if provenance.contains(ManualOverrideField::ClickVolume) {
+        click.volume_db = current.volume_db;
+    }
+    if provenance.contains(ManualOverrideField::ClickFrequencies) {
+        click.regular_hz = current.regular_hz;
+        click.accent_hz = current.accent_hz;
+    }
+    if provenance.contains(ManualOverrideField::ClickAccent) {
+        click.accent_beat = current.accent_beat;
+    }
+    click
+}
+
 /// Live performance runtime.
 pub struct LiveRuntime {
     audio_sink: AudioSink,
@@ -1441,6 +2030,7 @@ pub struct LiveRuntime {
     /// Retained requested, negotiated, and fallback evidence.
     audio_report: AudioNegotiationReport,
     audio_input_buffer_frames: usize,
+    device_profile_dir: PathBuf,
     metrics: Arc<Metrics>,
     cmd_tx: Sender<Command>,
     /// Finished recordings from the audio thread (track index +
@@ -1585,7 +2175,7 @@ impl LiveRuntime {
 
     fn start_with_plugins_inner(
         mut session: Session,
-        plugins: LivePlugins,
+        mut plugins: LivePlugins,
         options: &RuntimeOptions,
         window_handle: Option<WindowManagerHandle>,
     ) -> Result<Self, RuntimeError> {
@@ -1597,6 +2187,19 @@ impl LiveRuntime {
         let audio_plan = resolve_runtime_audio_plan(&session, options, &audio_catalog)?;
         let registry = load_device_registry(&options.device_profile_dir)?;
         resolve_session_devices(&mut session, &registry)?;
+        let device_sample_rate = audio_plan.output.sample_rate_hz as f32;
+        let device_max_frames = audio_plan.output.buffer_frames.unwrap_or(4096) as usize;
+        plugins.prepare_for_device(session.tracks.len(), device_sample_rate, device_max_frames)?;
+        let initial_mapping_states = plugins.parameter_mapping_states(&session)?;
+        let authored = AuthoredState::capture(
+            &session,
+            plugins.plugin_instances(),
+            &initial_mapping_states,
+        )?;
+        let synth_opt = options
+            .enable_builtin_synth
+            .then(|| prepare_session_synth(&session, device_sample_rate))
+            .transpose()?;
         let transport = Transport::new();
         transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
         transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
@@ -1668,6 +2271,7 @@ impl LiveRuntime {
         }
 
         let engine: Arc<Engine> = Arc::new(engine_builder);
+        engine.set_click_enabled(session.click_default_enabled);
 
         let metrics = Arc::new(Metrics::new());
         metrics
@@ -1675,23 +2279,6 @@ impl LiveRuntime {
             .store(session.tracks.len(), Ordering::Relaxed);
 
         let (cmd_tx, cmd_rx) = bounded::<Command>(256);
-
-        // Seed initial synth programs from each track's output tag,
-        // so a `bus piano : synth 'epiano'` session sounds right from
-        // the first note without an explicit `:synth-program` call.
-        //
-        // Droppable `try_send`: this runs at construction, before the
-        // audio thread starts draining, into a fresh 256-slot channel
-        // that holds at most `tracks.len() + 1` seed commands, so the
-        // channel cannot be full and the send never actually drops.
-        seed_synth_programs(&session, &cmd_tx);
-        seed_synth_tunings(&session, &cmd_tx);
-
-        // Seed the click track's global default. Per-section overrides
-        // are reapplied per-block in `audio_tick`. Click off by default
-        // keeps existing sessions silent. Droppable for the same reason
-        // as the synth-program seeds above: an empty channel at setup.
-        let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
 
         // Install the provider-neutral Link boundary. The public MIT build
         // deliberately has no provider, but timing consumers still see the
@@ -1751,21 +2338,21 @@ impl LiveRuntime {
                 }
             }
         }
-        // The mix-down engine is lazily sized to the device sample
-        // rate once the cpal callback fires. Pick a conservative
-        // upper bound for block size so the per-block path never
-        // allocates.
-        let mut mixdown = MixDown::new(48_000.0, 4096);
+        // Build the mixer and every callback scratch vector at the exact
+        // negotiated device facts before the stream starts.
+        let mut mixdown = MixDown::new(device_sample_rate, device_max_frames);
         mixdown.rebuild(&session_for_audio);
 
         let track_count = session_for_audio.tracks.len();
-        // Sanity-resize the plugin sidecar to the session's track
-        // count: from_program guarantees parity, while this defensive
-        // audio-path check preserves that invariant.
-        let mut plugins = plugins;
-        if plugins.instruments.len() < track_count {
-            plugins.instruments.resize_with(track_count, || None);
-        }
+        let initial_tuning_ids = std::array::from_fn(|_| session_for_audio.tuning.clone());
+        let scratch = prepare_audio_scratch(
+            track_count,
+            device_max_frames,
+            engine
+                .dispatch_buffer_capacity()
+                .saturating_add(initial_mapping_states.len())
+                .saturating_add(16),
+        );
         // Resolve master-side MIDI-clock: CLI override first, then a
         // `@midi-clock master on '<port>'` decl in the session.
         let master_port = options.midi_clock_master.clone().or_else(|| {
@@ -1821,29 +2408,34 @@ impl LiveRuntime {
         });
 
         let world = Arc::new(AudioWorldCell::new(AudioWorld {
-            synth_opt: None,
-            out_buf: Vec::new(),
+            synth_opt,
+            out_buf: scratch.out_buf,
             dispatch_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
             kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
             mixdown,
-            mixdown_sample_rate: 0.0,
+            mixdown_sample_rate: device_sample_rate,
             launcher,
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
-            deferred_session_command: None,
+            deferred_session_load: None,
             session: session_for_audio,
+            session_revision: 0,
+            state_epoch: 0,
+            authored,
+            manual_override_provenance: ManualOverrideProvenance::default(),
+            synth_tuning_ids: initial_tuning_ids,
             audio_recorder,
             active_recording,
             take_counter,
             plugins,
-            plugins_activated: false,
-            plugin_track_bufs: Vec::new(),
-            plugin_event_scratch: Vec::new(),
-            plugin_silent_input: Vec::new(),
-            send_effect_scratch: Vec::new(),
+            plugin_track_bufs: scratch.plugin_track_bufs,
+            plugin_event_scratch: scratch.plugin_event_scratch,
+            plugin_silent_input: scratch.plugin_silent_input,
+            send_effect_scratch: scratch.send_effect_scratch,
             pending_plugin_silence: false,
             monitor_taps: None,
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            plugin_gui_epoch: 0,
             clock_out,
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
@@ -1947,6 +2539,7 @@ impl LiveRuntime {
             audio_plan,
             audio_report,
             audio_input_buffer_frames: options.audio_input_buffer_frames,
+            device_profile_dir: options.device_profile_dir.clone(),
             metrics,
             cmd_tx,
             recordings_rx: rec_rx,
@@ -2113,6 +2706,7 @@ impl LiveRuntime {
     pub fn add_midi_route(&self, route: crate::session::InputRoute) {
         if let Ok(mut guard) = self.world.lock() {
             guard.extra_routes.push(route);
+            guard.state_epoch = guard.state_epoch.wrapping_add(1);
         }
     }
 
@@ -2121,6 +2715,7 @@ impl LiveRuntime {
     pub fn clear_extra_midi_routes(&self) {
         if let Ok(mut guard) = self.world.lock() {
             guard.extra_routes.clear();
+            guard.state_epoch = guard.state_epoch.wrapping_add(1);
         }
     }
 
@@ -2620,49 +3215,414 @@ impl LiveRuntime {
         self.nudge(Command::ToggleGroupSolo { index });
     }
 
-    /// Adopt a new session on the audio thread.
-    pub fn load_session(&self, session: Session) {
-        seed_synth_tunings(&session, &self.cmd_tx);
-        self.nudge(Command::LoadSession(Box::new(session)));
-    }
-
-    /// Adopt a new session **and** plugin sidecar atomically on the
-    /// audio thread. Use this when the reloaded program changes any
-    /// `bus name : vst3 ...` / `bus name : clap ...` declaration or
-    /// any `param host.param = expr` mapping; otherwise
-    /// [`LiveRuntime::load_session`] is sufficient.
-    pub fn load_session_with_plugins(&self, session: Session, plugins: LivePlugins) {
-        seed_synth_tunings(&session, &self.cmd_tx);
-        self.nudge(Command::LoadSessionWithPlugins {
-            session: Box::new(session),
-            plugins: Box::new(plugins),
-            revision_timing: None,
-        });
-    }
-
-    /// Adopt a session and plugin sidecar with must-deliver live-edit timing.
-    pub fn load_session_with_plugins_timed(
+    /// Prepare every state and resource required by a topology-changing full
+    /// reload. This method is control-side and has no audible side effects.
+    /// The returned owner can be admitted exactly once through
+    /// [`Self::commit_session_load`].
+    pub fn prepare_session_load(
         &self,
-        session: Session,
-        plugins: LivePlugins,
-        timing: LiveRevisionTiming,
-    ) -> Result<(), DeliveryError> {
-        seed_synth_tunings(&session, &self.cmd_tx);
-        let admitted = timing.record_admitted_now(LiveRevisionClassification::FullReload);
-        debug_assert!(
-            admitted,
-            "full-reload timing evidence must be ready for admission"
+        mut session: Session,
+        mut plugins: LivePlugins,
+        revision_timing: Option<LiveRevisionTiming>,
+    ) -> Result<PreparedSessionLoad, SessionLoadPrepareError> {
+        let registry = load_device_registry(&self.device_profile_dir)?;
+        resolve_session_devices(&mut session, &registry).map_err(|error| match error {
+            RuntimeError::DeviceRegistry(error) => SessionLoadPrepareError::DeviceRegistry(error),
+            RuntimeError::DeviceRoute { profile, direction } => {
+                SessionLoadPrepareError::DeviceRoute { profile, direction }
+            }
+            _ => unreachable!("device resolution returns only registry or route errors"),
+        })?;
+        session.resolve_group_state()?;
+
+        let (playing_capacity, pending_capacity, mix_track_capacity) = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            let (playing, pending) = world.launcher.projection_cardinality();
+            (playing, pending, world.session.tracks.len())
+        };
+        let mut launcher_projection =
+            LauncherStateProjection::with_capacity(playing_capacity, pending_capacity);
+        let mut mix_runtime_projection =
+            MixDownRuntimeStateProjection::with_capacity(mix_track_capacity);
+
+        let source = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            let projection_report = world.launcher.project_state(&mut launcher_projection);
+            if projection_report.playing_overflow != 0 || projection_report.pending_overflow != 0 {
+                return Err(SessionLoadPrepareError::LauncherProjectionOverflow {
+                    playing: projection_report.playing_overflow,
+                    pending: projection_report.pending_overflow,
+                });
+            }
+            let mix_projection_report = world
+                .mixdown
+                .project_runtime_state(&mut mix_runtime_projection);
+            if mix_projection_report.overflow != 0 {
+                return Err(SessionLoadPrepareError::MixDownProjectionOverflow {
+                    active_audio_clips: mix_projection_report.overflow,
+                });
+            }
+            let parameter_mappings = world.plugins.parameter_mapping_states(&world.session)?;
+            let parameter_mapping_slots = world.plugins.parameter_mapping_slots(&world.session)?;
+            let synth_programs = world
+                .synth_opt
+                .as_ref()
+                .map_or_else(BTreeMap::new, |synth| {
+                    (0..16_u8)
+                        .map(|channel| (channel, synth.program_name(channel).to_owned()))
+                        .collect()
+                });
+            let synth_tunings = std::array::from_fn(|channel| {
+                world
+                    .synth_opt
+                    .as_ref()
+                    .and_then(|synth| synth.channel_tuning(channel as u8))
+                    .cloned()
+            });
+            let manual_state = ManualLiveState {
+                bpm: Some(self.transport.bpm()),
+                meter: Some((self.transport.beats_per_bar(), self.transport.beat_unit())),
+                launch_quantize: Some(world.session.launch_quantize),
+                click: self.click_state(),
+                synth_programs,
+                synth_tunings: world
+                    .synth_tuning_ids
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(channel, identity)| {
+                        identity
+                            .as_ref()
+                            .map(|identity| (channel as u8, identity.clone()))
+                    })
+                    .collect(),
+            };
+            SessionLoadSourceSnapshot {
+                session: world.session.clone(),
+                authored: world.authored.clone(),
+                plugin_instances: world.plugins.plugin_instances().to_vec(),
+                parameter_mappings,
+                parameter_mapping_slots,
+                manual_state,
+                manual_provenance: world.manual_override_provenance,
+                synth_tunings,
+                launcher_projection,
+                mix_projection: world.mixdown.project_state(),
+                mix_runtime_projection,
+                preconditions: SessionLoadPreconditions {
+                    session_revision: world.session_revision,
+                    state_epoch: world.state_epoch,
+                    plugin_generation: world.plugins_generation,
+                    plugin_gui_epoch: world.plugin_gui_epoch,
+                    launcher_revision: world.launcher.state_revision(),
+                    active_recording: world.active_recording,
+                },
+                midi_topology: MidiTopology::capture(&world.session),
+                audio_intent: derive_audio_source_intent(&world.session),
+                osc_topology: OscTopology::capture(&world.session),
+                plugin_available: world
+                    .plugins
+                    .instruments
+                    .iter()
+                    .map(Option::is_some)
+                    .collect(),
+                plugin_gui_windows: world.plugin_gui_windows.clone(),
+                extra_routes: world.extra_routes.clone(),
+                world_snapshot: self.world_snapshot.load_full(),
+            }
+        };
+
+        if source.midi_topology != MidiTopology::capture(&session) {
+            return Err(SessionLoadPrepareError::RestartRequired(
+                SessionLoadRestartReason::MidiTopology,
+            ));
+        }
+        if source.audio_intent != derive_audio_source_intent(&session) {
+            return Err(SessionLoadPrepareError::RestartRequired(
+                SessionLoadRestartReason::AudioTopology,
+            ));
+        }
+        if source.osc_topology != OscTopology::capture(&session) {
+            return Err(SessionLoadPrepareError::RestartRequired(
+                SessionLoadRestartReason::OscTopology,
+            ));
+        }
+
+        let sample_rate = source.mix_projection.sample_rate;
+        let max_frames = source.mix_projection.max_frames;
+        plugins.prepare_for_device(session.tracks.len(), sample_rate, max_frames)?;
+        let mut plugins = CandidatePluginOwner::new(plugins);
+        validate_session_routes(&session, &plugins, &source.extra_routes)?;
+        let candidate_mapping_states = plugins.parameter_mapping_states(&session)?;
+        let plugin_instances = plugins.plugin_instances().to_vec();
+
+        let mut project = crate::project::Project::from_session(
+            &source.session,
+            source.world_snapshot.as_ref(),
+            "<live>",
+            "<prepared-revision>",
         );
-        let retained_timing = timing.clone();
-        let result = self.deliver(Command::LoadSessionWithPlugins {
+        project.transport.bpm = source.manual_state.bpm;
+        project.meter = source.manual_state.meter;
+        project.click.clone_from(&source.manual_state.click);
+        project.synth_programs = source
+            .manual_state
+            .synth_programs
+            .iter()
+            .map(|(&channel, program)| (channel, program.clone()))
+            .collect();
+
+        let PreparedStateTransfer {
+            mut session,
+            plugin_parameters: _,
+            parameter_mappings,
+            preserved_parameter_mappings,
+            manual_state,
+            manual_provenance,
+            report,
+            authored,
+        } = prepare_state_transfer(
+            StateTransferSource {
+                session: &source.session,
+                project: &project,
+                authored: &source.authored,
+                parameter_mappings: &source.parameter_mappings,
+                manual_state: &source.manual_state,
+                manual_provenance: source.manual_provenance,
+            },
+            StateTransferCandidate {
+                session,
+                plugin_instances,
+                parameter_mappings: candidate_mapping_states,
+            },
+        )?;
+        plugins.apply_parameter_mapping_states(&session, &parameter_mappings)?;
+        let parameter_mapping_transfer = plugins.prepare_parameter_mapping_transfer(
+            &session,
+            &source.parameter_mapping_slots,
+            &preserved_parameter_mappings,
+        )?;
+
+        let active_recording = if let Some(source_track) = source.preconditions.active_recording {
+            let current = source.session.tracks.get(source_track).ok_or_else(|| {
+                SessionLoadPrepareError::ActiveRecordingIncompatible {
+                    track: format!("index {source_track}"),
+                }
+            })?;
+            let Some(candidate_track) = session.tracks.iter().position(|track| {
+                track.name == current.name
+                    && track.kind == current.kind
+                    && track.output == current.output
+                    && track.midi_channel == current.midi_channel
+            }) else {
+                return Err(SessionLoadPrepareError::ActiveRecordingIncompatible {
+                    track: current.name.clone(),
+                });
+            };
+            Some(candidate_track)
+        } else {
+            None
+        };
+
+        let mut plugin_reuse = Vec::with_capacity(plugins.plugin_instances().len());
+        for candidate_plugin in plugins.plugin_instances() {
+            let Some(source_plugin) = source
+                .plugin_instances
+                .iter()
+                .find(|source_plugin| *source_plugin == candidate_plugin)
+            else {
+                continue;
+            };
+            let source_track = source
+                .session
+                .tracks
+                .iter()
+                .position(|track| track.name == source_plugin.track_name)
+                .expect("state planning validated plugin source track");
+            if !source.plugin_available[source_track] {
+                return Err(SessionLoadPrepareError::PluginGuiBusy {
+                    track: source_plugin.track_name.clone(),
+                });
+            }
+            let candidate_track = session
+                .tracks
+                .iter()
+                .position(|track| track.name == candidate_plugin.track_name)
+                .expect("state planning validated plugin candidate track");
+            plugin_reuse.push(PluginReuse {
+                source_track,
+                candidate_track,
+            });
+        }
+
+        let mut plugin_gui_windows = HashMap::with_capacity(source.plugin_gui_windows.len());
+        let mut retained_gui_ids = Vec::with_capacity(source.plugin_gui_windows.len());
+        for reuse in &plugin_reuse {
+            if let Some(&window_id) = source.plugin_gui_windows.get(&reuse.source_track) {
+                plugin_gui_windows.insert(reuse.candidate_track, window_id);
+                retained_gui_ids.push(window_id);
+            }
+        }
+
+        let mut candidate_snapshot = build_world_snapshot_from_plugins(&plugins);
+        for reuse in &plugin_reuse {
+            if let (Some(candidate), Some(source_view)) = (
+                candidate_snapshot.plugins.get_mut(reuse.candidate_track),
+                source.world_snapshot.plugins.get(reuse.source_track),
+            ) {
+                candidate.clone_from(source_view);
+            }
+        }
+
+        let mut synth = self
+            .deps
+            .enable_synth
+            .then(|| prepare_session_synth(&session, sample_rate))
+            .transpose()?;
+        if let Some(synth) = synth.as_mut() {
+            for (&channel, program) in &manual_state.synth_programs {
+                synth.set_program(channel, program).map_err(|preset| {
+                    SessionLoadPrepareError::Synth(SynthProgramPrepareError {
+                        track: "<manual override>".to_owned(),
+                        channel,
+                        preset,
+                    })
+                })?;
+            }
+            for channel in 0..16_u8 {
+                if manual_provenance.contains_synth_tuning_channel(channel) {
+                    synth.set_channel_tuning(
+                        channel,
+                        source.synth_tunings[channel as usize].clone(),
+                    );
+                }
+            }
+        }
+
+        let mut synth_tuning_ids = std::array::from_fn(|_| session.tuning.clone());
+        for (&channel, identity) in &manual_state.synth_tunings {
+            synth_tuning_ids[channel as usize] = Some(identity.clone());
+        }
+
+        if let Some(quantize) = manual_state.launch_quantize {
+            session.launch_quantize = quantize;
+        }
+        let meter = manual_state
+            .meter
+            .unwrap_or((session.meter.beats_per_bar, session.meter.beat_unit));
+        let launch_quantize = session.launch_quantize;
+        let click = apply_manual_click_state(
+            session.click_default_enabled,
+            manual_state.click.as_ref(),
+            manual_provenance,
+        );
+        let tempo_map = manual_state.bpm.map_or_else(
+            || build_runtime_tempo_map(&session.tempo_map),
+            RtTempoMap::constant,
+        );
+        let tempo = self.transport.prepare_tempo_map(tempo_map);
+
+        let mut mixdown = MixDown::new(sample_rate, max_frames);
+        mixdown.rebuild(&session);
+        let mixdown_transfer = MixDown::prepare_state_transfer(
+            &source.session,
+            &session,
+            source.mix_projection,
+            mixdown.project_state(),
+            &source.mix_runtime_projection,
+        )?;
+        let launcher = Launcher::with_pulse(self.pulse.clone());
+        let launcher_transfer = launcher.prepare_state_transfer_for_generation_cut(
+            &source.session,
+            &session,
+            &source.launcher_projection,
+            self.transport.tick(),
+            |track, scene| mixdown_transfer.preserves_source_audio_cell(track, scene),
+        )?;
+        let event_capacity = self
+            .deps
+            .engine
+            .dispatch_buffer_capacity()
+            .saturating_add(plugins.param_mappings.len())
+            .saturating_add(16);
+        let scratch = prepare_audio_scratch(session.tracks.len(), max_frames, event_capacity);
+        let report = Arc::new(SessionLoadReport {
+            state: report,
+            launcher: launcher_transfer.report().clone(),
+            mixdown: mixdown_transfer.report().clone(),
+        });
+        let receipt = Arc::new(SessionLoadReceiptInner {
+            status: AtomicU8::new(SessionLoadStatus::Pending as u8),
+            expected_revision: source.preconditions.session_revision,
+            committed_revision: AtomicU64::new(0),
+            report,
+        });
+        let plugins = plugins.into_inner();
+
+        Ok(PreparedSessionLoad {
+            preconditions: source.preconditions,
             session: Box::new(session),
             plugins: Box::new(plugins),
-            revision_timing: Some(timing),
-        });
-        if result.is_err() {
-            retained_timing.reject_failed_admission();
+            synth: Box::new(synth),
+            launcher: Box::new(launcher),
+            launcher_transfer,
+            mixdown: Box::new(mixdown),
+            mixdown_transfer,
+            parameter_mapping_transfer,
+            scratch,
+            plugin_reuse,
+            active_recording,
+            authored,
+            manual_provenance,
+            tempo,
+            meter,
+            launch_quantize,
+            click,
+            synth_tuning_ids,
+            world_snapshot: Some(Arc::new(candidate_snapshot)),
+            retired_world_snapshot: None,
+            plugin_gui_windows,
+            retained_gui_ids,
+            window_handle: self.window_handle.clone(),
+            receipt,
+            revision_timing,
+        })
+    }
+
+    /// Admit one prepared owner as the only full-reload command. Admission
+    /// returns a correlated receipt; a must-deliver failure returns the same
+    /// receipt in a terminal admission state.
+    pub fn commit_session_load(
+        &self,
+        prepared: PreparedSessionLoad,
+    ) -> Result<SessionLoadReceipt, SessionLoadAdmissionError> {
+        if let Some(timing) = &prepared.revision_timing {
+            let admitted = timing.record_admitted_now(LiveRevisionClassification::FullReload);
+            debug_assert!(admitted, "full-reload timing must be ready for admission");
         }
-        result
+        let receipt = SessionLoadReceipt {
+            inner: Arc::clone(&prepared.receipt),
+        };
+        let retained_timing = prepared.revision_timing.clone();
+        match self.deliver(Command::CommitSessionLoad(Box::new(prepared))) {
+            Ok(()) => Ok(receipt),
+            Err(source) => {
+                let status = match source {
+                    DeliveryError::ChannelFull => SessionLoadStatus::AdmissionChannelFull,
+                    DeliveryError::StreamDead => SessionLoadStatus::AdmissionStreamDead,
+                };
+                receipt.inner.status.store(status as u8, Ordering::Release);
+                if let Some(timing) = retained_timing {
+                    timing.reject_failed_admission();
+                }
+                Err(SessionLoadAdmissionError { source, receipt })
+            }
+        }
     }
 
     /// Re-assign the synth preset on a MIDI channel.
@@ -3211,7 +4171,7 @@ impl LiveRuntime {
 
     /// Clear both undo + redo stacks. Called from the control thread
     /// when a fresh session is swapped in; the runtime does not do
-    /// this automatically on `LoadSession` because users sometimes
+    /// this automatically on a full-session commit because users sometimes
     /// want to undo back across a session swap.
     pub fn clear_undo(&self) {
         if let Ok(mut m) = self.undo_manager.lock() {
@@ -3658,7 +4618,7 @@ struct OfflineRenderResult {
 
 fn render_offline_inner(
     session: Session,
-    plugins: LivePlugins,
+    mut plugins: LivePlugins,
     context: OfflineRenderContext<'_>,
 ) -> Result<OfflineRenderResult, RuntimeError> {
     let OfflineRenderContext {
@@ -3708,6 +4668,7 @@ fn render_offline_inner(
     // process.
     let engine_builder = Engine::new(transport.clone());
     let engine: Arc<Engine> = Arc::new(engine_builder);
+    engine.set_click_enabled(session.click_default_enabled);
 
     let metrics = Arc::new(Metrics::new());
     metrics
@@ -3715,12 +4676,6 @@ fn render_offline_inner(
         .store(session.tracks.len(), Ordering::Relaxed);
 
     let (cmd_tx, cmd_rx) = bounded::<Command>(256);
-    // Droppable `try_send`: offline setup seeds at most `tracks.len()
-    // + 1` commands into a fresh 256-slot channel before the render
-    // loop drains it, so it is never full and nothing drops.
-    seed_synth_programs(&session, &cmd_tx);
-    seed_synth_tunings(&session, &cmd_tx);
-    let _ = cmd_tx.try_send(Command::SetClickEnabled(session.click_default_enabled));
     // Establish the transport's play / count-in state before the render
     // loop. The loop advances the transport ahead of each `audio_tick`
     // (the driver ordering), so the play-head must already be running by
@@ -3774,37 +4729,54 @@ fn render_offline_inner(
     }
 
     let track_count = session.tracks.len();
-    let mut plugins = plugins;
-    if plugins.instruments.len() < track_count {
-        plugins.instruments.resize_with(track_count, || None);
-    }
+    plugins.prepare_for_device(track_count, sample_rate as f32, frames_per_block as usize)?;
+    let mapping_states = plugins.parameter_mapping_states(&session)?;
+    let authored = AuthoredState::capture(&session, plugins.plugin_instances(), &mapping_states)?;
+    let synth_opt = options
+        .enable_builtin_synth
+        .then(|| prepare_session_synth(&session, sample_rate as f32))
+        .transpose()?;
+    let scratch = prepare_audio_scratch(
+        track_count,
+        frames_per_block as usize,
+        engine
+            .dispatch_buffer_capacity()
+            .saturating_add(mapping_states.len())
+            .saturating_add(16),
+    );
+    let synth_tuning_ids = std::array::from_fn(|_| session.tuning.clone());
 
     let (rec_tx, _rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
 
     let mut world = AudioWorld {
-        synth_opt: None,
-        out_buf: Vec::new(),
+        synth_opt,
+        out_buf: scratch.out_buf,
         dispatch_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
         kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
         mixdown,
-        mixdown_sample_rate: 0.0,
+        mixdown_sample_rate: sample_rate as f32,
         launcher,
         pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
-        deferred_session_command: None,
+        deferred_session_load: None,
         session,
+        session_revision: 0,
+        state_epoch: 0,
+        authored,
+        manual_override_provenance: ManualOverrideProvenance::default(),
+        synth_tuning_ids,
         audio_recorder: None,
         active_recording: None,
         take_counter: 0,
         plugins,
-        plugins_activated: false,
-        plugin_track_bufs: Vec::new(),
-        plugin_event_scratch: Vec::new(),
-        plugin_silent_input: Vec::new(),
-        send_effect_scratch: Vec::new(),
+        plugin_track_bufs: scratch.plugin_track_bufs,
+        plugin_event_scratch: scratch.plugin_event_scratch,
+        plugin_silent_input: scratch.plugin_silent_input,
+        send_effect_scratch: scratch.send_effect_scratch,
         pending_plugin_silence: false,
         monitor_taps: None,
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
+        plugin_gui_epoch: 0,
         clock_out: None,
         plugins_generation: 0,
         deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
@@ -4483,6 +5455,11 @@ fn enqueue_prepared_schedule_swaps(
             .partition_point(|queued| queued.fire_at <= swap.fire_at);
         world.pending_swaps.insert(index, swap);
     }
+    // Admission and the precondition bump share the same world lock. A full
+    // load prepared before this sparse edit must therefore observe a stale
+    // epoch, while a later full-load preparation may intentionally supersede
+    // and retire this already-captured pending queue.
+    world.state_epoch = world.state_epoch.wrapping_add(1);
     0
 }
 
@@ -4564,6 +5541,37 @@ fn teardown_slot_available(world: &mut AudioWorld, deps: &AudioDeps) -> bool {
     world.deferred_teardown.len() < MAX_DEFERRED_TEARDOWNS
 }
 
+fn record_manual_override(command: &Command, provenance: &mut ManualOverrideProvenance) {
+    match command {
+        Command::SetBpm(_) | Command::SetTempoMap(_) => {
+            provenance.set(ManualOverrideField::Tempo, true);
+        }
+        Command::SetMeter { .. } => provenance.set(ManualOverrideField::Meter, true),
+        Command::SetLaunchQuantize(_) => {
+            provenance.set(ManualOverrideField::LaunchQuantize, true);
+        }
+        Command::SetClickEnabled(_) => {
+            provenance.set(ManualOverrideField::ClickEnabled, true);
+        }
+        Command::SetClickVolume(_) => {
+            provenance.set(ManualOverrideField::ClickVolume, true);
+        }
+        Command::SetClickFrequency { .. } => {
+            provenance.set(ManualOverrideField::ClickFrequencies, true);
+        }
+        Command::SetClickAccentOn(_) => {
+            provenance.set(ManualOverrideField::ClickAccent, true);
+        }
+        Command::SetSynthProgram { channel, .. } => {
+            let _ = provenance.set_synth_program_channel(*channel, true);
+        }
+        Command::SetSynthTuning { channel, .. } => {
+            let _ = provenance.set_synth_tuning_channel(*channel, true);
+        }
+        _ => {}
+    }
+}
+
 /// One audio-block step. Drains the command channel, services
 /// modulations and cue triggers, dispatches events to the synth, and
 /// renders the mix-down. Called from the cpal callback with `world`
@@ -4582,28 +5590,15 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     let metrics_for_audio = &deps.metrics;
     let cmd_rx = &deps.cmd_rx;
     let rec_tx = &deps.rec_tx;
-    let enable_synth = deps.enable_synth;
     let external_midi_open = deps.external_midi_open;
 
-    // Lazy-init the synth: the transport's sample rate is set by
-    // `AudioSink::open` after we hand it our callback, so we cannot
-    // construct the synth eagerly. The same `world` may have a synth
-    // built against the previous device's sample rate; if so we keep
-    // it (it migrates correctly via its own `set_sample_rate` paths).
-    if enable_synth && world.synth_opt.is_none() {
-        let sr = transport_for_audio.sample_rate();
-        if sr > 0 {
-            world.synth_opt = Some(DefaultSynth::new(sr as f32));
-        }
-    }
-    // Sync the mix-down's sample rate to the device's once cpal
-    // reports it. Cheap no-op on every block after the first.
-    let dev_sr = transport_for_audio.sample_rate();
-    if dev_sr > 0 && (dev_sr as f32 - world.mixdown_sample_rate).abs() > f32::EPSILON {
-        world.mixdown.set_sample_rate(dev_sr as f32);
-        let session_ref = &world.session;
-        world.mixdown.rebuild(session_ref);
-        world.mixdown_sample_rate = dev_sr as f32;
+    let stereo_len = (frames as usize).saturating_mul(2);
+    if stereo_len > world.out_buf.len()
+        || stereo_len > world.plugin_silent_input.len()
+        || stereo_len > world.send_effect_scratch.len()
+    {
+        out.fill(0.0);
+        return;
     }
 
     // Drain control-thread commands. The recorder + active track id
@@ -4617,20 +5612,25 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // Set when a command mutates any track's insert-effect chain so the
     // end-of-block rebuild reinstantiates the affected `EffectChain`s.
     let mut effects_changed = false;
-    // Set when a `Command::LoadSession` swaps the session out from under
-    // a fresh launcher, so the mix-down drops any audio-clip voices the
-    // old session was playing (the new one relaunches its own).
-    let mut session_swapped = false;
-    let mut deferred_session_command = world.deferred_session_command.take();
+    let mut full_session_committed = false;
+    let mut deferred_session_load = world.deferred_session_load.take();
     loop {
-        let cmd = if let Some(cmd) = deferred_session_command.take() {
-            cmd
+        let cmd = if let Some(load) = deferred_session_load.take() {
+            Command::CommitSessionLoad(load)
         } else {
             let Ok(cmd) = cmd_rx.try_recv() else {
                 break;
             };
             cmd
         };
+        if !matches!(&cmd, Command::CommitSessionLoad(_)) {
+            record_manual_override(&cmd, &mut world.manual_override_provenance);
+            world.state_epoch = world.state_epoch.wrapping_add(1);
+            if let Command::SetSynthTuning { channel, tuning } = &cmd {
+                world.synth_tuning_ids[(*channel).min(15) as usize] =
+                    tuning.as_ref().map(|_| "manual".to_owned());
+            }
+        }
         // Keep the active external authority coherent with transport
         // controls before the command is consumed by the normal handler.
         match &cmd {
@@ -4716,109 +5716,150 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 }
                 world.pending_plugin_silence = true;
             }
-            Command::LoadSessionWithPlugins {
-                mut session,
-                mut plugins,
-                revision_timing,
-            } => {
-                if !retire_pending_schedule_swaps(world, deps)
-                    || !teardown_slot_available(world, deps)
+            Command::CommitSessionLoad(mut load) => {
+                if !teardown_slot_available(world, deps)
+                    || world
+                        .deferred_teardown
+                        .len()
+                        .saturating_add(world.pending_swaps.len())
+                        .saturating_add(1)
+                        > MAX_DEFERRED_TEARDOWNS
                 {
-                    world.deferred_session_command = Some(Command::LoadSessionWithPlugins {
-                        session,
-                        plugins,
-                        revision_timing,
-                    });
+                    world.deferred_session_load = Some(load);
                     break;
                 }
-                // Drop pending launches and silence every active note
-                // (synth + plugin instruments) before adopting the new
-                // session / plugin sidecar.
-                world.launcher.reset();
-                // The fresh launcher discards any queued audio-clip stop
-                // events, so drop the mix-down's voices directly; the new
-                // session launches its own on the next flush.
-                world.mixdown.clear_all_audio_clips();
+
+                let stale = world.session_revision != load.preconditions.session_revision
+                    || world.state_epoch != load.preconditions.state_epoch
+                    || world.plugins_generation != load.preconditions.plugin_generation
+                    || world.plugin_gui_epoch != load.preconditions.plugin_gui_epoch
+                    || world.launcher.state_revision() != load.preconditions.launcher_revision
+                    || world.active_recording != load.preconditions.active_recording;
+                if stale {
+                    load.receipt
+                        .status
+                        .store(SessionLoadStatus::Stale as u8, Ordering::Release);
+                    if let Some(timing) = &load.revision_timing {
+                        timing.record_rejected_now();
+                    }
+                    if let Err(item) =
+                        try_offload_teardown(world, deps, TeardownItem::SessionLoad(load))
+                    {
+                        world.deferred_teardown.push(item);
+                    }
+                    continue;
+                }
+
+                if !retire_pending_schedule_swaps(world, deps) {
+                    world.deferred_session_load = Some(load);
+                    break;
+                }
+                if engine_for_audio.cut_schedule_generation().is_none() {
+                    load.receipt.status.store(
+                        SessionLoadStatus::ScheduleGenerationExhausted as u8,
+                        Ordering::Release,
+                    );
+                    if let Some(timing) = &load.revision_timing {
+                        timing.record_rejected_now();
+                    }
+                    if let Err(item) =
+                        try_offload_teardown(world, deps, TeardownItem::SessionLoad(load))
+                    {
+                        world.deferred_teardown.push(item);
+                    }
+                    continue;
+                }
+
                 if let Some(synth) = world.synth_opt.as_mut() {
                     synth.all_notes_off();
                 }
-                // Release any held notes on external MIDI gear before the
-                // old session's routing is torn down, so a swap never
-                // strands a note-on on hardware.
                 engine_for_audio.flush_external_notes_off();
 
-                // The audio thread's only work for a swap is the pointer
-                // swap plus arming plugin silence. Move the old session
-                // and old plugin sidecar out and hand them to the
-                // dedicated teardown thread: plugin `deactivate` /
-                // `terminate` / COM `release` and the frees of the old
-                // session's sample buffers all run off the cpal callback.
-                std::mem::swap(&mut world.session, session.as_mut());
-                std::mem::swap(&mut world.plugins, plugins.as_mut());
-                let retired = TeardownItem::SessionWithPlugins { session, plugins };
-                if let Err(item) = try_offload_teardown(world, deps, retired) {
-                    world.deferred_teardown.push(item);
+                load.launcher
+                    .apply_state_transfer(&mut load.launcher_transfer);
+                world
+                    .mixdown
+                    .apply_state_transfer(&mut load.mixdown, &mut load.mixdown_transfer);
+                load.parameter_mapping_transfer
+                    .apply(&mut world.plugins, &mut load.plugins);
+                for reuse in &load.plugin_reuse {
+                    std::mem::swap(
+                        &mut world.plugins.instruments[reuse.source_track],
+                        &mut load.plugins.instruments[reuse.candidate_track],
+                    );
                 }
+                deps.transport.swap_prepared_tempo_map(&mut load.tempo);
 
-                // A session swap invalidates any host checked out for a
-                // GUI open in flight; bump the generation so its
-                // `on_attach` drops the stale host instead of re-entering
-                // the new session's slot.
-                world.plugins_generation = world.plugins_generation.wrapping_add(1);
-                // Arm the soft all-notes-off so the freshly loaded
-                // plugins receive CC#123 inline on their next process.
+                std::mem::swap(&mut world.session, load.session.as_mut());
+                std::mem::swap(&mut world.plugins, load.plugins.as_mut());
+                std::mem::swap(&mut world.synth_opt, load.synth.as_mut());
+                std::mem::swap(&mut world.launcher, load.launcher.as_mut());
+                std::mem::swap(&mut world.mixdown, load.mixdown.as_mut());
+                std::mem::swap(&mut world.out_buf, &mut load.scratch.out_buf);
+                std::mem::swap(
+                    &mut world.plugin_track_bufs,
+                    &mut load.scratch.plugin_track_bufs,
+                );
+                std::mem::swap(
+                    &mut world.plugin_event_scratch,
+                    &mut load.scratch.plugin_event_scratch,
+                );
+                std::mem::swap(
+                    &mut world.plugin_silent_input,
+                    &mut load.scratch.plugin_silent_input,
+                );
+                std::mem::swap(
+                    &mut world.send_effect_scratch,
+                    &mut load.scratch.send_effect_scratch,
+                );
+                std::mem::swap(&mut world.plugin_gui_windows, &mut load.plugin_gui_windows);
+                world.active_recording = load.active_recording;
+                std::mem::swap(&mut world.authored, &mut load.authored);
+                world.manual_override_provenance = load.manual_provenance;
+                std::mem::swap(&mut world.synth_tuning_ids, &mut load.synth_tuning_ids);
+                world.mixdown_sample_rate = world.mixdown.project_state().sample_rate;
                 world.pending_plugin_silence = true;
-                // The new sidecar has not run the device-rate activation
-                // pass yet; clear the latch so it activates at the real
-                // sample rate on the next block instead of inheriting the
-                // old session's already-activated state.
-                world.plugins_activated = false;
-                plugin_state_changed = true;
+                world.plugins_generation = world.plugins_generation.wrapping_add(1);
+                world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
+                world.state_epoch = world.state_epoch.wrapping_add(1);
+                world.session_revision = world.session_revision.wrapping_add(1);
+
                 metrics_for_audio
                     .track_count
                     .store(world.session.tracks.len(), Ordering::Relaxed);
-                let meter = world.session.meter;
-                deps.transport
-                    .set_meter(meter.beats_per_bar, meter.beat_unit);
+                deps.transport.set_meter(load.meter.0, load.meter.1);
                 deps.transport
                     .set_cycle_ticks(world.session.bar_ticks(deps.transport.ppq()));
-                deps.pulse.set_quantum(
-                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
-                );
-                if let Some(timing) = revision_timing {
+                deps.pulse
+                    .set_quantum(f64::from(load.meter.0) * 4.0 / f64::from(load.meter.1.max(1)));
+                world.session.launch_quantize = load.launch_quantize;
+                engine_for_audio.set_click_enabled(load.click.enabled);
+                engine_for_audio.set_click_volume_db(load.click.volume_db);
+                engine_for_audio.set_click_frequencies(load.click.regular_hz, load.click.accent_hz);
+                engine_for_audio.set_click_accent_on(load.click.accent_beat);
+
+                let next_snapshot = load
+                    .world_snapshot
+                    .take()
+                    .expect("prepared load owns candidate world snapshot");
+                load.retired_world_snapshot = Some(deps.world_snapshot.swap(next_snapshot));
+
+                load.receipt
+                    .committed_revision
+                    .store(world.session_revision, Ordering::Release);
+                if let Some(timing) = &load.revision_timing {
                     timing.record_boundary_committed_now();
                 }
-            }
-            Command::LoadSession(mut session) => {
-                if !retire_pending_schedule_swaps(world, deps)
-                    || !teardown_slot_available(world, deps)
-                {
-                    world.deferred_session_command = Some(Command::LoadSession(session));
-                    break;
-                }
-                session_swapped = true;
-                world.launcher.reset();
-                if let Some(synth) = world.synth_opt.as_mut() {
-                    synth.all_notes_off();
-                }
-                std::mem::swap(&mut world.session, session.as_mut());
-                if let Err(item) = try_offload_teardown(world, deps, TeardownItem::Session(session))
+                load.receipt
+                    .status
+                    .store(SessionLoadStatus::Committed as u8, Ordering::Release);
+                if let Err(item) =
+                    try_offload_teardown(world, deps, TeardownItem::SessionLoad(load))
                 {
                     world.deferred_teardown.push(item);
                 }
-                transport_for_audio.set_meter(
-                    world.session.meter.beats_per_bar,
-                    world.session.meter.beat_unit,
-                );
-                transport_for_audio
-                    .set_cycle_ticks(world.session.bar_ticks(transport_for_audio.ppq()));
-                let meter = world.session.meter;
-                deps.pulse.set_quantum(
-                    f64::from(meter.beats_per_bar) * 4.0 / f64::from(meter.beat_unit.max(1)),
-                );
-                metrics_for_audio
-                    .track_count
-                    .store(world.session.tracks.len(), Ordering::Relaxed);
+                full_session_committed = true;
+                break;
             }
             other => apply_command_with_recording(
                 other,
@@ -4835,12 +5876,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             ),
         }
     }
-    if session_swapped {
-        world.mixdown.clear_all_audio_clips();
-    }
-    if world.session.tracks.len() != track_count_before
-        || world.session.groups.len() != group_count_before
-        || effects_changed
+    if !full_session_committed
+        && (world.session.tracks.len() != track_count_before
+            || world.session.groups.len() != group_count_before
+            || effects_changed)
     {
         world.mixdown.rebuild(&world.session);
     }
@@ -4974,7 +6013,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                     }
                 });
                 if let Some((src, looping)) = voice {
-                    world.mixdown.activate_audio_clip(track, src, looping);
+                    world
+                        .mixdown
+                        .activate_audio_clip_cell(track, scene, src, looping);
                 }
             }
             crate::launcher::AudioClipEvent::Stop { track } => {
@@ -5114,53 +6155,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         world.kernel_event_scratch = kernel_buf;
     }
 
-    // Activate any pending plugin instruments now that the device
-    // sample rate is known. Not audio-thread safe per the trait, but
-    // `activate` runs only on the first block after start (or
-    // device-swap) before any process call has happened; the cpal
-    // stream's first callback is the earliest point at which we have
-    // a real sample rate, so deferring to here is the right place.
     let sr_now = transport_for_audio.sample_rate();
-    if !world.plugins_activated && sr_now > 0 {
-        let max_block = frames.max(1) as usize;
-        let mut all_ok = true;
-        for slot in &mut world.plugins.instruments {
-            if let Some(host) = slot.as_mut()
-                && let Err(err) = host.activate(sr_now as f32, max_block)
-            {
-                eprintln!(
-                    "neume: plugin `{}` activate failed at {sr_now} Hz / {max_block} frames: {err}",
-                    host.plugin_name()
-                );
-                all_ok = false;
-                // Drop the host so process is never called on it.
-                *slot = None;
-            }
-        }
-        // Drop any parameter mapping whose plugin failed to activate.
-        // We snapshot the indices first to avoid a self-borrow.
-        let live_indices: std::collections::HashSet<usize> = world
-            .plugins
-            .instruments
-            .iter()
-            .enumerate()
-            .filter_map(|(i, slot)| slot.as_ref().map(|_| i))
-            .collect();
-        world
-            .plugins
-            .param_mappings
-            .retain(|m| live_indices.contains(&m.track_idx));
-        world.plugins_activated = all_ok || world.plugins.instruments.iter().all(Option::is_none);
-        // Activation can drop hosts that failed to start and prune
-        // their mappings, so refresh the published snapshot.
-        plugin_state_changed = true;
-    }
 
     // Render audio.
-    let stereo_len = (frames as usize) * 2;
-    if world.out_buf.len() < stereo_len {
-        world.out_buf.resize(stereo_len, 0.0);
-    }
     for s in world.out_buf.iter_mut().take(stereo_len) {
         *s = 0.0;
     }
@@ -5177,28 +6174,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     };
     if plugin_active {
         let track_count = world.session.tracks.len();
-        // Lazy-resize scratch buffers.
-        if world.plugin_track_bufs.len() < track_count {
-            world.plugin_track_bufs.resize_with(track_count, Vec::new);
-        }
-        if world.plugin_event_scratch.len() < track_count {
-            world
-                .plugin_event_scratch
-                .resize_with(track_count, Vec::new);
-        }
+        debug_assert_eq!(world.plugin_track_bufs.len(), track_count);
+        debug_assert_eq!(world.plugin_event_scratch.len(), track_count);
         for buf in &mut world.plugin_track_bufs[..track_count] {
-            if buf.len() < stereo_len {
-                buf.resize(stereo_len, 0.0);
-            }
+            debug_assert!(buf.len() >= stereo_len);
             for s in &mut buf[..stereo_len] {
                 *s = 0.0;
             }
         }
         for ev in &mut world.plugin_event_scratch[..track_count] {
             ev.clear();
-        }
-        if world.plugin_silent_input.len() < stereo_len {
-            world.plugin_silent_input.resize(stereo_len, 0.0);
         }
         for s in &mut world.plugin_silent_input[..stereo_len] {
             *s = 0.0;
@@ -5459,9 +6444,6 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         // Reserve scratch big enough for one block of stereo audio so
         // the send-effect hook can keep an input copy while writing
         // back to the work buffer in place.
-        if world.send_effect_scratch.len() < stereo_len {
-            world.send_effect_scratch.resize(stereo_len, 0.0);
-        }
         let instruments = &mut world.plugins.instruments;
         let scratch = &mut world.send_effect_scratch[..stereo_len];
         world.mixdown.render_with_send_effect_hook(
@@ -5920,7 +6902,7 @@ fn apply_command(
     launcher: &mut Launcher,
     session: &mut Session,
     synth: Option<&mut DefaultSynth>,
-    metrics: &Metrics,
+    _metrics: &Metrics,
 ) {
     match cmd {
         Command::Play => {
@@ -6326,7 +7308,7 @@ fn apply_command(
         Command::SetPluginParam { .. }
         | Command::SetPluginParamMapping { .. }
         | Command::RemovePluginParamMapping { .. }
-        | Command::LoadSessionWithPlugins { .. }
+        | Command::CommitSessionLoad(_)
         | Command::MidiPanic
         | Command::SetClockAuthority(_)
         | Command::SetClockQuantum(_) => {
@@ -6358,20 +7340,6 @@ fn apply_command(
             if let Some(g) = session.groups.get_mut(index) {
                 g.solo = !g.solo;
             }
-        }
-        Command::LoadSession(new_session) => {
-            // Drop the launcher's pending queue and silence held notes
-            // before adopting the new track / scene layout.
-            launcher.reset();
-            if let Some(s) = synth {
-                s.all_notes_off();
-            }
-            *session = *new_session;
-            transport.set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
-            transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
-            metrics
-                .track_count
-                .store(session.tracks.len(), Ordering::Relaxed);
         }
     }
 }
@@ -6593,6 +7561,7 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
                 let host = slot
                     .take()
                     .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
+                guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
                 (host, generation)
             };
 
@@ -6613,11 +7582,13 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
             if reinstated {
                 guard.plugins.instruments[track_idx] = Some(host);
             }
+            guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
             // else: `host` is stale and drops here on the main thread
             // (off the cpal callback), tearing down any view it opened.
             let outcome = match result {
                 Ok(()) if reinstated => {
                     guard.plugin_gui_windows.insert(track_idx, id);
+                    guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
                     Ok(())
                 }
                 Ok(()) => Err(format!(
@@ -6650,6 +7621,7 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
     let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
         return;
     };
+    world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
     if let Some(slot) = world.plugins.instruments.get_mut(track_idx)
         && let Some(host) = slot.as_mut()
         && let Err(err) = host.close_gui()
@@ -7240,6 +8212,46 @@ mod tests {
     }
 
     #[test]
+    fn osc_topology_is_canonical_across_track_reordering() {
+        let mut source = Session::new("source");
+        for (name, output) in [
+            ("a", "osc:127.0.0.1:57110/one"),
+            ("b", "osc:127.0.0.1:57110/two"),
+            ("c", "osc:10.0.0.5:9001/three"),
+        ] {
+            let mut track = Track::midi(name, 0);
+            track.output = output.into();
+            source.add_track(track);
+        }
+        let mut reordered = Session::new("reordered");
+        for track in source.tracks.iter().rev() {
+            reordered.add_track(track.clone());
+        }
+
+        assert_eq!(
+            OscTopology::capture(&source),
+            OscTopology::capture(&reordered)
+        );
+    }
+
+    #[test]
+    fn osc_topology_detects_remote_and_destination_changes() {
+        let mut source = Session::new("source");
+        let mut track = Track::midi("a", 0);
+        track.output = "osc:127.0.0.1:57110/one".into();
+        source.add_track(track);
+
+        let mut changed_destination = source.clone();
+        changed_destination.tracks[0].output = "osc:127.0.0.1:57110/two".into();
+        let mut changed_remote = source.clone();
+        changed_remote.tracks[0].output = "osc:127.0.0.1:9001/one".into();
+
+        let expected = OscTopology::capture(&source);
+        assert_ne!(expected, OscTopology::capture(&changed_destination));
+        assert_ne!(expected, OscTopology::capture(&changed_remote));
+    }
+
+    #[test]
     fn osc_bus_reaches_udp_listener() {
         use std::net::UdpSocket;
         // A `bus x : osc '/note'` program whose remote points at a bound
@@ -7660,6 +8672,70 @@ mod tests {
     }
 
     #[test]
+    fn sparse_admitted_after_full_preparation_makes_that_full_load_stale() {
+        let session = two_track_session();
+        let delta = replacement_delta(&session, 1, 67);
+        let prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            &delta,
+            SwapPolicy::Cut,
+            480,
+            100,
+        );
+        let mut world = empty_world();
+        world.session = session;
+        let full_load_epoch = world.state_epoch;
+
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+
+        assert!(world.state_epoch != full_load_epoch);
+    }
+
+    #[test]
+    fn pending_launch_firing_after_full_preparation_makes_it_stale() {
+        let session = two_track_session();
+        let mut world = empty_world();
+        world.session = session;
+        world
+            .launcher
+            .launch_clip_at(&world.session, 0, 0, 0)
+            .unwrap();
+        let prepared_launcher_revision = world.launcher.state_revision();
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+
+        world.launcher.flush(&world.session, &engine, 0);
+
+        assert!(world.launcher.state_revision() != prepared_launcher_revision);
+        assert_eq!(world.launcher.playing_scene(0), Some(0));
+    }
+
+    #[test]
+    fn full_prepared_after_sparse_may_retire_that_older_pending_edit() {
+        let session = two_track_session();
+        let delta = replacement_delta(&session, 1, 67);
+        let prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            &delta,
+            SwapPolicy::Cut,
+            480,
+            100,
+        );
+        let mut world = empty_world();
+        world.session = session;
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+        let full_load_epoch = world.state_epoch;
+        let deps = deps_with_window_handle(None, None);
+
+        assert!(retire_pending_schedule_swaps(&mut world, &deps));
+
+        assert!(world.pending_swaps.is_empty());
+        assert_eq!(world.state_epoch, full_load_epoch);
+    }
+
+    #[test]
     fn sparse_revision_records_commit_only_at_the_due_audio_boundary() {
         let session = two_track_session();
         let delta = replacement_delta(&session, 1, 67);
@@ -7935,12 +9011,7 @@ mod tests {
     }
 
     #[test]
-    fn live_seeding_strips_bus_suffix() {
-        // A `synth:<preset>#<bus>` output tag seeds `SetSynthProgram`
-        // with the preset alone; the `#<bus>` suffix is dropped. The
-        // shared `seed_synth_programs` helper backs both the live and
-        // offline setup paths, so seeding a session once and draining
-        // the channel proves both paths key on the same preset.
+    fn prepared_session_synth_strips_bus_suffix() {
         let mut session = Session::new("seed");
         let mut piano = Track::midi("piano", 0);
         piano.midi_channel = 3;
@@ -7948,29 +9019,16 @@ mod tests {
         session.add_track(piano);
         let mut plain = Track::midi("bass", 0);
         plain.midi_channel = 4;
-        plain.output = "synth:sub".into();
+        plain.output = "synth:bass".into();
         session.add_track(plain);
         // A non-synth output must seed nothing.
         let mut audio = Track::midi("mic", 0);
         audio.output = "master".into();
         session.add_track(audio);
 
-        let (cmd_tx, cmd_rx) = bounded::<Command>(16);
-        seed_synth_programs(&session, &cmd_tx);
-        drop(cmd_tx);
-
-        let seeded: Vec<(u8, String)> = cmd_rx
-            .try_iter()
-            .filter_map(|c| match c {
-                Command::SetSynthProgram { channel, preset } => Some((channel, preset)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            seeded,
-            vec![(3, "epiano".to_owned()), (4, "sub".to_owned())],
-            "the #bus suffix is stripped and non-synth outputs seed nothing"
-        );
+        let synth = prepare_session_synth(&session, 48_000.0).expect("valid synth programs");
+        assert_eq!(synth.program_name(3), "epiano");
+        assert_eq!(synth.program_name(4), "bass");
     }
 
     #[test]
@@ -8519,37 +9577,6 @@ mod tests {
     }
 
     #[test]
-    fn load_session_resets_launcher_and_updates_metrics() {
-        let (transport, engine, mut launcher, metrics) = rig();
-        let mut session = two_track_session();
-        // Pre-populate launcher with a pending launch.
-        let _ = launcher.launch_clip(&session, 0, 0, 0);
-        assert_eq!(launcher.pending_count(), 1);
-
-        // Build a different session (one track, one scene).
-        let mut new_session = Session::new("loaded");
-        new_session.set_meter(neume_core::Meter::new(7, 8), 480);
-        new_session.add_scene("X");
-        new_session.add_track(Track::midi("only", 0));
-
-        let mut s = synth();
-        apply_command(
-            Command::LoadSession(Box::new(new_session)),
-            &transport,
-            &engine,
-            &mut launcher,
-            &mut session,
-            Some(&mut s),
-            &metrics,
-        );
-        assert_eq!(launcher.pending_count(), 0);
-        assert_eq!(session.name, "loaded");
-        assert_eq!(session.tracks.len(), 1);
-        assert_eq!(metrics.track_count.load(Ordering::Relaxed), 1);
-        assert_eq!(transport.cycle_ticks(), 7 * 240);
-    }
-
-    #[test]
     fn fire_cue_schedules_pattern_when_cue_exists() {
         let (transport, engine, mut launcher, metrics) = rig();
         let mut session = two_track_session();
@@ -8708,6 +9735,33 @@ mod tests {
         assert!(rx.try_recv().is_err(), "no command should be enqueued");
     }
 
+    #[test]
+    fn prepared_owner_cancellation_only_transitions_a_pending_receipt() {
+        let receipt = SessionLoadReceiptInner {
+            status: AtomicU8::new(SessionLoadStatus::Pending as u8),
+            expected_revision: 7,
+            committed_revision: AtomicU64::new(0),
+            report: Arc::new(SessionLoadReport::default()),
+        };
+        receipt.cancel_if_pending();
+        assert_eq!(
+            receipt.status.load(Ordering::Acquire),
+            SessionLoadStatus::Cancelled as u8
+        );
+
+        for terminal in [
+            SessionLoadStatus::Committed,
+            SessionLoadStatus::Stale,
+            SessionLoadStatus::ScheduleGenerationExhausted,
+            SessionLoadStatus::AdmissionChannelFull,
+            SessionLoadStatus::AdmissionStreamDead,
+        ] {
+            receipt.status.store(terminal as u8, Ordering::Release);
+            receipt.cancel_if_pending();
+            assert_eq!(receipt.status.load(Ordering::Acquire), terminal as u8);
+        }
+    }
+
     /// A healthy, non-full channel delivers immediately.
     #[test]
     fn deliver_command_delivers_into_open_channel() {
@@ -8736,40 +9790,6 @@ mod tests {
             Command::Play,
         );
         assert_eq!(result, Err(DeliveryError::ChannelFull));
-    }
-
-    #[test]
-    fn full_reload_delivery_rejection_cannot_record_a_boundary_commit() {
-        let (tx, _rx) = bounded::<Command>(1);
-        tx.send(Command::Stop).unwrap();
-        let timing = LiveRevisionTiming::begin();
-        assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
-        assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
-        assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
-        assert!(timing.record_admitted_at(
-            LiveRevisionClassification::FullReload,
-            std::time::Duration::from_nanos(4),
-        ));
-        let result = deliver_command(
-            &tx,
-            false,
-            std::time::Duration::from_millis(1),
-            Command::LoadSessionWithPlugins {
-                session: Box::new(Session::new("rejected")),
-                plugins: Box::new(LivePlugins::empty()),
-                revision_timing: Some(timing.clone()),
-            },
-        );
-        assert_eq!(result, Err(DeliveryError::ChannelFull));
-        timing.reject_failed_admission();
-
-        let evidence = timing.snapshot().expect("rejection is classified");
-        assert_eq!(
-            evidence.classification,
-            LiveRevisionClassification::RejectedLastKnownGood
-        );
-        assert!(evidence.admitted.is_none());
-        assert!(evidence.boundary_committed.is_none());
     }
 
     /// A disconnected channel (every receiver dropped) is treated as a
@@ -8918,106 +9938,62 @@ mod tests {
         }
     }
 
+    struct LifecycleCountHost {
+        active: Arc<AtomicBool>,
+        deactivations: Arc<AtomicUsize>,
+    }
+
+    impl PluginHost for LifecycleCountHost {
+        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
+            self.active.store(true, Ordering::Release);
+            Ok(())
+        }
+
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            output.fill(0.0);
+            Ok(())
+        }
+
+        fn deactivate(&mut self) {
+            if self.active.swap(false, Ordering::AcqRel) {
+                self.deactivations.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+
+        fn plugin_name(&self) -> &'static str {
+            "lifecycle-count"
+        }
+
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
+
     fn plugins_with_one_host() -> LivePlugins {
         let mut plugins = LivePlugins::empty_for(1);
         plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
         plugins
-    }
-
-    /// Test host that records the thread on which its `deactivate` and
-    /// `Drop` run, so a session-swap test can prove teardown happens off
-    /// the audio thread.
-    struct DeactivateRecordingHost {
-        deactivated_on: Arc<Mutex<Option<std::thread::ThreadId>>>,
-        dropped_on: Arc<Mutex<Option<std::thread::ThreadId>>>,
-    }
-
-    impl PluginHost for DeactivateRecordingHost {
-        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
-            Ok(())
-        }
-        fn process(
-            &mut self,
-            _input: &[f32],
-            output: &mut [f32],
-            _events: &[PluginEvent],
-        ) -> Result<(), PluginHostError> {
-            for s in output {
-                *s = 0.0;
-            }
-            Ok(())
-        }
-        fn deactivate(&mut self) {
-            *self.deactivated_on.lock().unwrap() = Some(std::thread::current().id());
-        }
-        fn params(&self) -> Vec<PluginParam> {
-            Vec::new()
-        }
-        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
-            Err(PluginHostError::HostFailure(format!("unknown {id}")))
-        }
-        fn get_param(&self, _id: u32) -> Option<f32> {
-            None
-        }
-        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
-            None
-        }
-        fn plugin_name(&self) -> &'static str {
-            "recorder"
-        }
-        fn plugin_vendor(&self) -> &'static str {
-            "neume-tests"
-        }
-    }
-
-    impl Drop for DeactivateRecordingHost {
-        fn drop(&mut self) {
-            *self.dropped_on.lock().unwrap() = Some(std::thread::current().id());
-        }
-    }
-
-    /// Test host that counts `activate` calls, so a session-swap test can
-    /// prove the freshly loaded sidecar runs the device-rate activation
-    /// pass (i.e. `plugins_activated` was reset on the swap).
-    struct ActivateRecordingHost {
-        activations: Arc<AtomicUsize>,
-    }
-
-    impl PluginHost for ActivateRecordingHost {
-        fn activate(&mut self, _sr: f32, _block: usize) -> Result<(), PluginHostError> {
-            self.activations.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-        fn process(
-            &mut self,
-            _input: &[f32],
-            output: &mut [f32],
-            _events: &[PluginEvent],
-        ) -> Result<(), PluginHostError> {
-            for s in output {
-                *s = 0.0;
-            }
-            Ok(())
-        }
-        fn deactivate(&mut self) {}
-        fn params(&self) -> Vec<PluginParam> {
-            Vec::new()
-        }
-        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
-            Err(PluginHostError::HostFailure(format!("unknown {id}")))
-        }
-        fn get_param(&self, _id: u32) -> Option<f32> {
-            None
-        }
-        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
-            None
-        }
-        fn plugin_name(&self) -> &'static str {
-            "activate-recorder"
-        }
-        fn plugin_vendor(&self) -> &'static str {
-            "neume-tests"
-        }
     }
 
     /// Test host whose `open_gui` blocks until the test releases it,
@@ -9106,165 +10082,6 @@ mod tests {
             world_snapshot: Arc::new(WorldSnapshotCell::from_pointee(WorldSnapshot::default())),
             teardown_tx,
         }
-    }
-
-    #[test]
-    fn session_swap_tears_down_old_plugins_off_the_audio_thread() {
-        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
-
-        let deactivated_on = Arc::new(Mutex::new(None));
-        let dropped_on = Arc::new(Mutex::new(None));
-
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
-        let deps = teardown_deps(cmd_rx, teardown_tx);
-        deps.transport.set_sample_rate(48_000);
-
-        let mut world = empty_world();
-        world.mixdown_sample_rate = 0.0;
-        world.plugins.instruments[0] = Some(Box::new(DeactivateRecordingHost {
-            deactivated_on: deactivated_on.clone(),
-            dropped_on: dropped_on.clone(),
-        }));
-
-        // Queue a session swap and run one block; this thread stands in for
-        // the cpal callback.
-        let new_session = Session::new("new");
-        let new_plugins = LivePlugins::empty_for(new_session.tracks.len());
-        let revision_timing = LiveRevisionTiming::begin();
-        assert!(revision_timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
-        assert!(revision_timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
-        assert!(revision_timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
-        assert!(revision_timing.record_admitted_at(
-            LiveRevisionClassification::FullReload,
-            std::time::Duration::from_nanos(4),
-        ));
-        cmd_tx
-            .send(Command::LoadSessionWithPlugins {
-                session: Box::new(new_session),
-                plugins: Box::new(new_plugins),
-                revision_timing: Some(revision_timing.clone()),
-            })
-            .unwrap();
-        let audio_thread = std::thread::current().id();
-        let mut out = vec![0.0_f32; 128];
-        audio_tick(
-            &mut world,
-            &deps,
-            &mut out,
-            BlockWindow {
-                start_tick: 0,
-                end_tick: 0,
-                frames: 64,
-                count_in_elapsed: 0,
-                count_in_frames: 0,
-            },
-        );
-        assert!(
-            revision_timing
-                .snapshot()
-                .unwrap()
-                .boundary_committed
-                .is_some(),
-            "the full reload commits only after the audio-side ownership swap"
-        );
-
-        // The old host is deactivated and dropped on the teardown thread.
-        // (That the audio block did no teardown itself is checked below by
-        // asserting the deactivate ran on the teardown thread, not this one;
-        // an is-none check right after audio_tick would race the concurrent
-        // teardown thread, which can process the host before the check runs.)
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let deact = *deactivated_on.lock().unwrap();
-            let drop_ran = dropped_on.lock().unwrap().is_some();
-            if deact.is_some() && drop_ran {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "old plugin was never torn down on the teardown thread"
-            );
-            std::thread::yield_now();
-        }
-        let ran_on = deactivated_on.lock().unwrap().unwrap();
-        let freed_on = dropped_on.lock().unwrap().unwrap();
-        assert_ne!(
-            ran_on, audio_thread,
-            "deactivate must run on the teardown thread, not the audio thread"
-        );
-        assert_ne!(
-            freed_on, audio_thread,
-            "the old host must be dropped on the teardown thread, not the audio thread"
-        );
-        assert_eq!(ran_on, freed_on, "both run on the one teardown thread");
-
-        // Criterion 4: the teardown thread joins cleanly on shutdown.
-        shutdown.store(true, Ordering::Release);
-        teardown_handle
-            .join()
-            .expect("teardown thread joins cleanly");
-    }
-
-    #[test]
-    fn session_swap_resets_plugins_activated_flag() {
-        // A session loaded while the old sidecar was already activated
-        // must still run the device-rate activation pass for its own
-        // plugins, otherwise the new plugins never activate and stay
-        // silent. The swap resets `plugins_activated`, so the pass runs.
-        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
-        let deps = teardown_deps(cmd_rx, teardown_tx);
-        deps.transport.set_sample_rate(48_000);
-
-        let mut world = empty_world();
-        world.mixdown_sample_rate = 0.0;
-        // Simulate a prior session whose plugins were already activated.
-        world.plugins_activated = true;
-
-        let mut new_session = Session::new("swapped");
-        new_session.add_track(Track::midi("inst", 0));
-
-        let activations = Arc::new(AtomicUsize::new(0));
-        let mut new_plugins = LivePlugins::empty_for(new_session.tracks.len());
-        new_plugins.instruments[0] = Some(Box::new(ActivateRecordingHost {
-            activations: activations.clone(),
-        }));
-
-        cmd_tx
-            .send(Command::LoadSessionWithPlugins {
-                session: Box::new(new_session),
-                plugins: Box::new(new_plugins),
-                revision_timing: None,
-            })
-            .unwrap();
-
-        let mut out = vec![0.0_f32; 128];
-        audio_tick(
-            &mut world,
-            &deps,
-            &mut out,
-            BlockWindow {
-                start_tick: 0,
-                end_tick: 0,
-                frames: 64,
-                count_in_elapsed: 0,
-                count_in_frames: 0,
-            },
-        );
-
-        assert!(
-            activations.load(Ordering::SeqCst) >= 1,
-            "the swapped-in plugin must run the device-rate activation pass"
-        );
-        assert!(
-            world.plugins_activated,
-            "the flag latches true again once the new sidecar is activated"
-        );
-
-        shutdown.store(true, Ordering::Release);
-        teardown_handle
-            .join()
-            .expect("teardown thread joins cleanly");
     }
 
     /// Test host that records every `Cc` event it receives in `process`,
@@ -9986,34 +10803,198 @@ mod tests {
     }
 
     fn empty_world() -> AudioWorld {
+        let mut session = Session::new("t");
+        session.add_track(Track::midi("track", 0));
+        let plugins = LivePlugins::empty_for(session.tracks.len());
+        let authored = AuthoredState::capture(&session, &[], &[]).expect("valid empty world");
+        let mut mixdown = MixDown::new(48_000.0, 256);
+        mixdown.rebuild(&session);
+        let scratch = prepare_audio_scratch(1, 256, 288);
         AudioWorld {
             synth_opt: None,
-            out_buf: Vec::new(),
+            out_buf: scratch.out_buf,
             dispatch_scratch: Vec::with_capacity(256),
             kernel_event_scratch: Vec::with_capacity(256),
-            mixdown: MixDown::new(48_000.0, 256),
+            mixdown,
             mixdown_sample_rate: 48_000.0,
             launcher: Launcher::new(),
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
-            deferred_session_command: None,
-            session: Session::new("t"),
+            deferred_session_load: None,
+            session,
+            session_revision: 0,
+            state_epoch: 0,
+            authored,
+            manual_override_provenance: ManualOverrideProvenance::default(),
+            synth_tuning_ids: std::array::from_fn(|_| None),
             audio_recorder: None,
             active_recording: None,
             take_counter: 0,
-            plugins: LivePlugins::empty_for(1),
-            plugins_activated: false,
-            plugin_track_bufs: Vec::new(),
-            plugin_event_scratch: Vec::new(),
-            plugin_silent_input: Vec::new(),
-            send_effect_scratch: Vec::new(),
+            plugins,
+            plugin_track_bufs: scratch.plugin_track_bufs,
+            plugin_event_scratch: scratch.plugin_event_scratch,
+            plugin_silent_input: scratch.plugin_silent_input,
+            send_effect_scratch: scratch.send_effect_scratch,
             pending_plugin_silence: false,
             monitor_taps: None,
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            plugin_gui_epoch: 0,
             clock_out: None,
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }
+    }
+
+    fn prepared_load_with_lifecycle_host() -> (
+        PreparedSessionLoad,
+        Arc<SessionLoadReceiptInner>,
+        Arc<AtomicUsize>,
+    ) {
+        let mut session = Session::new("prepared lifecycle");
+        session.add_track(Track::midi("lead", 0));
+        let active = Arc::new(AtomicBool::new(false));
+        let deactivations = Arc::new(AtomicUsize::new(0));
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(LifecycleCountHost {
+            active,
+            deactivations: deactivations.clone(),
+        }));
+        plugins.prepare_for_device(1, 48_000.0, 256).unwrap();
+        let parameter_mapping_transfer = plugins
+            .prepare_parameter_mapping_transfer(&session, &[], &[])
+            .unwrap();
+
+        let launcher = Launcher::new();
+        let launcher_projection = LauncherStateProjection::with_capacity(0, 0);
+        let launcher_transfer = launcher
+            .prepare_state_transfer_for_generation_cut(
+                &session,
+                &session,
+                &launcher_projection,
+                0,
+                |_, _| false,
+            )
+            .unwrap();
+        let mut source_mixdown = MixDown::new(48_000.0, 256);
+        source_mixdown.rebuild(&session);
+        let mut mix_runtime = MixDownRuntimeStateProjection::with_capacity(1);
+        assert_eq!(
+            source_mixdown
+                .project_runtime_state(&mut mix_runtime)
+                .overflow,
+            0
+        );
+        let mut mixdown = MixDown::new(48_000.0, 256);
+        mixdown.rebuild(&session);
+        let mixdown_transfer = MixDown::prepare_state_transfer(
+            &session,
+            &session,
+            source_mixdown.project_state(),
+            mixdown.project_state(),
+            &mix_runtime,
+        )
+        .unwrap();
+        let authored = AuthoredState::capture(&session, &[], &[]).unwrap();
+        let receipt = Arc::new(SessionLoadReceiptInner {
+            status: AtomicU8::new(SessionLoadStatus::Pending as u8),
+            expected_revision: 0,
+            committed_revision: AtomicU64::new(0),
+            report: Arc::new(SessionLoadReport::default()),
+        });
+        let transport = Transport::new();
+
+        let prepared = PreparedSessionLoad {
+            preconditions: SessionLoadPreconditions {
+                session_revision: 0,
+                state_epoch: 0,
+                plugin_generation: 0,
+                plugin_gui_epoch: 0,
+                launcher_revision: 0,
+                active_recording: None,
+            },
+            session: Box::new(session),
+            plugins: Box::new(plugins),
+            synth: Box::new(None),
+            launcher: Box::new(launcher),
+            launcher_transfer,
+            mixdown: Box::new(mixdown),
+            mixdown_transfer,
+            parameter_mapping_transfer,
+            scratch: prepare_audio_scratch(1, 256, 288),
+            plugin_reuse: Vec::new(),
+            active_recording: None,
+            authored,
+            manual_provenance: ManualOverrideProvenance::default(),
+            tempo: transport.prepare_tempo_map(RtTempoMap::constant(120.0)),
+            meter: (4, 4),
+            launch_quantize: crate::session::LaunchQuantize::Bar,
+            click: crate::project::ClickState {
+                enabled: false,
+                volume_db: neume_rt::ClickSynth::DEFAULT_VOLUME_DB,
+                regular_hz: neume_rt::ClickSynth::DEFAULT_FREQUENCY_HZ,
+                accent_hz: neume_rt::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
+                accent_beat: 1,
+            },
+            synth_tuning_ids: std::array::from_fn(|_| None),
+            world_snapshot: Some(Arc::new(WorldSnapshot::default())),
+            retired_world_snapshot: None,
+            plugin_gui_windows: HashMap::new(),
+            retained_gui_ids: Vec::new(),
+            window_handle: None,
+            receipt: receipt.clone(),
+            revision_timing: None,
+        };
+        (prepared, receipt, deactivations)
+    }
+
+    #[test]
+    fn dropping_prepared_load_before_admission_deactivates_candidate_hosts() {
+        let (prepared, receipt, deactivations) = prepared_load_with_lifecycle_host();
+
+        drop(prepared);
+
+        assert_eq!(deactivations.load(Ordering::Acquire), 1);
+        assert_eq!(
+            receipt.status.load(Ordering::Acquire),
+            SessionLoadStatus::Cancelled as u8
+        );
+    }
+
+    #[test]
+    fn candidate_guard_deactivates_hosts_on_later_preparation_error() {
+        let active = Arc::new(AtomicBool::new(false));
+        let deactivations = Arc::new(AtomicUsize::new(0));
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(LifecycleCountHost {
+            active,
+            deactivations: deactivations.clone(),
+        }));
+        plugins.prepare_for_device(1, 48_000.0, 256).unwrap();
+
+        let result: Result<(), &'static str> = {
+            let _candidate = CandidatePluginOwner::new(plugins);
+            Err("later validation")
+        };
+
+        assert_eq!(result, Err("later validation"));
+        assert_eq!(deactivations.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn failed_admission_deactivates_candidate_hosts() {
+        let (prepared, _receipt, deactivations) = prepared_load_with_lifecycle_host();
+        let (tx, rx) = bounded::<Command>(1);
+        drop(rx);
+
+        let result = deliver_command(
+            &tx,
+            false,
+            std::time::Duration::from_millis(1),
+            Command::CommitSessionLoad(Box::new(prepared)),
+        );
+
+        assert_eq!(result, Err(DeliveryError::StreamDead));
+        assert_eq!(deactivations.load(Ordering::Acquire), 1);
     }
 
     #[test]
@@ -10171,18 +11152,28 @@ mod tests {
         world.session = two_track_session();
         world.plugins = LivePlugins::empty_for(world.session.tracks.len());
         world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
-        // Force the mixdown to rebuild for the new session on the first
-        // block (audio_tick rebuilds when the device sample rate differs
-        // from the stored one).
-        world.mixdown_sample_rate = 0.0;
+        world.plugins.prepare_for_device(2, 48_000.0, 128).unwrap();
+        world.mixdown.rebuild(&world.session);
+        let scratch = prepare_audio_scratch(2, 256, 288);
+        world.out_buf = scratch.out_buf;
+        world.plugin_track_bufs = scratch.plugin_track_bufs;
+        world.plugin_event_scratch = scratch.plugin_event_scratch;
+        world.plugin_silent_input = scratch.plugin_silent_input;
+        world.send_effect_scratch = scratch.send_effect_scratch;
 
         let deps = deps_with_window_handle(None, None);
         deps.transport.set_sample_rate(48_000);
         // Nothing published yet.
         assert!(deps.world_snapshot.load().params(0).is_none());
 
-        // First block activates the host, marking the plugin state
-        // changed, so the block republishes the snapshot.
+        // A callback-side plugin mutation marks the read-mostly view dirty.
+        deps.cmd_tx_self
+            .try_send(Command::SetPluginParam {
+                track_idx: 0,
+                param_id: 1,
+                value: 0.75,
+            })
+            .unwrap();
         let mut out = vec![0.0_f32; 256];
         audio_tick(
             &mut world,
@@ -10266,9 +11257,10 @@ mod tests {
         };
 
         let mut world = empty_world();
-        // Force the synth / mixdown to bind to the device sample rate on
-        // the first block.
-        world.mixdown_sample_rate = 0.0;
+        world.synth_opt = Some(
+            prepare_session_synth(&world.session, 48_000.0)
+                .expect("test session uses registered synth programs"),
+        );
 
         let mut out = vec![0.0_f32; frames as usize * 2];
 

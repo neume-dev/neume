@@ -22,7 +22,7 @@
 
 #![allow(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use neume_dsl::PortKind;
 use neume_dsl::ast::{BusBody, Stmt};
@@ -32,6 +32,89 @@ use neume_rt::{
 
 use crate::param_runtime::{DrumModMapping, ParamMapping, ParamRuntimeError, compile_split};
 use crate::session::Session;
+use crate::state_transfer::{
+    AuthoredPluginFormat, ParameterMappingIdentity, ParameterMappingState,
+    PluginInstanceFingerprint, StateTransferError,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ParameterMappingSlot {
+    Plugin(usize),
+    Drum(usize),
+}
+
+/// Precomputed runtime-slot pairs for evaluator ownership moves at a full
+/// reload boundary.
+pub(crate) struct ParameterMappingTransfer {
+    pairs: Vec<(ParameterMappingSlot, ParameterMappingSlot)>,
+}
+
+impl ParameterMappingTransfer {
+    /// Move the latest callback-owned evaluator state into candidate slots.
+    /// Numeric ids, ranges, and authored metadata remain candidate-owned.
+    pub(crate) fn apply(&self, source: &mut LivePlugins, candidate: &mut LivePlugins) {
+        for &(source_slot, candidate_slot) in &self.pairs {
+            match (source_slot, candidate_slot) {
+                (
+                    ParameterMappingSlot::Plugin(source_index),
+                    ParameterMappingSlot::Plugin(candidate_index),
+                ) => {
+                    std::mem::swap(
+                        &mut source.param_mappings[source_index].evaluator,
+                        &mut candidate.param_mappings[candidate_index].evaluator,
+                    );
+                }
+                (
+                    ParameterMappingSlot::Drum(source_index),
+                    ParameterMappingSlot::Drum(candidate_index),
+                ) => {
+                    std::mem::swap(
+                        &mut source.drum_mod_mappings[source_index].evaluator,
+                        &mut candidate.drum_mod_mappings[candidate_index].evaluator,
+                    );
+                }
+                _ => unreachable!("mapping identity kind changed after preparation"),
+            }
+        }
+    }
+}
+
+/// Resource-preparation failure raised before a live session load can be
+/// admitted to the audio callback.
+#[derive(Debug, thiserror::Error)]
+pub enum LivePluginPrepareError {
+    /// Negotiated device facts are not usable for deterministic preparation.
+    #[error("invalid plugin device configuration: {sample_rate} Hz / {max_frames} frames")]
+    InvalidDeviceConfiguration {
+        /// Negotiated sample rate.
+        sample_rate: f32,
+        /// Negotiated maximum callback size.
+        max_frames: usize,
+    },
+    /// The sidecar does not have exactly one slot per candidate track.
+    #[error("plugin sidecar has {actual} track slots, expected exactly {expected}")]
+    TrackArity {
+        /// Required slot count.
+        expected: usize,
+        /// Actual slot count.
+        actual: usize,
+    },
+    /// A host rejected the exact output-device configuration.
+    #[error(
+        "plugin on track {track} failed activation at {sample_rate} Hz / {max_frames} frames: {source}"
+    )]
+    Activation {
+        /// Owning candidate track.
+        track: usize,
+        /// Exact output sample rate.
+        sample_rate: f32,
+        /// Maximum callback frame count prepared for this device.
+        max_frames: usize,
+        /// Host failure.
+        #[source]
+        source: PluginHostError,
+    },
+}
 
 /// One non-fatal load-time message.
 #[derive(Debug, Clone)]
@@ -111,6 +194,9 @@ pub struct LivePlugins {
     /// applies them to [`crate::track::DrumMods`] each block so LFO /
     /// ramp expressions reach the per-trigger drum modifiers.
     pub drum_mod_mappings: Vec<DrumModMapping>,
+    /// Exact authored facts for plugin instrument and send-effect host
+    /// instances. Track insert chains remain mixer-owned.
+    pub plugin_instances: Vec<PluginInstanceFingerprint>,
     /// Non-fatal diagnostics raised during load.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -134,6 +220,7 @@ impl std::fmt::Debug for LivePlugins {
             )
             .field("param_mappings", &self.param_mappings.len())
             .field("drum_mod_mappings", &self.drum_mod_mappings.len())
+            .field("plugin_instances", &self.plugin_instances)
             .field("diagnostics", &self.diagnostics.len())
             .finish()
     }
@@ -151,6 +238,7 @@ impl LivePlugins {
             instruments,
             param_mappings: Vec::new(),
             drum_mod_mappings: Vec::new(),
+            plugin_instances: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -167,20 +255,220 @@ impl LivePlugins {
     pub fn is_empty(&self) -> bool {
         self.instruments.iter().all(Option::is_none) && self.param_mappings.is_empty()
     }
+
+    /// Exact authored external-plugin facts used by full-reload identity
+    /// planning.
+    #[must_use]
+    pub fn plugin_instances(&self) -> &[PluginInstanceFingerprint] {
+        &self.plugin_instances
+    }
+
+    /// Validate sidecar parity and activate every host against the exact
+    /// negotiated device configuration. This is a control-side preparation
+    /// operation. The audio callback never activates a host.
+    pub fn prepare_for_device(
+        &mut self,
+        track_count: usize,
+        sample_rate: f32,
+        max_frames: usize,
+    ) -> Result<(), LivePluginPrepareError> {
+        if !sample_rate.is_finite() || sample_rate <= 0.0 || max_frames == 0 {
+            self.deactivate_all();
+            return Err(LivePluginPrepareError::InvalidDeviceConfiguration {
+                sample_rate,
+                max_frames,
+            });
+        }
+        if self.instruments.len() != track_count {
+            self.deactivate_all();
+            return Err(LivePluginPrepareError::TrackArity {
+                expected: track_count,
+                actual: self.instruments.len(),
+            });
+        }
+        for track in 0..self.instruments.len() {
+            let activation = if let Some(host) = self.instruments[track].as_mut() {
+                // `from_program` probe-activates hosts so parameter names can
+                // be compiled. End that provisional lifecycle before binding
+                // the host to the exact negotiated device facts.
+                host.deactivate();
+                host.activate(sample_rate, max_frames)
+            } else {
+                continue;
+            };
+            if let Err(source) = activation {
+                // Activation can fail after partially changing a host. End
+                // every probe or exact lifecycle before returning ownership
+                // to the caller, including hosts not yet visited by the loop.
+                self.deactivate_all();
+                return Err(LivePluginPrepareError::Activation {
+                    track,
+                    sample_rate,
+                    max_frames,
+                    source,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// End every instantiated host lifecycle. Resource-owning preparation
+    /// guards and the deferred teardown worker use this rather than relying on
+    /// trait-object destruction as an implicit substitute for `deactivate`.
+    pub(crate) fn deactivate_all(&mut self) {
+        for host in self.instruments.iter_mut().flatten() {
+            host.deactivate();
+        }
+    }
+
+    /// Capture compiled mapping evaluators against stable authored identities.
+    pub fn parameter_mapping_states(
+        &self,
+        session: &Session,
+    ) -> Result<Vec<ParameterMappingState>, StateTransferError> {
+        let mut states = Vec::with_capacity(
+            self.param_mappings
+                .len()
+                .saturating_add(self.drum_mod_mappings.len()),
+        );
+        for mapping in &self.param_mappings {
+            let Some(track) = session.tracks.get(mapping.track_idx) else {
+                return Err(StateTransferError::InvalidMappingTrack {
+                    track_index: mapping.track_idx,
+                });
+            };
+            let Some(plugin) = self
+                .plugin_instances
+                .iter()
+                .find(|plugin| plugin.track_name == track.name)
+            else {
+                // A host without authored facts is not safely transferable.
+                continue;
+            };
+            let mut identity_mapping = mapping.clone();
+            identity_mapping.host_name.clone_from(&plugin.track_name);
+            states.push(ParameterMappingState::from_plugin(
+                &identity_mapping,
+                plugin,
+            )?);
+        }
+        for mapping in &self.drum_mod_mappings {
+            states.push(ParameterMappingState::from_drum(mapping, session)?);
+        }
+        Ok(states)
+    }
+
+    /// Capture stable mapping identities alongside their concrete runtime
+    /// slots. This is control-side preparation for callback-time evaluator
+    /// ownership moves.
+    pub(crate) fn parameter_mapping_slots(
+        &self,
+        session: &Session,
+    ) -> Result<Vec<(ParameterMappingIdentity, ParameterMappingSlot)>, StateTransferError> {
+        let mut slots = Vec::with_capacity(
+            self.param_mappings
+                .len()
+                .saturating_add(self.drum_mod_mappings.len()),
+        );
+        for (index, mapping) in self.param_mappings.iter().enumerate() {
+            let Some(track) = session.tracks.get(mapping.track_idx) else {
+                return Err(StateTransferError::InvalidMappingTrack {
+                    track_index: mapping.track_idx,
+                });
+            };
+            let Some(plugin) = self
+                .plugin_instances
+                .iter()
+                .find(|plugin| plugin.track_name == track.name)
+            else {
+                continue;
+            };
+            let mut identity_mapping = mapping.clone();
+            identity_mapping.host_name.clone_from(&plugin.track_name);
+            let identity = ParameterMappingState::from_plugin(&identity_mapping, plugin)?.identity;
+            slots.push((identity, ParameterMappingSlot::Plugin(index)));
+        }
+        for (index, mapping) in self.drum_mod_mappings.iter().enumerate() {
+            let identity = ParameterMappingState::from_drum(mapping, session)?.identity;
+            slots.push((identity, ParameterMappingSlot::Drum(index)));
+        }
+        Ok(slots)
+    }
+
+    /// Resolve every planner-selected preserved mapping to exact source and
+    /// candidate runtime indices.
+    pub(crate) fn prepare_parameter_mapping_transfer(
+        &self,
+        candidate_session: &Session,
+        source_slots: &[(ParameterMappingIdentity, ParameterMappingSlot)],
+        preserved: &[ParameterMappingIdentity],
+    ) -> Result<ParameterMappingTransfer, StateTransferError> {
+        let candidate_slots = self.parameter_mapping_slots(candidate_session)?;
+        let mut pairs = Vec::with_capacity(preserved.len());
+        for identity in preserved {
+            let source = source_slots
+                .iter()
+                .find_map(|(candidate, slot)| (candidate == identity).then_some(*slot))
+                .ok_or_else(|| StateTransferError::MissingMappingTransfer {
+                    side: "source",
+                    identity: identity.clone(),
+                })?;
+            let candidate = candidate_slots
+                .iter()
+                .find_map(|(candidate, slot)| (candidate == identity).then_some(*slot))
+                .ok_or_else(|| StateTransferError::MissingMappingTransfer {
+                    side: "candidate",
+                    identity: identity.clone(),
+                })?;
+            pairs.push((source, candidate));
+        }
+        Ok(ParameterMappingTransfer { pairs })
+    }
+
+    /// Install the evaluators selected by the pure state-transfer planner into
+    /// the already-compiled candidate mappings. Numeric parameter ids and
+    /// ranges always remain candidate-owned.
+    pub fn apply_parameter_mapping_states(
+        &mut self,
+        session: &Session,
+        states: &[ParameterMappingState],
+    ) -> Result<(), StateTransferError> {
+        for mapping in &mut self.param_mappings {
+            let Some(track) = session.tracks.get(mapping.track_idx) else {
+                return Err(StateTransferError::InvalidMappingTrack {
+                    track_index: mapping.track_idx,
+                });
+            };
+            let Some(plugin) = self
+                .plugin_instances
+                .iter()
+                .find(|plugin| plugin.track_name == track.name)
+            else {
+                continue;
+            };
+            let mut identity_mapping = mapping.clone();
+            identity_mapping.host_name.clone_from(&plugin.track_name);
+            let identity = ParameterMappingState::from_plugin(&identity_mapping, plugin)?.identity;
+            if let Some(state) = states.iter().find(|state| state.identity == identity) {
+                mapping.evaluator.clone_from(&state.evaluator);
+            }
+        }
+        for mapping in &mut self.drum_mod_mappings {
+            let identity = ParameterMappingState::from_drum(mapping, session)?.identity;
+            if let Some(state) = states.iter().find(|state| state.identity == identity) {
+                mapping.evaluator.clone_from(&state.evaluator);
+            }
+        }
+        Ok(())
+    }
 }
 
-/// Default probe sample rate used to pre-activate plugin hosts so
-/// their parameter lists are populated before
-/// [`param_runtime::compile`] runs. The runtime re-activates each host
-/// at the real device sample rate inside the audio callback; CLAP /
-/// VST3 hosts treat a matching `(sample_rate, max_block_size)` pair as
-/// an idempotent no-op, so the second `activate` is free when the
-/// device opens at 48 kHz (the common case on macOS and Linux).
+/// Default probe sample rate used to pre-activate plugin hosts so their
+/// parameter lists are populated before [`param_runtime::compile`] runs.
+/// [`LivePlugins::prepare_for_device`] ends this probe lifecycle and binds
+/// every host to the exact negotiated device facts on the control side.
 const PROBE_SAMPLE_RATE: f32 = 48_000.0;
-/// Default probe block size used during pre-activation. The runtime
-/// re-uses this as the upper bound on `process` calls; if a device
-/// opens with a larger block, the audio thread surfaces the mismatch
-/// via [`PluginHostError::ActivationFailed`].
+/// Default probe block size used during pre-activation.
 const PROBE_BLOCK_SIZE: usize = 4096;
 
 /// Build a [`LivePlugins`] for `program` against the already-built
@@ -188,13 +476,11 @@ const PROBE_BLOCK_SIZE: usize = 4096;
 /// and `clap:<path>|<sel>` (the `from_program` encoding) tell this
 /// helper which tracks need a plugin host.
 ///
-/// Each host is opened **and pre-activated** at [`PROBE_SAMPLE_RATE`] /
+/// Each host is opened and probe-activated at [`PROBE_SAMPLE_RATE`] and
 /// [`PROBE_BLOCK_SIZE`] so its parameter list is populated before
-/// `param ... = ...` mappings compile (resolving a parameter id from a
-/// name requires the host to have committed to a configuration). The
-/// runtime's audio callback re-activates each host at the real device
-/// sample rate; both `Vst3Host::activate` and `ClapHost::activate`
-/// treat a matching configuration as an idempotent success.
+/// `param ... = ...` mappings compile. A runtime must subsequently call
+/// [`LivePlugins::prepare_for_device`] before admission. Host activation never
+/// occurs in the audio callback.
 ///
 /// On per-bus failure the matching track is muted and a
 /// [`Diagnostic::PluginLoadFailed`] is appended. On per-host
@@ -385,6 +671,29 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         }
         if let Some(host) = bus_hosts.remove(bus_name) {
             plugins.instruments[idx] = Some(host);
+            if let Some(target) = bus_targets.get(bus_name) {
+                let format = match target.kind {
+                    PortKind::Clap => Some(AuthoredPluginFormat::Clap),
+                    PortKind::Vst3 => Some(AuthoredPluginFormat::Vst3),
+                    PortKind::Synth => Some(AuthoredPluginFormat::BuiltinSynth),
+                    _ => None,
+                };
+                if let Some(format) = format {
+                    let mut configuration = BTreeMap::new();
+                    if let Some(channel) = target.channel {
+                        configuration.insert("midi_channel".to_owned(), channel.to_string());
+                    }
+                    plugins.plugin_instances.push(PluginInstanceFingerprint {
+                        track_name: track.name.clone(),
+                        bus_name: bus_name.clone(),
+                        format,
+                        path: target.path.clone(),
+                        selector: target.selector.clone(),
+                        preset: target.preset.clone(),
+                        configuration,
+                    });
+                }
+            }
             placed.insert(bus_name.clone(), idx);
         }
     }
@@ -436,6 +745,24 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
                     continue;
                 }
                 plugins.instruments[idx] = Some(Box::new(host));
+                let configuration = chain
+                    .kwargs
+                    .iter()
+                    .map(|kw| {
+                        let value = serde_json::to_string(&kw.value)
+                            .unwrap_or_else(|_| format!("{:?}", kw.value));
+                        (kw.key.clone(), value)
+                    })
+                    .collect();
+                plugins.plugin_instances.push(PluginInstanceFingerprint {
+                    track_name: name.clone(),
+                    bus_name: name.clone(),
+                    format: AuthoredPluginFormat::BuiltinEffect,
+                    path: chain.kind.clone(),
+                    selector: String::new(),
+                    preset: None,
+                    configuration,
+                });
                 placed.insert(name.clone(), idx);
             }
             Err(err) => {
@@ -721,8 +1048,74 @@ fn resolve_clap_plugin_id(path: &str, selector: &str) -> Result<String, PluginHo
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use neume_rt::plugin_host::{PluginEvent, PluginParam};
+
     use super::*;
     use crate::from_program::from_program as session_from_program;
+    use crate::param_runtime::Evaluator;
+
+    struct LifecycleHost {
+        calls: Arc<Mutex<Vec<String>>>,
+        fail_activation: bool,
+    }
+
+    impl PluginHost for LifecycleHost {
+        fn activate(
+            &mut self,
+            sample_rate: f32,
+            max_block_size: usize,
+        ) -> Result<(), PluginHostError> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("activate:{sample_rate}:{max_block_size}"));
+            if self.fail_activation {
+                Err(PluginHostError::ActivationFailed("expected".to_owned()))
+            } else {
+                Ok(())
+            }
+        }
+
+        fn process(
+            &mut self,
+            _input: &[f32],
+            output: &mut [f32],
+            _events: &[PluginEvent],
+        ) -> Result<(), PluginHostError> {
+            output.fill(0.0);
+            Ok(())
+        }
+
+        fn deactivate(&mut self) {
+            self.calls.lock().unwrap().push("deactivate".to_owned());
+        }
+
+        fn params(&self) -> Vec<PluginParam> {
+            Vec::new()
+        }
+
+        fn set_param(&mut self, id: u32, _value: f32) -> Result<(), PluginHostError> {
+            Err(PluginHostError::HostFailure(format!("unknown {id}")))
+        }
+
+        fn get_param(&self, _id: u32) -> Option<f32> {
+            None
+        }
+
+        fn lookup_param_id(&self, _name: &str) -> Option<u32> {
+            None
+        }
+
+        fn plugin_name(&self) -> &'static str {
+            "lifecycle"
+        }
+
+        fn plugin_vendor(&self) -> &'static str {
+            "neume-tests"
+        }
+    }
 
     #[test]
     fn no_plugin_buses_yields_empty_sidecar() {
@@ -731,6 +1124,72 @@ mod tests {
         let mut session = session_from_program(&prog, "test").unwrap();
         let plugins = from_program(&prog, &mut session);
         assert!(plugins.is_empty());
+    }
+
+    #[test]
+    fn exact_device_preparation_ends_probe_before_reactivation() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(LifecycleHost {
+            calls: calls.clone(),
+            fail_activation: false,
+        }));
+
+        plugins.prepare_for_device(1, 44_100.0, 256).unwrap();
+
+        assert_eq!(*calls.lock().unwrap(), ["deactivate", "activate:44100:256"]);
+    }
+
+    #[test]
+    fn builtin_effect_identity_carries_live_mapping_evaluator_to_candidate() {
+        let src = concat!(
+            "send room : reverb decay=1.8 mix=0.5\n",
+            "param room.'Dry/Wet' = lfo(rate=0.1, depth=0.2, center=0.4)\n",
+        );
+        let program = neume_dsl::parse(src).unwrap();
+        let mut source_session = session_from_program(&program, "source").unwrap();
+        let mut source = from_program(&program, &mut source_session);
+        assert_eq!(source.param_mappings.len(), 1, "{:?}", source.diagnostics);
+        assert!(source.plugin_instances().iter().any(|instance| {
+            instance.format == AuthoredPluginFormat::BuiltinEffect && instance.track_name == "room"
+        }));
+        let live_evaluator = Evaluator::Ramp {
+            from: 0.15,
+            to: 0.85,
+            over_seconds: 9.0,
+            repeat: true,
+        };
+        source.param_mappings[0].evaluator = live_evaluator.clone();
+        let states = source.parameter_mapping_states(&source_session).unwrap();
+        let source_slots = source.parameter_mapping_slots(&source_session).unwrap();
+
+        let mut candidate_session = session_from_program(&program, "candidate").unwrap();
+        let mut candidate = from_program(&program, &mut candidate_session);
+        candidate
+            .apply_parameter_mapping_states(&candidate_session, &states)
+            .unwrap();
+        let preserved = states
+            .iter()
+            .map(|state| state.identity.clone())
+            .collect::<Vec<_>>();
+        let transfer = candidate
+            .prepare_parameter_mapping_transfer(&candidate_session, &source_slots, &preserved)
+            .unwrap();
+        let candidate_param_id = candidate.param_mappings[0].param_id;
+        let candidate_range = candidate.param_mappings[0].range;
+        let latest_evaluator = Evaluator::Ramp {
+            from: 0.25,
+            to: 0.95,
+            over_seconds: 11.0,
+            repeat: false,
+        };
+        source.param_mappings[0].evaluator = latest_evaluator.clone();
+
+        transfer.apply(&mut source, &mut candidate);
+
+        assert_eq!(candidate.param_mappings[0].evaluator, latest_evaluator);
+        assert_eq!(candidate.param_mappings[0].param_id, candidate_param_id);
+        assert_eq!(candidate.param_mappings[0].range, candidate_range);
     }
 
     #[test]
@@ -756,6 +1215,50 @@ mod tests {
             "typed instrument parameter should resolve: {:?}",
             plugins.diagnostics
         );
+    }
+
+    #[test]
+    fn partial_activation_failure_deactivates_every_candidate_host() {
+        let first = Arc::new(Mutex::new(Vec::new()));
+        let second = Arc::new(Mutex::new(Vec::new()));
+        let mut plugins = LivePlugins::empty_for(2);
+        plugins.instruments[0] = Some(Box::new(LifecycleHost {
+            calls: first.clone(),
+            fail_activation: false,
+        }));
+        plugins.instruments[1] = Some(Box::new(LifecycleHost {
+            calls: second.clone(),
+            fail_activation: true,
+        }));
+
+        assert!(matches!(
+            plugins.prepare_for_device(2, 48_000.0, 512),
+            Err(LivePluginPrepareError::Activation { track: 1, .. })
+        ));
+        assert_eq!(
+            *first.lock().unwrap(),
+            ["deactivate", "activate:48000:512", "deactivate"]
+        );
+        assert_eq!(
+            *second.lock().unwrap(),
+            ["deactivate", "activate:48000:512", "deactivate"]
+        );
+    }
+
+    #[test]
+    fn validation_failure_ends_probe_lifecycle_before_returning() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(LifecycleHost {
+            calls: calls.clone(),
+            fail_activation: false,
+        }));
+
+        assert!(matches!(
+            plugins.prepare_for_device(2, 48_000.0, 512),
+            Err(LivePluginPrepareError::TrackArity { .. })
+        ));
+        assert_eq!(*calls.lock().unwrap(), ["deactivate"]);
     }
 
     #[test]

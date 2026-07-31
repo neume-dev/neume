@@ -36,6 +36,10 @@ pub enum AuthoredPluginFormat {
     Clap,
     /// VST3 plugin.
     Vst3,
+    /// Per-track host wrapping Neume's built-in synth implementation.
+    BuiltinSynth,
+    /// Built-in DSP host installed on a named send/return track.
+    BuiltinEffect,
 }
 
 /// Authored facts that identify one plugin instance without opening its host.
@@ -527,6 +531,14 @@ pub enum StateTransferError {
         /// Plugin owner track name.
         plugin_track: String,
     },
+    /// A planner-selected live mapping identity had no concrete runtime slot.
+    #[error("preserved parameter mapping `{identity:?}` has no {side} runtime slot")]
+    MissingMappingTransfer {
+        /// `source` or `candidate`.
+        side: &'static str,
+        /// Stable authored mapping identity.
+        identity: ParameterMappingIdentity,
+    },
 }
 
 /// Result class for one transferred state value.
@@ -842,6 +854,9 @@ pub struct PreparedStateTransfer {
     pub plugin_parameters: Vec<PluginParameterTransfer>,
     /// Candidate mapping set with eligible live evaluators copied in.
     pub parameter_mappings: Vec<ParameterMappingState>,
+    /// Stable mapping identities whose callback-owned evaluator state must be
+    /// moved at the commit boundary.
+    pub preserved_parameter_mappings: Vec<ParameterMappingIdentity>,
     /// Eligible manual runtime state. The runtime remains its owner.
     pub manual_state: ManualLiveState,
     /// Field mask that tells runtime integration which values are eligible.
@@ -927,7 +942,7 @@ pub fn prepare_state_transfer(
         &candidate_authored,
         &mut report,
     )?;
-    let parameter_mappings = transfer_mappings(
+    let (parameter_mappings, preserved_parameter_mappings) = transfer_mappings(
         source.parameter_mappings,
         source.authored,
         &candidate_authored,
@@ -942,6 +957,7 @@ pub fn prepare_state_transfer(
         session: candidate.session,
         plugin_parameters,
         parameter_mappings,
+        preserved_parameter_mappings,
         manual_state,
         manual_provenance: source.manual_provenance,
         report,
@@ -1746,7 +1762,7 @@ fn transfer_mappings(
     candidate: &AuthoredState,
     candidate_mappings: Vec<ParameterMappingState>,
     report: &mut StateTransferReport,
-) -> Vec<ParameterMappingState> {
+) -> (Vec<ParameterMappingState>, Vec<ParameterMappingIdentity>) {
     let current_live: BTreeMap<_, _> = current_live
         .iter()
         .map(|mapping| (mapping.identity.clone(), mapping))
@@ -1755,6 +1771,7 @@ fn transfer_mappings(
         .into_iter()
         .map(|mapping| (mapping.identity.clone(), mapping))
         .collect();
+    let mut preserved = Vec::new();
     for identity in union_keys(&current.mappings, &candidate.mappings) {
         let subject = StateTransferSubject::ParameterMapping(identity.clone());
         match (
@@ -1772,6 +1789,7 @@ fn transfer_mappings(
                         StateTransferOutcome::Preserved,
                         StateTransferReason::UnchangedIdentity,
                     );
+                    preserved.push(identity.clone());
                 } else {
                     report.push(
                         subject,
@@ -1798,7 +1816,7 @@ fn transfer_mappings(
             (None, None) => {}
         }
     }
-    candidate_values.into_values().collect()
+    (candidate_values.into_values().collect(), preserved)
 }
 
 fn transfer_manual_state(

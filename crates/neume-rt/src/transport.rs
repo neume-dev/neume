@@ -95,6 +95,16 @@ pub struct BlockAdvance {
     pub count_in_frames: u64,
 }
 
+/// Opaque, resource-bearing tempo replacement prepared away from the audio
+/// callback. The token always owns one map Arc. After a swap it owns the
+/// displaced map, so reclamation occurs wherever the token is eventually
+/// dropped rather than at the real-time boundary.
+#[derive(Debug)]
+pub struct PreparedTempoMap {
+    map: Option<Arc<TempoMap>>,
+    head_micro_bpm: u64,
+}
+
 impl Transport {
     /// Construct a transport at the default tempo / meter / PPQ.
     #[must_use]
@@ -208,6 +218,40 @@ impl Transport {
         self.inner.tempo_map.store(Arc::new(map));
         let micros = (head_bpm * 1_000_000.0).round().max(1.0) as u64;
         self.inner.tempo_micro_bpm.store(micros, Ordering::SeqCst);
+    }
+
+    /// Materialize a tempo-map owner for a later allocation-free swap.
+    ///
+    /// `TempoMap` smart constructors have already sanitized ordering, PPQ,
+    /// leading-point, and ramp-boundary invariants. This method additionally
+    /// computes the exact cached scalar that must be published with the map,
+    /// leaving no validation or allocation for the callback.
+    #[must_use]
+    pub fn prepare_tempo_map(&self, map: TempoMap) -> PreparedTempoMap {
+        let head_micro_bpm = (map.bpm_at(0) * 1_000_000.0).round().max(1.0) as u64;
+        PreparedTempoMap {
+            map: Some(Arc::new(map)),
+            head_micro_bpm,
+        }
+    }
+
+    /// Atomically exchange the active map with a prepared owner.
+    ///
+    /// This performs one `ArcSwap` exchange and one scalar atomic store. The
+    /// displaced Arc is written back into `prepared`; no Arc is allocated or
+    /// destroyed on this path. Reusing the same token swaps the two maps back.
+    pub fn swap_prepared_tempo_map(&self, prepared: &mut PreparedTempoMap) {
+        let next = prepared
+            .map
+            .take()
+            .expect("prepared tempo token always owns one map");
+        let next_head = prepared.head_micro_bpm;
+        let displaced = self.inner.tempo_map.swap(next);
+        prepared.head_micro_bpm = (displaced.bpm_at(0) * 1_000_000.0).round().max(1.0) as u64;
+        prepared.map = Some(displaced);
+        self.inner
+            .tempo_micro_bpm
+            .store(next_head, Ordering::SeqCst);
     }
 
     /// Snapshot the current tempo map. Cheap (Arc clone).
@@ -656,6 +700,48 @@ mod tests {
         assert!((t.bpm() - 60.0).abs() < 1e-6);
         t.set_bpm(150.0);
         assert!((t.bpm() - 150.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn prepared_tempo_swap_keeps_map_and_scalar_consistent() {
+        let t = Transport::new();
+        let mut prepared = t.prepare_tempo_map(TempoMap::constant(137.25));
+
+        t.swap_prepared_tempo_map(&mut prepared);
+
+        assert!((t.bpm_at(0) - 137.25).abs() < 1e-9);
+        assert_eq!(t.inner.tempo_micro_bpm.load(Ordering::SeqCst), 137_250_000);
+    }
+
+    #[test]
+    fn prepared_tempo_token_supports_repeated_owner_swaps() {
+        let t = Transport::new();
+        let mut prepared = t.prepare_tempo_map(TempoMap::constant(91.0));
+
+        t.swap_prepared_tempo_map(&mut prepared);
+        assert!((t.bpm() - 91.0).abs() < 1e-9);
+        t.swap_prepared_tempo_map(&mut prepared);
+        assert!((t.bpm() - DEFAULT_BPM).abs() < 1e-9);
+        t.swap_prepared_tempo_map(&mut prepared);
+        assert!((t.bpm() - 91.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn prepared_tempo_swap_retains_both_arc_owners() {
+        let t = Transport::new();
+        let old = t.tempo_map();
+        let mut prepared = t.prepare_tempo_map(TempoMap::constant(77.0));
+        let candidate = Arc::downgrade(prepared.map.as_ref().expect("prepared map"));
+        let old_count_before = Arc::strong_count(&old);
+
+        t.swap_prepared_tempo_map(&mut prepared);
+
+        assert_eq!(Arc::strong_count(&old), old_count_before);
+        assert_eq!(candidate.strong_count(), 1, "transport owns candidate Arc");
+        assert!(Arc::ptr_eq(
+            &old,
+            prepared.map.as_ref().expect("displaced map retained")
+        ));
     }
 
     #[test]

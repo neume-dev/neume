@@ -69,6 +69,7 @@ pub use endpoint::{
 pub use endpoint_publication::{EndpointPublication, EndpointPublicationError, EndpointRevision};
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use kernel_runtime::RuntimeKernel;
+pub use launcher::LauncherStateTransferReport;
 pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
 pub use live_plugins::{Diagnostic as PluginDiagnostic, LivePlugins};
 pub use mixer::{any_solo, db_to_gain, mix_block, pan_law};
@@ -93,10 +94,15 @@ pub use project::{
     ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState, Project,
     ProjectError, TakeLoadDiagnostic, TrackPluginParams, sha256_hex,
 };
-pub use routing::MixDown;
+pub use routing::{
+    MixDown, MixDownRuntimeProjectionReport, MixDownRuntimeStateProjection,
+    MixDownStateTransferReport,
+};
 pub use runtime::{
-    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, RuntimeError, RuntimeOptions,
-    RuntimeSnapshot,
+    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, PreparedSessionLoad, RuntimeError,
+    RuntimeOptions, RuntimeSnapshot, SessionLoadAdmissionError, SessionLoadPrepareError,
+    SessionLoadReceipt, SessionLoadReport, SessionLoadRestartReason, SessionLoadStatus,
+    SessionRouteError, SynthProgramPrepareError,
 };
 pub use session::{
     ArrangementSection, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
