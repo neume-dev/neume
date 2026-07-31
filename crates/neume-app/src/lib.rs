@@ -13,13 +13,14 @@ use std::sync::Arc;
 
 use neume_dsl::{
     ExpandedProgram, NamedMaterialization, Program, Schedule, ScheduleError,
-    StructuralRealizationBoundary, TracedSchedule, schedule_traced_with_realization,
-    schedule_with_realization,
+    StructuralRealizationBoundary, TracedSchedule, schedule_traced_with_realization_and_registry,
+    schedule_with_realization_and_registry,
 };
 use neume_package::{
     PackageDefinition, PackageId, PackageRegistry, PackageRegistryError, RegistryId,
     RegistrySnapshot,
 };
+use neume_pattern_transform::PatternTransformRegistry;
 
 /// Failure to assemble an immutable application package registry.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -118,10 +119,22 @@ impl StructuralRealizationBoundary for BundledRealizationBoundary {
 ///
 /// Assembly performs package certification and registry validation on the
 /// control thread. Clones share the same frozen registry data.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ApplicationCompositionRoot {
     packages: RegistrySnapshot,
     realization: BundledRealizationBoundary,
+    transforms: Arc<PatternTransformRegistry>,
+}
+
+impl fmt::Debug for ApplicationCompositionRoot {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ApplicationCompositionRoot")
+            .field("packages", &self.packages)
+            .field("realization", &self.realization)
+            .field("transforms", &self.transforms.names())
+            .finish()
+    }
 }
 
 impl ApplicationCompositionRoot {
@@ -134,6 +147,7 @@ impl ApplicationCompositionRoot {
     pub fn assemble(
         registry_id: RegistryId,
         bundled: impl IntoIterator<Item = BundledPackage>,
+        transforms: Arc<PatternTransformRegistry>,
     ) -> Result<Self, CompositionRootError> {
         let mut pending = BTreeMap::new();
         for package in bundled {
@@ -195,6 +209,7 @@ impl ApplicationCompositionRoot {
         Ok(Self {
             packages: registry.snapshot(),
             realization: BundledRealizationBoundary { boundaries },
+            transforms,
         })
     }
 
@@ -204,15 +219,31 @@ impl ApplicationCompositionRoot {
         &self.packages
     }
 
+    /// Borrow the complete immutable transform registry selected by the caller.
+    #[must_use]
+    pub fn transform_registry(&self) -> &PatternTransformRegistry {
+        &self.transforms
+    }
+
     /// Elaborate against the selected packages, realize typed structure, and
     /// produce the generic event schedule.
     pub fn schedule(&self, program: &Program) -> Result<Schedule, ScheduleError> {
-        schedule_with_realization(program, &self.packages, &self.realization)
+        schedule_with_realization_and_registry(
+            program,
+            &self.packages,
+            &self.realization,
+            &self.transforms,
+        )
     }
 
     /// Schedule while retaining the deterministic semantic render trace.
     pub fn schedule_traced(&self, program: &Program) -> Result<TracedSchedule, ScheduleError> {
-        schedule_traced_with_realization(program, &self.packages, &self.realization)
+        schedule_traced_with_realization_and_registry(
+            program,
+            &self.packages,
+            &self.realization,
+            &self.transforms,
+        )
     }
 }
 
@@ -244,6 +275,10 @@ mod tests {
         ))
     }
 
+    fn transforms() -> Arc<PatternTransformRegistry> {
+        Arc::new(PatternTransformRegistry::new())
+    }
+
     fn dependent_package(id: &str, dependency: &str) -> PackageDefinition {
         let mut contract = PackageContract::new(
             package_id(id),
@@ -262,6 +297,7 @@ mod tests {
         let root = ApplicationCompositionRoot::assemble(
             registry_id("test.application.snapshot"),
             [BundledPackage::new(empty_package("org.example.snapshot"))],
+            transforms(),
         )
         .expect("application assembles");
         let clone = root.clone();
@@ -283,6 +319,7 @@ mod tests {
                     )),
                     BundledPackage::new(empty_package("org.example.application.first")),
                 ],
+                transforms(),
             )
             .expect("dependency-sorted bundle assembles")
         };
@@ -295,6 +332,7 @@ mod tests {
                     "org.example.application.first",
                 )),
             ],
+            transforms(),
         )
         .expect("reverse bundle assembles identically");
 
@@ -323,6 +361,7 @@ mod tests {
                 BundledPackage::new(empty_package("org.example.application")),
                 BundledPackage::new(empty_package("org.example.application")),
             ],
+            transforms(),
         )
         .expect_err("duplicate packages fail before scheduling");
         assert!(matches!(
@@ -347,6 +386,7 @@ mod tests {
             [BundledPackage::new(PackageDefinition::new(
                 incomplete_contract,
             ))],
+            transforms(),
         )
         .expect_err("realizer packages require an application boundary");
         assert!(matches!(
@@ -369,6 +409,7 @@ mod tests {
                     },
                 ),
             ],
+            transforms(),
         )
         .expect("test package assembles");
         let program =
@@ -387,6 +428,7 @@ mod tests {
         let root = ApplicationCompositionRoot::assemble(
             registry_id("test.application.trace"),
             std::iter::empty(),
+            transforms(),
         )
         .expect("empty application assembles");
         let program =
@@ -405,5 +447,60 @@ mod tests {
             first.schedule,
             root.schedule(&program).expect("root schedules")
         );
+    }
+
+    #[test]
+    fn caller_injected_transform_traits_drive_the_existing_schedule_path() {
+        let builtins = neume_pattern_transform::default_registry();
+        let transpose = builtins
+            .get("transpose")
+            .expect("built-in transpose exists")
+            .clone();
+        let mut transforms = PatternTransformRegistry::new();
+        transforms
+            .insert(transpose)
+            .expect("existing transform identity remains valid");
+        let transforms = Arc::new(transforms);
+        let root = ApplicationCompositionRoot::assemble(
+            registry_id("test.application.transforms"),
+            std::iter::empty(),
+            Arc::clone(&transforms),
+        )
+        .expect("application with injected transforms assembles");
+        let program = neume_dsl::parse(
+            "bus synth : synth 'default'\nvoice lead on synth = \"60 62\" |> transpose(12)\n",
+        )
+        .expect("fixture parses");
+
+        let schedule = root
+            .schedule(&program)
+            .expect("injected transform schedules");
+        let events = schedule.voices["lead"].events();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].pitch(), 72);
+        assert_eq!(events[1].pitch(), 74);
+        assert!(std::ptr::eq(root.transform_registry(), transforms.as_ref()));
+    }
+
+    #[test]
+    fn generic_root_manifest_has_no_concrete_host_or_runtime_dependency() {
+        let manifest = include_str!("../Cargo.toml");
+        for forbidden in [
+            "neume-ext",
+            "neume-live",
+            "neume-rt",
+            "wasmtime",
+            "cpal",
+            "neume-cli",
+            "neume-tui",
+        ] {
+            let dependency = format!("{forbidden} =");
+            assert!(
+                !manifest
+                    .lines()
+                    .any(|line| line.trim_start().starts_with(&dependency)),
+                "generic root must not depend on {forbidden}"
+            );
+        }
     }
 }

@@ -16,6 +16,62 @@ An embedding application may construct the same root type from different
 public `PackageDefinition` values and realization boundaries. The matrix's
 `external_echo` fixture exercises that route through `neume-app`.
 
+The root also requires the caller's complete `PatternTransformRegistry` at
+assembly. It does not silently select built-ins. `neume-standard` owns the
+standard native transform selection. An application may instead inject a
+registry prepared from native entries plus verified Wasm extensions.
+
+## Locked WebAssembly activation
+
+`neume-ext` is the application-edge owner for Wasm activation. It consumes the
+public project specification and exact lock owned by `neume-project`; it does
+not define another project schema, package catalog, sandbox, or native ABI.
+
+Activation follows one all-or-nothing sequence:
+
+| Stage | Check |
+| --- | --- |
+| project verification | parse the specification and lock, then require the lock to match the canonical specification and every local byte |
+| identity selection | accept all locked components or a named subset, and reject undeclared or repeated identities |
+| safe resolution | permit only normal relative path components beneath the specification directory, with no symbolic link at any path segment |
+| exact byte binding | read each manifest and component again, then compare its SHA-256 with the verified lock |
+| metadata agreement | require declaration, lock, component ABI, manifest schema, capabilities, permissions, license, and identity to agree exactly |
+| bounded host preparation | compile with Wasmtime, deny all imports, validate required exports, and apply the existing memory, table, instance, and payload ceilings |
+| staged publication | reject duplicate names across native transforms, Wasm transforms, and Wasm generators before constructing frozen registries |
+
+No partial registry is returned when any stage fails. The result provides the
+complete transform registry through the existing `PatternTransformRegistry`
+abstraction and a narrow immutable `WasmGeneratorRegistry`. Generator lookup
+is by manifest name, and name iteration is lexically deterministic.
+
+After inspecting any generators, an application can consume the frozen
+activation with `ProjectExtensionActivation::into_parts`. It passes the
+transform registry to `ApplicationCompositionRoot::assemble` or to
+`neume_standard::assemble_with_transform_registry`. The generic root retains
+only pattern-transform trait objects. It does not depend on `neume-ext`,
+Wasmtime, `neume-project`, live state, audio runtime, CPAL, CLI, TUI, or UI
+code.
+
+The locked `permissions` field is exact policy metadata, not an ambient
+capability grant. `neume-ext` uses an empty linker. A component cannot obtain
+filesystem, network, clocks, random sources, WASI, or other host imports even
+when a similarly named permission appears in project metadata.
+
+Failures remain assigned to their existing owners. Project drift, missing
+files, and lock metadata mismatch are `neume-project` errors. Invalid component
+manifests are `neume-ext-contract` errors. Compilation, ambient imports, fuel,
+memory, resource ceilings, ABI exports, and ABI payloads are bounded host
+errors. Activation itself reports unsafe paths, a change between verification
+and preparation, undeclared selections, and duplicate exported names.
+
+The executable acceptance coverage is
+`crates/neume-ext/tests/project_activation.rs`. Its project is created outside
+the workspace and proves deterministic transform dispatch through the public
+DSL schedule path plus deterministic stateful generator progress. The same
+suite covers malformed components, ambient imports, fuel and memory limits,
+unsafe and symlinked paths, changed and missing bytes, manifest errors, exact
+ABI, capability, permission, and license mismatches, and duplicate names.
+
 ## Required surfaces
 
 Every matrix fixture executes these surfaces in this order:

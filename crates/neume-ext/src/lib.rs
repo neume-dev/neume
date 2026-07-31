@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod abi;
+mod activation;
 mod host;
 
 // Parse and type-check the published WIT contract at build time. Runtime
@@ -21,6 +22,7 @@ mod wit_contract {
     });
 }
 
+pub use activation::{ActivationError, ProjectExtensionActivation, WasmGeneratorRegistry};
 pub use host::{
     ExtError, ExtensionHost, GeneratorStep, HostLimits, LoadedExtension, WasmGenerator,
     WasmTransform,

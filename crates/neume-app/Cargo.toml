@@ -16,4 +16,5 @@ workspace = true
 [dependencies]
 neume-dsl = { path = "../neume-dsl" }
 neume-package = { path = "../neume-package" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
 thiserror = { workspace = true }

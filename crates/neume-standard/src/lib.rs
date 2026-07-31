@@ -7,7 +7,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-standard/0.1.0")]
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use neume_app::{ApplicationCompositionRoot, BundledPackage};
 use neume_core::ticks::{Meter, PPQ};
@@ -32,7 +32,7 @@ use neume_modal::{
     modal_package_definition,
 };
 use neume_package::RegistryId;
-use neume_pattern_transform::{PatternTransformContext, realize_cell};
+use neume_pattern_transform::{PatternTransformContext, PatternTransformRegistry, realize_cell};
 use neume_realize::{
     CandidateGeneratorRegistry, ConcreteEntityTrace, CorrespondenceBranch, CorrespondenceRecord,
     DerivationStep, ExactCost, HardConstraintRegistry, MaterializationDraft, MaterializationPlan,
@@ -105,6 +105,17 @@ pub enum StandardAssemblyError {
 }
 
 fn assemble_standard() -> Result<ApplicationCompositionRoot, StandardAssemblyError> {
+    assemble_with_transform_registry(Arc::new(neume_pattern_transform::default_registry()))
+}
+
+/// Assemble the standard package set with a complete caller-provided transform registry.
+///
+/// This is the application-edge seam used after extension preparation. The
+/// standard native packages remain ordinary compile-time dependencies, while
+/// the generic root retains only the supplied transform trait objects.
+pub fn assemble_with_transform_registry(
+    transforms: Arc<PatternTransformRegistry>,
+) -> Result<ApplicationCompositionRoot, StandardAssemblyError> {
     ApplicationCompositionRoot::assemble(
         RegistryId::new(REGISTRY_ID)
             .map_err(|error| StandardAssemblyError::RegistryIdentity(error.to_string()))?,
@@ -122,6 +133,7 @@ fn assemble_standard() -> Result<ApplicationCompositionRoot, StandardAssemblyErr
             BundledPackage::new(tonal_package_definition()?)
                 .with_realization(TonalRealizationBoundary),
         ],
+        transforms,
     )
     .map_err(StandardAssemblyError::from)
 }

@@ -115,6 +115,7 @@ pub fn application(
     ApplicationCompositionRoot::assemble(
         RegistryId::new("org.example.echo.application").expect("fixture registry id is valid"),
         [BundledPackage::new(definition()).with_realization(realization)],
+        std::sync::Arc::new(Default::default()),
     )
 }
 

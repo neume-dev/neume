@@ -16,6 +16,7 @@ realization adapters into one immutable `ApplicationCompositionRoot`.
 - Complete `BundledPackage` installations.
 - Deterministic dependency-ordered assembly.
 - Immutable package registry snapshots.
+- A complete caller-injected pattern-transform registry.
 - Package-aware ordinary and traced scheduling.
 
 ## Use
@@ -25,11 +26,13 @@ Construct a root explicitly from a registry identity and complete packages:
 ```rust
 use neume_app::{ApplicationCompositionRoot, BundledPackage};
 use neume_package::RegistryId;
+use std::sync::Arc;
 
 # fn package() -> neume_package::PackageDefinition { unimplemented!() }
 let root = ApplicationCompositionRoot::assemble(
     RegistryId::new("org.example.application")?,
     [BundledPackage::new(package())],
+    Arc::new(neume_pattern_transform::PatternTransformRegistry::new()),
 )?;
 println!("{} package(s)", root.packages().packages().count());
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -37,9 +40,11 @@ println!("{} package(s)", root.packages().packages().count());
 
 ## Boundaries
 
-This crate selects no musical tradition. Its normal dependencies are limited
-to `neume-dsl`, `neume-package`, and `thiserror`. It has no live, audio,
-plugin, protocol, UI, or WebAssembly dependency.
+This crate selects no musical tradition, package, or built-in transform set.
+The caller supplies the complete transform registry during its one assembly
+operation. The root stores ordinary transform trait objects and has no live,
+audio, plugin, protocol, UI, project, extension-host, or WebAssembly
+dependency.
 
 ## Documentation
 

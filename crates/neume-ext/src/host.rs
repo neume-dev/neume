@@ -383,7 +383,7 @@ fn validate_exports(
     let instance = component
         .instance
         .instantiate(&mut store)
-        .map_err(|error| ExtError::Export(error.to_string()))?;
+        .map_err(|error| validation_instance_error(&error))?;
     instance
         .get_typed_func::<(Vec<u8>,), (Result<Vec<u8>, String>,)>(&mut store, "apply")
         .map_err(|error| ExtError::Export(format!("invalid `apply` export: {error}")))?;
@@ -434,9 +434,35 @@ fn new_store(component: &Arc<PreparedComponent>, fuel: u64) -> Result<Store<Stor
 fn runtime_message(error: &wasmtime::Error) -> String {
     if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
         "extension exhausted its fuel budget".to_owned()
+    } else if is_resource_limit(error) {
+        "extension exceeded its memory or instance resource limit".to_owned()
     } else {
         "extension trapped or violated the component ABI".to_owned()
     }
+}
+
+fn validation_instance_error(error: &wasmtime::Error) -> ExtError {
+    if is_resource_limit(error) {
+        ExtError::Limit(bounded_message(&format!("{error:#}")))
+    } else {
+        ExtError::Export(bounded_message(&format!("{error:#}")))
+    }
+}
+
+fn is_resource_limit(error: &wasmtime::Error) -> bool {
+    let detail = format!("{error:#}").to_ascii_lowercase();
+    [
+        "resource limit",
+        "memory limit",
+        "memory minimum size",
+        "instance limit",
+        "table limit",
+        "failed to grow memory",
+        "cannot grow memory",
+        "when growing memory",
+    ]
+    .iter()
+    .any(|needle| detail.contains(needle))
 }
 
 fn bounded_message(message: &str) -> String {

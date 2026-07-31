@@ -17,9 +17,15 @@ workspace = true
 neume-core = { path = "../neume-core" }
 neume-ext-contract = { path = "../neume-ext-contract" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
+neume-project = { path = "../neume-project" }
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 wasmtime = { workspace = true }
 
 [dev-dependencies]
+neume-app = { path = "../neume-app" }
+neume-dsl = { path = "../neume-dsl" }
+neume-package = { path = "../neume-package" }
 neume-stoch = { path = "../neume-stoch" }
 proptest = { workspace = true }
+tempfile = "3"
