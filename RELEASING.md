@@ -5,7 +5,9 @@ does not promise compatibility for the language, Rust APIs, Python APIs,
 schemas, project files, or editor protocol.
 
 This guide is for maintainers. Users should follow the installation and upgrade
-guides in the book.
+guides in the book. Release authority and conflict handling follow
+[GOVERNANCE.md](GOVERNANCE.md). Private vulnerability status and emergency
+escalation follow [SECURITY.md](SECURITY.md).
 
 ## Release identity
 
@@ -54,21 +56,23 @@ over every release asset. Publication jobs are guarded by `github.ref_type ==
 1. Make the tree clean and update all workspace, Python, and extension versions
    together.
 2. Run the repository checks described in `CONTRIBUTING.md`.
-3. Verify public crate packaging:
+3. Confirm that the release authority is recorded, conflicts are disclosed,
+   and unresolved private security reports have an explicit release decision.
+4. Verify public crate packaging:
 
    ```console
    ./scripts/verify-public-packages.sh
    ```
 
-4. Generate and inspect the proposed notes:
+5. Generate and inspect the proposed notes:
 
    ```console
    ./scripts/generate-release-notes.sh 0.1.0 /tmp/neume-release-notes.md HEAD
    ```
 
-5. Open a pull request and wait for the release dry run and normal CI to pass.
-6. Merge the exact commit that was tested.
-7. Create and push the matching annotated tag:
+6. Open a pull request and wait for the release dry run and normal CI to pass.
+7. Merge the exact commit that was tested.
+8. Create and push the matching annotated tag:
 
    ```console
    git tag -a v0.1.0 -m "Neume v0.1.0"

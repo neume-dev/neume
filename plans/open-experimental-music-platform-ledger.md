@@ -65,7 +65,7 @@ its remaining acceptance conditions until the named dependency lands.
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
-| GOV-001 | Ready with external acceptance | Policy files can be prepared; monitored contacts and exercises require maintainer participation. |
+| GOV-001 | Repository policy complete, externally blocked | Four linked policies exist; monitored-contact verification and both dated tabletop exercises require maintainer participation. |
 | GOV-002 | Dependency-blocked | Waits for GOV-001. |
 | ACC-001 | Dependency-blocked | Waits for PROJ-002, ABL-003, and REL-007. |
 
@@ -209,6 +209,11 @@ verified downstream states; revision fixtures covering all ten bridges; 271
 `neume-foreign` tests; focused metadata-invariant tests; strict library
 Clippy; and a clean diff check. No built-in parse or execute claim was upgraded
 without a real downstream runner.
+
+GOV-001 repository policy is prepared in the linked conduct, security,
+governance, and support documents. Diff, prose, and local-link checks pass.
+The item remains open until maintainers verify both private routes and execute
+the pending security and governance tabletop checklists.
 
 ## APP-001 extraction decision
 

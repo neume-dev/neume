@@ -869,6 +869,12 @@ The dependency order is:
 - **Acceptance:** links appear in contributor and release entry points;
   contacts are monitored; a tabletop security report and governance decision
   exercise follow the documented path.
+- **Repository evidence:** `CODE_OF_CONDUCT.md`, `SECURITY.md`,
+  `GOVERNANCE.md`, and `SUPPORT.md` define the private routes, response
+  targets, roles, decisions, appeals, release authority, succession, support
+  boundaries, and pending exercise checklists. Contributor, root, and release
+  entry points link them. Completion remains blocked until maintainers verify
+  monitoring and perform both dated tabletop exercises.
 
 ### GOV-002: Define package and cultural-model review
 

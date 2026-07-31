@@ -4,6 +4,11 @@ neume is fully prerelease. Its source language, Rust APIs, schemas, persisted
 data, crate boundaries, tools, examples, and documentation are not compatibility
 contracts yet.
 
+Before participating, read the [Code of Conduct](CODE_OF_CONDUCT.md),
+[Governance](GOVERNANCE.md), [Security Policy](SECURITY.md), and
+[Support Policy](SUPPORT.md). Use the private routes in those policies for
+conduct and vulnerability reports rather than a public issue.
+
 ## Prefer clean breaks
 
 Make the architecture as general and coherent as it needs to be:
@@ -98,4 +103,7 @@ tests, and the workflow deliberately has no percentage gate.
 Release pull requests execute the same artifact construction used by a tag,
 without receiving publication permissions. Maintainers should follow
 [Releasing Neume](RELEASING.md) for version identity, environment setup,
-artifact verification, tag creation, and failure handling.
+artifact verification, tag creation, and failure handling. Merge and release
+authority are defined by [Governance](GOVERNANCE.md), and unresolved private
+security reports must be assessed under the [Security Policy](SECURITY.md)
+before publication.

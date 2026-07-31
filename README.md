@@ -193,6 +193,11 @@ schemas, crate boundaries, or persistence formats. Because the project is
 prerelease, architectural improvements should be clean changes rather than
 compatibility facades.
 
+Project participation and maintenance follow the [Code of
+Conduct](CODE_OF_CONDUCT.md), [Governance](GOVERNANCE.md), [Security
+Policy](SECURITY.md), and [Support Policy](SUPPORT.md). Security and conduct
+concerns have private reporting paths in their respective policies.
+
 ## License
 
 Neume is available under the [MIT License](LICENSE).
