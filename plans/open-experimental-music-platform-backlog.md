@@ -460,6 +460,12 @@ The dependency order is:
   allows and reports it; source intent, project/profile binding, invocation
   override, and negotiated fact resolve in one documented precedence pass
   with per-field provenance rather than becoming four mutable defaults.
+- **Phase 1 evidence:** `neume-rt` owns one strict versioned profile, pure
+  precedence and catalog negotiation, field-specific fallback evidence, fresh
+  revalidation, paused CPAL preparation, and transactional duplex start.
+  `neume-project` schema version 2 binds and locks one selected profile file
+  without parsing audio semantics. Runtime, CLI, and TUI application wiring is
+  still required before this item is complete.
 
 ### AUDIO-003: Map typed buses to multichannel hardware I/O
 
@@ -510,7 +516,7 @@ The dependency order is:
 
 ### CTRL-001: Project an endpoint namespace from existing control models
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001, PROJ-001, AUDIO-001.
 - **Extends:** `neume_bus::{TypedBus, PortKind}`,
   `neume_devices::DeviceProfile`, DSL mappings/routes, plugin/synth
@@ -524,6 +530,16 @@ The dependency order is:
   device, mapping, and adapter endpoints; writes lower to existing typed
   application/runtime operations; duplicate control state and endpoint-only
   identities are absent.
+- **Evidence:** `neume-bus` owns the immutable endpoint path and descriptor
+  algebra. `neume-live` projects borrowed transport, track, typed bus, synth,
+  plugin, device, mapping, route, audio-catalog, and clock facts into that
+  algebra and lowers validated transient writes through existing typed runtime
+  methods. Plugin paths use existing parameter IDs, device role paths retain
+  the complete existing role identity, and enumeration-scoped audio identities
+  remain qualified. Eight focused tests, the full live suite, strict Clippy,
+  formatting, and redundancy checks pass with no mutable endpoint state,
+  mirrored command type, runtime handle, registry, closure, or endpoint-only
+  identity.
 
 ### CTRL-002: Add bounded OSC input
 

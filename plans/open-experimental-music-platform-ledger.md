@@ -38,14 +38,14 @@ its remaining acceptance conditions until the named dependency lands.
 | EXT-002 | Ready | EXT-001 is complete; the bounded Wasm host is ready to consume verified locked components through the application edge. |
 | EXT-003 | Dependency-blocked | Waits for EXT-001/002; examples exist but project scaffolding and unopened indexing do not. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
-| AUDIO-002 | Ready | AUDIO-001 and EXT-001 are complete; no explicit persisted audio profile exists yet. |
-| AUDIO-003 | Dependency-blocked | Waits for AUDIO-002 and CTRL-001. |
+| AUDIO-002 | Partial, active | Runtime-owned profile, precedence, negotiation, report, CPAL preparation, and project schema v2 binding are complete. Application wiring is active. |
+| AUDIO-003 | Dependency-blocked | CTRL-001 is complete; waits for AUDIO-002 application wiring. |
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
 | AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
-| CTRL-001 | Ready | APP-001, PROJ-001, and AUDIO-001 are complete; no endpoint namespace exists yet. |
-| CTRL-002 | Dependency-blocked | Waits for CTRL-001; OSC is output-only. |
+| CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
+| CTRL-002 | Ready | CTRL-001 is complete; OSC remains output-only. |
 | CTRL-003 | Dependency-blocked | Waits for CTRL-001/002; no OSCQuery adapter exists. |
-| CTRL-004 | Dependency-blocked | Waits for CTRL-001; no application command/query port exists. |
+| CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
 | CTRL-005 | Dependency-blocked | Waits for EXT-001; real provider evidence also needs separately licensed Link support. |
 | ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
@@ -415,3 +415,50 @@ package formatting, scoped dependency checks, and diff checks. Tests cover
 legacy master byte identity with taps disabled, selection non-interference,
 all capture stages, ordered recombination, traversal counters, canonical
 request order, invalid requests, and emitted CLI artifacts.
+
+### Completed CTRL-001 evidence
+
+`neume-bus` owns the canonical immutable endpoint path, descriptor, range,
+unit, access, value, and namespace laws. `neume-live` adds one pure adapter
+over explicitly borrowed owner facts. The projection contains metadata only
+and does not retain current values, runtime handles, closures, commands, or a
+second identity registry.
+
+The comprehensive fixture covers transport, clock, track, typed bus, synth,
+plugin, resolved device, DSL mapping, route, and factual audio-catalog
+endpoints. Plugin paths use the existing numeric plugin parameter identity,
+device-port paths use the complete existing role identity, and transient
+writes resolve the current owner before calling typed `LiveRuntime` methods.
+Eight focused tests, the complete live suite, strict Clippy, formatting, and
+redundancy searches pass.
+
+### AUDIO-002 Phase 1 evidence
+
+`neume-rt` owns a strict audio-profile schema, persistent device identity,
+source constraints, invocation overrides, per-field provenance, explicit
+fallback policies, pure deterministic catalog negotiation, immutable open
+plans, and requested-versus-negotiated reports. Input and output streams are
+prepared while paused, revalidated against fresh facts, and started as one
+transaction with rollback. A failed output start does not publish a transport
+sample-rate change.
+
+`neume-project` now uses a clean version 2 specification and lock schema. Its
+optional binding selects and hashes one safe profile file below exactly one
+declared audio root while leaving profile parsing and negotiation in
+`neume-rt`. Malicious authored and locked traversal is rejected before any
+filesystem read. Runtime, project, LSP, mdBook, strict Clippy, dependency, and
+policy checks pass. Physical device tests remain explicitly hardware-bound.
+
+## Current dependency-ready wave
+
+| Owner | Backlog item | Collision boundary |
+| --- | --- | --- |
+| `audit_app_projection` | AUDIO-002 Phase 2 | Live runtime options and audio lifecycle plus CLI/TUI consumers; no extension or endpoint implementation |
+| `audit_ext_xch_bridge` | EXT-002 | Wasm activation, existing transform/generator registries, and generic-root injection; no live/audio/UI stack |
+| `audit_live_audio_control` | translation regression cleanup | Foreign grammar-backed views and their integration fixtures; no project, audio, endpoint, or extension owner |
+| root orchestrator | integration | Diff review, plans, isolated commits, dependency recomputation, and cross-feature validation |
+
+The next ready items are LIVE-003, CTRL-002, CTRL-004, and XCH-003. They stay
+queued because LIVE-003 and CTRL-002 share live runtime surfaces with active
+audio wiring, while XCH-003 shares application and project edges with both
+active tasks. EXT-003 becomes ready after EXT-002 lands.
