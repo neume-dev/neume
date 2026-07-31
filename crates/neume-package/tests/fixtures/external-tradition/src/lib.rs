@@ -1,11 +1,17 @@
 //! Public application assembly for the downstream package scaffold.
 
+// The CLI acceptance suite also includes this standalone crate root as a
+// private test module. Its exports remain public because downstream users
+// compile the fixture as an ordinary crate.
+#![allow(unreachable_pub)]
+
 mod package;
 
 pub use package::definition;
 
 use neume_app::{ApplicationCompositionRoot, BundledPackage, CompositionRootError};
 use neume_package::RegistryId;
+use neume_pattern_transform::PatternTransformRegistry;
 
 /// Assemble this downstream package through the same generic application root
 /// used by first-party hosts.
@@ -15,7 +21,7 @@ pub fn application(
     ApplicationCompositionRoot::assemble(
         RegistryId::new("org.example.echo.application").expect("fixture registry id is valid"),
         [BundledPackage::new(definition()).with_realization(realization)],
-        std::sync::Arc::new(Default::default()),
+        std::sync::Arc::new(PatternTransformRegistry::default()),
     )
 }
 

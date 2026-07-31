@@ -8,5 +8,6 @@ publish = false
 neume-app = { path = "../../../../neume-app" }
 neume-dsl = { path = "../../../../neume-dsl" }
 neume-package = { path = "../../.." }
+neume-pattern-transform = { path = "../../../../neume-pattern-transform" }
 
 [workspace]
