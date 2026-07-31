@@ -527,6 +527,32 @@ writes all three through the existing bounded runtime edge, replaces the
 publication, then observes both HTTP 404 and OSC rejection for the removed
 endpoint. The focused implementation is commit `8ff754d`.
 
+### BRIDGE-003 Phase 1 evidence
+
+`neume-foreign::routes` introduces capability-specific score lenses and target
+constructors over the existing `neume-core` annotated composition owner. The
+route layer owns only codecs, complements, target boundaries, and fidelity
+plans. Panproto remains the sole LilyPond and ABC parser and pretty-printer.
+There is no universal foreign AST and no claim that repeated ABC `X:` tunes
+are voices.
+
+LilyPond uses a native simultaneous music container with named Voice contexts.
+ABC is intentionally limited to one native `V:` voice until its current
+Panproto grammar can parse later body voice sections reliably. Both codecs
+handle exact shared-grid durations, multiple bars, chords, rests, silent
+extent, tempo, meter, accents, and ties. ABC titles are native. Enharmonic
+spelling is normalized explicitly because the performed-pitch focus retains
+height rather than notation spelling. Per-language source layouts coexist in
+one typed complement and are reused only after projection proves that they
+still represent the requested focus.
+
+All 219 `neume-foreign` library tests, every package integration target, 19 new
+route tests, strict Clippy, package formatting, diff checks, and prose checks
+pass. The new tests cover lens laws, constructor laws, cross-target
+commutation, temporal exactness, native edits, stale complement removal,
+deterministic emission, normalization, explicit lossy authorization, and hard
+rejection boundaries. The phase is commit `c6195fe`.
+
 ## Current dependency-ready wave
 
 | Owner | Backlog item | Collision boundary |

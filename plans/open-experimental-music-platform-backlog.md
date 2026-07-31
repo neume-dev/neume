@@ -1017,6 +1017,19 @@ The dependency order is:
   repository search finds no second parser, pretty-printer, target schema,
   program hub, or compatibility adapter. Downstream grammar parse and actual
   execution remain separately evidenced under BRIDGE-001/002.
+- **Phase 1 evidence:** the first score route now performs native LilyPond and
+  ABC translation through Panproto syntax optics over
+  `Composition<AnnotatedMidiEvent>`. It supports LilyPond parallel voices and
+  the genuine single-voice ABC subset, exact rational timing on the shared
+  grid, structural bars, chords, rests, silent extent, meter, tempo, native
+  titles and voice identities where available, selected articulations, and
+  explicit complements for routing, channels, metadata, and per-language
+  layout. Nineteen route-law tests prove native-edit propagation, deterministic
+  construction, complement composition, normalization disclosure, and honest
+  rejection of unsupported ABC keys, accidental carry, repeated works,
+  polyphony, residual timing, and bar-crossing ties. The old program hub stays
+  temporarily only because the remaining route families do not yet have
+  parity.
 
 ## Operational and release evidence
 
