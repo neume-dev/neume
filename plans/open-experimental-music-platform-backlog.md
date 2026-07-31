@@ -413,7 +413,7 @@ The dependency order is:
 
 ### EXT-003: Turn existing extension examples into scaffolds and index them
 
-- [ ] **Priority:** P2
+- [x] **Priority:** P2
 - **Depends on:** EXT-001, EXT-002.
 - **Extends:** `.neu` module examples, external `neume-package` fixture,
   `neume-ext` WIT/README, LSP import indexing.
@@ -427,6 +427,18 @@ The dependency order is:
   trust/capability decision table; activation/projection metadata identifies
   kind, origin, version, license, permissions, and trust without a parallel
   extension registry.
+- **Evidence:** the maintained `.neu`, downstream native-package, and WIT
+  guest examples are executable scaffolds tested through public APIs. A
+  replaceable LSP-owned projection indexes exact locked directory and file
+  module roots, applies the existing DSL resolver and export laws at every
+  import boundary, and supplies completion and definition for unopened files.
+  It projects locked Wasm and native requirements without claiming activation,
+  clears on successful lockless inspection, and retains the last good index on
+  candidate failure. Successful Wasm activation separately exposes immutable
+  kind, origin, version, license, permissions, capabilities, and sandbox trust
+  evidence while existing transform and generator registries retain executable
+  lookup. DSL, LSP process, extension, package, scaffold, mdBook, strict
+  Clippy, formatting, dependency, and prose checks pass.
 
 ## Physical audio interfaces
 

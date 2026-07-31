@@ -36,7 +36,7 @@ its remaining acceptance conditions until the named dependency lands.
 | LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
-| EXT-003 | Active | Existing source, native-package, and WIT examples are being maintained as public scaffolds and projected into unopened-file workspace indexing. |
+| EXT-003 | Complete | Maintained source, native-package, and WIT guest scaffolds use public APIs; the LSP derives unopened import and locked extension metadata without another resolver, registry, or activation host. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
 | AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
 | AUDIO-003 | Ready | AUDIO-002 and CTRL-001 are complete; typed buses can now map to explicit physical channels. |
