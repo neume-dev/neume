@@ -503,6 +503,30 @@ declared audio root while leaving profile parsing and negotiation in
 filesystem read. Runtime, project, LSP, mdBook, strict Clippy, dependency, and
 policy checks pass. Physical device tests remain explicitly hardware-bound.
 
+### Completed CTRL-003 evidence
+
+`neume-live::EndpointPublication` is the single protocol-neutral authority for
+one immutable endpoint namespace and its strictly increasing revision. OSC
+admission and OSCQuery discovery both load that same atomic value. The
+discovery adapter does not own current parameter values, runtime handles,
+endpoint identities, or a second control model.
+
+The HTTP edge has fixed request, header, body, connection, worker, response,
+and timeout limits. Loopback is the safe default. Non-loopback access requires
+an exact client-IP allow list and bearer token. The server reports only the
+OSCQuery capabilities it implements, serves metadata with revision ETags, and
+updates lazily from immutable publications. Optional DNS-SD advertises the
+standard `_oscjson._tcp` service through the safe Rust `mdns-sd` crate and
+performs explicit unregister and shutdown.
+
+Nine focused OSCQuery tests, five OSC admission tests, the endpoint publication
+law test, strict all-target checks and Clippy, and a real assembled HTTP, UDP,
+and physical-audio acceptance test pass. The assembled client discovers a
+transport command, mapped synth parameter, and numeric plugin parameter,
+writes all three through the existing bounded runtime edge, replaces the
+publication, then observes both HTTP 404 and OSC rejection for the removed
+endpoint. The focused implementation is commit `8ff754d`.
+
 ## Current dependency-ready wave
 
 | Owner | Backlog item | Collision boundary |

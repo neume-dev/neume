@@ -601,7 +601,7 @@ The dependency order is:
 
 ### CTRL-003: Serve OSCQuery-compatible discovery
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** CTRL-001, CTRL-002.
 - **Extends:** endpoint namespace and runtime health projections.
 - **Covers:** D04, D06.
@@ -610,6 +610,16 @@ The dependency order is:
 - **Acceptance:** a stock OSCQuery client can discover and change a mapped
   parameter, transport command, and plugin control; removed endpoints become
   invalid predictably after a revision.
+- **Evidence:** `neume-live` owns one protocol-neutral atomic
+  `EndpointPublication` shared by OSC admission and OSCQuery discovery. The
+  bounded HTTP edge serves canonical metadata and ETag revisions, advertises
+  no unsupported value or subscription capability, defaults to loopback, and
+  requires an exact client-IP allow list plus bearer authentication for
+  non-loopback access. Optional DNS-SD uses `_oscjson._tcp` and shuts down
+  explicitly. An assembled standards-compatible HTTP and UDP client discovers
+  transport, mapped synth, and plugin endpoints, drives all three through the
+  existing audio runtime, then proves a removed endpoint returns 404 and is
+  rejected by OSC admission under the same replacement revision.
 
 ### CTRL-004: Expose one live-application command/query port
 
