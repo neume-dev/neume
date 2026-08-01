@@ -120,3 +120,14 @@ The distinction follows the thread and real-time annotations in Ableton's
 [`abl_link.h`](https://github.com/Ableton/link/blob/master/extensions/abl_link/include/abl_link.h)
 and the binding's
 [`AblLink` API](https://docs.rs/rusty_link/0.4.9/rusty_link/struct.AblLink.html).
+
+## Link Audio status
+
+The provider now contains a bounded, executable Link Audio contract, but does
+not advertise native Link Audio yet. See [Link Audio implementation
+status](./LINK-AUDIO.md) for the exact API audit, blocker, prepared types and
+queues, and remaining external acceptance tests.
+
+`RustyLinkProvider::link_audio_availability()` reports this boundary at
+runtime. It does not create a second Link object and it never falls back to a
+channel selected by display name.

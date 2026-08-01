@@ -16,6 +16,8 @@ use std::time::Duration;
 use neume_rt::{DEFAULT_QUANTUM, LinkProvider, LinkProviderError, LinkSnapshot};
 use rusty_link::{AblLink, SessionState};
 
+pub mod link_audio;
+
 const COMMAND_CAPACITY: usize = 64;
 const POLL_INTERVAL: Duration = Duration::from_millis(4);
 const STOPPED_REASON: &str = "the separately licensed Link provider worker has stopped";
@@ -152,6 +154,15 @@ impl RustyLinkProvider {
     /// Read the coherent snapshot with its provider capture time.
     pub fn timed_snapshot(&self) -> ProviderSample {
         self.snapshot.load()
+    }
+
+    /// Report whether this same provider can expose native Link Audio.
+    ///
+    /// The answer remains unavailable until the pinned binding exposes the
+    /// shared Link handle and persistent local sink identity safely.
+    #[must_use]
+    pub const fn link_audio_availability(&self) -> link_audio::LinkAudioNativeAvailability {
+        link_audio::native_link_audio_availability()
     }
 
     fn send(&self, command: Command) -> Result<(), LinkProviderError> {
