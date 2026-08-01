@@ -37,6 +37,14 @@ pub fn run(args: &ReplayArgs) -> Result<(), CliError> {
     for line in replay.transcript() {
         println!("{line}");
     }
+    if let Some(revision) = replay.active_revision() {
+        println!("active revision {revision}");
+    }
+    println!(
+        "replayed {} revision(s), {} adapter(s)",
+        replay.revisions().len(),
+        replay.adapters().len()
+    );
     Ok(())
 }
 

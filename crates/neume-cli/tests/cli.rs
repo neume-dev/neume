@@ -91,44 +91,44 @@ fn replay_writes_identical_midi_and_prints_transcript() {
     let source = "@bpm 120\nvoice lead on default = \"60 62\"\n";
     std::fs::write(&source_path, source).unwrap();
 
-    let log = neume_live::PerformanceLog {
-        header: neume_live::LogHeader {
-            source_hash: neume_live::sha256_hex(source.as_bytes()),
-            project_hash: "cli-replay-test".to_owned(),
-            seed: 7,
-            head_revision: None,
-            created_ns: 1,
+    let mut log = neume_live::PerformanceLog::new(neume_live::LogHeader {
+        source_hash: neume_live::sha256_hex(source.as_bytes()),
+        project_hash: "cli-replay-test".to_owned(),
+        seed: 7,
+        head_revision: None,
+        created_ns: 1,
+    });
+    for entry in [
+        neume_live::LogEntry {
+            tick: 0,
+            wall_ns: 0,
+            cmd: neume_live::LoggedCommand::Play,
         },
-        entries: vec![
-            neume_live::LogEntry {
-                tick: 0,
-                wall_ns: 0,
-                cmd: neume_live::LoggedCommand::Play,
+        neume_live::LogEntry {
+            tick: 0,
+            wall_ns: 1,
+            cmd: neume_live::LoggedCommand::SetLaunchQuantize {
+                quantize: neume_live::LaunchQuantize::None,
             },
-            neume_live::LogEntry {
-                tick: 0,
-                wall_ns: 1,
-                cmd: neume_live::LoggedCommand::SetLaunchQuantize {
-                    quantize: neume_live::LaunchQuantize::None,
-                },
-            },
-            neume_live::LogEntry {
-                tick: 0,
-                wall_ns: 2,
-                cmd: neume_live::LoggedCommand::LaunchClip { track: 0, scene: 0 },
-            },
-            neume_live::LogEntry {
-                tick: 480,
-                wall_ns: 3,
-                cmd: neume_live::LoggedCommand::SetVolume { track: 0, db: -6.0 },
-            },
-            neume_live::LogEntry {
-                tick: 960,
-                wall_ns: 4,
-                cmd: neume_live::LoggedCommand::Stop,
-            },
-        ],
-    };
+        },
+        neume_live::LogEntry {
+            tick: 0,
+            wall_ns: 2,
+            cmd: neume_live::LoggedCommand::LaunchClip { track: 0, scene: 0 },
+        },
+        neume_live::LogEntry {
+            tick: 480,
+            wall_ns: 3,
+            cmd: neume_live::LoggedCommand::SetVolume { track: 0, db: -6.0 },
+        },
+        neume_live::LogEntry {
+            tick: 960,
+            wall_ns: 4,
+            cmd: neume_live::LoggedCommand::Stop,
+        },
+    ] {
+        assert!(log.push_command(entry));
+    }
     log.save(&log_path).unwrap();
 
     for output in [&first_midi, &second_midi] {

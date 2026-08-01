@@ -1,6 +1,6 @@
 //! Persistent, event-sourced live-performance command logs.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::Path;
@@ -13,10 +13,249 @@ use serde::{Deserialize, Serialize};
 
 use crate::launcher::Launcher;
 use crate::param_runtime::Evaluator;
-use crate::runtime::{Command, apply_headless_command};
+use crate::runtime::{Command, SessionLoadReport, apply_headless_command};
 use crate::session::{Group, LaunchQuantize};
+use crate::swap::LiveRevisionClassification;
 use crate::track::SendMode;
 use crate::undo::LauncherTrackState;
+
+/// Maximum command or evidence records retained by one performance-log lane.
+pub const DEFAULT_PERFORMANCE_LOG_ENTRY_LIMIT: usize = 65_536;
+
+/// Maximum serialized payload retained by one performance-log lane.
+pub const DEFAULT_PERFORMANCE_LOG_BYTE_LIMIT: usize = 64 * 1024 * 1024;
+
+/// Stable identity of one accepted source revision.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RevisionId(pub String);
+
+impl RevisionId {
+    /// Construct a revision identity from an owner-generated stable word.
+    #[must_use]
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+}
+
+impl std::fmt::Display for RevisionId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Serializable live-revision classification used by performance evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevisionClassification {
+    /// Invalid or inadmissible work left the last known good revision active.
+    RejectedLastKnownGood,
+    /// Existing per-voice schedule state accepted a sparse revision.
+    Sparse,
+    /// A prepared full-session transaction accepted the revision.
+    FullReload,
+}
+
+impl From<LiveRevisionClassification> for RevisionClassification {
+    fn from(value: LiveRevisionClassification) -> Self {
+        match value {
+            LiveRevisionClassification::RejectedLastKnownGood => Self::RejectedLastKnownGood,
+            LiveRevisionClassification::Sparse => Self::Sparse,
+            LiveRevisionClassification::FullReload => Self::FullReload,
+        }
+    }
+}
+
+/// Deterministic queue decision for one live revision.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "action")]
+pub enum RevisionQueueAction {
+    /// Revision entered the existing bounded owner queue.
+    Queued {
+        /// Queue depth after insertion.
+        depth: u32,
+    },
+    /// A newer revision replaced an older queued revision.
+    Coalesced {
+        /// Revision removed from the queue.
+        superseded: RevisionId,
+    },
+    /// Revision was not admitted or was invalidated before commit.
+    Dropped {
+        /// Stable machine-readable or human-readable reason.
+        reason: String,
+    },
+}
+
+/// Serializable transfer decision from a prepared full-session report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferDecisionEvidence {
+    /// Stable state subject rendered from its typed identity.
+    pub subject: String,
+    /// Preserved, reset, or dropped outcome.
+    pub outcome: String,
+    /// Deterministic reason for that outcome.
+    pub reason: String,
+}
+
+/// Serializable projection of the existing full-session transfer report.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferReportEvidence {
+    /// Typed state decisions in their owner-defined deterministic order.
+    pub state: Vec<TransferDecisionEvidence>,
+    /// Playing launcher cells preserved by stable identity.
+    pub launcher_playing_preserved: usize,
+    /// Pending launcher cells preserved by stable identity.
+    pub launcher_pending_preserved: usize,
+    /// Pending launch times rebased to the candidate grid.
+    pub launcher_pending_rebased: usize,
+    /// Launcher states that could not be transferred.
+    pub launcher_unmatched: usize,
+    /// Stateful effects preserved.
+    pub effects_preserved: usize,
+    /// Effects reset to candidate state.
+    pub effects_reset: usize,
+    /// Effects dropped from the active world.
+    pub effects_dropped: usize,
+    /// Active audio cursors preserved.
+    pub audio_clips_preserved: usize,
+    /// Active audio cursors that could not be transferred.
+    pub audio_clips_unmatched: usize,
+}
+
+impl From<&SessionLoadReport> for TransferReportEvidence {
+    fn from(report: &SessionLoadReport) -> Self {
+        Self {
+            state: report
+                .state
+                .entries()
+                .iter()
+                .map(|entry| TransferDecisionEvidence {
+                    subject: format!("{:?}", entry.subject),
+                    outcome: format!("{:?}", entry.outcome),
+                    reason: format!("{:?}", entry.reason),
+                })
+                .collect(),
+            launcher_playing_preserved: report.launcher.playing_preserved,
+            launcher_pending_preserved: report.launcher.pending_preserved,
+            launcher_pending_rebased: report.launcher.pending_rebased,
+            launcher_unmatched: report.launcher.unmatched.len(),
+            effects_preserved: report.mixdown.effects_preserved,
+            effects_reset: report.mixdown.effects_reset,
+            effects_dropped: report.mixdown.effects_dropped,
+            audio_clips_preserved: report.mixdown.audio_clips_preserved,
+            audio_clips_unmatched: report.mixdown.unmatched_audio_clips.len(),
+        }
+    }
+}
+
+/// Lifecycle phase published by an existing live adapter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdapterLifecyclePhase {
+    /// Adapter construction began.
+    Starting,
+    /// Adapter is active and healthy.
+    Active,
+    /// Adapter remains active with a reported impairment.
+    Degraded,
+    /// Adapter stopped normally.
+    Stopped,
+    /// Adapter failed and is no longer healthy.
+    Failed,
+}
+
+/// Non-command evidence recorded in the existing performance log.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "type")]
+pub enum LiveEvidenceEvent {
+    /// Source edit entered the live revision pipeline.
+    RevisionAccepted {
+        /// Stable revision identity.
+        revision_id: RevisionId,
+        /// Prior accepted revision, when one exists.
+        parent_revision_id: Option<RevisionId>,
+        /// Content digest of the edited source.
+        source_hash: String,
+    },
+    /// Compiler and runtime planning classified a revision.
+    RevisionClassified {
+        /// Stable revision identity.
+        revision_id: RevisionId,
+        /// Sparse, full, or rejected path.
+        classification: RevisionClassification,
+    },
+    /// Existing queue made an admission, coalescing, or drop decision.
+    RevisionQueue {
+        /// Stable revision identity.
+        revision_id: RevisionId,
+        /// Queue decision.
+        action: RevisionQueueAction,
+    },
+    /// Audio boundary made one accepted revision active.
+    RevisionBoundaryCommitted {
+        /// Stable revision identity.
+        revision_id: RevisionId,
+        /// Monotonic runtime session revision after commit.
+        runtime_revision: u64,
+        /// Exact serializable session projection that became active.
+        session: Box<crate::Session>,
+        /// Prepared runtime tempo projection swapped at the same boundary.
+        runtime_tempo_map: TempoMap,
+        /// Playing launcher projection immediately after the commit.
+        launcher: Vec<LauncherTrackState>,
+        /// Full-reload transfer evidence, absent for sparse revisions.
+        transfer: Option<TransferReportEvidence>,
+    },
+    /// Existing external-control or runtime adapter changed lifecycle phase.
+    AdapterLifecycle {
+        /// Stable adapter identity.
+        adapter_id: String,
+        /// Capability family such as `midi_input`, `osc`, or `audio_output`.
+        adapter_kind: String,
+        /// New lifecycle phase.
+        phase: AdapterLifecyclePhase,
+        /// Optional diagnostic detail.
+        detail: Option<String>,
+    },
+}
+
+impl LiveEvidenceEvent {
+    fn label(&self) -> String {
+        match self {
+            Self::RevisionAccepted { revision_id, .. } => {
+                format!("revision {revision_id} accepted")
+            }
+            Self::RevisionClassified {
+                revision_id,
+                classification,
+            } => format!("revision {revision_id} classified {classification:?}"),
+            Self::RevisionQueue {
+                revision_id,
+                action,
+            } => format!("revision {revision_id} queue {action:?}"),
+            Self::RevisionBoundaryCommitted {
+                revision_id,
+                runtime_revision,
+                ..
+            } => format!("revision {revision_id} committed runtime {runtime_revision}"),
+            Self::AdapterLifecycle {
+                adapter_id, phase, ..
+            } => format!("adapter {adapter_id} {phase:?}"),
+        }
+    }
+}
+
+/// Timestamped non-command evidence in the existing performance word.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EvidenceEntry {
+    /// Transport tick sampled by the evidence producer.
+    pub tick: Ticks,
+    /// Monotonic nanoseconds since recording began.
+    pub wall_ns: u64,
+    /// Typed evidence event.
+    pub event: LiveEvidenceEvent,
+}
 
 /// Immutable metadata captured when recording begins.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -685,23 +924,206 @@ impl LoggedCommand {
     }
 }
 
+/// Bounded append-only lane inside one performance word.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BoundedLog<T> {
+    entry_limit: usize,
+    byte_limit: usize,
+    dropped: u64,
+    retained_bytes: usize,
+    items: VecDeque<T>,
+}
+
+impl<T> BoundedLog<T>
+where
+    T: Serialize,
+{
+    fn new(entry_limit: usize, byte_limit: usize) -> Self {
+        Self {
+            entry_limit: entry_limit.max(1),
+            byte_limit: byte_limit.max(1),
+            dropped: 0,
+            retained_bytes: 0,
+            items: VecDeque::new(),
+        }
+    }
+
+    pub(crate) fn push(&mut self, item: T) -> bool {
+        let item_bytes = serialized_size(&item);
+        if self.entry_limit == 0 || item_bytes > self.byte_limit {
+            self.dropped = self.dropped.saturating_add(1);
+            return false;
+        }
+        while self.items.len() >= self.entry_limit
+            || self.retained_bytes.saturating_add(item_bytes) > self.byte_limit
+        {
+            let Some(removed) = self.items.pop_front() else {
+                break;
+            };
+            self.retained_bytes = self
+                .retained_bytes
+                .saturating_sub(serialized_size(&removed));
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.items.push_back(item);
+        self.retained_bytes = self.retained_bytes.saturating_add(item_bytes);
+        true
+    }
+
+    fn normalize_after_load(&mut self) {
+        self.entry_limit = self.entry_limit.max(1);
+        self.byte_limit = self.byte_limit.max(1);
+        self.retained_bytes = self.items.iter().map(serialized_size).sum();
+        while self.items.len() > self.entry_limit || self.retained_bytes > self.byte_limit {
+            let Some(removed) = self.items.pop_front() else {
+                break;
+            };
+            self.retained_bytes = self
+                .retained_bytes
+                .saturating_sub(serialized_size(&removed));
+            self.dropped = self.dropped.saturating_add(1);
+        }
+    }
+
+    /// Retained records in append order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &T> {
+        self.items.iter()
+    }
+
+    /// Adjacent retained records, used by ordering invariants.
+    pub fn windows(&self, size: usize) -> impl Iterator<Item = Vec<&T>> {
+        assert!(size != 0, "window size must be non-zero");
+        let window_count = if self.items.len() < size {
+            0
+        } else {
+            self.items.len() - size + 1
+        };
+        (0..window_count).map(move |start| {
+            (start..start + size)
+                .map(|index| &self.items[index])
+                .collect()
+        })
+    }
+
+    /// Most recently retained record.
+    #[must_use]
+    pub fn last(&self) -> Option<&T> {
+        self.items.back()
+    }
+
+    /// Number of retained records.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Whether no records are retained.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Records evicted or refused by the configured bounds.
+    #[must_use]
+    pub const fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// Approximate retained serialized bytes.
+    #[must_use]
+    pub const fn retained_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+
+    /// Configured record bound.
+    #[must_use]
+    pub const fn entry_limit(&self) -> usize {
+        self.entry_limit
+    }
+
+    /// Configured serialized-byte bound.
+    #[must_use]
+    pub const fn byte_limit(&self) -> usize {
+        self.byte_limit
+    }
+}
+
+impl<T> std::ops::Index<usize> for BoundedLog<T> {
+    type Output = T;
+
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.items[index]
+    }
+}
+
+fn serialized_size<T: Serialize>(value: &T) -> usize {
+    serde_json::to_vec(value).map_or(usize::MAX, |encoded| encoded.len())
+}
+
 /// Complete append-only performance word.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PerformanceLog {
     /// Recording metadata.
     pub header: LogHeader,
     /// Commands in successful delivery order.
-    pub entries: Vec<LogEntry>,
+    pub(crate) entries: BoundedLog<LogEntry>,
+    /// Live-revision and adapter evidence in publication order.
+    pub(crate) evidence: BoundedLog<EvidenceEntry>,
 }
 
 impl PerformanceLog {
     /// Construct an empty armed log.
     #[must_use]
-    pub const fn new(header: LogHeader) -> Self {
+    pub fn new(header: LogHeader) -> Self {
         Self {
             header,
-            entries: Vec::new(),
+            entries: BoundedLog::new(
+                DEFAULT_PERFORMANCE_LOG_ENTRY_LIMIT,
+                DEFAULT_PERFORMANCE_LOG_BYTE_LIMIT,
+            ),
+            evidence: BoundedLog::new(
+                DEFAULT_PERFORMANCE_LOG_ENTRY_LIMIT,
+                DEFAULT_PERFORMANCE_LOG_BYTE_LIMIT,
+            ),
         }
+    }
+
+    /// Construct an empty log with explicit per-lane bounds.
+    #[must_use]
+    pub fn with_limits(header: LogHeader, entry_limit: usize, byte_limit: usize) -> Self {
+        Self {
+            header,
+            entries: BoundedLog::new(entry_limit, byte_limit),
+            evidence: BoundedLog::new(entry_limit, byte_limit),
+        }
+    }
+
+    /// Append one successfully delivered deterministic command.
+    pub fn push_command(&mut self, entry: LogEntry) -> bool {
+        self.entries.push(entry)
+    }
+
+    /// Append one live-revision or adapter evidence event.
+    pub fn push_evidence(&mut self, entry: EvidenceEntry) -> bool {
+        self.evidence.push(entry)
+    }
+
+    /// Retained deterministic commands.
+    #[must_use]
+    pub const fn entries(&self) -> &BoundedLog<LogEntry> {
+        &self.entries
+    }
+
+    /// Retained live-revision and adapter evidence.
+    #[must_use]
+    pub const fn evidence(&self) -> &BoundedLog<EvidenceEntry> {
+        &self.evidence
+    }
+
+    /// Whether either bounded lane lost information.
+    #[must_use]
+    pub const fn is_truncated(&self) -> bool {
+        self.entries.dropped() != 0 || self.evidence.dropped() != 0
     }
 
     /// Persist this log as deterministic pretty JSON.
@@ -714,8 +1136,50 @@ impl PerformanceLog {
     /// Read a `.neume-perf` JSON file.
     pub fn load(path: &Path) -> Result<Self, PerfLogError> {
         let reader = BufReader::new(File::open(path)?);
-        Ok(serde_json::from_reader(reader)?)
+        let mut log: Self = serde_json::from_reader(reader)?;
+        log.entries.normalize_after_load();
+        log.evidence.normalize_after_load();
+        Ok(log)
     }
+}
+
+/// Terminal replay status for one accepted source revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayedRevisionStatus {
+    /// Accepted evidence had no later terminal event.
+    Accepted,
+    /// Revision reached the existing bounded queue.
+    Queued,
+    /// A newer revision coalesced this revision away.
+    Coalesced,
+    /// Revision was dropped before a boundary commit.
+    Dropped,
+    /// Compiler or runtime classification rejected the revision.
+    Rejected,
+    /// Revision became the sounding owner at an audio boundary.
+    Committed,
+}
+
+/// Deterministic replay outcome for one stable revision identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayedRevision {
+    /// Stable revision identity.
+    pub revision_id: RevisionId,
+    /// Final update classification, when published.
+    pub classification: Option<RevisionClassification>,
+    /// Terminal replay status.
+    pub status: ReplayedRevisionStatus,
+}
+
+/// Final lifecycle projection for one adapter identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayedAdapterState {
+    /// Capability family published by the adapter.
+    pub adapter_kind: String,
+    /// Last observed phase.
+    pub phase: AdapterLifecyclePhase,
+    /// Last diagnostic detail.
+    pub detail: Option<String>,
 }
 
 /// Deterministic headless replay result.
@@ -725,6 +1189,11 @@ pub struct ReplayResult {
     bpm: f64,
     end_tick: Ticks,
     transcript: Vec<String>,
+    revisions: Vec<ReplayedRevision>,
+    active_revision: Option<RevisionId>,
+    adapters: BTreeMap<String, ReplayedAdapterState>,
+    final_session: crate::Session,
+    transport_playing: bool,
 }
 
 impl ReplayResult {
@@ -752,6 +1221,36 @@ impl ReplayResult {
     #[must_use]
     pub fn pattern(&self) -> &Pattern<MidiEvent> {
         &self.pattern
+    }
+
+    /// Accepted revisions in deterministic identity order.
+    #[must_use]
+    pub fn revisions(&self) -> &[ReplayedRevision] {
+        &self.revisions
+    }
+
+    /// Revision that owned the final sounding state.
+    #[must_use]
+    pub fn active_revision(&self) -> Option<&RevisionId> {
+        self.active_revision.as_ref()
+    }
+
+    /// Final adapter lifecycle projection keyed by stable adapter identity.
+    #[must_use]
+    pub const fn adapters(&self) -> &BTreeMap<String, ReplayedAdapterState> {
+        &self.adapters
+    }
+
+    /// Final sounding session projection after every committed revision.
+    #[must_use]
+    pub const fn final_session(&self) -> &crate::Session {
+        &self.final_session
+    }
+
+    /// Whether replay left the transport rolling.
+    #[must_use]
+    pub const fn transport_playing(&self) -> bool {
+        self.transport_playing
     }
 }
 
@@ -781,10 +1280,30 @@ pub enum PerfLogError {
     /// A scheduled note could not be represented.
     #[error("cannot materialize replay event: {0}")]
     Event(String),
+    /// A bounded lane evicted evidence required for deterministic replay.
+    #[error(
+        "performance log is truncated ({commands} command record(s), {evidence} evidence record(s) dropped)"
+    )]
+    Truncated {
+        /// Dropped command records.
+        commands: u64,
+        /// Dropped evidence records.
+        evidence: u64,
+    },
+    /// Live evidence violated its deterministic revision protocol.
+    #[error("invalid live evidence: {0}")]
+    Evidence(String),
 }
 
 /// Replay a command word against the existing headless runtime abstractions.
 pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLogError> {
+    if log.is_truncated() {
+        return Err(PerfLogError::Truncated {
+            commands: log.entries.dropped(),
+            evidence: log.evidence.dropped(),
+        });
+    }
+
     let actual_hash = crate::sha256_hex(source.as_bytes());
     if !log.header.source_hash.is_empty() && log.header.source_hash != actual_hash {
         return Err(PerfLogError::SourceHash {
@@ -806,62 +1325,331 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
     transport.set_bpm(schedule.bpm);
     let engine = Engine::new(transport.clone());
     let mut launcher = Launcher::new();
-    let mut transcript = Vec::with_capacity(log.entries.len());
-
-    let max_logged_tick = log
-        .entries
-        .iter()
-        .map(|entry| entry.tick.max(0))
-        .max()
-        .unwrap_or(0);
-    let final_is_stop = log.entries.last().is_some_and(|entry| {
+    let mut transcript = Vec::with_capacity(log.entries.len() + log.evidence.len());
+    let timeline = replay_timeline(log);
+    let max_logged_tick = timeline.last().map_or(0, ReplayTimelineItem::tick);
+    let final_is_stop = timeline.last().is_some_and(|item| {
         matches!(
-            entry.cmd,
-            LoggedCommand::Stop | LoggedCommand::Rewind | LoggedCommand::MidiPanic
+            item,
+            ReplayTimelineItem::Command(entry, _)
+                if matches!(
+                    entry.cmd,
+                    LoggedCommand::Stop | LoggedCommand::Rewind | LoggedCommand::MidiPanic
+                )
         )
     });
-    let end_tick = if final_is_stop {
-        max_logged_tick.saturating_add(1)
-    } else {
-        max_logged_tick.saturating_add(session.bar_ticks(DEFAULT_PPQ))
-    };
-
+    let mut revisions = BTreeMap::<RevisionId, RevisionReplayRecord>::new();
+    let mut active_revision = None;
+    let mut adapters = BTreeMap::new();
+    let mut last_runtime_revision = None;
+    let mut rendered_events = Vec::new();
+    let mut segment_start = 0;
     let mut cursor = 0;
-    let mut index = 0;
-    while index < log.entries.len() {
-        let tick = log.entries[index].tick.max(0);
+    let mut index = 0usize;
+    while index < timeline.len() {
+        let tick = timeline[index].tick();
         flush_launches_before(&mut launcher, &session, &engine, tick, &mut cursor);
         transport.set_tick(tick);
-        while index < log.entries.len() && log.entries[index].tick.max(0) == tick {
-            let entry = &log.entries[index];
-            apply_headless_command(
-                entry.cmd.to_command(),
-                &transport,
-                &engine,
-                &mut launcher,
-                &mut session,
-            );
-            transcript.push(format!(
-                "{:>10}  +{:>10}ns  {}",
-                entry.tick,
-                entry.wall_ns,
-                entry.cmd.label()
-            ));
+        while index < timeline.len() && timeline[index].tick() == tick {
+            match timeline[index] {
+                ReplayTimelineItem::Command(entry, _) => {
+                    apply_headless_command(
+                        entry.cmd.to_command(),
+                        &transport,
+                        &engine,
+                        &mut launcher,
+                        &mut session,
+                    );
+                    transcript.push(format!(
+                        "{:>10}  +{:>10}ns  {}",
+                        entry.tick,
+                        entry.wall_ns,
+                        entry.cmd.label()
+                    ));
+                }
+                ReplayTimelineItem::Evidence(entry, _) => {
+                    match &entry.event {
+                        LiveEvidenceEvent::RevisionAccepted {
+                            revision_id,
+                            parent_revision_id,
+                            source_hash,
+                        } => {
+                            if revisions.contains_key(revision_id) {
+                                return Err(evidence_error(format!(
+                                    "revision {revision_id} was accepted more than once"
+                                )));
+                            }
+                            revisions.insert(
+                                revision_id.clone(),
+                                RevisionReplayRecord {
+                                    parent_revision_id: parent_revision_id.clone(),
+                                    source_hash: source_hash.clone(),
+                                    classification: None,
+                                    status: ReplayedRevisionStatus::Accepted,
+                                },
+                            );
+                        }
+                        LiveEvidenceEvent::RevisionClassified {
+                            revision_id,
+                            classification,
+                        } => {
+                            let revision = revision_mut(&mut revisions, revision_id)?;
+                            if revision.classification.replace(*classification).is_some() {
+                                return Err(evidence_error(format!(
+                                    "revision {revision_id} was classified more than once"
+                                )));
+                            }
+                            if *classification == RevisionClassification::RejectedLastKnownGood {
+                                revision.status = ReplayedRevisionStatus::Rejected;
+                            }
+                        }
+                        LiveEvidenceEvent::RevisionQueue {
+                            revision_id,
+                            action,
+                        } => match action {
+                            RevisionQueueAction::Queued { .. } => {
+                                let revision = revision_mut(&mut revisions, revision_id)?;
+                                if revision.status != ReplayedRevisionStatus::Accepted {
+                                    return Err(invalid_transition(revision_id, revision.status));
+                                }
+                                revision.status = ReplayedRevisionStatus::Queued;
+                            }
+                            RevisionQueueAction::Coalesced { superseded } => {
+                                let superseded_revision = revision_mut(&mut revisions, superseded)?;
+                                if !matches!(
+                                    superseded_revision.status,
+                                    ReplayedRevisionStatus::Accepted
+                                        | ReplayedRevisionStatus::Queued
+                                ) {
+                                    return Err(invalid_transition(
+                                        superseded,
+                                        superseded_revision.status,
+                                    ));
+                                }
+                                superseded_revision.status = ReplayedRevisionStatus::Coalesced;
+                                let revision = revision_mut(&mut revisions, revision_id)?;
+                                if revision.status != ReplayedRevisionStatus::Accepted {
+                                    return Err(invalid_transition(revision_id, revision.status));
+                                }
+                                revision.status = ReplayedRevisionStatus::Queued;
+                            }
+                            RevisionQueueAction::Dropped { .. } => {
+                                let revision = revision_mut(&mut revisions, revision_id)?;
+                                if matches!(
+                                    revision.status,
+                                    ReplayedRevisionStatus::Coalesced
+                                        | ReplayedRevisionStatus::Committed
+                                ) {
+                                    return Err(invalid_transition(revision_id, revision.status));
+                                }
+                                if revision.status != ReplayedRevisionStatus::Rejected {
+                                    revision.status = ReplayedRevisionStatus::Dropped;
+                                }
+                            }
+                        },
+                        LiveEvidenceEvent::RevisionBoundaryCommitted {
+                            revision_id,
+                            runtime_revision,
+                            session: candidate,
+                            runtime_tempo_map,
+                            launcher: candidate_launcher,
+                            ..
+                        } => {
+                            let revision = revision_mut(&mut revisions, revision_id)?;
+                            if !matches!(
+                                revision.classification,
+                                Some(
+                                    RevisionClassification::Sparse
+                                        | RevisionClassification::FullReload
+                                )
+                            ) || !matches!(
+                                revision.status,
+                                ReplayedRevisionStatus::Accepted | ReplayedRevisionStatus::Queued
+                            ) {
+                                return Err(invalid_transition(revision_id, revision.status));
+                            }
+                            if last_runtime_revision
+                                .is_some_and(|previous| *runtime_revision <= previous)
+                            {
+                                return Err(evidence_error(format!(
+                                    "runtime revision {runtime_revision} does not follow the prior commit"
+                                )));
+                            }
+
+                            append_replay_segment(
+                                &engine,
+                                segment_start,
+                                tick,
+                                &mut rendered_events,
+                            )?;
+                            engine.cut_schedule_generation().ok_or_else(|| {
+                                evidence_error("schedule generation space was exhausted")
+                            })?;
+                            launcher.clear();
+                            session = candidate.as_ref().clone();
+                            transport
+                                .set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
+                            transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
+                            transport.set_tempo_map(runtime_tempo_map.clone());
+                            apply_headless_command(
+                                Command::RestoreLauncher {
+                                    states: candidate_launcher.clone(),
+                                },
+                                &transport,
+                                &engine,
+                                &mut launcher,
+                                &mut session,
+                            );
+                            segment_start = tick;
+                            cursor = tick;
+                            revision.status = ReplayedRevisionStatus::Committed;
+                            active_revision = Some(revision_id.clone());
+                            last_runtime_revision = Some(*runtime_revision);
+                        }
+                        LiveEvidenceEvent::AdapterLifecycle {
+                            adapter_id,
+                            adapter_kind,
+                            phase,
+                            detail,
+                        } => {
+                            adapters.insert(
+                                adapter_id.clone(),
+                                ReplayedAdapterState {
+                                    adapter_kind: adapter_kind.clone(),
+                                    phase: *phase,
+                                    detail: detail.clone(),
+                                },
+                            );
+                        }
+                    }
+                    transcript.push(format!(
+                        "{:>10}  +{:>10}ns  {}",
+                        entry.tick,
+                        entry.wall_ns,
+                        entry.event.label()
+                    ));
+                }
+            }
             index += 1;
         }
         launcher.flush(&session, &engine, tick);
         cursor = cursor.max(tick);
     }
+    let end_tick = if final_is_stop {
+        max_logged_tick.saturating_add(1)
+    } else {
+        max_logged_tick.saturating_add(session.bar_ticks(DEFAULT_PPQ))
+    };
     flush_launches_through(&mut launcher, &session, &engine, end_tick, &mut cursor);
-
-    let dispatched = engine.pump_block_window(0, end_tick.saturating_add(1), u32::MAX);
-    let pattern = dispatched_to_pattern(dispatched, end_tick)?;
+    append_replay_segment(
+        &engine,
+        segment_start,
+        end_tick.saturating_add(1),
+        &mut rendered_events,
+    )?;
+    let pattern = Pattern::from_events(rendered_events, "performance");
+    let revisions = revisions
+        .into_iter()
+        .map(|(revision_id, record)| ReplayedRevision {
+            revision_id,
+            classification: record.classification,
+            status: record.status,
+        })
+        .collect();
     Ok(ReplayResult {
         pattern,
         bpm: schedule.bpm,
         end_tick,
         transcript,
+        revisions,
+        active_revision,
+        adapters,
+        final_session: session,
+        transport_playing: transport.is_playing(),
     })
+}
+
+#[derive(Clone, Copy)]
+enum ReplayTimelineItem<'a> {
+    Command(&'a LogEntry, usize),
+    Evidence(&'a EvidenceEntry, usize),
+}
+
+impl ReplayTimelineItem<'_> {
+    fn tick(&self) -> Ticks {
+        match self {
+            Self::Command(entry, _) => entry.tick.max(0),
+            Self::Evidence(entry, _) => entry.tick.max(0),
+        }
+    }
+
+    fn sort_key(&self) -> (Ticks, u64, u8, usize) {
+        match self {
+            Self::Command(entry, index) => (entry.tick.max(0), entry.wall_ns, 0, *index),
+            Self::Evidence(entry, index) => (entry.tick.max(0), entry.wall_ns, 1, *index),
+        }
+    }
+}
+
+fn replay_timeline(log: &PerformanceLog) -> Vec<ReplayTimelineItem<'_>> {
+    let mut timeline = Vec::with_capacity(log.entries.len() + log.evidence.len());
+    timeline.extend(
+        log.entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| ReplayTimelineItem::Command(entry, index)),
+    );
+    timeline.extend(
+        log.evidence
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| ReplayTimelineItem::Evidence(entry, index)),
+    );
+    timeline.sort_by_key(ReplayTimelineItem::sort_key);
+    timeline
+}
+
+struct RevisionReplayRecord {
+    #[allow(dead_code)]
+    parent_revision_id: Option<RevisionId>,
+    #[allow(dead_code)]
+    source_hash: String,
+    classification: Option<RevisionClassification>,
+    status: ReplayedRevisionStatus,
+}
+
+fn revision_mut<'a>(
+    revisions: &'a mut BTreeMap<RevisionId, RevisionReplayRecord>,
+    revision_id: &RevisionId,
+) -> Result<&'a mut RevisionReplayRecord, PerfLogError> {
+    revisions
+        .get_mut(revision_id)
+        .ok_or_else(|| evidence_error(format!("revision {revision_id} was not accepted")))
+}
+
+fn invalid_transition(revision_id: &RevisionId, status: ReplayedRevisionStatus) -> PerfLogError {
+    evidence_error(format!(
+        "revision {revision_id} cannot transition from {status:?}"
+    ))
+}
+
+fn evidence_error(detail: impl Into<String>) -> PerfLogError {
+    PerfLogError::Evidence(detail.into())
+}
+
+fn append_replay_segment(
+    engine: &Engine,
+    start: Ticks,
+    end: Ticks,
+    rendered_events: &mut Vec<MidiEvent>,
+) -> Result<(), PerfLogError> {
+    if end <= start {
+        return Ok(());
+    }
+    let dispatched = engine.pump_block_window(start, end, u32::MAX);
+    let segment = dispatched_to_pattern(dispatched, end)?;
+    rendered_events.extend(segment.events().iter().copied());
+    Ok(())
 }
 
 fn flush_launches_before(
@@ -981,47 +1769,179 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
-    const SOURCE: &str = "@bpm 120\nvoice lead on default = \"60 62\"\n";
+    const SOURCE: &str = include_str!("../tests/fixtures/live_revision_initial.neu");
+    const COMMITTED_SOURCE: &str = include_str!("../tests/fixtures/live_revision_committed.neu");
 
     fn demo_log() -> PerformanceLog {
-        PerformanceLog {
-            header: LogHeader {
-                source_hash: crate::sha256_hex(SOURCE.as_bytes()),
-                project_hash: "project".to_owned(),
-                seed: 7,
-                head_revision: Some("revision".to_owned()),
-                created_ns: 1,
+        let mut log = PerformanceLog::new(LogHeader {
+            source_hash: crate::sha256_hex(SOURCE.as_bytes()),
+            project_hash: "project".to_owned(),
+            seed: 7,
+            head_revision: Some("revision".to_owned()),
+            created_ns: 1,
+        });
+        for entry in [
+            LogEntry {
+                tick: 0,
+                wall_ns: 0,
+                cmd: LoggedCommand::Play,
             },
-            entries: vec![
-                LogEntry {
-                    tick: 0,
-                    wall_ns: 0,
-                    cmd: LoggedCommand::Play,
+            LogEntry {
+                tick: 0,
+                wall_ns: 1,
+                cmd: LoggedCommand::SetLaunchQuantize {
+                    quantize: LaunchQuantize::None,
                 },
-                LogEntry {
-                    tick: 0,
-                    wall_ns: 1,
-                    cmd: LoggedCommand::SetLaunchQuantize {
-                        quantize: LaunchQuantize::None,
-                    },
-                },
-                LogEntry {
-                    tick: 0,
-                    wall_ns: 2,
-                    cmd: LoggedCommand::LaunchClip { track: 0, scene: 0 },
-                },
-                LogEntry {
-                    tick: 480,
-                    wall_ns: 3,
-                    cmd: LoggedCommand::SetVolume { track: 0, db: -6.0 },
-                },
-                LogEntry {
-                    tick: 960,
-                    wall_ns: 4,
-                    cmd: LoggedCommand::Stop,
-                },
-            ],
+            },
+            LogEntry {
+                tick: 0,
+                wall_ns: 2,
+                cmd: LoggedCommand::LaunchClip { track: 0, scene: 0 },
+            },
+            LogEntry {
+                tick: 480,
+                wall_ns: 3,
+                cmd: LoggedCommand::SetVolume { track: 0, db: -6.0 },
+            },
+            LogEntry {
+                tick: 960,
+                wall_ns: 4,
+                cmd: LoggedCommand::Stop,
+            },
+        ] {
+            assert!(log.push_command(entry));
         }
+        log
+    }
+
+    fn revision_log() -> PerformanceLog {
+        let mut log = demo_log();
+        let program = neume_dsl::parse(COMMITTED_SOURCE).unwrap();
+        let mut candidate = crate::from_program(&program, "committed revision").unwrap();
+        candidate.launch_quantize = LaunchQuantize::None;
+        let rejected = RevisionId::new("revision-rejected");
+        let stale = RevisionId::new("revision-stale");
+        let committed = RevisionId::new("revision-committed");
+        let mut push = |tick, wall_ns, event| {
+            assert!(log.push_evidence(EvidenceEntry {
+                tick,
+                wall_ns,
+                event,
+            }));
+        };
+        push(
+            0,
+            5,
+            LiveEvidenceEvent::AdapterLifecycle {
+                adapter_id: "midi-main".to_owned(),
+                adapter_kind: "midi_input".to_owned(),
+                phase: AdapterLifecyclePhase::Starting,
+                detail: None,
+            },
+        );
+        push(
+            120,
+            10,
+            LiveEvidenceEvent::RevisionAccepted {
+                revision_id: rejected.clone(),
+                parent_revision_id: None,
+                source_hash: "rejected-hash".to_owned(),
+            },
+        );
+        push(
+            120,
+            11,
+            LiveEvidenceEvent::RevisionClassified {
+                revision_id: rejected.clone(),
+                classification: RevisionClassification::RejectedLastKnownGood,
+            },
+        );
+        push(
+            120,
+            12,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id: rejected,
+                action: RevisionQueueAction::Dropped {
+                    reason: "diagnostics".to_owned(),
+                },
+            },
+        );
+        push(
+            240,
+            20,
+            LiveEvidenceEvent::RevisionAccepted {
+                revision_id: stale.clone(),
+                parent_revision_id: None,
+                source_hash: "stale-hash".to_owned(),
+            },
+        );
+        push(
+            240,
+            21,
+            LiveEvidenceEvent::RevisionClassified {
+                revision_id: stale.clone(),
+                classification: RevisionClassification::Sparse,
+            },
+        );
+        push(
+            240,
+            22,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id: stale.clone(),
+                action: RevisionQueueAction::Queued { depth: 1 },
+            },
+        );
+        push(
+            360,
+            30,
+            LiveEvidenceEvent::RevisionAccepted {
+                revision_id: committed.clone(),
+                parent_revision_id: Some(stale.clone()),
+                source_hash: crate::sha256_hex(COMMITTED_SOURCE.as_bytes()),
+            },
+        );
+        push(
+            360,
+            31,
+            LiveEvidenceEvent::RevisionClassified {
+                revision_id: committed.clone(),
+                classification: RevisionClassification::FullReload,
+            },
+        );
+        push(
+            360,
+            32,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id: committed.clone(),
+                action: RevisionQueueAction::Coalesced { superseded: stale },
+            },
+        );
+        push(
+            480,
+            40,
+            LiveEvidenceEvent::RevisionBoundaryCommitted {
+                revision_id: committed,
+                runtime_revision: 8,
+                session: Box::new(candidate),
+                runtime_tempo_map: TempoMap::constant(90.0),
+                launcher: vec![LauncherTrackState {
+                    track: 0,
+                    playing_scene: Some(0),
+                }],
+                transfer: Some(TransferReportEvidence::default()),
+            },
+        );
+        push(
+            480,
+            41,
+            LiveEvidenceEvent::AdapterLifecycle {
+                adapter_id: "midi-main".to_owned(),
+                adapter_kind: "midi_input".to_owned(),
+                phase: AdapterLifecyclePhase::Active,
+                detail: Some("port 1".to_owned()),
+            },
+        );
+        log
     }
 
     #[test]
@@ -1054,6 +1974,107 @@ mod tests {
         let result = replay(&demo_log(), SOURCE).unwrap();
         assert!(!result.pattern().events().is_empty());
         assert_eq!(result.transcript().len(), 5);
+    }
+
+    #[test]
+    fn checked_revision_fixture_replays_decisions_and_final_sounding_state() {
+        let result = replay(&revision_log(), SOURCE).unwrap();
+        let status = |identity: &str| {
+            result
+                .revisions()
+                .iter()
+                .find(|revision| revision.revision_id.0 == identity)
+                .map(|revision| revision.status)
+        };
+
+        assert_eq!(
+            status("revision-rejected"),
+            Some(ReplayedRevisionStatus::Rejected)
+        );
+        assert_eq!(
+            status("revision-stale"),
+            Some(ReplayedRevisionStatus::Coalesced)
+        );
+        assert_eq!(
+            status("revision-committed"),
+            Some(ReplayedRevisionStatus::Committed)
+        );
+        assert_eq!(
+            result.active_revision().map(|revision| revision.0.as_str()),
+            Some("revision-committed")
+        );
+        assert_eq!(result.final_session().name, "committed revision");
+        assert!(
+            result
+                .pattern()
+                .events()
+                .iter()
+                .any(|event| event.pitch() == 72 && event.start_tick() >= 480)
+        );
+        assert_eq!(
+            result.adapters().get("midi-main"),
+            Some(&ReplayedAdapterState {
+                adapter_kind: "midi_input".to_owned(),
+                phase: AdapterLifecyclePhase::Active,
+                detail: Some("port 1".to_owned()),
+            })
+        );
+        assert_eq!(result.transcript().len(), 17);
+    }
+
+    #[test]
+    fn bounded_lanes_refuse_incomplete_replay_after_eviction() {
+        let mut log = PerformanceLog::with_limits(demo_log().header, 2, 512);
+        for wall_ns in 0..10 {
+            assert!(log.push_command(LogEntry {
+                tick: wall_ns,
+                wall_ns: wall_ns as u64,
+                cmd: LoggedCommand::Play,
+            }));
+        }
+
+        assert_eq!(log.entries().len(), 2);
+        assert!(log.entries().retained_bytes() <= log.entries().byte_limit());
+        assert_eq!(log.entries().dropped(), 8);
+        assert!(matches!(
+            replay(&log, SOURCE),
+            Err(PerfLogError::Truncated {
+                commands: 8,
+                evidence: 0
+            })
+        ));
+    }
+
+    #[test]
+    fn simulated_one_edit_per_second_hour_stays_bounded_and_sounding() {
+        let base = demo_log();
+        let mut log = PerformanceLog::new(base.header.clone());
+        for entry in base.entries().iter().take(3).cloned() {
+            assert!(log.push_command(entry));
+        }
+        for second in 0..3_600u64 {
+            assert!(log.push_evidence(EvidenceEntry {
+                tick: Ticks::try_from(second).unwrap(),
+                wall_ns: second.saturating_mul(1_000_000_000),
+                event: LiveEvidenceEvent::AdapterLifecycle {
+                    adapter_id: "soak-midi".to_owned(),
+                    adapter_kind: "midi_input".to_owned(),
+                    phase: AdapterLifecyclePhase::Active,
+                    detail: Some(format!("edit {second}")),
+                },
+            }));
+        }
+
+        assert_eq!(log.evidence().len(), 3_600);
+        assert_eq!(log.evidence().dropped(), 0);
+        assert!(log.evidence().retained_bytes() <= log.evidence().byte_limit());
+        let result = replay(&log, SOURCE).unwrap();
+        assert!(!result.pattern().events().is_empty());
+        assert!(result.transport_playing());
+        assert_eq!(
+            result.adapters().get("soak-midi").map(|state| state.phase),
+            Some(AdapterLifecyclePhase::Active)
+        );
     }
 
     #[test]
