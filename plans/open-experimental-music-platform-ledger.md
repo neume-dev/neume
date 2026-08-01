@@ -645,9 +645,30 @@ Csound, and LilyPond are not installed on this machine, so checked local
 evidence remains `not_run`. Successful scheduled or manual external evidence
 is still required before BRIDGE-002 can close.
 
-BRIDGE-003 remains active. The narrow program hub still serves old CLI and TUI
-language views, and pattern, transform, and tuning route families do not yet
-have parity.
+### Completed BRIDGE-003 evidence
+
+One authoritative registry now indexes seven semantic routes: score, pattern,
+transform, tuning, harmony, routing, and automation. Each route reuses its
+existing semantic owner. `neume-foreign` retains only native codecs,
+route-specific complements, selection, fidelity, and loss evidence. The old
+`ProgramView`, `VoiceView`, `parse_view`, `emit_view`, and shared `translate`
+hub are deleted without a compatibility layer.
+
+The CLI accepts explicit capabilities and binary SMF carriers. The TUI lists
+only valid text routes and retains typed complements while editing. Evidence
+revision 8 requires every registered language to classify all seven routes
+exactly once while preserving separate grammar, exact-source, downstream
+parse, and downstream execution claims. Harmony uses ordered
+`neume_tonal::TonalChord` values and translates structural MusicXML into
+Neume without inferring chords from notes. Routing and automation use
+`TypedBus` and `ParamAutomation`; missing cross-language carrier or identity
+mappings reject instead of guessing.
+
+Full foreign, CLI, and TUI suites pass, including route laws, constructive
+cross-language witnesses, ambiguity, exact SMF, Harmony, picker, and book
+fixtures. Strict Clippy for all affected crates, formatting, mdBook
+build/test, downstream static validation, diff checks, prohibited-dash scans,
+and stale-hub searches pass. The implementation is commit `ce30f50`.
 
 ### Completed HOST-003 evidence
 

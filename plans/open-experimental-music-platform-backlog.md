@@ -726,7 +726,7 @@ The dependency order is:
 
 ### ABL-001: Audit and pin the Extensions SDK capability surface
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Extends:** bridge evidence conventions, dependency/license policy,
   external-adapter capability reports.
 - **Covers:** D08, D11, D14.
@@ -1152,9 +1152,9 @@ The dependency order is:
   layout. Nineteen route-law tests prove native-edit propagation, deterministic
   construction, complement composition, normalization disclosure, and honest
   rejection of unsupported ABC keys, accidental carry, repeated works,
-  polyphony, residual timing, and bar-crossing ties. The old program hub stays
-  temporarily only because the remaining route families do not yet have
-  parity.
+  polyphony, residual timing, and bar-crossing ties. At this phase boundary,
+  the old program hub stayed temporarily until the remaining route families
+  reached parity.
 - **Phase 2 and 3 evidence:** the score family now also has structural
   MusicXML, Standard MIDI File, bounded native Neume, canonical executable
   Csound, and finite executable SuperCollider codecs over the same annotated
@@ -1167,8 +1167,26 @@ The dependency order is:
   normalization, loss, and rejection remain explicit. Route-law and
   cross-target tests cover all new codecs. Tidal Mini, full Tidal, and SCL are
   intentionally absent from the score registry because their semantic owners
-  require separate pattern, transform, or tuning routes. The old program hub
-  and its CLI/TUI consumers still remain, so BRIDGE-003 is not complete.
+  require separate pattern, transform, or tuning routes. At this phase
+  boundary, the old program hub and its CLI/TUI consumers still remained.
+- **Completion evidence:** commit `ce30f50` replaces the temporary hub with an
+  authoritative seven-capability route registry for score, pattern,
+  transform, tuning, harmony, routing, and automation. The new families reuse
+  `Composition<AnnotatedMidiEvent>`, `Pattern`, `TransformTerm`,
+  `TuningTable`, `TonalChord`, `TypedBus`, and `ParamAutomation` as their
+  semantic owners. Route-specific complements retain native carriers and
+  target structure without duplicating focus values. Explicit ambiguity,
+  binary SMF, text MusicXML, loss policy, spelling-aware harmony, typed
+  routing, and typed automation are exposed through the CLI and TUI. Raw
+  cross-language routing and automation reject absent identity mappings;
+  Neume-to-MusicXML harmony rejects absent voice, entity, onset, and division
+  slots. Evidence revision 8 validates the exact seven-route set while
+  downstream parse and execution remain independent. The old `ProgramView`,
+  `VoiceView`, `parse_view`, `emit_view`, and shared `translate` hub are
+  deleted with no compatibility facade. Full foreign, CLI, and TUI suites,
+  strict Clippy for all three crates, formatting, mdBook build/test,
+  downstream static validation, diff checks, prohibited-dash scans, and
+  stale-hub searches pass.
 
 ## Operational and release evidence
 
