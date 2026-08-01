@@ -136,9 +136,17 @@ impl SessionLoadReceiptHandle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum SessionLoadFollowUp {
-    LaunchClip { track: String, scene: String },
+    LaunchClip {
+        track: String,
+        scene: String,
+    },
+    ApplyProject {
+        project: Box<neume_live::Project>,
+        actual_source_sha: String,
+        project_path: PathBuf,
+    },
 }
 
 enum StagedProgramUi {
@@ -775,24 +783,33 @@ impl App {
         if let Some(label) = staged.checkpoint_label {
             self.checkpoint_source(label);
         }
-        if let Some(SessionLoadFollowUp::LaunchClip { track, scene }) = staged.follow_up {
-            let track_index = staged
-                .session
-                .tracks
-                .iter()
-                .position(|candidate| candidate.name == track);
-            let scene_index = staged
-                .session
-                .scenes
-                .iter()
-                .position(|candidate| candidate.name == scene);
-            if let (Some(runtime), Some(track_index), Some(scene_index)) =
-                (self.runtime.as_ref(), track_index, scene_index)
-            {
-                runtime.launch_clip(track_index, scene_index);
-                if let Some(state) = self.snapshot.track_states.get_mut(track_index) {
-                    state.pending = Some(scene_index);
+        if let Some(follow_up) = staged.follow_up {
+            match follow_up {
+                SessionLoadFollowUp::LaunchClip { track, scene } => {
+                    let track_index = staged
+                        .session
+                        .tracks
+                        .iter()
+                        .position(|candidate| candidate.name == track);
+                    let scene_index = staged
+                        .session
+                        .scenes
+                        .iter()
+                        .position(|candidate| candidate.name == scene);
+                    if let (Some(runtime), Some(track_index), Some(scene_index)) =
+                        (self.runtime.as_ref(), track_index, scene_index)
+                    {
+                        runtime.launch_clip(track_index, scene_index);
+                        if let Some(state) = self.snapshot.track_states.get_mut(track_index) {
+                            state.pending = Some(scene_index);
+                        }
+                    }
                 }
+                SessionLoadFollowUp::ApplyProject {
+                    project,
+                    actual_source_sha,
+                    project_path,
+                } => self.apply_loaded_project(&project, &actual_source_sha, &project_path),
             }
         }
         self.snapshot.push_message(staged.success_message, false);
@@ -1908,9 +1925,13 @@ impl App {
         let source_bytes = std::fs::read(&source_path)?;
         let source_sha = neume_live::sha256_hex(&source_bytes);
         let source_file = source_path.to_string_lossy().to_string();
-        let mut project = runtime
-            .capture_project(&source_file, &source_sha)
+        let (mut project, state_diagnostics) = runtime
+            .capture_project_with_plugin_state(&source_file, &source_sha)
             .ok_or_else(|| AppError::Bridge(anyhow!("audio thread poisoned; cannot capture")))?;
+        for diagnostic in state_diagnostics {
+            self.snapshot
+                .push_message(format!("project: {}", diagnostic.summary()), true);
+        }
         let out_path = target.map_or_else(|| default_project_path(&source_path), Path::to_path_buf);
         project
             .save(&out_path)
@@ -1930,35 +1951,74 @@ impl App {
     pub fn load_project(&mut self, path: &Path) -> Result<(), AppError> {
         let project = neume_live::Project::load(path)
             .map_err(|e| AppError::Bridge(anyhow!("project load failed: {e}")))?;
+        if self.pending_session_load.is_some() {
+            return Err(AppError::Bridge(anyhow!(
+                "cannot load a project while another full session load is pending"
+            )));
+        }
         // Open the source the project names if we don't already have
         // it loaded. Relative paths resolve next to the project file.
         let source_path = resolve_project_source(path, &project.source_file);
         let already_loaded = self.path.as_ref() == Some(&source_path);
         if !already_loaded {
+            let had_runtime = self.runtime.is_some();
             self.open(&source_path)?;
+            if let Some(pending) = self.pending_session_load.as_mut() {
+                pending.staged.success_message = format!("loaded project {}", path.display());
+                pending.staged.follow_up = Some(SessionLoadFollowUp::ApplyProject {
+                    project: Box::new(project),
+                    actual_source_sha: neume_live::sha256_hex(&std::fs::read(&source_path)?),
+                    project_path: path.to_path_buf(),
+                });
+                return Ok(());
+            }
+            if had_runtime {
+                return Err(AppError::Bridge(anyhow!(
+                    "project source was not admitted by the live runtime"
+                )));
+            }
         }
-        let runtime = self
-            .runtime
-            .as_ref()
-            .ok_or_else(|| AppError::Bridge(anyhow!("runtime did not start")))?;
+        if self.runtime.is_none() {
+            return Err(AppError::Bridge(anyhow!("runtime did not start")));
+        }
         let source_bytes = std::fs::read(&source_path)?;
         let actual_sha = neume_live::sha256_hex(&source_bytes);
-        let diagnostics = project.apply_with_source(runtime, &actual_sha);
-        for d in &diagnostics {
+        self.apply_loaded_project(&project, &actual_sha, path);
+        Ok(())
+    }
+
+    fn apply_loaded_project(
+        &mut self,
+        project: &neume_live::Project,
+        actual_source_sha: &str,
+        path: &Path,
+    ) {
+        let Some(runtime) = self.runtime.as_ref() else {
             self.snapshot
-                .push_message(format!("project: {}", d.summary()), true);
+                .push_message("project: runtime is unavailable", true);
+            return;
+        };
+        let mut diagnostic_count = 0;
+        for diagnostic in runtime.restore_project_plugin_states(project) {
+            diagnostic_count += 1;
+            self.snapshot
+                .push_message(format!("project: {}", diagnostic.summary()), true);
+        }
+        let diagnostics = project.apply_with_source(runtime, actual_source_sha);
+        diagnostic_count += diagnostics.len();
+        for diagnostic in diagnostics {
+            self.snapshot
+                .push_message(format!("project: {}", diagnostic.summary()), true);
         }
         self.project_path = Some(path.to_path_buf());
         self.project_hash = runtime.capture_project("", "").map(|p| p.content_hash());
         self.snapshot.push_message(
             format!(
-                "loaded project {} ({} diagnostic(s))",
-                path.display(),
-                diagnostics.len()
+                "loaded project {} ({diagnostic_count} diagnostic(s))",
+                path.display()
             ),
             false,
         );
-        Ok(())
     }
 
     /// Recompute the live project hash and update
@@ -4420,6 +4480,40 @@ mod tests {
                     .is_some_and(|message| message.error)
             );
         }
+    }
+
+    #[test]
+    fn project_load_never_attaches_to_an_unrelated_pending_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("project-source.neu");
+        std::fs::write(&source_path, "voice lead on keys = \"72\"\n").unwrap();
+        let session = named_session("project", &["lead"], &["a"]);
+        let plugins = neume_live::LivePlugins::empty_for(session.tracks.len());
+        let mut project = neume_live::Project::from_session(
+            &session,
+            &plugins,
+            source_path.to_str().unwrap(),
+            "source-sha",
+        );
+        let project_path = directory.path().join("piece.neume-project");
+        project.save(&project_path).unwrap();
+
+        let mut app = App::new();
+        install_pending_for_test(
+            &mut app,
+            neume_live::SessionLoadStatus::Pending,
+            named_session("unrelated", &["bass"], &["b"]),
+            None,
+        );
+
+        let error = app.load_project(&project_path).unwrap_err().to_string();
+
+        assert!(error.contains("another full session load is pending"));
+        assert!(
+            app.pending_session_load
+                .as_ref()
+                .is_some_and(|pending| pending.staged.follow_up.is_none())
+        );
     }
 
     #[test]

@@ -17,7 +17,8 @@ logs.
 - Track-by-scene clip matrix and launch quantization.
 - Mixer, groups, submixes, sends, automation, and undo.
 - Runtime command channel over `neume-rt`.
-- Project snapshots and recorded performance replay.
+- Project snapshots with bounded identity-checked CLAP and VST3 native state,
+  plus recorded performance replay.
 - Bounded OSC control input over the owner-backed endpoint namespace.
 - Offline and live rendering through built-in or hosted instruments.
 - Sample-aligned offline stem taps from exact mixer stages, captured during

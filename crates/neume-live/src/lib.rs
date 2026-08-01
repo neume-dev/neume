@@ -95,8 +95,9 @@ pub use perf_log::{
     RevisionQueueAction, TransferDecisionEvidence, TransferReportEvidence,
 };
 pub use project::{
-    ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState, Project,
-    ProjectError, TakeLoadDiagnostic, TrackPluginParams, sha256_hex,
+    ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState,
+    MAX_PROJECT_FILE_BYTES, PluginStateDiagnostic, Project, ProjectError, ProjectPluginState,
+    ProjectPluginStateFormat, TakeLoadDiagnostic, TrackPluginParams, sha256_hex,
 };
 pub use routing::{
     MixDown, MixDownRuntimeProjectionReport, MixDownRuntimeStateProjection,

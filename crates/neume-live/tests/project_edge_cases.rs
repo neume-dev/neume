@@ -214,6 +214,7 @@ fn apply_with_unknown_track_name_pushes_diagnostic() {
         arm: false,
         sends: Vec::new(),
         plugin_param_overrides: Vec::new(),
+        plugin_state: None,
         effects: Vec::new(),
         takes: Vec::new(),
     });
@@ -344,6 +345,7 @@ fn diff_finds_added_removed_modified() {
         arm: false,
         sends: Vec::new(),
         plugin_param_overrides: Vec::new(),
+        plugin_state: None,
         effects: Vec::new(),
         takes: Vec::new(),
     });

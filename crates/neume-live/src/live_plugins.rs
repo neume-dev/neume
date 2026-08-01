@@ -199,6 +199,9 @@ pub struct LivePlugins {
     pub plugin_instances: Vec<PluginInstanceFingerprint>,
     /// Non-fatal diagnostics raised during load.
     pub diagnostics: Vec<Diagnostic>,
+    /// Exact device facts of the current activated lifecycle. Reusing the
+    /// same preparation preserves state restored after activation.
+    prepared_device: Option<(u32, usize)>,
 }
 
 impl Default for LivePlugins {
@@ -222,6 +225,7 @@ impl std::fmt::Debug for LivePlugins {
             .field("drum_mod_mappings", &self.drum_mod_mappings.len())
             .field("plugin_instances", &self.plugin_instances)
             .field("diagnostics", &self.diagnostics.len())
+            .field("prepared_device", &self.prepared_device)
             .finish()
     }
 }
@@ -240,6 +244,7 @@ impl LivePlugins {
             drum_mod_mappings: Vec::new(),
             plugin_instances: Vec::new(),
             diagnostics: Vec::new(),
+            prepared_device: None,
         }
     }
 
@@ -286,6 +291,11 @@ impl LivePlugins {
                 actual: self.instruments.len(),
             });
         }
+        let requested = (sample_rate.to_bits(), max_frames);
+        if self.prepared_device == Some(requested) {
+            return Ok(());
+        }
+        self.prepared_device = None;
         for track in 0..self.instruments.len() {
             let activation = if let Some(host) = self.instruments[track].as_mut() {
                 // `from_program` probe-activates hosts so parameter names can
@@ -309,6 +319,7 @@ impl LivePlugins {
                 });
             }
         }
+        self.prepared_device = Some(requested);
         Ok(())
     }
 
@@ -316,6 +327,7 @@ impl LivePlugins {
     /// guards and the deferred teardown worker use this rather than relying on
     /// trait-object destruction as an implicit substitute for `deactivate`.
     pub(crate) fn deactivate_all(&mut self) {
+        self.prepared_device = None;
         for host in self.instruments.iter_mut().flatten() {
             host.deactivate();
         }
@@ -1138,6 +1150,21 @@ mod tests {
         plugins.prepare_for_device(1, 44_100.0, 256).unwrap();
 
         assert_eq!(*calls.lock().unwrap(), ["deactivate", "activate:44100:256"]);
+    }
+
+    #[test]
+    fn repeated_exact_device_preparation_preserves_the_live_host() {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut plugins = LivePlugins::empty_for(1);
+        plugins.instruments[0] = Some(Box::new(LifecycleHost {
+            calls: calls.clone(),
+            fail_activation: false,
+        }));
+
+        plugins.prepare_for_device(1, 48_000.0, 512).unwrap();
+        plugins.prepare_for_device(1, 48_000.0, 512).unwrap();
+
+        assert_eq!(*calls.lock().unwrap(), ["deactivate", "activate:48000:512"]);
     }
 
     #[test]

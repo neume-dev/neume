@@ -9,6 +9,8 @@
 //! - plugin instrument parameter overrides (value + parameter name
 //!   so we can re-resolve the parameter id even if the plugin's
 //!   internal numbering shifts between loads),
+//! - bounded opaque CLAP or VST3 native state, when the exact plugin
+//!   advertises its state extension,
 //! - transport overrides (BPM, launch quantization).
 //!
 //! The file is plain JSON with a stable field order so two saves of the
@@ -19,9 +21,10 @@
 //!
 //! End-to-end:
 //!
-//! 1. `LiveRuntime::capture_project(source_file, source_sha256)` reads
-//!    the audio thread's `Session` + `LivePlugins`, materialises a
-//!    [`Project`], and returns it for serialisation.
+//! 1. `LiveRuntime::capture_project_with_plugin_state` reads the audio
+//!    thread's `Session` and `LivePlugins`, captures cooperative native state
+//!    on the control thread, materializes a [`Project`], and returns visible
+//!    per-track diagnostics with it.
 //! 2. `Project::apply(&runtime)` sends per-field commands back into
 //!    the runtime in a deterministic order; unknown plugin parameters
 //!    are skipped with a [`ApplyDiagnostic::UnknownPluginParam`].
@@ -29,12 +32,16 @@
 //! Round-trip:
 //!
 //! ```ignore
-//! let p = runtime.capture_project("piece.neu", "abc...").unwrap();
+//! let (p, diagnostics) = runtime
+//!     .capture_project_with_plugin_state("piece.neu", "abc...")
+//!     .unwrap();
+//! assert!(diagnostics.is_empty());
 //! let json = serde_json::to_string_pretty(&p).unwrap();
 //! let p2: Project = serde_json::from_str(&json).unwrap();
 //! p2.apply(&runtime);
 //! ```
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -46,14 +53,70 @@ use sha2::{Digest, Sha256};
 /// call save in the same nanosecond.
 static SAVE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-use neume_rt::plugin_host::PluginParam;
+use neume_rt::plugin_host::{
+    MAX_PLUGIN_STATE_BYTES, OpaquePluginState, PluginParam, PluginStateFormat, PluginStateIdentity,
+};
 
 use crate::clip::Clip;
 use crate::effect::EffectSlot;
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, DeliveryError, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
+use crate::state_transfer::{AuthoredPluginFormat, PluginInstanceFingerprint};
 use crate::track::SendMode;
+
+/// Current opaque plugin-state record schema.
+pub const PROJECT_PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
+
+/// Maximum accepted serialized project size. This bounds allocation before
+/// untrusted JSON and embedded opaque plugin-state text are deserialized.
+pub const MAX_PROJECT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Native format that owns a persisted opaque payload.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectPluginStateFormat {
+    /// CLAP `clap.state` payload.
+    Clap,
+    /// VST3 component and controller payload.
+    Vst3,
+}
+
+impl From<PluginStateFormat> for ProjectPluginStateFormat {
+    fn from(value: PluginStateFormat) -> Self {
+        match value {
+            PluginStateFormat::Clap => Self::Clap,
+            PluginStateFormat::Vst3 => Self::Vst3,
+        }
+    }
+}
+
+impl From<ProjectPluginStateFormat> for PluginStateFormat {
+    fn from(value: ProjectPluginStateFormat) -> Self {
+        match value {
+            ProjectPluginStateFormat::Clap => Self::Clap,
+            ProjectPluginStateFormat::Vst3 => Self::Vst3,
+        }
+    }
+}
+
+/// Versioned opaque native state tied to both authored and host identity.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectPluginState {
+    /// Record schema version.
+    pub schema_version: u32,
+    /// Native plugin format.
+    pub format: ProjectPluginStateFormat,
+    /// CLAP plugin id or VST3 class id returned by the host.
+    pub native_id: String,
+    /// SHA-256 of the exact authored plugin-instance fingerprint.
+    pub authored_identity_sha256: String,
+    /// SHA-256 of the decoded opaque bytes.
+    pub payload_sha256: String,
+    /// Lowercase hexadecimal encoding of the opaque native bytes.
+    pub payload_hex: String,
+}
 
 /// Per-track source of plugin-instrument parameter snapshots for
 /// project capture and apply.
@@ -87,6 +150,92 @@ pub enum ProjectError {
     /// Filesystem I/O failure.
     #[error("project I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// Serialized project exceeds the hard allocation bound.
+    #[error("project file is {actual} bytes, exceeding the {limit}-byte limit")]
+    ProjectTooLarge {
+        /// Maximum accepted serialized size.
+        limit: u64,
+        /// Observed size, or the smallest known size above the limit.
+        actual: u64,
+    },
+    /// Opaque plugin-state metadata, encoding, digest, or bound is invalid.
+    #[error("invalid plugin state on track `{track}`: {reason}")]
+    InvalidPluginState {
+        /// Owning project track.
+        track: String,
+        /// Exact validation failure.
+        reason: String,
+    },
+}
+
+/// Visible result when native plugin state cannot be captured or restored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginStateDiagnostic {
+    /// The plugin does not advertise its native state extension.
+    Unsupported {
+        /// Owning track.
+        track: String,
+        /// Native format.
+        format: ProjectPluginStateFormat,
+    },
+    /// Host capture failed without publishing partial bytes.
+    CaptureFailed {
+        /// Owning track.
+        track: String,
+        /// Host error.
+        reason: String,
+    },
+    /// The project names a plugin track absent from the candidate.
+    MissingPlugin {
+        /// Owning track.
+        track: String,
+    },
+    /// The candidate's exact authored identity differs from the project.
+    IdentityMismatch {
+        /// Owning track.
+        track: String,
+        /// Project fingerprint digest.
+        expected: String,
+        /// Candidate fingerprint digest.
+        actual: String,
+    },
+    /// Native restore failed before runtime publication.
+    RestoreFailed {
+        /// Owning track.
+        track: String,
+        /// Host error.
+        reason: String,
+    },
+}
+
+impl PluginStateDiagnostic {
+    /// Concise operator-facing explanation.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Unsupported { track, format } => format!(
+                "plugin on track `{track}` does not advertise {format:?} opaque state; parameter overrides remain available"
+            ),
+            Self::CaptureFailed { track, reason } => {
+                format!("plugin state capture failed on track `{track}`: {reason}")
+            }
+            Self::MissingPlugin { track } => {
+                format!("project plugin state references missing track `{track}`")
+            }
+            Self::IdentityMismatch {
+                track,
+                expected,
+                actual,
+            } => format!(
+                "project plugin identity mismatch on track `{track}`: expected {}, got {}",
+                short_sha(expected),
+                short_sha(actual)
+            ),
+            Self::RestoreFailed { track, reason } => {
+                format!("plugin state restore failed on track `{track}`: {reason}")
+            }
+        }
+    }
 }
 
 /// Non-fatal diagnostics produced by [`Project::apply`].
@@ -315,6 +464,9 @@ pub struct TrackState {
     /// Plugin parameter overrides, sorted by `param_id` for stable
     /// diff-friendly output.
     pub plugin_param_overrides: Vec<PluginParamOverride>,
+    /// Opaque native plugin state. `None` means no cooperative native state
+    /// extension was captured for this track.
+    pub plugin_state: Option<ProjectPluginState>,
     /// Insert-effect chain in slot order. Captured verbatim (name,
     /// enabled flag, typed params) because insert slots carry no
     /// cross-track index that could drift; empty when the track has no
@@ -406,6 +558,7 @@ impl Project {
                 arm: track.armed,
                 sends,
                 plugin_param_overrides,
+                plugin_state: None,
                 effects: track.effects.clone(),
                 takes,
             });
@@ -441,6 +594,180 @@ impl Project {
         }
     }
 
+    /// Capture cooperative CLAP and VST3 opaque state from exclusively owned
+    /// plugin hosts. Parameter snapshots remain independent and are retained
+    /// when a plugin has no native state extension.
+    pub fn capture_plugin_states(
+        &mut self,
+        session: &Session,
+        plugins: &mut LivePlugins,
+    ) -> Vec<PluginStateDiagnostic> {
+        let mut diagnostics = Vec::new();
+        for track in &mut self.tracks {
+            track.plugin_state = None;
+            let Some(fingerprint) = plugins
+                .plugin_instances()
+                .iter()
+                .find(|candidate| candidate.track_name == track.name)
+            else {
+                continue;
+            };
+            let Some(format) = project_state_format(fingerprint.format) else {
+                continue;
+            };
+            let Some(track_index) = session
+                .tracks
+                .iter()
+                .position(|candidate| candidate.name == track.name)
+            else {
+                diagnostics.push(PluginStateDiagnostic::MissingPlugin {
+                    track: track.name.clone(),
+                });
+                continue;
+            };
+            let authored_identity_sha256 = match authored_plugin_digest(fingerprint) {
+                Ok(digest) => digest,
+                Err(reason) => {
+                    diagnostics.push(PluginStateDiagnostic::CaptureFailed {
+                        track: track.name.clone(),
+                        reason,
+                    });
+                    continue;
+                }
+            };
+            let Some(host) = plugins
+                .instruments
+                .get_mut(track_index)
+                .and_then(Option::as_mut)
+            else {
+                diagnostics.push(PluginStateDiagnostic::MissingPlugin {
+                    track: track.name.clone(),
+                });
+                continue;
+            };
+            match host.capture_state(MAX_PLUGIN_STATE_BYTES) {
+                Ok(Some(state)) => {
+                    if ProjectPluginStateFormat::from(state.identity.format) != format {
+                        diagnostics.push(PluginStateDiagnostic::CaptureFailed {
+                            track: track.name.clone(),
+                            reason:
+                                "native host format disagrees with the authored plugin instance"
+                                    .to_owned(),
+                        });
+                        continue;
+                    }
+                    track.plugin_state = Some(ProjectPluginState {
+                        schema_version: PROJECT_PLUGIN_STATE_SCHEMA_VERSION,
+                        format,
+                        native_id: state.identity.stable_id,
+                        authored_identity_sha256,
+                        payload_sha256: sha256_hex(&state.payload),
+                        payload_hex: encode_hex(&state.payload),
+                    });
+                }
+                Ok(None) => diagnostics.push(PluginStateDiagnostic::Unsupported {
+                    track: track.name.clone(),
+                    format,
+                }),
+                Err(error) => diagnostics.push(PluginStateDiagnostic::CaptureFailed {
+                    track: track.name.clone(),
+                    reason: error.to_string(),
+                }),
+            }
+        }
+        diagnostics
+    }
+
+    /// Restore cooperative CLAP and VST3 state into prepared hosts before
+    /// they enter a live runtime. Exact authored identity and native identity
+    /// are both checked before untrusted bytes reach a plugin.
+    pub fn restore_plugin_states(
+        &self,
+        session: &Session,
+        plugins: &mut LivePlugins,
+    ) -> Vec<PluginStateDiagnostic> {
+        let mut diagnostics = Vec::new();
+        for track in &self.tracks {
+            let Some(record) = track.plugin_state.as_ref() else {
+                continue;
+            };
+            let Some(fingerprint) = plugins
+                .plugin_instances()
+                .iter()
+                .find(|candidate| candidate.track_name == track.name)
+            else {
+                diagnostics.push(PluginStateDiagnostic::MissingPlugin {
+                    track: track.name.clone(),
+                });
+                continue;
+            };
+            let actual_identity = match authored_plugin_digest(fingerprint) {
+                Ok(digest) => digest,
+                Err(reason) => {
+                    diagnostics.push(PluginStateDiagnostic::RestoreFailed {
+                        track: track.name.clone(),
+                        reason,
+                    });
+                    continue;
+                }
+            };
+            if actual_identity != record.authored_identity_sha256
+                || project_state_format(fingerprint.format) != Some(record.format)
+            {
+                diagnostics.push(PluginStateDiagnostic::IdentityMismatch {
+                    track: track.name.clone(),
+                    expected: record.authored_identity_sha256.clone(),
+                    actual: actual_identity,
+                });
+                continue;
+            }
+            let Some(track_index) = session
+                .tracks
+                .iter()
+                .position(|candidate| candidate.name == track.name)
+            else {
+                diagnostics.push(PluginStateDiagnostic::MissingPlugin {
+                    track: track.name.clone(),
+                });
+                continue;
+            };
+            let payload = match decode_project_plugin_state(&track.name, record) {
+                Ok(payload) => payload,
+                Err(error) => {
+                    diagnostics.push(PluginStateDiagnostic::RestoreFailed {
+                        track: track.name.clone(),
+                        reason: error.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let Some(host) = plugins
+                .instruments
+                .get_mut(track_index)
+                .and_then(Option::as_mut)
+            else {
+                diagnostics.push(PluginStateDiagnostic::MissingPlugin {
+                    track: track.name.clone(),
+                });
+                continue;
+            };
+            let state = OpaquePluginState {
+                identity: PluginStateIdentity {
+                    format: record.format.into(),
+                    stable_id: record.native_id.clone(),
+                },
+                payload,
+            };
+            if let Err(error) = host.restore_state(&state, MAX_PLUGIN_STATE_BYTES) {
+                diagnostics.push(PluginStateDiagnostic::RestoreFailed {
+                    track: track.name.clone(),
+                    reason: error.to_string(),
+                });
+            }
+        }
+        diagnostics
+    }
+
     /// Build a project snapshot from a live runtime by locking its
     /// audio-thread state. Returns `None` only when the world mutex is
     /// poisoned (audio-thread panic).
@@ -469,8 +796,29 @@ impl Project {
     /// Read a project from `path`. The schema is strict: an unknown or
     /// missing field is a hard error rather than a silent default.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, ProjectError> {
-        let text = std::fs::read_to_string(path)?;
-        let project: Self = serde_json::from_str(&text)?;
+        let mut file = std::fs::File::open(path)?;
+        let metadata_len = file.metadata()?.len();
+        if metadata_len > MAX_PROJECT_FILE_BYTES {
+            return Err(ProjectError::ProjectTooLarge {
+                limit: MAX_PROJECT_FILE_BYTES,
+                actual: metadata_len,
+            });
+        }
+        let mut bytes = Vec::with_capacity(metadata_len as usize);
+        file.by_ref()
+            .take(MAX_PROJECT_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_PROJECT_FILE_BYTES {
+            return Err(ProjectError::ProjectTooLarge {
+                limit: MAX_PROJECT_FILE_BYTES,
+                actual: bytes.len() as u64,
+            });
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|error| {
+            ProjectError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        })?;
+        let project: Self = serde_json::from_str(text)?;
+        project.validate_plugin_states()?;
         Ok(project)
     }
 
@@ -487,9 +835,16 @@ impl Project {
     /// filesystem as the destination so the rename never falls back to
     /// a copy.
     pub fn save(&mut self, path: impl AsRef<Path>) -> Result<(), ProjectError> {
+        self.validate_plugin_states()?;
         self.updated_at = now_rfc3339();
         let mut text = serde_json::to_string_pretty(self)?;
         text.push('\n');
+        if text.len() as u64 > MAX_PROJECT_FILE_BYTES {
+            return Err(ProjectError::ProjectTooLarge {
+                limit: MAX_PROJECT_FILE_BYTES,
+                actual: text.len() as u64,
+            });
+        }
         let path = path.as_ref();
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let file_name = path.file_name().map_or_else(
@@ -515,6 +870,15 @@ impl Project {
                 Err(err.into())
             }
         }
+    }
+
+    fn validate_plugin_states(&self) -> Result<(), ProjectError> {
+        for track in &self.tracks {
+            if let Some(state) = &track.plugin_state {
+                let _ = decode_project_plugin_state(&track.name, state)?;
+            }
+        }
+        Ok(())
     }
 
     /// Apply this project's state to `runtime`. Returns the list of
@@ -1052,6 +1416,13 @@ fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut V
             after.plugin_param_overrides.len()
         ));
     }
+    if before.plugin_state != after.plugin_state {
+        lines.push(format!(
+            "track `{name}`.plugin_state: {} -> {}",
+            plugin_state_diff_label(before.plugin_state.as_ref()),
+            plugin_state_diff_label(after.plugin_state.as_ref())
+        ));
+    }
     if before.effects != after.effects {
         lines.push(format!(
             "track `{name}`.effects: {} -> {} slot(s)",
@@ -1066,6 +1437,20 @@ fn diff_track(name: &str, before: &TrackState, after: &TrackState, lines: &mut V
             after.takes.len()
         ));
     }
+}
+
+fn plugin_state_diff_label(state: Option<&ProjectPluginState>) -> String {
+    state.map_or_else(
+        || "absent".to_owned(),
+        |state| {
+            format!(
+                "{:?}:{}:{}",
+                state.format,
+                state.native_id,
+                short_sha(&state.payload_sha256)
+            )
+        },
+    )
 }
 
 /// Non-fatal diagnostic from [`Project::inject_takes`]: a persisted
@@ -1165,6 +1550,114 @@ fn capture_plugin_params(
         .collect();
     out.sort_by_key(|o| o.param_id);
     out
+}
+
+fn project_state_format(format: AuthoredPluginFormat) -> Option<ProjectPluginStateFormat> {
+    match format {
+        AuthoredPluginFormat::Clap => Some(ProjectPluginStateFormat::Clap),
+        AuthoredPluginFormat::Vst3 => Some(ProjectPluginStateFormat::Vst3),
+        AuthoredPluginFormat::BuiltinSynth | AuthoredPluginFormat::BuiltinEffect => None,
+    }
+}
+
+fn authored_plugin_digest(fingerprint: &PluginInstanceFingerprint) -> Result<String, String> {
+    let identity = fingerprint.identity().map_err(|error| error.to_string())?;
+    Ok(encode_hex(&identity.authored.bytes()))
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        use std::fmt::Write;
+        let _ = write!(encoded, "{byte:02x}");
+    }
+    encoded
+}
+
+fn decode_hex(track: &str, source: &str) -> Result<Vec<u8>, ProjectError> {
+    if source.len() > MAX_PLUGIN_STATE_BYTES.saturating_mul(2) {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: format!("hex payload exceeds the {MAX_PLUGIN_STATE_BYTES}-byte decoded limit"),
+        });
+    }
+    if !source.len().is_multiple_of(2) {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "hex payload has odd length".to_owned(),
+        });
+    }
+    let mut bytes = Vec::with_capacity(source.len() / 2);
+    for pair in source.as_bytes().chunks_exact(2) {
+        let high = decode_hex_nibble(pair[0]).ok_or_else(|| ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "payload is not lowercase hexadecimal".to_owned(),
+        })?;
+        let low = decode_hex_nibble(pair[1]).ok_or_else(|| ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "payload is not lowercase hexadecimal".to_owned(),
+        })?;
+        bytes.push((high << 4) | low);
+    }
+    Ok(bytes)
+}
+
+fn decode_hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+fn valid_sha256(source: &str) -> bool {
+    source.len() == 64
+        && source
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn decode_project_plugin_state(
+    track: &str,
+    state: &ProjectPluginState,
+) -> Result<Vec<u8>, ProjectError> {
+    if state.schema_version != PROJECT_PLUGIN_STATE_SCHEMA_VERSION {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: format!("unsupported schema version {}", state.schema_version),
+        });
+    }
+    if state.native_id.is_empty() {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "native plugin identity is empty".to_owned(),
+        });
+    }
+    if !valid_sha256(&state.authored_identity_sha256) {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "authored identity digest is not lowercase SHA-256".to_owned(),
+        });
+    }
+    if !valid_sha256(&state.payload_sha256) {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: "payload digest is not lowercase SHA-256".to_owned(),
+        });
+    }
+    let payload = decode_hex(track, &state.payload_hex)?;
+    let actual = sha256_hex(&payload);
+    if actual != state.payload_sha256 {
+        return Err(ProjectError::InvalidPluginState {
+            track: track.to_owned(),
+            reason: format!(
+                "payload digest mismatch: expected {}, got {}",
+                short_sha(&state.payload_sha256),
+                short_sha(&actual)
+            ),
+        });
+    }
+    Ok(payload)
 }
 
 /// Compute the SHA-256 hex digest of `bytes`.
@@ -1308,6 +1801,32 @@ mod tests {
     }
 
     #[test]
+    fn diff_identifies_changed_plugin_state_without_printing_opaque_bytes() {
+        let session = small_session();
+        let plugins = LivePlugins::empty();
+        let mut before = Project::from_session(&session, &plugins, "piece.neu", "abc");
+        let mut after = before.clone();
+        let state = |payload_sha256: &str, payload_hex: &str| ProjectPluginState {
+            schema_version: PROJECT_PLUGIN_STATE_SCHEMA_VERSION,
+            format: ProjectPluginStateFormat::Clap,
+            native_id: "org.example.instrument".to_owned(),
+            authored_identity_sha256: "a".repeat(64),
+            payload_sha256: payload_sha256.to_owned(),
+            payload_hex: payload_hex.to_owned(),
+        };
+        before.tracks[0].plugin_state = Some(state(&"b".repeat(64), "0102"));
+        after.tracks[0].plugin_state = Some(state(&"c".repeat(64), "0304"));
+
+        let lines = diff(&before, &after);
+
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("Clap:org.example.instrument:bbbbbbbbbbbb"));
+        assert!(lines[0].contains("Clap:org.example.instrument:cccccccccccc"));
+        assert!(!lines[0].contains("0102"));
+        assert!(!lines[0].contains("0304"));
+    }
+
+    #[test]
     fn content_hash_excludes_timestamps() {
         let session = small_session();
         let plugins = LivePlugins::empty();
@@ -1376,6 +1895,7 @@ mod tests {
             arm: false,
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
+            plugin_state: None,
             effects: Vec::new(),
             takes: Vec::new(),
         });
@@ -1395,6 +1915,7 @@ mod tests {
             arm: false,
             sends: Vec::new(),
             plugin_param_overrides: Vec::new(),
+            plugin_state: None,
             effects: Vec::new(),
             takes: Vec::new(),
         });

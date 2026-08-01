@@ -57,8 +57,9 @@ use crate::vst3_preset::Vst3Preset;
 
 use crate::plugin::vst3_bundle_binary;
 use crate::plugin_host::{
-    MidiMappingEntry, MidiMappingSource, MidiMappingSummary, ParamValueCache, PluginEvent,
-    PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
+    MidiMappingEntry, MidiMappingSource, MidiMappingSummary, OpaquePluginState, ParamValueCache,
+    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginStateFormat,
+    PluginStateIdentity, PluginWindowHandle,
 };
 
 // VST3 process-mode and sample-size constants (from
@@ -309,7 +310,7 @@ impl Vst3Host {
         Ok(Self {
             state: State::Pending,
             path,
-            class_id,
+            class_id: target,
             plugin_name,
             plugin_vendor,
             sample_rate: 0.0,
@@ -1010,6 +1011,62 @@ impl PluginHost for Vst3Host {
 
     fn plugin_vendor(&self) -> &str {
         &self.plugin_vendor
+    }
+
+    fn capture_state(
+        &mut self,
+        max_bytes: usize,
+    ) -> Result<Option<OpaquePluginState>, PluginHostError> {
+        let State::Live {
+            component_ptr,
+            controller_ptr,
+            ..
+        } = self.state
+        else {
+            return if matches!(self.state, State::Passthrough) {
+                Ok(None)
+            } else {
+                Err(PluginHostError::NotActivated)
+            };
+        };
+        let payload = unsafe { capture_vst3_state(component_ptr, controller_ptr, max_bytes)? };
+        Ok(Some(OpaquePluginState {
+            identity: PluginStateIdentity {
+                format: PluginStateFormat::Vst3,
+                stable_id: self.class_id.clone(),
+            },
+            payload,
+        }))
+    }
+
+    fn restore_state(
+        &mut self,
+        state: &OpaquePluginState,
+        max_bytes: usize,
+    ) -> Result<(), PluginHostError> {
+        let expected = PluginStateIdentity {
+            format: PluginStateFormat::Vst3,
+            stable_id: self.class_id.clone(),
+        };
+        if state.identity != expected {
+            return Err(PluginHostError::StateIdentityMismatch {
+                expected,
+                actual: state.identity.clone(),
+            });
+        }
+        let State::Live {
+            component_ptr,
+            controller_ptr,
+            ..
+        } = self.state
+        else {
+            return Err(PluginHostError::NotActivated);
+        };
+        unsafe {
+            restore_vst3_state(component_ptr, controller_ptr, &state.payload, max_bytes)?;
+        }
+        self.refresh_param_snapshot();
+        Ok(())
     }
 
     fn midi_mapping_summary(&self) -> Option<MidiMappingSummary> {
@@ -2637,6 +2694,8 @@ struct HostRwStream {
     iface: IBStream,
     buf: Vec<u8>,
     pos: usize,
+    max_len: usize,
+    overflowed: bool,
 }
 
 // SAFETY: never aliased across threads; only used on the activation
@@ -2657,12 +2716,18 @@ static RW_STREAM_VTBL: IBStreamVtbl = IBStreamVtbl {
 
 impl HostRwStream {
     fn new() -> Self {
+        Self::with_limit(crate::plugin_host::MAX_PLUGIN_STATE_BYTES)
+    }
+
+    fn with_limit(max_len: usize) -> Self {
         Self {
             iface: IBStream {
                 vtbl: &raw const RW_STREAM_VTBL,
             },
             buf: Vec::new(),
             pos: 0,
+            max_len,
+            overflowed: false,
         }
     }
 
@@ -2716,7 +2781,20 @@ unsafe extern "system" fn rw_stream_write(
         return -1;
     }
     let n = num_bytes as usize;
-    let end = s_ref.pos + n;
+    let Some(end) = s_ref.pos.checked_add(n) else {
+        s_ref.overflowed = true;
+        if !num_bytes_written.is_null() {
+            unsafe { *num_bytes_written = 0 };
+        }
+        return -1;
+    };
+    if end > s_ref.max_len {
+        s_ref.overflowed = true;
+        if !num_bytes_written.is_null() {
+            unsafe { *num_bytes_written = 0 };
+        }
+        return -1;
+    }
     if s_ref.buf.len() < end {
         s_ref.buf.resize(end, 0);
     }
@@ -2731,6 +2809,195 @@ unsafe extern "system" fn rw_stream_write(
         unsafe { *num_bytes_written = n as int32 };
     }
     kResultOk
+}
+
+const VST3_STATE_MAGIC: &[u8; 16] = b"NEUMEVST3STATE01";
+const VST3_STATE_HEADER_BYTES: usize = VST3_STATE_MAGIC.len() + 16;
+
+unsafe fn capture_vst3_stream(
+    owner: *mut c_void,
+    get_state: unsafe extern "system" fn(*mut c_void, *mut IBStream) -> tresult,
+    limit: usize,
+    label: &str,
+) -> Result<Vec<u8>, PluginHostError> {
+    let mut stream = HostRwStream::with_limit(limit);
+    let result = unsafe { get_state(owner, stream.as_ptr()) };
+    if stream.overflowed {
+        return Err(PluginHostError::StateTooLarge {
+            limit,
+            actual: None,
+        });
+    }
+    if result != kResultOk {
+        return Err(PluginHostError::HostFailure(format!(
+            "{label} returned {result}"
+        )));
+    }
+    Ok(stream.buf)
+}
+
+unsafe fn capture_vst3_state(
+    component_ptr: *mut IComponent,
+    controller_ptr: *mut IEditController,
+    max_bytes: usize,
+) -> Result<Vec<u8>, PluginHostError> {
+    if component_ptr.is_null() {
+        return Err(PluginHostError::HostFailure(
+            "VST3 state capture has no component".to_owned(),
+        ));
+    }
+    if max_bytes < VST3_STATE_HEADER_BYTES {
+        return Err(PluginHostError::StateTooLarge {
+            limit: max_bytes,
+            actual: Some(VST3_STATE_HEADER_BYTES),
+        });
+    }
+    let payload_limit = max_bytes - VST3_STATE_HEADER_BYTES;
+    let component_get: unsafe extern "system" fn(*mut c_void, *mut IBStream) -> tresult =
+        unsafe { std::mem::transmute((*(*component_ptr).vtbl).getState) };
+    let component = unsafe {
+        capture_vst3_stream(
+            component_ptr.cast(),
+            component_get,
+            payload_limit,
+            "IComponent::getState",
+        )?
+    };
+    let controller = if controller_ptr.is_null() {
+        Vec::new()
+    } else {
+        let remaining = payload_limit.saturating_sub(component.len());
+        let controller_get: unsafe extern "system" fn(*mut c_void, *mut IBStream) -> tresult =
+            unsafe { std::mem::transmute((*(*controller_ptr).vtbl).getState) };
+        unsafe {
+            capture_vst3_stream(
+                controller_ptr.cast(),
+                controller_get,
+                remaining,
+                "IEditController::getState",
+            )?
+        }
+    };
+    let total = VST3_STATE_HEADER_BYTES
+        .checked_add(component.len())
+        .and_then(|n| n.checked_add(controller.len()))
+        .ok_or(PluginHostError::StateTooLarge {
+            limit: max_bytes,
+            actual: None,
+        })?;
+    if total > max_bytes {
+        return Err(PluginHostError::StateTooLarge {
+            limit: max_bytes,
+            actual: Some(total),
+        });
+    }
+    let mut payload = Vec::with_capacity(total);
+    payload.extend_from_slice(VST3_STATE_MAGIC);
+    payload.extend_from_slice(&(component.len() as u64).to_le_bytes());
+    payload.extend_from_slice(&(controller.len() as u64).to_le_bytes());
+    payload.extend_from_slice(&component);
+    payload.extend_from_slice(&controller);
+    Ok(payload)
+}
+
+fn split_vst3_state(payload: &[u8], max_bytes: usize) -> Result<(&[u8], &[u8]), PluginHostError> {
+    if payload.len() > max_bytes {
+        return Err(PluginHostError::StateTooLarge {
+            limit: max_bytes,
+            actual: Some(payload.len()),
+        });
+    }
+    if payload.len() < VST3_STATE_HEADER_BYTES || &payload[..16] != VST3_STATE_MAGIC {
+        return Err(PluginHostError::HostFailure(
+            "invalid VST3 project-state framing".to_owned(),
+        ));
+    }
+    let component_len = u64::from_le_bytes(
+        payload[16..24]
+            .try_into()
+            .expect("fixed VST3 state component length"),
+    );
+    let controller_len = u64::from_le_bytes(
+        payload[24..32]
+            .try_into()
+            .expect("fixed VST3 state controller length"),
+    );
+    let component_len = usize::try_from(component_len).map_err(|_| {
+        PluginHostError::HostFailure("VST3 component state length is not addressable".to_owned())
+    })?;
+    let controller_len = usize::try_from(controller_len).map_err(|_| {
+        PluginHostError::HostFailure("VST3 controller state length is not addressable".to_owned())
+    })?;
+    let component_end = VST3_STATE_HEADER_BYTES
+        .checked_add(component_len)
+        .ok_or_else(|| PluginHostError::HostFailure("VST3 state length overflow".to_owned()))?;
+    let payload_end = component_end
+        .checked_add(controller_len)
+        .ok_or_else(|| PluginHostError::HostFailure("VST3 state length overflow".to_owned()))?;
+    if payload_end != payload.len() {
+        return Err(PluginHostError::HostFailure(
+            "VST3 project-state framing length mismatch".to_owned(),
+        ));
+    }
+    Ok((
+        &payload[VST3_STATE_HEADER_BYTES..component_end],
+        &payload[component_end..payload_end],
+    ))
+}
+
+unsafe fn restore_vst3_state(
+    component_ptr: *mut IComponent,
+    controller_ptr: *mut IEditController,
+    payload: &[u8],
+    max_bytes: usize,
+) -> Result<(), PluginHostError> {
+    if component_ptr.is_null() {
+        return Err(PluginHostError::HostFailure(
+            "VST3 state restore has no component".to_owned(),
+        ));
+    }
+    let (component, controller) = split_vst3_state(payload, max_bytes)?;
+    let mut component_stream = HostBStream::new(component);
+    let component_result = unsafe {
+        let vtable = (*component_ptr).vtbl;
+        ((*vtable).setState)(component_ptr, component_stream.as_ptr())
+    };
+    if component_result != kResultOk {
+        return Err(PluginHostError::HostFailure(format!(
+            "IComponent::setState returned {component_result}"
+        )));
+    }
+    if controller_ptr.is_null() {
+        if controller.is_empty() {
+            return Ok(());
+        }
+        return Err(PluginHostError::HostFailure(
+            "VST3 state includes controller bytes but the plugin has no controller".to_owned(),
+        ));
+    }
+    let mut component_for_controller = HostBStream::new(component);
+    let sync_result = unsafe {
+        let vtable = (*controller_ptr).vtbl;
+        ((*vtable).setComponentState)(controller_ptr, component_for_controller.as_ptr())
+    };
+    if sync_result != kResultOk {
+        return Err(PluginHostError::HostFailure(format!(
+            "IEditController::setComponentState returned {sync_result}"
+        )));
+    }
+    if !controller.is_empty() {
+        let mut controller_stream = HostBStream::new(controller);
+        let controller_result = unsafe {
+            let vtable = (*controller_ptr).vtbl;
+            ((*vtable).setState)(controller_ptr, controller_stream.as_ptr())
+        };
+        if controller_result != kResultOk {
+            return Err(PluginHostError::HostFailure(format!(
+                "IEditController::setState returned {controller_result}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 unsafe extern "system" fn rw_stream_seek(
@@ -3216,6 +3483,68 @@ impl HostBStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn framed_state(component: &[u8], controller: &[u8]) -> Vec<u8> {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(VST3_STATE_MAGIC);
+        payload.extend_from_slice(&(component.len() as u64).to_le_bytes());
+        payload.extend_from_slice(&(controller.len() as u64).to_le_bytes());
+        payload.extend_from_slice(component);
+        payload.extend_from_slice(controller);
+        payload
+    }
+
+    #[test]
+    fn project_state_framing_is_exact_and_bounded() {
+        let payload = framed_state(&[1, 2, 3], &[4, 5]);
+        let (component, controller) = split_vst3_state(&payload, payload.len()).unwrap();
+        assert_eq!(component, [1, 2, 3]);
+        assert_eq!(controller, [4, 5]);
+
+        assert!(split_vst3_state(&payload, payload.len() - 1).is_err());
+        let mut trailing = payload.clone();
+        trailing.push(6);
+        assert!(split_vst3_state(&trailing, trailing.len()).is_err());
+        let mut bad_magic = payload;
+        bad_magic[0] ^= 0xff;
+        assert!(split_vst3_state(&bad_magic, bad_magic.len()).is_err());
+    }
+
+    #[test]
+    fn writable_state_stream_never_grows_past_limit() {
+        let mut stream = HostRwStream::with_limit(3);
+        let mut accepted = [1_u8, 2, 3];
+        let mut written = 0;
+        assert_eq!(
+            unsafe {
+                rw_stream_write(
+                    stream.as_ptr(),
+                    accepted.as_mut_ptr().cast(),
+                    accepted.len() as i32,
+                    &raw mut written,
+                )
+            },
+            kResultOk
+        );
+        assert_eq!(written, 3);
+        assert_eq!(stream.buf, accepted);
+
+        let mut rejected = [4_u8];
+        assert_ne!(
+            unsafe {
+                rw_stream_write(
+                    stream.as_ptr(),
+                    rejected.as_mut_ptr().cast(),
+                    1,
+                    &raw mut written,
+                )
+            },
+            kResultOk
+        );
+        assert_eq!(written, 0);
+        assert!(stream.overflowed);
+        assert_eq!(stream.buf, accepted);
+    }
 
     #[test]
     fn passthrough_silence_round_trip() {

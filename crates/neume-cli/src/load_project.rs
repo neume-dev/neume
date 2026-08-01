@@ -74,6 +74,9 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     };
     let runtime = neume_live::LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| CliError::Runtime(e.to_string()))?;
+    for diagnostic in runtime.restore_project_plugin_states(&project) {
+        eprintln!("neume project load: {}", diagnostic.summary());
+    }
     let diagnostics = project.apply_with_source(&runtime, &actual_sha);
     if diagnostics.is_empty() {
         println!("neume project load: applied cleanly");
@@ -104,6 +107,10 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
+        error @ (neume_live::ProjectError::ProjectTooLarge { .. }
+        | neume_live::ProjectError::InvalidPluginState { .. }) => CliError::Io(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+        ),
     }
 }
 

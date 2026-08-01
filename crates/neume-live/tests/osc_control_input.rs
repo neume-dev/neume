@@ -168,13 +168,8 @@ fn discovered_metadata_and_osc_writes_share_one_atomic_endpoint_revision() {
         .find(|parameter| parameter.name == "cutoff")
         .expect("built-in host exposes cutoff")
         .clone();
-    let plugins = LivePlugins {
-        instruments: vec![Some(Box::new(host))],
-        param_mappings: Vec::new(),
-        drum_mod_mappings: Vec::new(),
-        plugin_instances: Vec::new(),
-        diagnostics: Vec::new(),
-    };
+    let mut plugins = LivePlugins::empty_for(1);
+    plugins.instruments[0] = Some(Box::new(host));
     let runtime = match LiveRuntime::start_with_plugins(
         session,
         plugins,

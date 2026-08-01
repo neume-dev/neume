@@ -544,13 +544,8 @@ fn writes_resolve_current_track_identity_and_call_typed_runtime_methods() {
     let owner_session = session.clone();
 
     let host = BuiltinSynthHost::new("soft_lead", 2).expect("registered preset");
-    let plugins = LivePlugins {
-        instruments: vec![Some(Box::new(host))],
-        param_mappings: Vec::new(),
-        drum_mod_mappings: Vec::new(),
-        plugin_instances: Vec::new(),
-        diagnostics: Vec::new(),
-    };
+    let mut plugins = LivePlugins::empty_for(1);
+    plugins.instruments[0] = Some(Box::new(host));
     let Ok(runtime) = LiveRuntime::start_with_plugins(
         session,
         plugins,

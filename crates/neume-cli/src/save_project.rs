@@ -45,12 +45,15 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
             neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
             other => CliError::FromProgram(other.to_string()),
         })?;
-    let plugins = neume_live::live_plugins::from_program(&program, &mut session);
+    let mut plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     let source_file = args.file.to_string_lossy().to_string();
     let source_sha = neume_live::sha256_hex(&source_bytes);
     let mut project =
         neume_live::Project::from_session(&session, &plugins, &source_file, &source_sha);
+    for diagnostic in project.capture_plugin_states(&session, &mut plugins) {
+        eprintln!("neume project save: {}", diagnostic.summary());
+    }
     let out_path = args.out.clone().unwrap_or_else(|| {
         let mut p = args.file.clone();
         let new_name = match p.file_name().and_then(|s| s.to_str()) {
@@ -73,6 +76,10 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
+        error @ (neume_live::ProjectError::ProjectTooLarge { .. }
+        | neume_live::ProjectError::InvalidPluginState { .. }) => CliError::Io(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+        ),
     }
 }
 

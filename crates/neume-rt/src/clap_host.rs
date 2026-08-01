@@ -36,12 +36,14 @@
 //! coordination channel through every plugin slot.
 
 use std::ffi::CString;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window};
 use clack_extensions::params::{ParamInfoBuffer, PluginParams};
+use clack_extensions::state::PluginState;
 use clack_host::events::event_types::{MidiEvent, ParamValueEvent};
 use clack_host::events::io::{EventBuffer, InputEvents, OutputEvents};
 use clack_host::events::{Match, Pckn};
@@ -55,8 +57,8 @@ use clack_host::process::StartedPluginAudioProcessor;
 use clack_host::utils::Cookie;
 
 use crate::plugin_host::{
-    ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
-    PluginWindowHandle,
+    OpaquePluginState, ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam,
+    PluginParamFlags, PluginStateFormat, PluginStateIdentity, PluginWindowHandle,
 };
 
 /// Minimal `SharedHandler`. CLAP plugins call into this for the
@@ -151,6 +153,9 @@ pub struct ClapHost {
     /// The audio thread, which owns `state`, never touches this
     /// pointer.
     gui_instance: Option<*mut PluginInstance<NeumeHost>>,
+    /// Cached `clap.state` extension. Absence remains an explicit
+    /// unsupported result rather than a parameter-only substitute.
+    state_ext: Option<PluginState>,
     /// Cached `clap_plugin_gui` extension handle. `None` when the
     /// plugin does not advertise a GUI for the host's platform.
     gui_ext: Option<PluginGui>,
@@ -274,6 +279,7 @@ impl ClapHost {
             pending_param_writes: Vec::new(),
             param_cache: Arc::new(ParamValueCache::default()),
             gui_instance: None,
+            state_ext: None,
             gui_ext: None,
             gui_is_floating: false,
             gui_open: false,
@@ -306,6 +312,7 @@ impl ClapHost {
             pending_param_writes: Vec::new(),
             param_cache: Arc::new(ParamValueCache::default()),
             gui_instance: None,
+            state_ext: None,
             gui_ext: None,
             gui_is_floating: false,
             gui_open: false,
@@ -344,6 +351,26 @@ impl ClapHost {
             }
         } else {
             self.out_bufs = (0..out_chans).map(|_| vec![0.0; block]).collect();
+        }
+    }
+
+    fn refresh_param_snapshot(&mut self) {
+        let Some(instance_ptr) = self.gui_instance else {
+            return;
+        };
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        let Some(parameters) = handle.shared().get_extension::<PluginParams>() else {
+            return;
+        };
+        for parameter in &mut self.params {
+            let Some(id) = ClapId::from_raw(parameter.id) else {
+                continue;
+            };
+            if let Some(value) = parameters.get_value(&mut handle, id) {
+                parameter.value = value as f32;
+                self.param_cache.store(parameter.id, parameter.value);
+            }
         }
     }
 }
@@ -496,6 +523,7 @@ impl PluginHost for ClapHost {
                     drop(stopped);
                 }
             }
+            self.state_ext = None;
             self.gui_ext = None;
             self.gui_is_floating = false;
         } else {
@@ -563,6 +591,74 @@ impl PluginHost for ClapHost {
 
     fn plugin_vendor(&self) -> &str {
         &self.plugin_vendor
+    }
+
+    fn capture_state(
+        &mut self,
+        max_bytes: usize,
+    ) -> Result<Option<OpaquePluginState>, PluginHostError> {
+        let Some(state_ext) = self.state_ext else {
+            return Ok(None);
+        };
+        let Some(instance_ptr) = self.gui_instance else {
+            return Err(PluginHostError::NotActivated);
+        };
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        let mut writer = BoundedStateWriter::new(max_bytes);
+        if let Err(error) = state_ext.save(&mut handle, &mut writer) {
+            if writer.overflowed {
+                return Err(PluginHostError::StateTooLarge {
+                    limit: max_bytes,
+                    actual: None,
+                });
+            }
+            return Err(PluginHostError::HostFailure(format!(
+                "clap.state save failed: {error}"
+            )));
+        }
+        Ok(Some(OpaquePluginState {
+            identity: PluginStateIdentity {
+                format: PluginStateFormat::Clap,
+                stable_id: self.plugin_id.clone(),
+            },
+            payload: writer.bytes,
+        }))
+    }
+
+    fn restore_state(
+        &mut self,
+        state: &OpaquePluginState,
+        max_bytes: usize,
+    ) -> Result<(), PluginHostError> {
+        let expected = PluginStateIdentity {
+            format: PluginStateFormat::Clap,
+            stable_id: self.plugin_id.clone(),
+        };
+        if state.identity != expected {
+            return Err(PluginHostError::StateIdentityMismatch {
+                expected,
+                actual: state.identity.clone(),
+            });
+        }
+        if state.payload.len() > max_bytes {
+            return Err(PluginHostError::StateTooLarge {
+                limit: max_bytes,
+                actual: Some(state.payload.len()),
+            });
+        }
+        let state_ext = self.state_ext.ok_or_else(|| {
+            PluginHostError::NotSupported("plugin does not advertise clap.state".to_owned())
+        })?;
+        let instance_ptr = self.gui_instance.ok_or(PluginHostError::NotActivated)?;
+        let instance = unsafe { &mut *instance_ptr };
+        let mut handle = instance.plugin_handle();
+        let mut reader = Cursor::new(state.payload.as_slice());
+        state_ext.load(&mut handle, &mut reader).map_err(|error| {
+            PluginHostError::HostFailure(format!("clap.state load failed: {error}"))
+        })?;
+        self.refresh_param_snapshot();
+        Ok(())
     }
 
     /// `true` iff the plugin advertises a GUI for the host platform's
@@ -838,6 +934,41 @@ fn update_param_cache(params: &mut [PluginParam], events: &[PluginEvent]) {
     }
 }
 
+struct BoundedStateWriter {
+    bytes: Vec<u8>,
+    limit: usize,
+    overflowed: bool,
+}
+
+impl BoundedStateWriter {
+    fn new(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            limit,
+            overflowed: false,
+        }
+    }
+}
+
+impl Write for BoundedStateWriter {
+    fn write(&mut self, source: &[u8]) -> std::io::Result<usize> {
+        let Some(end) = self.bytes.len().checked_add(source.len()) else {
+            self.overflowed = true;
+            return Err(std::io::Error::other("plugin state length overflow"));
+        };
+        if end > self.limit {
+            self.overflowed = true;
+            return Err(std::io::Error::other("plugin state exceeds host limit"));
+        }
+        self.bytes.extend_from_slice(source);
+        Ok(source.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn activate_pending(
     host: &mut ClapHost,
     sample_rate: f32,
@@ -998,6 +1129,10 @@ fn activate_pending(
         }
     }
     host.gui_instance = Some(std::ptr::from_mut(leaked));
+    host.state_ext = leaked
+        .plugin_handle()
+        .shared()
+        .get_extension::<PluginState>();
     host.gui_ext = gui_ext;
     host.gui_is_floating = gui_is_floating;
     host.state = State::Live { processor: started };
@@ -1212,6 +1347,18 @@ fn process_live(
 mod tests {
     use super::*;
     use crate::plugin_host::PluginEvent;
+
+    #[test]
+    fn bounded_state_writer_accepts_exact_limit_and_rejects_growth() {
+        let mut writer = BoundedStateWriter::new(4);
+        writer.write_all(&[1, 2, 3, 4]).unwrap();
+        assert_eq!(writer.bytes, [1, 2, 3, 4]);
+        assert!(!writer.overflowed);
+
+        assert!(writer.write_all(&[5]).is_err());
+        assert!(writer.overflowed);
+        assert_eq!(writer.bytes, [1, 2, 3, 4]);
+    }
 
     #[test]
     fn passthrough_silence_round_trip() {

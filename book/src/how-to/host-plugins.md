@@ -15,6 +15,31 @@ The same shape works for CLAP:
 bus dr : clap '/Library/Audio/Plug-Ins/CLAP/DrumMachine.clap' plugin 'com.foo.DrumMachine'
 ```
 
+## Preserve the plugin's current native state
+
+Use a `.neume-project` snapshot when you need the exact current plugin state,
+not merely its authored preset name:
+
+```text
+cargo run --release -p neume-cli -- project save piece.neu --output piece.neume-project
+cargo run --release -p neume-cli -- project load piece.neume-project
+```
+
+Neume saves CLAP state only when the plugin advertises `clap.state`. For VST3
+it saves component state and separate controller state, then restores them in
+the order required by VST3. Each payload is bounded, hashed, and tied to the
+exact authored plugin fingerprint and native plugin ID. Neume never decodes
+native content.
+
+Named presets and native state have different jobs. A source-level
+`preset 'NAME'` selects an initialization preset through the format-specific
+preset discovery path. A project snapshot records the state after that preset
+and any later editing. The project does not turn opaque bytes back into a
+preset name, copy commercial plugin binaries, or make a preset portable to a
+different plugin version or identity. If native state is unavailable or
+incompatible, Neume reports it and still restores parameter overrides where
+their identities can be resolved safely.
+
 ## List installed plugins
 
 ```text

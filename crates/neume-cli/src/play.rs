@@ -305,10 +305,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     // bus referenced by the program, pre-activates each host, and
     // compiles every `param ... = ...` mapping. Failures are
     // collected as diagnostics rather than aborting the load.
-    let mut plugins = live_plugins_from_program(&program, &mut session);
-    if let Some(project) = project_loaded.as_ref() {
-        apply_project_plugin_params(project, &session, &mut plugins);
-    }
+    let plugins = live_plugins_from_program(&program, &mut session);
     let plugin_track_names: Vec<(String, String, String)> = session
         .tracks
         .iter()
@@ -400,6 +397,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             args.render_seconds,
             quiet,
             verbose,
+            project_loaded.as_ref(),
         );
     }
 
@@ -413,6 +411,9 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     let runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| map_runtime_err(&e))?;
     if let Some(project) = project_loaded.as_ref() {
+        for diagnostic in runtime.restore_project_plugin_states(project) {
+            eprintln!("neume play: project plugin state: {}", diagnostic.summary());
+        }
         let actual_sha = neume_live::sha256_hex(&source_bytes);
         let diagnostics = project.apply_with_source(&runtime, &actual_sha);
         for d in &diagnostics {
@@ -975,6 +976,10 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
+        error @ (neume_live::ProjectError::ProjectTooLarge { .. }
+        | neume_live::ProjectError::InvalidPluginState { .. }) => CliError::Io(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+        ),
     }
 }
 
@@ -1097,7 +1102,7 @@ fn print_plugin_banner(
 #[allow(clippy::too_many_arguments)]
 fn run_render_to_wav(
     mut session: Session,
-    plugins: LivePlugins,
+    mut plugins: LivePlugins,
     options: &RuntimeOptions,
     mode: AuditionMode,
     sched: Option<&neume_dsl::Schedule>,
@@ -1109,6 +1114,7 @@ fn run_render_to_wav(
     user_seconds: Option<f32>,
     quiet: bool,
     verbose: bool,
+    project: Option<&neume_live::Project>,
 ) -> Result<(), CliError> {
     const SAMPLE_RATE: u32 = 48_000;
     const FRAMES_PER_BLOCK: u32 = 512;
@@ -1143,6 +1149,19 @@ fn run_render_to_wav(
     let total_frames = (f64::from(seconds) * f64::from(SAMPLE_RATE)).ceil() as u64;
     let mut render_options = options.clone();
     prepare_offline_launch(&mut session, &mut render_options, mode);
+    plugins
+        .prepare_for_device(
+            session.tracks.len(),
+            SAMPLE_RATE as f32,
+            FRAMES_PER_BLOCK as usize,
+        )
+        .map_err(|error| CliError::Runtime(error.to_string()))?;
+    if let Some(project) = project {
+        for diagnostic in project.restore_plugin_states(&session, &mut plugins) {
+            eprintln!("neume play: project plugin state: {}", diagnostic.summary());
+        }
+        apply_project_plugin_params(project, &session, &mut plugins);
+    }
 
     eprintln!(
         "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",

@@ -7,7 +7,8 @@ name distinct schemas with distinct owners.
 
 A `.neume-project` is a JSON snapshot of the runtime state for a `.neu`
 source file: per-track mixer settings, send slots, insert effects,
-plugin-parameter overrides, persisted audio-take references, group
+plugin-parameter overrides, optional bounded native plugin state, persisted
+audio-take references, group
 (VCA / submix) mixer state, click-track state, per-channel synth-preset
 assignments, and transport BPM plus launch quantization. The format is
 defined in
@@ -23,18 +24,19 @@ A project captures the live-mutable knobs that sit outside the `.neu` source:
 - per-track send slots (destination track name, amount, pre / post tap, enabled),
 - per-track insert-effect chains,
 - per-track plugin-parameter overrides, recorded by `param_id` and `param_name` so the loader can re-resolve a parameter even if the plugin renumbers its parameters between loads,
+- per-track opaque CLAP or VST3 state when the exact host advertises native
+  state support,
 - metadata and WAV paths for recorded takes that have been persisted to disk,
 - group (VCA / submix) mixer state, captured by group name,
 - click-track state and per-channel built-in-synth preset assignments,
 - transport BPM and launch quantization, and the transport time signature.
 
-It does **not** capture the transport position (playhead / current bar), any
-plugin state blob (there is no CLAP / VST3 preset-byte field and no `getState`
-API on the plugin host), or raw audio samples inside the JSON document. A
-persisted take remains a separate WAV asset; the project stores its path and
-playback metadata. Loading restores mixer, send, insert-effect,
-plugin-parameter, take, group, click, synth-preset, BPM, and meter state; it
-never seeks the playhead.
+It does **not** capture the transport position (playhead / current bar), plugin
+binaries, a portable or inferred preset name, or raw audio samples inside the
+JSON document. A persisted take remains a separate WAV asset; the project
+stores its path and playback metadata. Loading restores identity-matched
+native plugin bytes, mixer, send, insert-effect, plugin-parameter, take, group,
+click, synth-preset, BPM, and meter state; it never seeks the playhead.
 
 It also does not declare module roots, WebAssembly component and manifest
 pairs, device or audio profile roots, project assets, external adapter
@@ -52,9 +54,12 @@ byte-for-byte and does not absorb its schema.
 neume project save FILE.neu --output PROJECT.json
 ```
 
-Boots a fresh runtime against `FILE.neu`, captures the default state, and
-writes it to `PROJECT.json`. `--output` also accepts `-o`; when omitted the
-file is written to `<source>.neume-project` next to the source.
+Builds a fresh session and its plugin hosts from `FILE.neu` without opening an
+audio device, captures the default state plus any cooperative native plugin
+state, and writes it to `PROJECT.json`. `--output` also accepts `-o`; when
+omitted the file is written to `<source>.neume-project` next to the source.
+Unsupported or failed native capture is visible and does not discard
+parameter snapshots.
 
 ## Reading a project
 
@@ -62,7 +67,12 @@ file is written to `<source>.neume-project` next to the source.
 neume project load PROJECT.json
 ```
 
-Locates `PROJECT.json`'s referenced `.neu` source, boots a runtime against it, and applies the project's overrides through [`Project::apply_with_source`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs). The convenience [`Project::apply`] wraps `apply_with_source` using the project's own recorded SHA.
+Locates `PROJECT.json`'s referenced `.neu` source, activates candidate plugin
+hosts as part of runtime startup, validates and restores exact-identity native
+state, and applies the project's parameter and other overrides through
+[`Project::apply_with_source`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
+The convenience [`Project::apply`] wraps `apply_with_source` using the
+project's own recorded SHA.
 
 ## Schema
 
@@ -115,15 +125,53 @@ pub struct TrackState {
     pub arm: bool,
     pub sends: Vec<SendState>,
     pub plugin_param_overrides: Vec<PluginParamOverride>,
+    pub plugin_state: Option<ProjectPluginState>,
     pub effects: Vec<EffectSlot>,
     pub takes: Vec<AudioTakeState>,
 }
 ```
 
-Tracks re-bind by `name` on apply. Insert effects retain their declared slot
-order. Each `AudioTakeState` identifies a clip slot and an external WAV asset;
-`Project::inject_takes` reconstructs those clips before playback. There is no
-plugin-state blob field.
+Tracks re-bind by `name` on apply, including after source track reordering.
+Insert effects retain their declared slot order. Each `AudioTakeState`
+identifies a clip slot and an external WAV asset; `Project::inject_takes`
+reconstructs those clips before playback.
+
+### `ProjectPluginState`
+
+```rust,ignore
+pub struct ProjectPluginState {
+    pub schema_version: u32,
+    pub format: ProjectPluginStateFormat, // Clap | Vst3
+    pub native_id: String,
+    pub authored_identity_sha256: String,
+    pub payload_sha256: String,
+    pub payload_hex: String,
+}
+```
+
+`plugin_state` is `None` when a track has no external plugin or the plugin does
+not advertise its native state extension. CLAP payloads are the exact bytes
+owned by `clap.state`. VST3 payloads use a small Neume-owned frame containing
+the component bytes followed by optional controller bytes. On restore the host
+calls `IComponent::setState`, then
+`IEditController::setComponentState(component_state)`, then
+`IEditController::setState(controller_state)` when controller bytes exist.
+
+Neume treats every native payload as opaque. Before bytes reach a plugin it
+checks:
+
+- project state schema version;
+- the 16 MiB decoded payload limit;
+- lowercase even-length hexadecimal encoding;
+- the payload SHA-256 digest;
+- the exact authored plugin fingerprint digest;
+- the native CLAP plugin ID or normalized VST3 class ID; and
+- the 64 MiB complete project-file limit before JSON deserialization.
+
+A changed, missing, incompatible, or non-cooperative plugin produces a
+`PluginStateDiagnostic`. It does not receive the bytes. Parameter overrides
+remain a separate recovery path and are applied after native state because a
+native restore may reset parameter values.
 
 ### `SendState`
 
@@ -205,6 +253,12 @@ pub enum ApplyDiagnostic {
 ```
 
 `apply` never aborts on a partial-restore failure; it records the mismatch and continues so the operator always gets the safe parts (mixer state, transport) even when a plugin-specific override cannot be re-bound. Restore commands are must-deliver: a saturated command channel surfaces `CommandDropped` for the affected knob, and a dead audio output stream surfaces `StreamDead` and aborts before enqueueing commands nothing would drain. Each diagnostic has a `summary()` string suitable for stderr or a status bar; the CLI prints them as warnings on stderr and the load proceeds.
+
+Opaque state has its own `PluginStateDiagnostic` because it is restored into
+an exclusively owned host before or immediately after runtime publication,
+not through the parameter command vocabulary. The variants distinguish
+unsupported state, capture failure, missing plugin, authored identity
+mismatch, and native restore failure.
 
 Schema mismatches are not apply diagnostics: strict JSON deserialization fails
 before a project reaches `apply`.

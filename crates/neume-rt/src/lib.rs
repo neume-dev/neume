@@ -99,7 +99,8 @@ pub use plugin::{
     default_vst3_search_paths, discover_plugins, scan_directory, vst3_load_entry,
 };
 pub use plugin_host::{
-    PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags, PluginWindowHandle,
+    MAX_PLUGIN_STATE_BYTES, OpaquePluginState, PluginEvent, PluginHost, PluginHostError,
+    PluginParam, PluginParamFlags, PluginStateFormat, PluginStateIdentity, PluginWindowHandle,
 };
 pub use plugin_window::{
     WindowId, WindowManagerHandle, WindowManagerSendError, WindowRequest, run_main_thread,

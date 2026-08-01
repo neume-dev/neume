@@ -17,7 +17,8 @@ audio blocks with bounded callback work.
 - Tick-sorted scheduling with sub-block frame offsets.
 - Audio, MIDI, Link, click-track, and clip-player support.
 - Authorized, rate-limited OSC input and bounded OSC output workers.
-- CLAP and VST3 discovery, hosting, parameters, MIDI input, and native windows.
+- CLAP and VST3 discovery, hosting, parameters, bounded opaque native state,
+  MIDI input, and native windows.
 - Fixed-capacity callback data paths and source-boundary safety tests.
 
 ## Use

@@ -3988,6 +3988,67 @@ impl LiveRuntime {
         crate::project::Project::from_runtime(self, source_file, source_sha256)
     }
 
+    /// Capture a project plus visible opaque-plugin-state diagnostics.
+    ///
+    /// Native CLAP and VST3 state callbacks are never invoked by the audio
+    /// callback. This control-side operation takes exclusive world ownership
+    /// while the host callback runs, so the audio callback waits rather than
+    /// racing a plugin's state stream. Callers should treat project save as an
+    /// explicit operation that may briefly interrupt live audio.
+    #[must_use]
+    pub fn capture_project_with_plugin_state(
+        &self,
+        source_file: &str,
+        source_sha256: &str,
+    ) -> Option<(
+        crate::project::Project,
+        Vec<crate::project::PluginStateDiagnostic>,
+    )> {
+        let bpm = self.snapshot().bpm;
+        let meter = self.meter();
+        let click = self.click_state();
+        let synth_programs = self.synth_programs();
+        let Ok(mut world) = self.world.lock() else {
+            return None;
+        };
+        let session = world.session.clone();
+        let mut project = crate::project::Project::from_session(
+            &session,
+            &world.plugins,
+            source_file,
+            source_sha256,
+        );
+        let diagnostics = project.capture_plugin_states(&session, &mut world.plugins);
+        project.transport.bpm = Some(bpm);
+        project.meter = Some(meter);
+        project.click = click;
+        project.synth_programs = synth_programs;
+        Some((project, diagnostics))
+    }
+
+    /// Restore bounded opaque plugin state against the currently published
+    /// session on the calling control thread.
+    ///
+    /// The world lock excludes the audio callback while native CLAP or VST3
+    /// state entry points run. Every payload has already passed the project's
+    /// schema, digest, size, authored-identity, and native-identity checks.
+    /// Failures are returned per track and never hide parameter-only restore.
+    #[must_use]
+    pub fn restore_project_plugin_states(
+        &self,
+        project: &crate::project::Project,
+    ) -> Vec<crate::project::PluginStateDiagnostic> {
+        let mut world = match self.world.lock() {
+            Ok(world) => world,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let session = world.session.clone();
+        let diagnostics = project.restore_plugin_states(&session, &mut world.plugins);
+        self.world_snapshot
+            .store(Arc::new(build_world_snapshot(&world)));
+        diagnostics
+    }
+
     /// `true` once the audio output stream has faulted. A dead stream
     /// no longer runs the block callback, so it no longer drains the
     /// command channel; must-deliver paths refuse to enqueue into it.

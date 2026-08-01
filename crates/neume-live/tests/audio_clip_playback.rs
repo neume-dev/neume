@@ -141,24 +141,8 @@ fn one_shot_audio_clip_is_quieter_over_a_long_render() {
     };
     let one_shot_plugins = LivePlugins::empty_for(one_shot.tracks.len());
     let looping_plugins = LivePlugins::empty_for(looping.tracks.len());
-    let a = render_offline(
-        one_shot,
-        one_shot_plugins,
-        &options,
-        48_000,
-        512,
-        192_000,
-    )
-    .unwrap();
-    let b = render_offline(
-        looping,
-        looping_plugins,
-        &options,
-        48_000,
-        512,
-        192_000,
-    )
-    .unwrap();
+    let a = render_offline(one_shot, one_shot_plugins, &options, 48_000, 512, 192_000).unwrap();
+    let b = render_offline(looping, looping_plugins, &options, 48_000, 512, 192_000).unwrap();
     let (_, rms_one_shot) = peak_rms(&a);
     let (_, rms_loop) = peak_rms(&b);
     eprintln!("one-shot rms {rms_one_shot:.6} vs looping rms {rms_loop:.6}");

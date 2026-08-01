@@ -38,7 +38,7 @@ use neume_live::project::{ApplyDiagnostic, Project, SendState, TrackState};
 use neume_live::routing::MixDown;
 use neume_live::runtime::{Command, RuntimeOptions, apply_plugin_command, render_offline};
 use neume_live::session::{
-    ArrangementSection, Group, Scene, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
+    ArrangementSection, Group, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
     SessionTempoRamp,
 };
 use neume_live::track::{SendMode, SendSlot, Track};
@@ -177,7 +177,8 @@ fn offline_options() -> RuntimeOptions {
 /// the carrier to dominate the assertion.
 fn drum_session() -> Session {
     let mut s = Session::new("xfeature");
-    let mut t = Track::midi("kick", 0);
+    let scene = s.add_scene("A");
+    let mut t = Track::midi("kick", s.scene_count());
     t.output = String::new().into();
     let pattern = Pattern::from_events(
         [
@@ -189,7 +190,7 @@ fn drum_session() -> Session {
         "kick",
     );
     t.set_clip(
-        0,
+        scene,
         Clip::Midi {
             name: "loop".into(),
             pattern,
@@ -197,7 +198,6 @@ fn drum_session() -> Session {
         },
     );
     s.add_track(t);
-    s.scenes.push(Scene { name: "A".into() });
     s
 }
 
@@ -913,6 +913,7 @@ fn track_state_with_sends_round_trips_through_json_stably() {
             enabled: true,
         }],
         plugin_param_overrides: Vec::new(),
+        plugin_state: None,
         effects: Vec::new(),
         takes: Vec::new(),
     };

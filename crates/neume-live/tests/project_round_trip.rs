@@ -182,6 +182,7 @@ fn track_state_struct_round_trips() {
             param_name: "Vol".into(),
             value: 1.0,
         }],
+        plugin_state: None,
         effects: Vec::new(),
         takes: Vec::new(),
     };

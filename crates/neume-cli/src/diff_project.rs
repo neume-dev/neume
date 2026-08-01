@@ -40,6 +40,10 @@ fn map_project_err(err: neume_live::ProjectError) -> CliError {
     match err {
         neume_live::ProjectError::Json(e) => CliError::Json(e),
         neume_live::ProjectError::Io(e) => CliError::Io(e),
+        error @ (neume_live::ProjectError::ProjectTooLarge { .. }
+        | neume_live::ProjectError::InvalidPluginState { .. }) => CliError::Io(
+            std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string()),
+        ),
     }
 }
 

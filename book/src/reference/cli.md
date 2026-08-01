@@ -326,11 +326,21 @@ enumerate devices or start audio.
 
 ### `neume project save FILE --output PROJECT.json`
 
-Loads `FILE.neu`, runs a fresh session, captures the runtime state (bus levels, plugin params, scene assignments, mixer settings), and writes it to `PROJECT.json`. The `--output` flag also accepts `-o`; it defaults to `<source>.neume-project` next to the source file. The file is a serde-JSON `Project`.
+Loads `FILE.neu`, builds a fresh session and its plugin hosts without opening
+an audio device, captures bus levels, plugin parameters, cooperative bounded
+CLAP or VST3 state, scene assignments, and mixer settings, then writes
+`PROJECT.json`. The `--output` flag also accepts `-o`; it defaults to
+`<source>.neume-project` next to the source file. The file is a strict JSON
+`Project`. Unsupported native state is reported while parameter capture
+continues.
 
 ### `neume project load PROJECT.json --audio-profile PROFILE.toml`
 
-Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr if the recorded source SHA does not match the file on disk and continues, boots a runtime, and applies the project's overrides. Useful for restoring a live-set state.
+Reads `PROJECT.json`, locates the `.neu` source it references, warns on stderr
+if the recorded source SHA does not match the file on disk and continues,
+boots a runtime, restores exact-identity native plugin state, and applies the
+project's parameter and other overrides. Missing, changed, or incompatible
+plugins produce visible diagnostics rather than receiving unchecked bytes.
 
 ### `neume project diff FROM.json TO.json`
 

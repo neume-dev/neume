@@ -24,6 +24,12 @@
 //! processing uses [`PluginEvent::ParamValue`] inside the events slice
 //! passed to [`PluginHost::process`].
 //!
+//! [`PluginHost::capture_state`] and [`PluginHost::restore_state`] are also
+//! control-thread operations. They may call native plug-in code and perform
+//! bounded allocation, so the owner must exclude audio processing while they
+//! run. Neume treats their payloads as opaque bytes and checks format,
+//! identity, and size before restoration.
+//!
 //! Plugins may post messages (parameter automation tail, log lines,
 //! GUI updates) back to the host. Those callbacks are routed through
 //! a non-realtime worker; the audio thread only ever sees the
@@ -32,6 +38,36 @@
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Hard ceiling for one plugin's opaque project-state payload.
+pub const MAX_PLUGIN_STATE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Native format that owns an opaque plugin-state payload.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PluginStateFormat {
+    /// CLAP `clap.state` bytes.
+    Clap,
+    /// VST3 component and controller state framed by the VST3 host.
+    Vst3,
+}
+
+/// Exact native identity to which an opaque payload belongs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginStateIdentity {
+    /// Native plugin format.
+    pub format: PluginStateFormat,
+    /// CLAP plugin id or normalized VST3 class id.
+    pub stable_id: String,
+}
+
+/// Bounded bytes emitted and consumed only by the native plugin host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpaquePluginState {
+    /// Native identity checked before restore.
+    pub identity: PluginStateIdentity,
+    /// Opaque native bytes. Neume does not interpret plugin content.
+    pub payload: Vec<u8>,
+}
 
 /// Lock-free per-parameter value cache.
 ///
@@ -287,6 +323,20 @@ pub enum PluginHostError {
     /// [`PluginHost`] so callers can distinguish "plugin has no GUI"
     /// from a true failure.
     NotSupported(String),
+    /// A plugin tried to save or load more state than the caller's bound.
+    StateTooLarge {
+        /// Maximum accepted payload size.
+        limit: usize,
+        /// Observed or requested size when known.
+        actual: Option<usize>,
+    },
+    /// Opaque bytes were offered to a different native plugin identity.
+    StateIdentityMismatch {
+        /// Identity owned by this host.
+        expected: PluginStateIdentity,
+        /// Identity recorded beside the payload.
+        actual: PluginStateIdentity,
+    },
 }
 
 impl fmt::Display for PluginHostError {
@@ -297,6 +347,21 @@ impl fmt::Display for PluginHostError {
             Self::NotActivated => write!(f, "plugin process() called before activate()"),
             Self::HostFailure(msg) => write!(f, "plugin host failure: {msg}"),
             Self::NotSupported(msg) => write!(f, "plugin host not supported: {msg}"),
+            Self::StateTooLarge { limit, actual } => match actual {
+                Some(actual) => write!(
+                    f,
+                    "plugin state is {actual} bytes, exceeding the {limit}-byte limit"
+                ),
+                None => write!(
+                    f,
+                    "plugin state exceeded the {limit}-byte limit while streaming"
+                ),
+            },
+            Self::StateIdentityMismatch { expected, actual } => write!(
+                f,
+                "plugin state identity mismatch: expected {:?}:{}, got {:?}:{}",
+                expected.format, expected.stable_id, actual.format, actual.stable_id
+            ),
         }
     }
 }
@@ -451,6 +516,32 @@ pub trait PluginHost: Send {
     /// Plugin vendor name.
     fn plugin_vendor(&self) -> &str;
 
+    /// Capture the native plugin's opaque project state up to `max_bytes`.
+    ///
+    /// This method is not audio-thread safe. It must run on the plugin's
+    /// coordination thread while the caller has exclusive host ownership.
+    /// `None` means the plugin does not advertise a state facility.
+    fn capture_state(
+        &mut self,
+        _max_bytes: usize,
+    ) -> Result<Option<OpaquePluginState>, PluginHostError> {
+        Ok(None)
+    }
+
+    /// Restore native opaque project state after checking its exact identity.
+    ///
+    /// This method is not audio-thread safe. It must run before publication or
+    /// on the plugin's coordination thread while audio processing is excluded.
+    fn restore_state(
+        &mut self,
+        _state: &OpaquePluginState,
+        _max_bytes: usize,
+    ) -> Result<(), PluginHostError> {
+        Err(PluginHostError::NotSupported(
+            "plugin does not expose opaque project state".to_owned(),
+        ))
+    }
+
     /// Resolved MIDI -> plugin-parameter mapping for hosts that
     /// expose one (currently the VST3 host via `IMidiMapping`).
     /// Returns `None` when the host does not implement MIDI mapping
@@ -533,6 +624,11 @@ mod tests {
         assert!(format!("{e}").contains("io"));
         let e = PluginHostError::NotSupported("no gui".into());
         assert!(format!("{e}").contains("no gui"));
+        let e = PluginHostError::StateTooLarge {
+            limit: 16,
+            actual: Some(17),
+        };
+        assert!(format!("{e}").contains("17"));
     }
 
     /// Minimal stand-in host that overrides nothing GUI-related. The
