@@ -123,6 +123,46 @@ pub struct TransferReportEvidence {
     pub audio_clips_unmatched: usize,
 }
 
+/// One track endpoint installed by a control-thread-prepared sparse swap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SparseTrackCommitEvidence {
+    /// Stable track identity.
+    pub track_name: String,
+    /// Complete clip-slot endpoint for this track at the boundary.
+    pub clip_slots: Vec<Option<crate::Clip>>,
+}
+
+/// One prepared step in a sparse cut or crossfade.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SparseCommitStepEvidence {
+    /// Exact runtime boundary for this step.
+    pub tick: Ticks,
+    /// Track endpoints installed at this boundary.
+    pub tracks: Vec<SparseTrackCommitEvidence>,
+}
+
+/// State installed by one live-revision boundary commit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum RevisionCommitEvidence {
+    /// One or more already-prepared sparse swap steps.
+    Sparse {
+        /// Ordered cut or crossfade endpoints.
+        steps: Vec<SparseCommitStepEvidence>,
+    },
+    /// One atomic topology-changing runtime replacement.
+    FullReload {
+        /// Exact serializable session projection that became active.
+        session: Box<crate::Session>,
+        /// Prepared runtime tempo projection swapped at the same boundary.
+        runtime_tempo_map: TempoMap,
+        /// Playing launcher projection immediately after the commit.
+        launcher: Vec<LauncherTrackState>,
+        /// Full-reload transfer evidence.
+        transfer: TransferReportEvidence,
+    },
+}
+
 impl From<&SessionLoadReport> for TransferReportEvidence {
     fn from(report: &SessionLoadReport) -> Self {
         Self {
@@ -198,14 +238,8 @@ pub enum LiveEvidenceEvent {
         revision_id: RevisionId,
         /// Monotonic runtime session revision after commit.
         runtime_revision: u64,
-        /// Exact serializable session projection that became active.
-        session: Box<crate::Session>,
-        /// Prepared runtime tempo projection swapped at the same boundary.
-        runtime_tempo_map: TempoMap,
-        /// Playing launcher projection immediately after the commit.
-        launcher: Vec<LauncherTrackState>,
-        /// Full-reload transfer evidence, absent for sparse revisions.
-        transfer: Option<TransferReportEvidence>,
+        /// Exact sparse or full-reload state installed at the boundary.
+        state: RevisionCommitEvidence,
     },
     /// Existing external-control or runtime adapter changed lifecycle phase.
     AdapterLifecycle {
@@ -1450,10 +1484,7 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
                         LiveEvidenceEvent::RevisionBoundaryCommitted {
                             revision_id,
                             runtime_revision,
-                            session: candidate,
-                            runtime_tempo_map,
-                            launcher: candidate_launcher,
-                            ..
+                            state,
                         } => {
                             let revision = revision_mut(&mut revisions, revision_id)?;
                             if !matches!(
@@ -1482,24 +1513,36 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
                                 tick,
                                 &mut rendered_events,
                             )?;
-                            engine.cut_schedule_generation().ok_or_else(|| {
-                                evidence_error("schedule generation space was exhausted")
-                            })?;
-                            launcher.clear();
-                            session = candidate.as_ref().clone();
-                            transport
-                                .set_meter(session.meter.beats_per_bar, session.meter.beat_unit);
-                            transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
-                            transport.set_tempo_map(runtime_tempo_map.clone());
-                            apply_headless_command(
-                                Command::RestoreLauncher {
-                                    states: candidate_launcher.clone(),
-                                },
-                                &transport,
-                                &engine,
-                                &mut launcher,
-                                &mut session,
-                            );
+                            match state {
+                                RevisionCommitEvidence::Sparse { .. } => {}
+                                RevisionCommitEvidence::FullReload {
+                                    session: candidate,
+                                    runtime_tempo_map,
+                                    launcher: candidate_launcher,
+                                    ..
+                                } => {
+                                    engine.cut_schedule_generation().ok_or_else(|| {
+                                        evidence_error("schedule generation space was exhausted")
+                                    })?;
+                                    launcher.clear();
+                                    session = candidate.as_ref().clone();
+                                    transport.set_meter(
+                                        session.meter.beats_per_bar,
+                                        session.meter.beat_unit,
+                                    );
+                                    transport.set_cycle_ticks(session.bar_ticks(transport.ppq()));
+                                    transport.set_tempo_map(runtime_tempo_map.clone());
+                                    apply_headless_command(
+                                        Command::RestoreLauncher {
+                                            states: candidate_launcher.clone(),
+                                        },
+                                        &transport,
+                                        &engine,
+                                        &mut launcher,
+                                        &mut session,
+                                    );
+                                }
+                            }
                             segment_start = tick;
                             cursor = tick;
                             revision.status = ReplayedRevisionStatus::Committed;
@@ -1528,6 +1571,24 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
                         entry.wall_ns,
                         entry.event.label()
                     ));
+                }
+                ReplayTimelineItem::SparseStep(step, _, _) => {
+                    append_replay_segment(&engine, segment_start, tick, &mut rendered_events)?;
+                    for endpoint in &step.tracks {
+                        let track = session
+                            .tracks
+                            .iter_mut()
+                            .find(|track| track.name == endpoint.track_name)
+                            .ok_or_else(|| {
+                                evidence_error(format!(
+                                    "sparse commit references unknown track `{}`",
+                                    endpoint.track_name
+                                ))
+                            })?;
+                        track.clip_slots.clone_from(&endpoint.clip_slots);
+                    }
+                    segment_start = tick;
+                    cursor = tick;
                 }
             }
             index += 1;
@@ -1573,6 +1634,7 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
 enum ReplayTimelineItem<'a> {
     Command(&'a LogEntry, usize),
     Evidence(&'a EvidenceEntry, usize),
+    SparseStep(&'a SparseCommitStepEvidence, &'a EvidenceEntry, usize),
 }
 
 impl ReplayTimelineItem<'_> {
@@ -1580,6 +1642,7 @@ impl ReplayTimelineItem<'_> {
         match self {
             Self::Command(entry, _) => entry.tick.max(0),
             Self::Evidence(entry, _) => entry.tick.max(0),
+            Self::SparseStep(step, _, _) => step.tick.max(0),
         }
     }
 
@@ -1587,12 +1650,26 @@ impl ReplayTimelineItem<'_> {
         match self {
             Self::Command(entry, index) => (entry.tick.max(0), entry.wall_ns, 0, *index),
             Self::Evidence(entry, index) => (entry.tick.max(0), entry.wall_ns, 1, *index),
+            Self::SparseStep(step, entry, step_index) => {
+                (step.tick.max(0), entry.wall_ns, 2, *step_index)
+            }
         }
     }
 }
 
 fn replay_timeline(log: &PerformanceLog) -> Vec<ReplayTimelineItem<'_>> {
-    let mut timeline = Vec::with_capacity(log.entries.len() + log.evidence.len());
+    let sparse_steps = log
+        .evidence
+        .iter()
+        .map(|entry| match &entry.event {
+            LiveEvidenceEvent::RevisionBoundaryCommitted {
+                state: RevisionCommitEvidence::Sparse { steps },
+                ..
+            } => steps.len(),
+            _ => 0,
+        })
+        .sum::<usize>();
+    let mut timeline = Vec::with_capacity(log.entries.len() + log.evidence.len() + sparse_steps);
     timeline.extend(
         log.entries
             .iter()
@@ -1605,6 +1682,19 @@ fn replay_timeline(log: &PerformanceLog) -> Vec<ReplayTimelineItem<'_>> {
             .enumerate()
             .map(|(index, entry)| ReplayTimelineItem::Evidence(entry, index)),
     );
+    for entry in log.evidence.iter() {
+        if let LiveEvidenceEvent::RevisionBoundaryCommitted {
+            state: RevisionCommitEvidence::Sparse { steps },
+            ..
+        } = &entry.event
+        {
+            timeline.extend(
+                steps.iter().enumerate().map(|(step_index, step)| {
+                    ReplayTimelineItem::SparseStep(step, entry, step_index)
+                }),
+            );
+        }
+    }
     timeline.sort_by_key(ReplayTimelineItem::sort_key);
     timeline
 }
@@ -1922,13 +2012,15 @@ mod tests {
             LiveEvidenceEvent::RevisionBoundaryCommitted {
                 revision_id: committed,
                 runtime_revision: 8,
-                session: Box::new(candidate),
-                runtime_tempo_map: TempoMap::constant(90.0),
-                launcher: vec![LauncherTrackState {
-                    track: 0,
-                    playing_scene: Some(0),
-                }],
-                transfer: Some(TransferReportEvidence::default()),
+                state: RevisionCommitEvidence::FullReload {
+                    session: Box::new(candidate),
+                    runtime_tempo_map: TempoMap::constant(90.0),
+                    launcher: vec![LauncherTrackState {
+                        track: 0,
+                        playing_scene: Some(0),
+                    }],
+                    transfer: TransferReportEvidence::default(),
+                },
             },
         );
         push(
@@ -2046,34 +2138,74 @@ mod tests {
     }
 
     #[test]
-    fn simulated_one_edit_per_second_hour_stays_bounded_and_sounding() {
+    fn one_edit_per_second_hour_replays_actual_revision_cycles_with_bounded_memory() {
         let base = demo_log();
         let mut log = PerformanceLog::new(base.header.clone());
         for entry in base.entries().iter().take(3).cloned() {
             assert!(log.push_command(entry));
         }
+        let program = neume_dsl::parse(COMMITTED_SOURCE).unwrap();
+        let candidate = crate::from_program(&program, "hour soak candidate").unwrap();
+        let endpoint = SparseTrackCommitEvidence {
+            track_name: candidate.tracks[0].name.clone(),
+            clip_slots: candidate.tracks[0].clip_slots.clone(),
+        };
+        let mut parent_revision_id = None;
         for second in 0..3_600u64 {
-            assert!(log.push_evidence(EvidenceEntry {
-                tick: Ticks::try_from(second).unwrap(),
-                wall_ns: second.saturating_mul(1_000_000_000),
-                event: LiveEvidenceEvent::AdapterLifecycle {
-                    adapter_id: "soak-midi".to_owned(),
-                    adapter_kind: "midi_input".to_owned(),
-                    phase: AdapterLifecyclePhase::Active,
-                    detail: Some(format!("edit {second}")),
+            let tick = Ticks::try_from(second).unwrap();
+            let wall_ns = second.saturating_mul(1_000_000_000);
+            let revision_id = RevisionId::new(format!("hour-{second:04}"));
+            for (offset, event) in [
+                LiveEvidenceEvent::RevisionAccepted {
+                    revision_id: revision_id.clone(),
+                    parent_revision_id: parent_revision_id.clone(),
+                    source_hash: format!("source-{second:04}"),
                 },
-            }));
+                LiveEvidenceEvent::RevisionClassified {
+                    revision_id: revision_id.clone(),
+                    classification: RevisionClassification::Sparse,
+                },
+                LiveEvidenceEvent::RevisionQueue {
+                    revision_id: revision_id.clone(),
+                    action: RevisionQueueAction::Queued { depth: 1 },
+                },
+                LiveEvidenceEvent::RevisionBoundaryCommitted {
+                    revision_id: revision_id.clone(),
+                    runtime_revision: second + 1,
+                    state: RevisionCommitEvidence::Sparse {
+                        steps: vec![SparseCommitStepEvidence {
+                            tick,
+                            tracks: vec![endpoint.clone()],
+                        }],
+                    },
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(log.push_evidence(EvidenceEntry {
+                    tick,
+                    wall_ns: wall_ns.saturating_add(offset as u64),
+                    event,
+                }));
+            }
+            parent_revision_id = Some(revision_id);
         }
 
-        assert_eq!(log.evidence().len(), 3_600);
+        assert_eq!(log.evidence().len(), 14_400);
         assert_eq!(log.evidence().dropped(), 0);
         assert!(log.evidence().retained_bytes() <= log.evidence().byte_limit());
         let result = replay(&log, SOURCE).unwrap();
         assert!(!result.pattern().events().is_empty());
         assert!(result.transport_playing());
+        assert_eq!(result.revisions().len(), 3_600);
+        assert!(result.revisions().iter().all(|revision| {
+            revision.status == ReplayedRevisionStatus::Committed
+                && revision.classification == Some(RevisionClassification::Sparse)
+        }));
         assert_eq!(
-            result.adapters().get("soak-midi").map(|state| state.phase),
-            Some(AdapterLifecyclePhase::Active)
+            result.final_session().tracks[0].clip_slots,
+            endpoint.clip_slots
         );
     }
 

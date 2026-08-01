@@ -186,6 +186,10 @@ Per-field output overrides are `--audio-device`, `--audio-rate`,
 `--audio-buffer`, `--audio-format`, `--audio-channels`, and repeated
 `--audio-role CHANNEL=ROLE`. Input has corresponding `--audio-input-*` flags,
 plus `--audio-input` and `--no-audio-input`.
+Role overrides replace the complete persisted role list with unbound role
+annotations, so they also disable an explicit profile channel map for that
+direction. Author persistent `track/NAME`, `group/NAME`, `send/NAME`,
+`master`, and `input/NAME` bindings in the audio profile.
 
 `--project PATH` remains the separate `.neume-project` performance snapshot
 option. It does not select physical audio. `--output PATH` is offline and
@@ -377,6 +381,14 @@ Loads a strict-versioned `.neume-perf` log, replays its timestamped commands
 against the original `.neu` source, writes the deterministic MIDI result, and
 prints the applied-command transcript. Missing or incompatible performance
 data fails explicitly; replay does not guess at an older log shape.
+
+The same performance word can contain live source revisions. Replay preserves
+their stable identities, sparse or full-reload classification, bounded queue
+decisions, actual runtime commit order, prepared sparse cut and crossfade
+steps, full-reload state-transfer reports, and adapter lifecycle. Rejected,
+coalesced, and dropped revisions remain visible but never replace the last
+known good sounding state. A truncated command or evidence lane is an error,
+not a partial replay.
 
 ```text
 neume replay set.neume-perf --source song.neu -o replay.mid

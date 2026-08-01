@@ -323,6 +323,9 @@ pub struct App {
     /// the runtime so this view observes the eventual audio-boundary commit.
     /// It is diagnostic evidence, never authoritative application state.
     pub last_live_revision_timing: Option<neume_live::LiveRevisionTiming>,
+    /// Stable identity of the latest source generation admitted to the
+    /// reparse pipeline, including a generation that retained last known good.
+    last_live_revision_id: Option<neume_live::RevisionId>,
     /// Opt-in quiet period for automatic editor-buffer reparsing.
     pub auto_reparse_delay: Option<Duration>,
     /// Whether the existing TUI tick polls the bound source file for changes.
@@ -531,6 +534,7 @@ impl App {
             audio_profile_path: None,
             audio_overrides: neume_rt::AudioInvocationOverrides::default(),
             last_live_revision_timing: None,
+            last_live_revision_id: None,
             auto_reparse_delay: None,
             watch_source_file: false,
             live_swap_policy: None,
@@ -622,7 +626,7 @@ impl App {
                 scene: EVAL_NAME.to_owned(),
             }),
         );
-        self.admit_session_load(plugins, None, staged);
+        self.admit_session_load(plugins, None, None, staged);
     }
 
     fn plugins_for_candidate_session(
@@ -664,11 +668,15 @@ impl App {
         &mut self,
         plugins: neume_live::LivePlugins,
         timing: Option<neume_live::LiveRevisionTiming>,
+        revision_id: Option<neume_live::RevisionId>,
         staged: StagedSessionUi,
     ) -> bool {
         if self.pending_session_load.is_some() {
             if let Some(timing) = timing {
                 timing.record_rejected_now();
+            }
+            if let (Some(runtime), Some(revision_id)) = (self.runtime.as_ref(), revision_id) {
+                runtime.record_revision_rejected(revision_id, "another full reload is pending");
             }
             self.snapshot
                 .push_message("runtime reload: another full load is pending", true);
@@ -683,11 +691,26 @@ impl App {
             return true;
         };
         let session = (*staged.session).clone();
-        let prepared = match runtime.prepare_session_load(session, plugins, timing.clone()) {
+        let prepared_result = match (revision_id.as_ref(), timing.as_ref()) {
+            (Some(revision_id), Some(timing)) => runtime.prepare_session_load_recorded(
+                session,
+                plugins,
+                revision_id.clone(),
+                timing.clone(),
+            ),
+            _ => runtime.prepare_session_load(session, plugins, timing.clone()),
+        };
+        let prepared = match prepared_result {
             Ok(prepared) => prepared,
             Err(error) => {
                 if let Some(timing) = timing {
                     timing.record_rejected_now();
+                }
+                if let Some(revision_id) = revision_id {
+                    runtime.record_revision_rejected(
+                        revision_id,
+                        format!("full reload preparation failed: {error}"),
+                    );
                 }
                 self.snapshot
                     .push_message(format!("runtime reload preparation failed: {error}"), true);
@@ -1140,7 +1163,7 @@ impl App {
                 program,
             });
         }
-        self.admit_session_load(plugins, None, staged);
+        self.admit_session_load(plugins, None, None, staged);
     }
 
     /// Drain finished `:rec` takes from the runtime. Each take is
@@ -1209,7 +1232,7 @@ impl App {
             None,
         );
         staged.consumes_recording = true;
-        self.admit_session_load(plugins, None, staged);
+        self.admit_session_load(plugins, None, None, staged);
     }
 
     /// Resolve the WAV asset path for a finished take: an `.assets`
@@ -1239,6 +1262,7 @@ impl App {
         let Some(runtime) = self.runtime.as_ref() else {
             return;
         };
+        runtime.flush_recording_evidence();
         let snap = runtime.snapshot();
         // Update per-track playing state.
         let mask = snap.tracks_playing;
@@ -1423,6 +1447,7 @@ impl App {
             .expect("source generation exhausted");
         self.pending_source_reparse = None;
         self.last_reparse_generation = None;
+        self.last_live_revision_id = None;
         self.watched_disk_source = self.path.as_ref().map(|_| source.to_owned());
         self.source_watch_conflict = None;
         let editor_source = self.current_source();
@@ -1530,7 +1555,7 @@ impl App {
                 Some("load".to_owned()),
                 None,
             );
-            self.admit_session_load(plugins, None, staged);
+            self.admit_session_load(plugins, None, None, staged);
             return;
         }
         if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
@@ -2059,18 +2084,40 @@ impl App {
         let source = self.current_source();
         let revision_timing = neume_live::LiveRevisionTiming::begin();
         self.last_live_revision_timing = Some(revision_timing.clone());
+        let revision_id =
+            neume_live::RevisionId::new(format!("source-generation-{generation:016x}"));
+        let parent_revision_id = self.last_live_revision_id.replace(revision_id.clone());
+        if let Some(runtime) = self.runtime.as_ref() {
+            runtime.record_revision_accepted(
+                revision_id.clone(),
+                parent_revision_id,
+                neume_live::sha256_hex(source.as_bytes()),
+            );
+        }
         let previous_schedule = self.snapshot.schedule.clone();
         let previous_session = self.snapshot.session.clone();
         let loaded = match load_source_with_timing(&label, &source, &revision_timing) {
             Ok(loaded) => loaded,
             Err(error) => {
                 revision_timing.record_rejected_now();
+                if let Some(runtime) = self.runtime.as_ref() {
+                    runtime.record_revision_rejected(
+                        revision_id,
+                        format!("source parse failed: {error}"),
+                    );
+                }
                 self.capture_source_diagnostic(&error);
                 return Err(AppError::Bridge(error));
             }
         };
         if let Some(err) = &loaded.schedule_error {
             revision_timing.record_rejected_now();
+            if let Some(runtime) = self.runtime.as_ref() {
+                runtime.record_revision_rejected(
+                    revision_id,
+                    format!("source scheduling failed: {err}"),
+                );
+            }
             self.source_diagnostic.clone_from(&loaded.diagnostic);
             self.show_diagnostic = self.source_diagnostic.is_some();
             self.snapshot.push_message(err.clone(), true);
@@ -2080,6 +2127,12 @@ impl App {
             Ok(session) => session,
             Err(error) => {
                 revision_timing.record_rejected_now();
+                if let Some(runtime) = self.runtime.as_ref() {
+                    runtime.record_revision_rejected(
+                        revision_id,
+                        format!("session construction failed: {error}"),
+                    );
+                }
                 self.snapshot.push_message(error.to_string(), true);
                 return Ok(());
             }
@@ -2100,7 +2153,12 @@ impl App {
             Some(ReparseRuntimeUpdate::Delta { delta, policy }) => {
                 let admitted = self.runtime.as_ref().is_none_or(|runtime| {
                     revision_timing.record_delta_prepared_now();
-                    runtime.apply_delta_with_timing(&delta, policy, revision_timing.clone())
+                    runtime.apply_delta_recorded(
+                        revision_id.clone(),
+                        &delta,
+                        policy,
+                        revision_timing.clone(),
+                    )
                 });
                 if admitted {
                     if self.runtime.is_none() {
@@ -2126,6 +2184,12 @@ impl App {
                         Ok(candidate) => candidate,
                         Err(error) => {
                             revision_timing.record_rejected_now();
+                            if let Some(runtime) = self.runtime.as_ref() {
+                                runtime.record_revision_rejected(
+                                    revision_id,
+                                    format!("full reload construction failed: {error}"),
+                                );
+                            }
                             self.snapshot.push_message(
                                 format!("runtime reload preparation failed: {error}"),
                                 true,
@@ -2140,11 +2204,25 @@ impl App {
                     Some("reparse".to_owned()),
                     None,
                 );
-                self.admit_session_load(plugins, Some(revision_timing), staged);
+                self.admit_session_load(plugins, Some(revision_timing), Some(revision_id), staged);
             }
             None => {
                 revision_timing.record_delta_prepared_now();
                 revision_timing.record_sparse_noop_now();
+                if let Some(runtime) = self.runtime.as_ref() {
+                    runtime.record_live_evidence(
+                        neume_live::LiveEvidenceEvent::RevisionClassified {
+                            revision_id: revision_id.clone(),
+                            classification: neume_live::RevisionClassification::Sparse,
+                        },
+                    );
+                    runtime.record_revision_queue_action(
+                        revision_id,
+                        neume_live::RevisionQueueAction::Dropped {
+                            reason: "source revision changed no runtime schedule".to_owned(),
+                        },
+                    );
+                }
                 let staged = self.stage_session_ui(
                     session,
                     Some(loaded),
@@ -4871,6 +4949,35 @@ mod tests {
         assert!(evidence.parse_complete.is_some());
         assert!(evidence.schedule_complete.is_none());
         assert!(evidence.boundary_committed.is_none());
+        let expected_revision = format!("source-generation-{:016x}", app.source_generation);
+        assert_eq!(
+            app.last_live_revision_id.as_ref().map(|id| id.0.as_str()),
+            Some(expected_revision.as_str())
+        );
+    }
+
+    #[test]
+    fn reparse_generation_uses_one_recorded_identity_on_every_runtime_path() {
+        let source = include_str!("app.rs");
+        let body = source
+            .split_once("fn reparse_generation(")
+            .and_then(|(_, tail)| tail.split_once("    /// Reload from disk"))
+            .map(|(body, _)| body)
+            .expect("reparse generation body exists");
+        for required in [
+            "source-generation-{generation:016x}",
+            "record_revision_accepted",
+            "sha256_hex(source.as_bytes())",
+            "record_revision_rejected",
+            "apply_delta_recorded",
+            "Some(revision_id)",
+        ] {
+            assert!(
+                body.contains(required),
+                "missing recorded reparse path `{required}`"
+            );
+        }
+        assert!(!body.contains("apply_delta_with_timing"));
     }
 
     #[test]

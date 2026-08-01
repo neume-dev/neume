@@ -29,7 +29,7 @@
 //! fixed copy or swap: it never runs an arbitrary caller closure and
 //! never performs a slow plugin introspection call while holding it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{
     AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
@@ -67,7 +67,12 @@ use crate::live_plugins::{
 };
 use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
-use crate::perf_log::{LogEntry, LogHeader, LoggedCommand, PerformanceLog};
+use crate::perf_log::{
+    AdapterLifecyclePhase, EvidenceEntry, LiveEvidenceEvent, LogEntry, LogHeader, LoggedCommand,
+    PerformanceLog, RevisionClassification, RevisionCommitEvidence, RevisionId,
+    RevisionQueueAction, SparseCommitStepEvidence, SparseTrackCommitEvidence,
+    TransferReportEvidence,
+};
 use crate::routing::{
     MixDown, MixDownRuntimeStateProjection, MixDownStateTransfer, MixDownStateTransferReport,
     MixDownTransferError,
@@ -354,6 +359,7 @@ struct SessionLoadReceiptInner {
     status: AtomicU8,
     expected_revision: u64,
     committed_revision: AtomicU64,
+    committed_tick: AtomicI64,
     report: Arc<SessionLoadReport>,
 }
 
@@ -773,6 +779,9 @@ pub struct PreparedSessionLoad {
     window_handle: Option<WindowManagerHandle>,
     receipt: Arc<SessionLoadReceiptInner>,
     revision_timing: Option<LiveRevisionTiming>,
+    revision_id: Option<RevisionId>,
+    evidence_tempo_map: RtTempoMap,
+    evidence_launcher: Vec<LauncherTrackState>,
 }
 
 impl std::fmt::Debug for PreparedSessionLoad {
@@ -1565,6 +1574,8 @@ struct PreparedScheduleSwap {
     track_swaps: Vec<PreparedTrackSwap>,
     note_offs: Vec<PreparedNoteOff>,
     revision_timing: Option<LiveRevisionTiming>,
+    revision_receipt: Option<Arc<SparseRevisionReceipt>>,
+    advances_session_revision: bool,
 }
 
 #[derive(Debug)]
@@ -2101,6 +2112,354 @@ pub struct LiveRuntime {
 struct ActivePerformanceRecorder {
     log: PerformanceLog,
     started: Instant,
+    accepted_at: BTreeMap<RevisionId, u64>,
+    classified_revisions: BTreeSet<RevisionId>,
+    queued_revisions: BTreeSet<RevisionId>,
+    pending_revisions: VecDeque<PendingRevisionEvidence>,
+    pending_revision_bytes: usize,
+}
+
+const MAX_PENDING_REVISION_EVIDENCE: usize = MAX_PENDING_SCHEDULE_SWAPS + 256;
+
+struct PendingRevisionEvidence {
+    revision_id: RevisionId,
+    accepted_wall_ns: u64,
+    admitted_wall_ns: u64,
+    timing: LiveRevisionTiming,
+    outcome: PendingRevisionOutcome,
+    state: RevisionCommitEvidence,
+    retained_bytes: usize,
+}
+
+enum PendingRevisionOutcome {
+    Sparse(Arc<SparseRevisionReceipt>),
+    FullReload(Arc<SessionLoadReceiptInner>),
+}
+
+#[derive(Debug)]
+struct SparseRevisionReceipt {
+    status: AtomicU8,
+    runtime_revision: AtomicU64,
+    boundary_tick: AtomicI64,
+    completed_steps: AtomicUsize,
+    expected_steps: usize,
+}
+
+impl SparseRevisionReceipt {
+    fn new(expected_steps: usize) -> Self {
+        Self {
+            status: AtomicU8::new(0),
+            runtime_revision: AtomicU64::new(0),
+            boundary_tick: AtomicI64::new(0),
+            completed_steps: AtomicUsize::new(0),
+            expected_steps,
+        }
+    }
+
+    fn publish_step(&self, runtime_revision: u64, boundary_tick: Ticks) {
+        let completed = self.completed_steps.fetch_add(1, Ordering::AcqRel);
+        if completed == 0 {
+            self.runtime_revision
+                .store(runtime_revision, Ordering::Relaxed);
+            self.boundary_tick.store(boundary_tick, Ordering::Relaxed);
+        }
+        if completed.saturating_add(1) >= self.expected_steps {
+            self.status.store(1, Ordering::Release);
+        }
+    }
+
+    fn supersede(&self) {
+        let _ = self
+            .status
+            .compare_exchange(0, 2, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+impl ActivePerformanceRecorder {
+    fn wall_ns(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_nanos()).unwrap_or(u64::MAX)
+    }
+
+    fn push_event_at(&mut self, tick: Ticks, wall_ns: u64, event: LiveEvidenceEvent) -> bool {
+        let tracked_event = event.clone();
+        if !self.log.push_evidence(EvidenceEntry {
+            tick,
+            wall_ns,
+            event,
+        }) {
+            return false;
+        }
+        if let LiveEvidenceEvent::RevisionAccepted { revision_id, .. } = &tracked_event {
+            self.accepted_at.insert(revision_id.clone(), wall_ns);
+        }
+        if let LiveEvidenceEvent::RevisionClassified { revision_id, .. } = &tracked_event {
+            self.classified_revisions.insert(revision_id.clone());
+        }
+        if let LiveEvidenceEvent::RevisionQueue {
+            revision_id,
+            action: RevisionQueueAction::Queued { .. } | RevisionQueueAction::Coalesced { .. },
+        } = &tracked_event
+        {
+            self.queued_revisions.insert(revision_id.clone());
+        }
+        if let LiveEvidenceEvent::RevisionQueue {
+            action: RevisionQueueAction::Coalesced { superseded },
+            ..
+        } = &tracked_event
+        {
+            self.accepted_at.remove(superseded);
+            self.classified_revisions.remove(superseded);
+            self.queued_revisions.remove(superseded);
+            self.remove_pending(superseded);
+        }
+        if let LiveEvidenceEvent::RevisionQueue {
+            revision_id,
+            action: RevisionQueueAction::Dropped { .. },
+        } = &tracked_event
+        {
+            self.accepted_at.remove(revision_id);
+            self.classified_revisions.remove(revision_id);
+            self.queued_revisions.remove(revision_id);
+        }
+        true
+    }
+
+    fn push_event(&mut self, tick: Ticks, event: LiveEvidenceEvent) -> bool {
+        let wall_ns = self.wall_ns();
+        self.push_event_at(tick, wall_ns, event)
+    }
+
+    fn register_pending(&mut self, pending: PendingRevisionEvidence) -> bool {
+        if self.pending_revisions.len() >= MAX_PENDING_REVISION_EVIDENCE
+            || self
+                .pending_revision_bytes
+                .saturating_add(pending.retained_bytes)
+                > self.log.evidence().byte_limit()
+        {
+            return false;
+        }
+        self.pending_revision_bytes = self
+            .pending_revision_bytes
+            .saturating_add(pending.retained_bytes);
+        self.pending_revisions.push_back(pending);
+        true
+    }
+
+    fn remove_pending(&mut self, revision_id: &RevisionId) {
+        if let Some(index) = self
+            .pending_revisions
+            .iter()
+            .position(|pending| pending.revision_id == *revision_id)
+            && let Some(removed) = self.pending_revisions.remove(index)
+        {
+            self.pending_revision_bytes = self
+                .pending_revision_bytes
+                .saturating_sub(removed.retained_bytes);
+        }
+    }
+
+    fn flush_resolved(&mut self, current_tick: Ticks, finalize_pending: bool) {
+        let mut index = 0;
+        while index < self.pending_revisions.len() {
+            let resolution = {
+                let pending = &self.pending_revisions[index];
+                match &pending.outcome {
+                    PendingRevisionOutcome::Sparse(receipt) => {
+                        if receipt.status.load(Ordering::Acquire) == 1 {
+                            Some(Ok((
+                                receipt.runtime_revision.load(Ordering::Relaxed),
+                                receipt.boundary_tick.load(Ordering::Relaxed),
+                                receipt.completed_steps.load(Ordering::Acquire),
+                            )))
+                        } else if receipt.status.load(Ordering::Acquire) == 2 {
+                            let completed = receipt.completed_steps.load(Ordering::Acquire);
+                            if completed == 0 {
+                                Some(Err(
+                                    "sparse revision was superseded by a full reload".to_owned()
+                                ))
+                            } else {
+                                Some(Ok((
+                                    receipt.runtime_revision.load(Ordering::Relaxed),
+                                    receipt.boundary_tick.load(Ordering::Relaxed),
+                                    completed,
+                                )))
+                            }
+                        } else if finalize_pending {
+                            Some(Err(
+                                "recording stopped before sparse boundary commit".to_owned()
+                            ))
+                        } else {
+                            None
+                        }
+                    }
+                    PendingRevisionOutcome::FullReload(receipt) => match (SessionLoadReceipt {
+                        inner: Arc::clone(receipt),
+                    })
+                    .status()
+                    {
+                        SessionLoadStatus::Committed => Some(Ok((
+                            receipt.committed_revision.load(Ordering::Acquire),
+                            receipt.committed_tick.load(Ordering::Relaxed),
+                            usize::MAX,
+                        ))),
+                        SessionLoadStatus::Pending if !finalize_pending => None,
+                        status => Some(Err(format!("full reload ended with {status:?}"))),
+                    },
+                }
+            };
+            let Some(resolution) = resolution else {
+                index += 1;
+                continue;
+            };
+            let pending = self
+                .pending_revisions
+                .remove(index)
+                .expect("pending revision index exists");
+            self.pending_revision_bytes = self
+                .pending_revision_bytes
+                .saturating_sub(pending.retained_bytes);
+            match resolution {
+                Ok((runtime_revision, boundary_tick, completed_steps)) => {
+                    let boundary_offset = pending
+                        .timing
+                        .snapshot()
+                        .and_then(|snapshot| snapshot.boundary_committed)
+                        .and_then(|duration| u64::try_from(duration.as_nanos()).ok())
+                        .unwrap_or_else(|| self.wall_ns().saturating_sub(pending.accepted_wall_ns));
+                    let wall_ns = pending.accepted_wall_ns.saturating_add(boundary_offset);
+                    let wall_ns = wall_ns.max(pending.admitted_wall_ns.saturating_add(1));
+                    let mut state = pending.state;
+                    if let RevisionCommitEvidence::Sparse { steps } = &mut state {
+                        steps.truncate(completed_steps);
+                    }
+                    self.push_event_at(
+                        boundary_tick,
+                        wall_ns,
+                        LiveEvidenceEvent::RevisionBoundaryCommitted {
+                            revision_id: pending.revision_id.clone(),
+                            runtime_revision,
+                            state,
+                        },
+                    );
+                    self.accepted_at.remove(&pending.revision_id);
+                    self.classified_revisions.remove(&pending.revision_id);
+                    self.queued_revisions.remove(&pending.revision_id);
+                }
+                Err(reason) => {
+                    self.push_event(
+                        current_tick,
+                        LiveEvidenceEvent::RevisionQueue {
+                            revision_id: pending.revision_id,
+                            action: RevisionQueueAction::Dropped { reason },
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn register_pending_revision_in_recorder(
+    recorder: &Mutex<Option<ActivePerformanceRecorder>>,
+    tick: Ticks,
+    revision_id: RevisionId,
+    timing: LiveRevisionTiming,
+    classification: RevisionClassification,
+    queue_depth: usize,
+    outcome: PendingRevisionOutcome,
+    state: RevisionCommitEvidence,
+) -> bool {
+    let Ok(mut recorder) = recorder.lock() else {
+        return true;
+    };
+    let Some(active) = recorder.as_mut() else {
+        return true;
+    };
+    active.flush_resolved(tick, false);
+    if !active.accepted_at.contains_key(&revision_id) {
+        active.push_event(
+            tick,
+            LiveEvidenceEvent::RevisionAccepted {
+                revision_id: revision_id.clone(),
+                parent_revision_id: None,
+                source_hash: String::new(),
+            },
+        );
+    }
+    if !active.classified_revisions.contains(&revision_id) {
+        active.push_event(
+            tick,
+            LiveEvidenceEvent::RevisionClassified {
+                revision_id: revision_id.clone(),
+                classification,
+            },
+        );
+    }
+    let retained_bytes = serde_json::to_vec(&state).map_or(usize::MAX, |bytes| bytes.len());
+    if active.pending_revisions.len() >= MAX_PENDING_REVISION_EVIDENCE
+        || active.pending_revision_bytes.saturating_add(retained_bytes)
+            > active.log.evidence().byte_limit()
+    {
+        active.push_event(
+            tick,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id,
+                action: RevisionQueueAction::Dropped {
+                    reason: "performance evidence queue is full".to_owned(),
+                },
+            },
+        );
+        return false;
+    }
+    if !active.queued_revisions.contains(&revision_id) {
+        active.push_event(
+            tick,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id: revision_id.clone(),
+                action: RevisionQueueAction::Queued {
+                    depth: u32::try_from(queue_depth).unwrap_or(u32::MAX),
+                },
+            },
+        );
+    }
+    let accepted_wall_ns = active
+        .accepted_at
+        .get(&revision_id)
+        .copied()
+        .unwrap_or_else(|| active.wall_ns());
+    let admitted_wall_ns = active.wall_ns();
+    active.register_pending(PendingRevisionEvidence {
+        revision_id,
+        accepted_wall_ns,
+        admitted_wall_ns,
+        timing,
+        outcome,
+        state,
+        retained_bytes,
+    })
+}
+
+fn cancel_pending_revision_in_recorder(
+    recorder: &Mutex<Option<ActivePerformanceRecorder>>,
+    tick: Ticks,
+    revision_id: &RevisionId,
+    reason: String,
+) {
+    let Ok(mut recorder) = recorder.lock() else {
+        return;
+    };
+    let Some(active) = recorder.as_mut() else {
+        return;
+    };
+    active.remove_pending(revision_id);
+    active.push_event(
+        tick,
+        LiveEvidenceEvent::RevisionQueue {
+            revision_id: revision_id.clone(),
+            action: RevisionQueueAction::Dropped { reason },
+        },
+    );
 }
 
 /// Spawn the dedicated teardown thread and return its shutdown flag,
@@ -2586,6 +2945,11 @@ impl LiveRuntime {
             *recorder = Some(ActivePerformanceRecorder {
                 log: PerformanceLog::new(header),
                 started: Instant::now(),
+                accepted_at: BTreeMap::new(),
+                classified_revisions: BTreeSet::new(),
+                queued_revisions: BTreeSet::new(),
+                pending_revisions: VecDeque::with_capacity(MAX_PENDING_REVISION_EVIDENCE),
+                pending_revision_bytes: 0,
             });
         }
     }
@@ -2596,7 +2960,12 @@ impl LiveRuntime {
         self.performance_recorder
             .lock()
             .ok()
-            .and_then(|mut recorder| recorder.take().map(|active| active.log))
+            .and_then(|mut recorder| {
+                recorder.take().map(|mut active| {
+                    active.flush_resolved(self.transport.tick(), true);
+                    active.log
+                })
+            })
     }
 
     fn record_delivered_command(&self, command: Option<LoggedCommand>) {
@@ -2609,11 +2978,135 @@ impl LiveRuntime {
         let Some(active) = recorder.as_mut() else {
             return;
         };
-        active.log.entries.push(LogEntry {
+        active.flush_resolved(self.transport.tick(), false);
+        active.log.push_command(LogEntry {
             tick: self.transport.tick(),
             wall_ns: u64::try_from(active.started.elapsed().as_nanos()).unwrap_or(u64::MAX),
             cmd: command,
         });
+    }
+
+    /// Append one control-side revision event to the active performance word.
+    ///
+    /// The lane is bounded by the performance-log limits. This method also
+    /// harvests completed callback receipts before appending the new event.
+    /// It returns `false` when recording is not active or the event itself is
+    /// larger than the configured evidence byte bound.
+    pub fn record_live_evidence(&self, event: LiveEvidenceEvent) -> bool {
+        let Ok(mut recorder) = self.performance_recorder.lock() else {
+            return false;
+        };
+        let Some(active) = recorder.as_mut() else {
+            return false;
+        };
+        let tick = self.transport.tick();
+        active.flush_resolved(tick, false);
+        active.push_event(tick, event)
+    }
+
+    /// Record source acceptance through the bounded control-side evidence API.
+    pub fn record_revision_accepted(
+        &self,
+        revision_id: RevisionId,
+        parent_revision_id: Option<RevisionId>,
+        source_hash: impl Into<String>,
+    ) -> bool {
+        self.record_live_evidence(LiveEvidenceEvent::RevisionAccepted {
+            revision_id,
+            parent_revision_id,
+            source_hash: source_hash.into(),
+        })
+    }
+
+    /// Record a rejected last-known-good revision and its terminal drop.
+    pub fn record_revision_rejected(
+        &self,
+        revision_id: RevisionId,
+        reason: impl Into<String>,
+    ) -> bool {
+        let reason = reason.into();
+        let classified = self.record_live_evidence(LiveEvidenceEvent::RevisionClassified {
+            revision_id: revision_id.clone(),
+            classification: RevisionClassification::RejectedLastKnownGood,
+        });
+        let dropped = self.record_live_evidence(LiveEvidenceEvent::RevisionQueue {
+            revision_id,
+            action: RevisionQueueAction::Dropped { reason },
+        });
+        classified && dropped
+    }
+
+    /// Record a queue/coalescing decision made before runtime admission.
+    pub fn record_revision_queue_action(
+        &self,
+        revision_id: RevisionId,
+        action: RevisionQueueAction,
+    ) -> bool {
+        self.record_live_evidence(LiveEvidenceEvent::RevisionQueue {
+            revision_id,
+            action,
+        })
+    }
+
+    /// Publish one lifecycle transition from an existing edge adapter.
+    ///
+    /// Adapter owners call this from their control thread. Audio callbacks do
+    /// not lock, allocate, or serialize performance evidence.
+    pub fn record_adapter_lifecycle(
+        &self,
+        adapter_id: impl Into<String>,
+        adapter_kind: impl Into<String>,
+        phase: AdapterLifecyclePhase,
+        detail: Option<String>,
+    ) -> bool {
+        self.record_live_evidence(LiveEvidenceEvent::AdapterLifecycle {
+            adapter_id: adapter_id.into(),
+            adapter_kind: adapter_kind.into(),
+            phase,
+            detail,
+        })
+    }
+
+    /// Harvest completed sparse and full-reload callback receipts.
+    ///
+    /// Hosts with a control loop can call this after polling their normal
+    /// runtime receipts. [`Self::stop_recording`] performs a final harvest.
+    pub fn flush_recording_evidence(&self) {
+        if let Ok(mut recorder) = self.performance_recorder.lock()
+            && let Some(active) = recorder.as_mut()
+        {
+            active.flush_resolved(self.transport.tick(), false);
+        }
+    }
+
+    fn register_pending_revision(
+        &self,
+        revision_id: RevisionId,
+        timing: LiveRevisionTiming,
+        classification: RevisionClassification,
+        queue_depth: usize,
+        outcome: PendingRevisionOutcome,
+        state: RevisionCommitEvidence,
+    ) -> bool {
+        register_pending_revision_in_recorder(
+            &self.performance_recorder,
+            self.transport.tick(),
+            revision_id,
+            timing,
+            classification,
+            queue_depth,
+            outcome,
+            state,
+        )
+    }
+
+    fn cancel_pending_revision(&self, revision_id: &RevisionId, reason: String) {
+        cancel_pending_revision_in_recorder(
+            &self.performance_recorder,
+            self.transport.tick(),
+            revision_id,
+            reason,
+        );
     }
 
     /// Build and start a runtime wired to a main-thread window manager
@@ -2962,7 +3455,7 @@ impl LiveRuntime {
 
     /// Stage a sparse schedule edit without replacing the live session.
     pub fn apply_delta(&self, delta: &ScheduleDelta, policy: SwapPolicy) {
-        self.apply_delta_observed(delta, policy, None);
+        self.apply_delta_observed(delta, policy, None, None);
     }
 
     /// Stage a sparse schedule edit carrying live-revision timing evidence.
@@ -2976,7 +3469,19 @@ impl LiveRuntime {
         policy: SwapPolicy,
         timing: LiveRevisionTiming,
     ) -> bool {
-        self.apply_delta_observed(delta, policy, Some(timing))
+        self.apply_delta_observed(delta, policy, Some(timing), None)
+    }
+
+    /// Stage a sparse edit and correlate its admission and callback commit
+    /// with one accepted performance-log revision.
+    pub fn apply_delta_recorded(
+        &self,
+        revision_id: RevisionId,
+        delta: &ScheduleDelta,
+        policy: SwapPolicy,
+        timing: LiveRevisionTiming,
+    ) -> bool {
+        self.apply_delta_observed(delta, policy, Some(timing), Some(revision_id))
     }
 
     fn apply_delta_observed(
@@ -2984,14 +3489,8 @@ impl LiveRuntime {
         delta: &ScheduleDelta,
         policy: SwapPolicy,
         timing: Option<LiveRevisionTiming>,
+        revision_id: Option<RevisionId>,
     ) -> bool {
-        if delta.is_identity() {
-            if let Some(timing) = timing {
-                timing.record_rejected_now();
-            }
-            return false;
-        }
-
         // This is intentionally control-thread work. Cloning the affected
         // patterns, applying the structural delta, resolving crossfade
         // endpoints, and ordering the boundary queue must all finish before
@@ -3002,40 +3501,29 @@ impl LiveRuntime {
             Ok(guard) => guard,
             Err(error) => error.into_inner(),
         };
-        let now = self.transport.tick();
-        let mut prepared = prepare_schedule_swaps(
-            &world.session,
-            &world.launcher,
+        apply_delta_to_world_observed(
+            &mut world,
+            &self.transport,
+            &self.metrics,
             delta,
             policy,
-            self.transport.ppq(),
-            now,
-        );
-        if let (Some(first), Some(timing)) = (prepared.first_mut(), timing.as_ref()) {
-            first.revision_timing = Some(timing.clone());
-        }
-        if prepared.is_empty() {
-            if let Some(timing) = timing {
-                timing.record_rejected_now();
-            }
-            return false;
-        }
-        if let Some(timing) = timing.as_ref()
-            && !timing.record_admitted_now(LiveRevisionClassification::Sparse)
-        {
-            return false;
-        }
-        let rejected = enqueue_prepared_schedule_swaps(&mut world, prepared);
-        if rejected > 0 {
-            self.metrics
-                .schedule_swap_overflow_count
-                .fetch_add(rejected, Ordering::Relaxed);
-            if let Some(timing) = timing {
-                timing.reject_failed_admission();
-            }
-            return false;
-        }
-        true
+            timing,
+            revision_id,
+            |revision_id, reason| {
+                self.record_revision_rejected(revision_id, reason);
+            },
+            |revision_id, timing, classification, depth, outcome, state| {
+                self.register_pending_revision(
+                    revision_id,
+                    timing,
+                    classification,
+                    depth,
+                    outcome,
+                    state,
+                )
+            },
+            |revision_id, reason| self.cancel_pending_revision(revision_id, reason),
+        )
     }
 
     /// Toggle a track's mute flag.
@@ -3525,6 +4013,7 @@ impl LiveRuntime {
             || build_runtime_tempo_map(&session.tempo_map),
             RtTempoMap::constant,
         );
+        let evidence_tempo_map = tempo_map.clone();
         let tempo = self.transport.prepare_tempo_map(tempo_map);
 
         let mut mixdown = MixDown::new(sample_rate, max_frames);
@@ -3536,6 +4025,22 @@ impl LiveRuntime {
             mixdown.project_state(),
             &source.mix_runtime_projection,
         )?;
+        let mut evidence_launcher_owner = Launcher::new();
+        let mut evidence_launcher_transfer = evidence_launcher_owner
+            .prepare_state_transfer_for_generation_cut(
+                &source.session,
+                &session,
+                &source.launcher_projection,
+                self.transport.tick(),
+                |track, scene| mixdown_transfer.preserves_source_audio_cell(track, scene),
+            )?;
+        evidence_launcher_owner.apply_state_transfer(&mut evidence_launcher_transfer);
+        let evidence_launcher = (0..session.tracks.len())
+            .map(|track| LauncherTrackState {
+                track,
+                playing_scene: evidence_launcher_owner.playing_scene(track),
+            })
+            .collect();
         let launcher = Launcher::with_pulse(self.pulse.clone());
         let launcher_transfer = launcher.prepare_state_transfer_for_generation_cut(
             &source.session,
@@ -3560,6 +4065,7 @@ impl LiveRuntime {
             status: AtomicU8::new(SessionLoadStatus::Pending as u8),
             expected_revision: source.preconditions.session_revision,
             committed_revision: AtomicU64::new(0),
+            committed_tick: AtomicI64::new(0),
             report,
         });
         let plugins = plugins.into_inner();
@@ -3591,7 +4097,24 @@ impl LiveRuntime {
             window_handle: self.window_handle.clone(),
             receipt,
             revision_timing,
+            revision_id: None,
+            evidence_tempo_map,
+            evidence_launcher,
         })
+    }
+
+    /// Prepare a topology-changing reload correlated with one accepted
+    /// performance-log revision.
+    pub fn prepare_session_load_recorded(
+        &self,
+        session: Session,
+        plugins: LivePlugins,
+        revision_id: RevisionId,
+        timing: LiveRevisionTiming,
+    ) -> Result<PreparedSessionLoad, SessionLoadPrepareError> {
+        let mut prepared = self.prepare_session_load(session, plugins, Some(timing))?;
+        prepared.revision_id = Some(revision_id);
+        Ok(prepared)
     }
 
     /// Admit one prepared owner as the only full-reload command. Admission
@@ -3608,6 +4131,35 @@ impl LiveRuntime {
         let receipt = SessionLoadReceipt {
             inner: Arc::clone(&prepared.receipt),
         };
+        let revision_id = prepared.revision_id.clone();
+        if let (Some(revision_id), Some(timing)) =
+            (revision_id.as_ref(), prepared.revision_timing.as_ref())
+        {
+            let state = RevisionCommitEvidence::FullReload {
+                session: prepared.session.clone(),
+                runtime_tempo_map: prepared.evidence_tempo_map.clone(),
+                launcher: prepared.evidence_launcher.clone(),
+                transfer: TransferReportEvidence::from(receipt.report()),
+            };
+            if !self.register_pending_revision(
+                revision_id.clone(),
+                timing.clone(),
+                RevisionClassification::FullReload,
+                self.cmd_tx.len().saturating_add(1),
+                PendingRevisionOutcome::FullReload(Arc::clone(&prepared.receipt)),
+                state,
+            ) {
+                receipt.inner.status.store(
+                    SessionLoadStatus::AdmissionChannelFull as u8,
+                    Ordering::Release,
+                );
+                timing.reject_failed_admission();
+                return Err(SessionLoadAdmissionError {
+                    source: DeliveryError::ChannelFull,
+                    receipt,
+                });
+            }
+        }
         let retained_timing = prepared.revision_timing.clone();
         match self.deliver(Command::CommitSessionLoad(Box::new(prepared))) {
             Ok(()) => Ok(receipt),
@@ -3619,6 +4171,12 @@ impl LiveRuntime {
                 receipt.inner.status.store(status as u8, Ordering::Release);
                 if let Some(timing) = retained_timing {
                     timing.reject_failed_admission();
+                }
+                if let Some(revision_id) = revision_id {
+                    self.cancel_pending_revision(
+                        &revision_id,
+                        format!("full reload admission failed: {source}"),
+                    );
                 }
                 Err(SessionLoadAdmissionError { source, receipt })
             }
@@ -5419,6 +5977,127 @@ fn schedule_swap_fire_tick(
 /// from the staged transition session, not independently from the live
 /// endpoint. That preserves the exact `transition.compose(finish)` semantics
 /// of [`ScheduleDelta::crossfade_steps`].
+#[allow(clippy::too_many_arguments)]
+fn apply_delta_to_world_observed(
+    world: &mut AudioWorld,
+    transport: &Transport,
+    metrics: &Metrics,
+    delta: &ScheduleDelta,
+    policy: SwapPolicy,
+    timing: Option<LiveRevisionTiming>,
+    revision_id: Option<RevisionId>,
+    mut record_rejected: impl FnMut(RevisionId, &'static str),
+    mut register_pending: impl FnMut(
+        RevisionId,
+        LiveRevisionTiming,
+        RevisionClassification,
+        usize,
+        PendingRevisionOutcome,
+        RevisionCommitEvidence,
+    ) -> bool,
+    mut cancel_pending: impl FnMut(&RevisionId, String),
+) -> bool {
+    if delta.is_identity() {
+        if let Some(timing) = timing {
+            timing.record_rejected_now();
+        }
+        if let Some(revision_id) = revision_id {
+            record_rejected(revision_id, "identity sparse delta");
+        }
+        return false;
+    }
+    let now = transport.tick();
+    let mut prepared = prepare_schedule_swaps(
+        &world.session,
+        &world.launcher,
+        delta,
+        policy,
+        transport.ppq(),
+        now,
+    );
+    if let (Some(first), Some(timing)) = (prepared.first_mut(), timing.as_ref()) {
+        first.revision_timing = Some(timing.clone());
+    }
+    if prepared.is_empty() {
+        if let Some(timing) = timing {
+            timing.record_rejected_now();
+        }
+        if let Some(revision_id) = revision_id {
+            record_rejected(revision_id, "sparse delta changed no live track");
+        }
+        return false;
+    }
+    if let Some(timing) = timing.as_ref()
+        && !timing.record_admitted_now(LiveRevisionClassification::Sparse)
+    {
+        if let Some(revision_id) = revision_id {
+            record_rejected(revision_id, "sparse timing admission failed");
+        }
+        return false;
+    }
+    let revision_receipt = revision_id
+        .as_ref()
+        .map(|_| Arc::new(SparseRevisionReceipt::new(prepared.len())));
+    let revision_state = revision_id
+        .as_ref()
+        .map(|_| RevisionCommitEvidence::Sparse {
+            steps: prepared
+                .iter()
+                .map(|swap| SparseCommitStepEvidence {
+                    tick: swap.fire_at,
+                    tracks: swap
+                        .track_swaps
+                        .iter()
+                        .filter_map(|track_swap| {
+                            world.session.tracks.get(track_swap.track).map(|track| {
+                                SparseTrackCommitEvidence {
+                                    track_name: track.name.clone(),
+                                    clip_slots: track_swap.clip_slots.clone(),
+                                }
+                            })
+                        })
+                        .collect(),
+                })
+                .collect(),
+        });
+    if let Some(receipt) = revision_receipt.as_ref() {
+        for swap in &mut prepared {
+            swap.revision_receipt = Some(Arc::clone(receipt));
+        }
+    }
+    let queue_depth = world.pending_swaps.len().saturating_add(prepared.len());
+    if let (Some(revision_id), Some(receipt), Some(state), Some(timing)) = (
+        revision_id.as_ref(),
+        revision_receipt.as_ref(),
+        revision_state,
+        timing.as_ref(),
+    ) && !register_pending(
+        revision_id.clone(),
+        timing.clone(),
+        RevisionClassification::Sparse,
+        queue_depth,
+        PendingRevisionOutcome::Sparse(Arc::clone(receipt)),
+        state,
+    ) {
+        timing.reject_failed_admission();
+        return false;
+    }
+    let rejected = enqueue_prepared_schedule_swaps(world, prepared);
+    if rejected > 0 {
+        metrics
+            .schedule_swap_overflow_count
+            .fetch_add(rejected, Ordering::Relaxed);
+        if let Some(timing) = timing {
+            timing.reject_failed_admission();
+        }
+        if let Some(revision_id) = revision_id {
+            cancel_pending(&revision_id, "sparse schedule queue is full".to_owned());
+        }
+        return false;
+    }
+    true
+}
+
 fn prepare_schedule_swaps(
     session: &Session,
     launcher: &Launcher,
@@ -5444,6 +6123,9 @@ fn prepare_schedule_swaps(
         if let Some(step) = prepare_schedule_swap(&mut staged, delta, fire_at) {
             prepared.push(step);
         }
+    }
+    if let Some(first) = prepared.first_mut() {
+        first.advances_session_revision = true;
     }
     prepared
 }
@@ -5492,6 +6174,8 @@ fn prepare_schedule_swap(
         track_swaps,
         note_offs,
         revision_timing: None,
+        revision_receipt: None,
+        advances_session_revision: false,
     })
 }
 
@@ -5568,6 +6252,12 @@ fn apply_due_schedule_swaps(world: &mut AudioWorld, deps: &AudioDeps, engine: &E
         if let Some(timing) = &swap.revision_timing {
             timing.record_boundary_committed_now();
         }
+        if swap.advances_session_revision {
+            world.session_revision = world.session_revision.wrapping_add(1);
+        }
+        if let Some(receipt) = &swap.revision_receipt {
+            receipt.publish_step(world.session_revision, now);
+        }
         // Capacity was checked above; failure would indicate the teardown
         // channel disconnected and the overflow bound changed underneath us.
         if let Err(item) = try_offload_teardown(world, deps, TeardownItem::ScheduleSwap(swap)) {
@@ -5588,6 +6278,9 @@ fn retire_pending_schedule_swaps(world: &mut AudioWorld, deps: &AudioDeps) -> bo
             return false;
         }
         let swap = world.pending_swaps.remove(0);
+        if let Some(receipt) = &swap.revision_receipt {
+            receipt.supersede();
+        }
         if let Err(item) = try_offload_teardown(world, deps, TeardownItem::ScheduleSwap(swap)) {
             world.deferred_teardown.push(item);
         }
@@ -5908,6 +6601,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 load.receipt
                     .committed_revision
                     .store(world.session_revision, Ordering::Release);
+                load.receipt
+                    .committed_tick
+                    .store(window.start_tick, Ordering::Relaxed);
                 if let Some(timing) = &load.revision_timing {
                     timing.record_boundary_committed_now();
                 }
@@ -8834,6 +9530,258 @@ mod tests {
     }
 
     #[test]
+    fn recorded_sparse_crossfade_publishes_one_runtime_revision_after_all_steps() {
+        let session = two_track_session();
+        let delta = replacement_delta(&session, 1, 67);
+        let timing = LiveRevisionTiming::begin();
+        assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+        assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+        assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+        assert!(timing.record_admitted_at(
+            LiveRevisionClassification::Sparse,
+            std::time::Duration::from_nanos(4),
+        ));
+        let mut prepared = prepare_schedule_swaps(
+            &session,
+            &Launcher::new(),
+            &delta,
+            SwapPolicy::Crossfade { over: 480 },
+            480,
+            240,
+        );
+        let state = RevisionCommitEvidence::Sparse {
+            steps: prepared
+                .iter()
+                .map(|swap| SparseCommitStepEvidence {
+                    tick: swap.fire_at,
+                    tracks: swap
+                        .track_swaps
+                        .iter()
+                        .map(|track_swap| SparseTrackCommitEvidence {
+                            track_name: session.tracks[track_swap.track].name.clone(),
+                            clip_slots: track_swap.clip_slots.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        };
+        let receipt = Arc::new(SparseRevisionReceipt::new(prepared.len()));
+        for swap in &mut prepared {
+            swap.revision_timing = Some(timing.clone());
+            swap.revision_receipt = Some(Arc::clone(&receipt));
+        }
+        let revision_id = RevisionId::new("recorded-crossfade");
+        let mut active = ActivePerformanceRecorder {
+            log: PerformanceLog::new(LogHeader {
+                source_hash: String::new(),
+                project_hash: String::new(),
+                seed: 0,
+                head_revision: None,
+                created_ns: 0,
+            }),
+            started: Instant::now(),
+            accepted_at: BTreeMap::new(),
+            classified_revisions: BTreeSet::new(),
+            queued_revisions: BTreeSet::new(),
+            pending_revisions: VecDeque::new(),
+            pending_revision_bytes: 0,
+        };
+        assert!(active.push_event(
+            240,
+            LiveEvidenceEvent::RevisionAccepted {
+                revision_id: revision_id.clone(),
+                parent_revision_id: None,
+                source_hash: "crossfade".to_owned(),
+            },
+        ));
+        assert!(active.push_event(
+            240,
+            LiveEvidenceEvent::RevisionClassified {
+                revision_id: revision_id.clone(),
+                classification: RevisionClassification::Sparse,
+            },
+        ));
+        assert!(active.push_event(
+            240,
+            LiveEvidenceEvent::RevisionQueue {
+                revision_id: revision_id.clone(),
+                action: RevisionQueueAction::Queued { depth: 2 },
+            },
+        ));
+        assert!(active.register_pending(PendingRevisionEvidence {
+            revision_id: revision_id.clone(),
+            accepted_wall_ns: 0,
+            admitted_wall_ns: 0,
+            timing: timing.clone(),
+            outcome: PendingRevisionOutcome::Sparse(Arc::clone(&receipt)),
+            state,
+            retained_bytes: 1,
+        }));
+
+        let mut world = empty_world();
+        world.session = session;
+        assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
+        let deps = deps_with_window_handle(None, None);
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 240);
+        active.flush_resolved(240, false);
+        assert_eq!(world.session_revision, 1);
+        assert_eq!(active.pending_revisions.len(), 1);
+
+        apply_due_schedule_swaps(&mut world, &deps, &deps.engine, 720);
+        active.flush_resolved(720, false);
+        assert_eq!(world.session_revision, 1);
+        assert!(active.pending_revisions.is_empty());
+        let committed = active
+            .log
+            .evidence()
+            .iter()
+            .find_map(|entry| match &entry.event {
+                LiveEvidenceEvent::RevisionBoundaryCommitted {
+                    revision_id: committed_id,
+                    runtime_revision,
+                    state: RevisionCommitEvidence::Sparse { steps },
+                } if committed_id == &revision_id => Some((*runtime_revision, steps.len())),
+                _ => None,
+            });
+        assert_eq!(committed, Some((1, 2)));
+    }
+
+    #[test]
+    fn runtime_hour_soak_admits_and_commits_3600_recorded_revisions() {
+        const SOURCE: &str = include_str!("../tests/fixtures/live_revision_initial.neu");
+        let program = neume_dsl::parse(SOURCE).unwrap();
+        let session = crate::from_program(&program, "runtime hour soak").unwrap();
+        let transport = Transport::new();
+        transport.play();
+        let mut world = empty_world();
+        world.session = session;
+        let deps = deps_with_window_handle(None, None);
+        let mut log = PerformanceLog::new(LogHeader {
+            source_hash: crate::sha256_hex(SOURCE.as_bytes()),
+            project_hash: "runtime-hour-soak".to_owned(),
+            seed: 0,
+            head_revision: None,
+            created_ns: 0,
+        });
+        for (wall_ns, cmd) in [
+            LoggedCommand::Play,
+            LoggedCommand::SetLaunchQuantize {
+                quantize: crate::session::LaunchQuantize::None,
+            },
+            LoggedCommand::LaunchClip { track: 0, scene: 0 },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(log.push_command(LogEntry {
+                tick: 0,
+                wall_ns: wall_ns as u64,
+                cmd,
+            }));
+        }
+        let recorder = Mutex::new(Some(ActivePerformanceRecorder {
+            log,
+            started: Instant::now(),
+            accepted_at: BTreeMap::new(),
+            classified_revisions: BTreeSet::new(),
+            queued_revisions: BTreeSet::new(),
+            pending_revisions: VecDeque::with_capacity(MAX_PENDING_REVISION_EVIDENCE),
+            pending_revision_bytes: 0,
+        }));
+        let mut parent_revision_id = None;
+
+        for second in 0..3_600u64 {
+            let tick = Ticks::try_from(second).unwrap();
+            transport.set_tick(tick);
+            let revision_id = RevisionId::new(format!("runtime-hour-{second:04}"));
+            {
+                let mut guard = recorder.lock().unwrap();
+                let active = guard.as_mut().unwrap();
+                assert!(active.push_event(
+                    tick,
+                    LiveEvidenceEvent::RevisionAccepted {
+                        revision_id: revision_id.clone(),
+                        parent_revision_id: parent_revision_id.clone(),
+                        source_hash: format!("runtime-source-{second:04}"),
+                    },
+                ));
+            }
+            let timing = LiveRevisionTiming::begin();
+            assert!(timing.record_parse_complete_at(std::time::Duration::from_nanos(1)));
+            assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
+            assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
+            let delta = replacement_delta(&world.session, 0, if second % 2 == 0 { 96 } else { 97 });
+            assert!(apply_delta_to_world_observed(
+                &mut world,
+                &transport,
+                &deps.metrics,
+                &delta,
+                SwapPolicy::Cut,
+                Some(timing),
+                Some(revision_id.clone()),
+                |revision_id, reason| {
+                    let mut guard = recorder.lock().unwrap();
+                    let active = guard.as_mut().unwrap();
+                    active.push_event(
+                        tick,
+                        LiveEvidenceEvent::RevisionClassified {
+                            revision_id: revision_id.clone(),
+                            classification: RevisionClassification::RejectedLastKnownGood,
+                        },
+                    );
+                    active.push_event(
+                        tick,
+                        LiveEvidenceEvent::RevisionQueue {
+                            revision_id,
+                            action: RevisionQueueAction::Dropped {
+                                reason: reason.to_owned(),
+                            },
+                        },
+                    );
+                },
+                |revision_id, timing, classification, depth, outcome, state| {
+                    register_pending_revision_in_recorder(
+                        &recorder,
+                        tick,
+                        revision_id,
+                        timing,
+                        classification,
+                        depth,
+                        outcome,
+                        state,
+                    )
+                },
+                |revision_id, reason| {
+                    cancel_pending_revision_in_recorder(&recorder, tick, revision_id, reason);
+                },
+            ));
+            apply_due_schedule_swaps(&mut world, &deps, &deps.engine, tick);
+            world.deferred_teardown.clear();
+            recorder
+                .lock()
+                .unwrap()
+                .as_mut()
+                .unwrap()
+                .flush_resolved(tick, false);
+            parent_revision_id = Some(revision_id);
+        }
+
+        assert_eq!(world.session_revision, 3_600);
+        assert!(transport.is_playing());
+        let mut guard = recorder.lock().unwrap();
+        let mut active = guard.take().unwrap();
+        active.flush_resolved(3_599, true);
+        assert!(active.pending_revisions.is_empty());
+        assert!(!active.log.is_truncated());
+        assert_eq!(active.log.evidence().len(), 14_400);
+        assert!(active.log.evidence().retained_bytes() <= active.log.evidence().byte_limit());
+        let replayed = crate::perf_log::replay(&active.log, SOURCE).unwrap();
+        assert_eq!(replayed.revisions().len(), 3_600);
+        assert!(!replayed.pattern().events().is_empty());
+        assert!(replayed.transport_playing());
+    }
+
+    #[test]
     fn crossfade_preparation_is_ordered_and_reaches_the_exact_endpoint() {
         let session = two_track_session();
         let expected_delta = replacement_delta(&session, 1, 69);
@@ -8874,6 +9822,8 @@ mod tests {
                 track_swaps: Vec::new(),
                 note_offs: Vec::new(),
                 revision_timing: None,
+                revision_receipt: None,
+                advances_session_revision: false,
             };
             assert_eq!(enqueue_prepared_schedule_swaps(&mut world, vec![swap]), 0);
         }
@@ -8894,12 +9844,16 @@ mod tests {
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
                     revision_timing: Some(timing.clone()),
+                    revision_receipt: None,
+                    advances_session_revision: true,
                 },
                 PreparedScheduleSwap {
                     fire_at: 2,
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
                     revision_timing: None,
+                    revision_receipt: None,
+                    advances_session_revision: false,
                 },
             ],
         );
@@ -8978,6 +9932,8 @@ mod tests {
                     track_swaps: Vec::new(),
                     note_offs: Vec::new(),
                     revision_timing: None,
+                    revision_receipt: None,
+                    advances_session_revision: false,
                 }));
         }
         let capacity = world.deferred_teardown.capacity();
@@ -9802,6 +10758,7 @@ mod tests {
             status: AtomicU8::new(SessionLoadStatus::Pending as u8),
             expected_revision: 7,
             committed_revision: AtomicU64::new(0),
+            committed_tick: AtomicI64::new(0),
             report: Arc::new(SessionLoadReport::default()),
         };
         receipt.cancel_if_pending();
@@ -10960,6 +11917,7 @@ mod tests {
             status: AtomicU8::new(SessionLoadStatus::Pending as u8),
             expected_revision: 0,
             committed_revision: AtomicU64::new(0),
+            committed_tick: AtomicI64::new(0),
             report: Arc::new(SessionLoadReport::default()),
         });
         let transport = Transport::new();
@@ -11004,6 +11962,9 @@ mod tests {
             window_handle: None,
             receipt: receipt.clone(),
             revision_timing: None,
+            revision_id: None,
+            evidence_tempo_map: RtTempoMap::constant(120.0),
+            evidence_launcher: Vec::new(),
         };
         (prepared, receipt, deactivations)
     }
