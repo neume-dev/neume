@@ -980,7 +980,7 @@ The dependency order is:
 
 ### XCH-004: Expose existing plugin state paths to project persistence
 
-- [ ] **Priority:** P2
+- [x] **Priority:** P2
 - **Depends on:** XCH-003.
 - **Extends:** the VST3 readable/writable `IBStream` implementation,
   processor-to-controller state sync and preset restore; CLAP host;
@@ -993,6 +993,18 @@ The dependency order is:
 - **Acceptance:** cooperative test plugins round-trip parameters and opaque
   state; changed/missing/incompatible plugins fail visibly; untrusted state
   has size limits and is never interpreted by Neume.
+- **Evidence:** one `PluginHost` state API now delegates to the advertised CLAP
+  state extension or the existing VST3 component and controller streams.
+  Project schema version 1 records opaque bytes with exact format, native
+  identity, authored fingerprint, and SHA-256 digest. Capture and restore
+  resolve hosts by stable track name, retain the required VST3 restore order,
+  and refresh parameter snapshots without interpreting payload bytes. A
+  16 MiB per-plugin ceiling and 64 MiB project-file ceiling reject untrusted
+  input before host delivery or unbounded JSON allocation. Six cooperative
+  state tests cover parameters, opaque bytes, reordered tracks, exact device
+  rechecks, missing or changed plugins, identity mismatches, and both size
+  limits. Full live, runtime, TUI, book, mdBook, check, formatting, and focused
+  strict Clippy validation pass.
 
 ## Bridge execution evidence
 

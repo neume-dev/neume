@@ -59,7 +59,7 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-001 | Complete | One deterministic report envelope covers all five targets while writer diagnostics and bridge loss vocabularies remain target-owned. |
 | XCH-002 | Complete | Optional taps copy existing mixer buffers during one frozen offline traversal and emit one aligned canonical manifest. |
 | XCH-003 | Complete | One deterministic bounded streaming envelope preserves exact owner documents and distributable bytes, reports omitted host requirements, and renders sample-identically after a moved-host unpack. |
-| XCH-004 | Ready | XCH-003 is complete; existing VST3 streams and advertised CLAP state remain to be exposed through project persistence. |
+| XCH-004 | Complete | Project persistence now captures and restores bounded opaque CLAP and VST3 state through one existing-host API with exact plugin identity, checksums, visible incompatibility diagnostics, and cooperative round-trip tests. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
 | BRIDGE-003 | Active | The narrow one-bar `ProgramView` hub is being replaced by capability-indexed semantic routes, beginning with native Lilypond and ABC score witnesses. |
@@ -634,6 +634,27 @@ samples to a common Link host time. Root metadata and `Cargo.lock` contain no
 GPL-2.0-or-later graph. The provider README and book how-to cite Ableton's
 official license, build instructions, C wrapper annotations, concepts, and
 test plan. Link Audio remains outside CTRL-005 and is tracked by ABL-005.
+
+### XCH-004 repository evidence
+
+The host-neutral `PluginHost` state API is the sole project persistence seam.
+CLAP hosts use the advertised state extension. VST3 hosts capture component
+and controller streams and restore component state, controller component
+state, then controller state in the documented order. Project records bind
+opaque bytes to format, native plugin identity, authored fingerprint, and
+SHA-256 digest, while Neume never interprets the payload.
+
+Capture and restore locate hosts by stable track name, so authored track
+reordering cannot exchange plugin state. Exact device rechecks preserve a
+restored instance instead of reactivating it. Missing, changed, unsupported,
+or incompatible plugins produce typed diagnostics. The 16 MiB per-plugin and
+64 MiB project-file ceilings reject oversized input before host delivery or
+unbounded JSON allocation. Six cooperative tests cover CLAP and VST3 opaque
+state plus parameters, stable-name reorder, size and trust boundaries, exact
+device preservation, and every visible failure class. The full live and TUI
+suites, runtime library suite, book tests, mdBook build and test, targeted
+strict Clippy, formatting, and application checks pass. The implementation is
+commit `9abbf75`.
 
 ## Current dependency-ready wave
 
