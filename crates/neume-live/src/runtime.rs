@@ -58,6 +58,10 @@ use neume_rt::{
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
+use crate::hardware_routing::{
+    HardwareRoutingError, ResolvedHardwareInputMap, ResolvedHardwareOutputMap,
+    resolve_hardware_input_map, resolve_hardware_output_map,
+};
 use crate::launcher::{
     Launcher, LauncherStateProjection, LauncherStateTransfer, LauncherStateTransferReport,
     LauncherTransferError,
@@ -152,6 +156,9 @@ pub enum RuntimeError {
     /// cpal failed to open the default input device.
     #[error(transparent)]
     AudioInput(#[from] AudioInError),
+    /// An explicit physical channel map did not resolve against session owners.
+    #[error(transparent)]
+    HardwareRouting(#[from] HardwareRoutingError),
     /// midir failed to open a requested port.
     #[error(transparent)]
     Midi(#[from] MidiError),
@@ -277,6 +284,9 @@ pub enum SessionLoadPrepareError {
     /// Candidate routes do not resolve completely.
     #[error(transparent)]
     Route(#[from] SessionRouteError),
+    /// An explicit physical channel map did not resolve against candidate owners.
+    #[error(transparent)]
+    HardwareRouting(#[from] HardwareRoutingError),
     /// Physical topology differs from the running runtime.
     #[error("session load requires a runtime restart: {0:?}")]
     RestartRequired(SessionLoadRestartReason),
@@ -761,6 +771,8 @@ pub struct PreparedSessionLoad {
     launcher_transfer: LauncherStateTransfer,
     mixdown: Box<MixDown>,
     mixdown_transfer: MixDownStateTransfer,
+    hardware_output_map: Option<ResolvedHardwareOutputMap>,
+    hardware_input_map: Option<ResolvedHardwareInputMap>,
     parameter_mapping_transfer: ParameterMappingTransfer,
     scratch: PreparedAudioScratch,
     plugin_reuse: Vec<PluginReuse>,
@@ -1219,6 +1231,9 @@ pub struct RuntimeSnapshot {
     /// Prepared schedule-swap steps rejected because the bounded pending
     /// queue was saturated.
     pub schedule_swap_overflow_count: usize,
+    /// Arm requests rejected because an explicit input map has no valid bus
+    /// for the selected audio track.
+    pub recording_input_route_rejections: usize,
     /// Track count at session start.
     pub track_count: usize,
     /// Bit `i` set iff track `i` currently has a playing scene.
@@ -1260,6 +1275,7 @@ struct Metrics {
     peak_r_bits: AtomicU32,
     block_count: AtomicUsize,
     schedule_swap_overflow_count: AtomicUsize,
+    recording_input_route_rejections: AtomicUsize,
     track_count: AtomicUsize,
     tracks_playing: AtomicU64,
     /// Master EBU R128 loudness + true-peak (bits-encoded f32).
@@ -1298,6 +1314,7 @@ impl Metrics {
             peak_r_bits: AtomicU32::new(0),
             block_count: AtomicUsize::new(0),
             schedule_swap_overflow_count: AtomicUsize::new(0),
+            recording_input_route_rejections: AtomicUsize::new(0),
             track_count: AtomicUsize::new(0),
             tracks_playing: AtomicU64::new(0),
             master_lufs_momentary_bits: AtomicU32::new(floor),
@@ -1343,6 +1360,9 @@ impl Metrics {
             audio_dropouts: 0,
             audio_cpu_load: 0.0,
             schedule_swap_overflow_count: self.schedule_swap_overflow_count.load(Ordering::Relaxed),
+            recording_input_route_rejections: self
+                .recording_input_route_rejections
+                .load(Ordering::Relaxed),
             track_count: self.track_count.load(Ordering::Relaxed),
             tracks_playing: self.tracks_playing.load(Ordering::Relaxed),
             master_lufs_momentary: f32::from_bits(
@@ -1388,6 +1408,11 @@ struct AudioWorld {
     kernel_event_scratch: Vec<SchedEvent>,
     mixdown: MixDown,
     mixdown_sample_rate: f32,
+    /// Control-side-resolved physical output routes. `None` retains the
+    /// ordinary stereo device policy.
+    hardware_output_map: Option<ResolvedHardwareOutputMap>,
+    /// Control-side-resolved named input buses over the mapped input ring.
+    hardware_input_map: Option<ResolvedHardwareInputMap>,
     launcher: Launcher,
     /// Fully materialized clip-slot replacements waiting for their
     /// policy-resolved musical boundary.
@@ -2546,6 +2571,17 @@ impl LiveRuntime {
         let audio_plan = resolve_runtime_audio_plan(&session, options, &audio_catalog)?;
         let registry = load_device_registry(&options.device_profile_dir)?;
         resolve_session_devices(&mut session, &registry)?;
+        let hardware_output_map = resolve_hardware_output_map(&session, &audio_plan.output)?;
+        let hardware_input_map = audio_plan
+            .input
+            .as_ref()
+            .map(|input| resolve_hardware_input_map(&session, input))
+            .transpose()?
+            .flatten();
+        let mapped_output = hardware_output_map.is_some();
+        let input_channel_map = hardware_input_map
+            .as_ref()
+            .map(|map| map.channel_map().clone());
         let device_sample_rate = audio_plan.output.sample_rate_hz as f32;
         let device_max_frames = audio_plan.output.buffer_frames.unwrap_or(4096) as usize;
         plugins.prepare_for_device(session.tracks.len(), device_sample_rate, device_max_frames)?;
@@ -2773,6 +2809,8 @@ impl LiveRuntime {
             kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
             mixdown,
             mixdown_sample_rate: device_sample_rate,
+            hardware_output_map,
+            hardware_input_map,
             launcher,
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
             deferred_session_load: None,
@@ -2856,12 +2894,14 @@ impl LiveRuntime {
         };
 
         let block_fn = make_block_fn(world.clone(), deps.clone());
-        let prepared_audio = PreparedAudioIo::prepare_negotiated(
+        let prepared_audio = PreparedAudioIo::prepare_negotiated_with_channel_maps(
             &audio_plan,
             &transport,
             block_fn,
             neume_rt::AudioTelemetry::default(),
             options.audio_input_buffer_frames,
+            mapped_output,
+            input_channel_map,
         )?;
         let active_audio = prepared_audio.start()?;
         let audio_report = active_audio.report;
@@ -4016,6 +4056,18 @@ impl LiveRuntime {
         let evidence_tempo_map = tempo_map.clone();
         let tempo = self.transport.prepare_tempo_map(tempo_map);
 
+        // Rejoin the immutable audio profile bindings to the candidate's
+        // stable owners before any callback-visible state is admitted. The
+        // maps move with the prepared session and commit in the same swap.
+        let hardware_output_map = resolve_hardware_output_map(&session, &self.audio_plan.output)?;
+        let hardware_input_map = self
+            .audio_plan
+            .input
+            .as_ref()
+            .map(|input| resolve_hardware_input_map(&session, input))
+            .transpose()?
+            .flatten();
+
         let mut mixdown = MixDown::new(sample_rate, max_frames);
         mixdown.rebuild(&session);
         let mixdown_transfer = MixDown::prepare_state_transfer(
@@ -4079,6 +4131,8 @@ impl LiveRuntime {
             launcher_transfer,
             mixdown: Box::new(mixdown),
             mixdown_transfer,
+            hardware_output_map,
+            hardware_input_map,
             parameter_mapping_transfer,
             scratch,
             plugin_reuse,
@@ -4888,22 +4942,34 @@ impl LiveRuntime {
     ) -> Result<(), RuntimeError> {
         let catalog = enumerate_audio_devices();
         self.audio_plan.revalidate(&catalog)?;
-        let intent = {
+        let (intent, hardware_output_map, hardware_input_map) = {
             let world = match self.world.lock() {
                 Ok(world) => world,
                 Err(error) => error.into_inner(),
             };
-            derive_audio_source_intent(&world.session)
+            let output = resolve_hardware_output_map(&world.session, &self.audio_plan.output)?;
+            let input = self
+                .audio_plan
+                .input
+                .as_ref()
+                .map(|endpoint| resolve_hardware_input_map(&world.session, endpoint))
+                .transpose()?
+                .flatten();
+            (derive_audio_source_intent(&world.session), output, input)
         };
         let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
         ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
         let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
-        let prepared = PreparedAudioIo::prepare_negotiated(
+        let prepared = PreparedAudioIo::prepare_negotiated_with_channel_maps(
             &self.audio_plan,
             &self.transport,
             block_fn,
             self.audio_sink.telemetry(),
             self.audio_input_buffer_frames,
+            hardware_output_map.is_some(),
+            hardware_input_map
+                .as_ref()
+                .map(|map| map.channel_map().clone()),
         )?;
 
         self.transport.stop();
@@ -5374,6 +5440,8 @@ fn render_offline_inner(
         kernel_event_scratch: Vec::with_capacity(engine.dispatch_buffer_capacity()),
         mixdown,
         mixdown_sample_rate: sample_rate as f32,
+        hardware_output_map: None,
+        hardware_input_map: None,
         launcher,
         pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
         deferred_session_load: None,
@@ -6452,6 +6520,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                     world.synth_opt.as_mut(),
                     metrics_for_audio,
                     world.audio_recorder.as_mut(),
+                    world.hardware_input_map.as_ref(),
                     &mut world.active_recording,
                     &mut world.take_counter,
                     rec_tx,
@@ -6549,6 +6618,11 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 std::mem::swap(&mut world.synth_opt, load.synth.as_mut());
                 std::mem::swap(&mut world.launcher, load.launcher.as_mut());
                 std::mem::swap(&mut world.mixdown, load.mixdown.as_mut());
+                std::mem::swap(
+                    &mut world.hardware_output_map,
+                    &mut load.hardware_output_map,
+                );
+                std::mem::swap(&mut world.hardware_input_map, &mut load.hardware_input_map);
                 std::mem::swap(&mut world.out_buf, &mut load.scratch.out_buf);
                 std::mem::swap(
                     &mut world.plugin_track_bufs,
@@ -6627,6 +6701,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 world.synth_opt.as_mut(),
                 metrics_for_audio,
                 world.audio_recorder.as_mut(),
+                world.hardware_input_map.as_ref(),
                 &mut world.active_recording,
                 &mut world.take_counter,
                 rec_tx,
@@ -7381,10 +7456,20 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // path allocates nothing here: `out` is the device buffer (or the
     // sink's reused scratch) and `world.out_buf` is a preallocated
     // field.
-    let copy_len = stereo_len.min(out.len());
-    out[..copy_len].copy_from_slice(&world.out_buf[..copy_len]);
-    for s in &mut out[copy_len..] {
-        *s = 0.0;
+    if let Some(map) = world.hardware_output_map.as_ref() {
+        world.mixdown.write_hardware_output(
+            &world.session,
+            map,
+            &world.out_buf[..stereo_len],
+            frames,
+            out,
+        );
+    } else {
+        let copy_len = stereo_len.min(out.len());
+        out[..copy_len].copy_from_slice(&world.out_buf[..copy_len]);
+        for sample in &mut out[copy_len..] {
+            *sample = 0.0;
+        }
     }
     world.dispatch_scratch = batch;
 }
@@ -7595,14 +7680,15 @@ fn apply_command_with_recording(
     synth: Option<&mut DefaultSynth>,
     metrics: &Metrics,
     recorder: Option<&mut LoopRecorder>,
+    hardware_input_map: Option<&ResolvedHardwareInputMap>,
     active_recording: &mut Option<usize>,
     take_counter: &mut u32,
     rec_tx: &crossbeam_channel::Sender<FinishedRecording>,
 ) {
     if let Command::ToggleArm { track } = cmd {
-        if let Some(t) = session.tracks.get_mut(track) {
-            t.armed = !t.armed;
-            let now_armed = t.armed;
+        if track < session.tracks.len() {
+            session.tracks[track].armed = !session.tracks[track].armed;
+            let now_armed = session.tracks[track].armed;
             if let Some(rec) = recorder {
                 if now_armed {
                     // Disarm any previously-armed track so only one
@@ -7627,8 +7713,23 @@ fn apply_command_with_recording(
                             prev_t.armed = false;
                         }
                     }
-                    rec.start();
-                    *active_recording = Some(track);
+                    let started = if let Some(map) = hardware_input_map {
+                        map.bus_for_track(track).is_some_and(|bus| {
+                            rec.start_channel_range(bus.first_channel, bus.channels)
+                                .is_ok()
+                        })
+                    } else {
+                        rec.start();
+                        true
+                    };
+                    if started {
+                        *active_recording = Some(track);
+                    } else {
+                        session.tracks[track].armed = false;
+                        metrics
+                            .recording_input_route_rejections
+                            .fetch_add(1, Ordering::Relaxed);
+                    }
                 } else if active_recording.as_ref() == Some(&track) {
                     // Drain whatever was queued before finalising so
                     // the take captures the most recent samples.
@@ -11835,6 +11936,8 @@ mod tests {
             kernel_event_scratch: Vec::with_capacity(256),
             mixdown,
             mixdown_sample_rate: 48_000.0,
+            hardware_output_map: None,
+            hardware_input_map: None,
             launcher: Launcher::new(),
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
             deferred_session_load: None,
@@ -11938,6 +12041,8 @@ mod tests {
             launcher_transfer,
             mixdown: Box::new(mixdown),
             mixdown_transfer,
+            hardware_output_map: None,
+            hardware_input_map: None,
             parameter_mapping_transfer,
             scratch: prepare_audio_scratch(1, 256, 288),
             plugin_reuse: Vec::new(),
