@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use neume_core::articulation::Articulation;
+use neume_core::ticks::Meter;
 use neume_core::{AnnotatedMidiEvent, Composition, Event, Pattern, SectionMetadata};
 use thiserror::Error;
 
@@ -175,6 +176,13 @@ pub struct ScoreComplement {
     pub voice_channels: BTreeMap<String, u8>,
     /// Per-voice role tags.
     pub voice_roles: BTreeMap<String, String>,
+    /// Per-voice pattern names retained when target syntax names only voices.
+    pub voice_pattern_names: BTreeMap<String, String>,
+    /// Ambient meters retained for targets with no native meter construct.
+    ///
+    /// This is keyed by target language so a retained meter never masks a
+    /// native meter edit made in another score language.
+    pub retained_meters: BTreeMap<Language, Meter>,
     /// Composition title when the phase-one canonical syntax has no title slot.
     pub composition_title: Option<String>,
     /// Piece-level metadata retained outside the notation source.
@@ -191,7 +199,14 @@ impl ScoreComplement {
         self.composition_metadata = (!focus.metadata.is_empty()).then(|| focus.metadata.clone());
         self.voice_channels.clear();
         self.voice_roles.clear();
+        self.voice_pattern_names.clear();
         if let Some(section) = focus.sections.first() {
+            self.voice_buses.retain(|name, _| {
+                section
+                    .voices
+                    .iter()
+                    .any(|voice| voice.name.as_str() == name.as_str())
+            });
             self.section_name =
                 (!section.name.is_empty() && section.name != "score").then(|| section.name.clone());
             self.section_metadata =
@@ -203,8 +218,13 @@ impl ScoreComplement {
                     self.voice_roles
                         .insert(voice.name.clone(), voice.role.clone());
                 }
+                if !voice.pattern.name.is_empty() {
+                    self.voice_pattern_names
+                        .insert(voice.name.clone(), voice.pattern.name.clone());
+                }
             }
         } else {
+            self.voice_buses.clear();
             self.section_name = None;
             self.section_metadata = None;
         }
@@ -230,6 +250,9 @@ impl ScoreComplement {
                 }
                 if let Some(role) = self.voice_roles.get(&voice.name) {
                     voice.role.clone_from(role);
+                }
+                if let Some(pattern_name) = self.voice_pattern_names.get(&voice.name) {
+                    voice.pattern.name.clone_from(pattern_name);
                 }
             }
         }
@@ -304,6 +327,14 @@ pub struct TranslationPolicy {
 /// Failure from a score-route projection, put, or target constructor.
 #[derive(Debug, Error)]
 pub enum ScoreRouteError {
+    /// The requested language has no codec for this semantic capability.
+    #[error("{language:?} has no {capability} route")]
+    UnsupportedRoute {
+        /// Requested language.
+        language: Language,
+        /// Semantic capability that was requested.
+        capability: &'static str,
+    },
     /// The document was passed to the wrong language codec.
     #[error("expected {expected:?} document, got {actual:?}")]
     WrongLanguage {
@@ -478,6 +509,11 @@ pub(crate) fn common_field_reports(
             "routing.bus",
             FieldDisposition::Retained,
             "notation formats have no Neume execution bus",
+        ),
+        FieldReport::new(
+            "pattern.identity",
+            FieldDisposition::Retained,
+            "source complement retains pattern names independently from notation voices",
         ),
         FieldReport::new(
             "layout",
@@ -676,6 +712,10 @@ pub(crate) fn transfer_complement(
     target.voice_buses.clone_from(&source.voice_buses);
     target.voice_channels.clone_from(&source.voice_channels);
     target.voice_roles.clone_from(&source.voice_roles);
+    target
+        .voice_pattern_names
+        .clone_from(&source.voice_pattern_names);
+    target.retained_meters.clone_from(&source.retained_meters);
     target
         .composition_title
         .clone_from(&source.composition_title);

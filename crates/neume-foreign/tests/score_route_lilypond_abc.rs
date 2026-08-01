@@ -357,6 +357,10 @@ fn focus_replacement_clears_stale_metadata_routing_and_voice_identity() {
     document.complement.voice_channels.insert("lead".into(), 9);
     document
         .complement
+        .voice_buses
+        .insert("lead".into(), "obsolete_bus".into());
+    document
+        .complement
         .voice_roles
         .insert("lead".into(), "obsolete".into());
 
@@ -381,6 +385,7 @@ fn focus_replacement_clears_stale_metadata_routing_and_voice_identity() {
     assert_eq!(updated.complement.section_name, None);
     assert_eq!(updated.complement.section_metadata, None);
     assert!(!updated.complement.voice_channels.contains_key("lead"));
+    assert!(!updated.complement.voice_buses.contains_key("lead"));
     assert_eq!(updated.complement.voice_channels.get("renamed"), Some(&0));
     assert!(updated.complement.voice_roles.is_empty());
 }

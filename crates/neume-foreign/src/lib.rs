@@ -58,6 +58,19 @@
 //! content-free sentinels for identity and routing metadata and may serialize
 //! one-line unselected program state as inert complement carriers. Native
 //! target AST structures remain the sole authority for selected music.
+//!
+//! ## Semantic score routes
+//!
+//! [`routes::score_codec`] selects only languages with a real annotated score
+//! projection. [`routes::translate_score`] translates through
+//! `Composition<AnnotatedMidiEvent>` while each codec retains its native
+//! carrier, source layout, routing state, and declared nonnative fields in a
+//! typed complement. Neume covers bounded visible multi-bar mini-patterns.
+//! Csound covers canonical oscillator instruments and score events.
+//! SuperCollider covers finite sequential `Pdef(Pbind(...))` event streams.
+//! Custom orchestra code, synth graphs, infinite patterns, pattern transforms,
+//! and target controls outside those subsets are rejected rather than treated
+//! as opaque score bodies.
 
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]

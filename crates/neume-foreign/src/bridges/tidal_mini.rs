@@ -300,7 +300,7 @@ fn bus_is_percussive(bus: &str) -> bool {
     l.contains("drum") || l.contains("perc") || l.contains("beat") || l.contains("kit")
 }
 
-fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
+pub(crate) fn name_event_for_bus(pitch: u8, channel: u8, drum_bus: bool) -> String {
     if drum_bus {
         let s = midi_pitch_to_sample_name(pitch, channel);
         if s != "?" {

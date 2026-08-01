@@ -59,7 +59,12 @@ pub fn musicxml_score_profile() -> ScoreTargetProfile {
             "silent_extent",
         ],
         normalized: vec!["pitch.spelling", "velocity", "channel", "tempo"],
-        retained: vec!["metadata.other", "routing.bus", "layout"],
+        retained: vec![
+            "pattern.identity",
+            "metadata.other",
+            "routing.bus",
+            "layout",
+        ],
         rejected: vec![
             "timeline",
             "pitch_bends",
@@ -92,7 +97,12 @@ pub fn smf_score_profile() -> ScoreTargetProfile {
             "channel",
         ],
         normalized: vec!["ppq", "tempo.quantization", "track.framing"],
-        retained: vec!["metadata.other", "routing.bus", "layout"],
+        retained: vec![
+            "pattern.identity",
+            "metadata.other",
+            "routing.bus",
+            "layout",
+        ],
         rejected: vec![
             "meter.timeline",
             "pitch_bends",
@@ -380,7 +390,7 @@ fn midi_patterns(section: &Section<AnnotatedMidiEvent>) -> Vec<(String, Pattern<
         .collect()
 }
 
-fn performance_field_reports(
+pub(crate) fn performance_field_reports(
     source: Language,
     target: Language,
     focus: &Composition<AnnotatedMidiEvent>,
@@ -438,6 +448,11 @@ fn performance_field_reports(
             "routing.bus",
             FieldDisposition::Retained,
             "typed complement retains Neume bus identity",
+        ),
+        FieldReport::new(
+            "pattern.identity",
+            FieldDisposition::Retained,
+            "typed complement retains pattern names independently from part or track names",
         ),
         FieldReport::new(
             "layout",
