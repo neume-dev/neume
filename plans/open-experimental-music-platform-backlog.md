@@ -1204,6 +1204,26 @@ The dependency order is:
 - **Acceptance:** signed-off matrix links exact artifacts and checksums; all
   instructions use installed paths rather than workspace assumptions; every
   failure has an owner or documented release limitation.
+- **Repository evidence:** the existing construction workflow now creates one
+  exact candidate checksum manifest, then gates publication on a four-host
+  rehearsal over downloaded artifacts. Each host extracts the native archive
+  to a temporary installation prefix, installs the exact wheel in a virtual
+  environment, unpacks and probes the VSIX server, parses a first-sound
+  source, probes the TUI, renders and validates nonzero audio, resolves an
+  installed audio profile through an exact project lock, and activates the
+  installed Wasm component through the existing extension host. Linux also
+  rebuilds all public crate archives, opens the documentation bundle offline,
+  and translates and executes the installed score through exact Ubuntu Csound
+  `1:6.18.1+dfsg-1ubuntu4`. Native archives carry a checksummed, licensed
+  rehearsal bundle and no test falls back to a checkout. Eight CLI tests,
+  five release contracts, strict CLI Clippy, a local installed-bundle smoke,
+  YAML parsing, mdBook build, formatting, Python syntax, diff checks, and
+  prose checks pass. The local smoke covered locking, audio-profile
+  resolution, Wasm activation, nonzero stereo rendering, and Csound source
+  generation. Exact Csound execution remains assigned to Linux CI. Ableton
+  Extension acceptance remains explicitly `blocked_by: ABL-003`, and every
+  report keeps `release_signoff` false, so REL-007 remains open rather than
+  claiming a complete rehearsal.
 
 ### REL-008: Publish the first public alpha
 

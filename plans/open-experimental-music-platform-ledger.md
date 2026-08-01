@@ -64,7 +64,7 @@ its remaining acceptance conditions until the named dependency lands.
 | BRIDGE-002 | Repository complete, execution pending | Exact optional runners, generated semantic fixtures, golden checks, and scheduled CI are complete. The pinned tools are absent locally, so the built-in and local evidence correctly remain not run until a scheduled or manual job executes. |
 | BRIDGE-003 | Active | Capability-indexed score routes now cover LilyPond, ABC, MusicXML, SMF, bounded Neume, canonical Csound, and finite SuperCollider; separate pattern, transform, and tuning routes plus old-hub removal remain. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
-| REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
+| REL-007 | Repository complete, dependency-blocked | Exact installed-artifact rehearsal now gates publication across four hosts and exercises every available artifact family. Ableton Extension acceptance remains explicitly blocked by ABL-003 with no release signoff. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
 | GOV-001 | Repository policy complete, externally blocked | Four linked policies exist; monitored-contact verification and both dated tabletop exercises require maintainer participation. |
 | GOV-002 | Complete | Every bundled package has a deterministic scoped review record, and standard assembly rejects incomplete records without inventing consultation claims. |
@@ -732,18 +732,45 @@ suites, runtime library suite, book tests, mdBook build and test, targeted
 strict Clippy, formatting, and application checks pass. The implementation is
 commit `9abbf75`.
 
+### REL-007 repository evidence
+
+The existing release construction workflow remains the single artifact owner.
+It now creates one exact `SHA256SUMS` candidate and runs a post-construction
+rehearsal on Linux, macOS Intel, macOS arm64, and Windows before any publication
+job can proceed. Rehearsal jobs do not check out the repository. They consume
+downloaded native archives, wheels, VSIX files, crate packages, documentation,
+and checksums only through temporary installed paths.
+
+Every host probes the CLI and TUI, parses an installed first-sound source,
+renders nonzero stereo audio, installs and imports the exact wheel, inspects
+the VSIX and its language server, resolves an installed schema v3 audio
+profile through an exact project lock, and activates an installed Wasm
+component through `ExtensionHost`. Linux additionally rebuilds every public
+crate archive, opens the documentation bundle offline, and runs the installed
+semantic score through pinned Ubuntu Csound `1:6.18.1+dfsg-1ubuntu4`.
+
+Native archives carry one provenance-licensed rehearsal bundle. A local
+temporary-install smoke proved project locking, audio-profile resolution,
+Wasm activation, nonzero 48 kHz stereo rendering, and Csound source emission
+without a checkout fallback. Eight CLI tests, five release contracts, strict
+Clippy, workflow parsing, mdBook build, formatting, Python syntax, diff checks,
+and prose checks pass. The implementation is commit `ec161be`. Ableton
+Extension evidence remains `blocked_by: ABL-003`, every report keeps
+`release_signoff` false, and exact Csound execution remains assigned to the
+Linux workflow, so REL-007 remains open.
+
 ## Current dependency-ready wave
 
 | Owner | Backlog item | Collision boundary |
 | --- | --- | --- |
-| `live3_state_model` | LIVE-003 state model | `neume-live` project/session/parameter files only; no runtime, launcher, routing, or `neume-rt` edits |
-| `live3_transfer_seams` | LIVE-003 transfer seams | `neume-live` launcher/routing files only; no project, session, runtime, or `neume-rt` edits |
-| `live3_scheduler_generation` | LIVE-003 scheduler invalidation | `neume-rt` engine/scheduler files only; no `neume-live` edits |
-| root orchestrator | LIVE-003 integration | Review, plans, commits, and later runtime/TUI integration after all three foundations land |
+| `live3_scheduler_generation` | BRIDGE-003 routes and consumers | Grammar-helper deletion plus direct CLI and TUI route selection; no evidence, downstream, docs, Cargo, routing, or automation files |
+| `audio003_channel_map` | BRIDGE-003 typed owners | New routing and automation route modules and tests; no grammar, CLI, TUI, evidence, downstream, docs, or plans |
+| `ctrl004_application_port` | BRIDGE-003 evidence and docs | Evidence revision, fixtures, downstream alignment, and user documentation; no route, grammar, CLI, TUI, Cargo, or plan files |
+| root orchestrator | integration | Reviews, isolated commits, ledger reconciliation, cross-route registration coordination, and full validation |
 
-LIVE-003 is the active wave because its three audited foundations have
-separate owners and files. CTRL-003/004, AUDIO-003, and XCH-004 are also ready,
-but they remain queued because their live, routing, runtime, or plugin-host
-surfaces would collide with the state-transfer integration center. CTRL-005 is
-complete. HOST-002 is repository-complete, while its executable acceptance
-evidence remains externally blocked.
+BRIDGE-003 is the active P0 wave. Its three remaining ownership areas are
+disjoint. AUDIO-005 is next on the runtime lane after the typed semantic-owner
+work hands off. REL-007 repository work is complete but its Ableton dependency
+remains explicit. HOST-002, BRIDGE-002, governance exercises, stage soak,
+Ableton work, and publication still require external tools, hardware, access,
+authority, or scheduled evidence.
