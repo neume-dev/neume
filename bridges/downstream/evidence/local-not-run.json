@@ -1,0 +1,55 @@
+{
+  "evidence_revision": 7,
+  "environment": "BRIDGE-002 authoring workstation",
+  "canonical_manifest_updated": false,
+  "profiles": [
+    {
+      "language": "tidal",
+      "invocation_profile": "tidal-1.10.1-ghci-v1",
+      "downstream_parse": {
+        "status": "not_run",
+        "reason": "GHC, GHCi, Cabal, and Tidal were not installed on the authoring workstation"
+      },
+      "downstream_execute": {
+        "status": "not_run",
+        "reason": "GHC, GHCi, Cabal, and Tidal were not installed on the authoring workstation"
+      }
+    },
+    {
+      "language": "super_collider",
+      "invocation_profile": "supercollider-3.14.1-sclang-v1",
+      "downstream_parse": {
+        "status": "not_run",
+        "reason": "sclang was not installed on the authoring workstation"
+      },
+      "downstream_execute": {
+        "status": "not_run",
+        "reason": "sclang was not installed on the authoring workstation"
+      }
+    },
+    {
+      "language": "csound",
+      "invocation_profile": "csound-6.18.1-render-v1",
+      "downstream_parse": {
+        "status": "not_run",
+        "reason": "csound was not installed on the authoring workstation"
+      },
+      "downstream_execute": {
+        "status": "not_run",
+        "reason": "csound was not installed on the authoring workstation"
+      }
+    },
+    {
+      "language": "lilypond",
+      "invocation_profile": "lilypond-2.24.4-engrave-v1",
+      "downstream_parse": {
+        "status": "not_run",
+        "reason": "lilypond was not installed on the authoring workstation"
+      },
+      "downstream_execute": {
+        "status": "not_run",
+        "reason": "lilypond was not installed on the authoring workstation"
+      }
+    }
+  ]
+}

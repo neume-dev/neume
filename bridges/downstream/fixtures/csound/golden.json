@@ -1,0 +1,76 @@
+{
+  "tempo_bpm": 120.0,
+  "extent_beats": 4.0,
+  "duration_seconds": 2.0,
+  "duration_tolerance_seconds": 0.02,
+  "sample_rate_hz": 44100,
+  "sample_rate_tolerance_hz": 0,
+  "frequency_tolerance_hz": 6.0,
+  "notes": [
+    {
+      "start_beats": 0.0,
+      "duration_beats": 1.0,
+      "midi_pitch": 69,
+      "frequency_hz": 440.0,
+      "velocity": 100,
+      "amplitude_p5": 0.15748031496062992
+    },
+    {
+      "start_beats": 2.0,
+      "duration_beats": 1.0,
+      "midi_pitch": 72,
+      "frequency_hz": 523.2511306011972,
+      "velocity": 80,
+      "amplitude_p5": 0.12598425196850394
+    },
+    {
+      "start_beats": 3.0,
+      "duration_beats": 1.0,
+      "midi_pitch": 76,
+      "frequency_hz": 659.2551138257398,
+      "velocity": 60,
+      "amplitude_p5": 0.09448818897637795
+    }
+  ],
+  "controls": {
+    "p4": "midi_pitch_through_cpsmidinn",
+    "p5": "linear_amplitude_from_velocity_divided_by_635",
+    "tempo_statement": "t 0 120",
+    "extent_statement": "f 0 4"
+  },
+  "score_profile": {
+    "native": [
+      "tempo",
+      "voice.identity",
+      "polyphony",
+      "pitch.height",
+      "timing",
+      "chords",
+      "rests",
+      "silent_extent",
+      "velocity"
+    ],
+    "normalized": ["amplitude", "score.framing"],
+    "retained": [
+      "title",
+      "meter",
+      "channel",
+      "voice.role",
+      "pattern.identity",
+      "metadata.other",
+      "routing.bus",
+      "layout"
+    ],
+    "rejected": [
+      "timeline",
+      "pitch.spelling",
+      "articulation",
+      "pitch_bends",
+      "decoration",
+      "sample",
+      "source_span",
+      "orchestra.custom"
+    ]
+  },
+  "known_failure": "unknown opcode in the known-invalid orchestra must be rejected"
+}
