@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neume.dev/schemas/stage-soak-manifest-v1.json",
+  "title": "Neume stage soak evidence manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "matrix_version",
+    "run_id",
+    "state",
+    "planned_duration_seconds",
+    "started_at",
+    "ended_at",
+    "physical_execution",
+    "hosted_ci",
+    "versions",
+    "topology",
+    "phases",
+    "artifacts",
+    "limits",
+    "measurements",
+    "anomalies"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "matrix_version": { "const": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "state": { "enum": ["not_run", "completed", "failed"] },
+    "planned_duration_seconds": { "const": 28800 },
+    "started_at": { "type": ["string", "null"], "format": "date-time" },
+    "ended_at": { "type": ["string", "null"], "format": "date-time" },
+    "physical_execution": { "type": "boolean" },
+    "hosted_ci": { "const": false },
+    "versions": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 256 }
+    },
+    "topology": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["audio", "midi", "plugins", "osc", "link_audio", "open_engine"],
+          "properties": {
+            "audio": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["profile_id", "interface", "input_channels", "output_channels"],
+              "properties": {
+                "profile_id": { "type": "string", "minLength": 1 },
+                "interface": { "type": "string", "minLength": 1 },
+                "input_channels": { "type": "integer", "minimum": 2 },
+                "output_channels": { "type": "integer", "minimum": 2 }
+              }
+            },
+            "midi": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["controller", "clock_source"],
+              "properties": {
+                "controller": { "type": "string", "minLength": 1 },
+                "clock_source": { "type": "string", "minLength": 1 }
+              }
+            },
+            "plugins": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["format", "name", "version"],
+                "properties": {
+                  "format": { "enum": ["clap", "vst3"] },
+                  "name": { "type": "string", "minLength": 1 },
+                  "version": { "type": "string", "minLength": 1 }
+                }
+              },
+              "contains": { "type": "object", "properties": { "format": { "const": "clap" } }, "required": ["format"] },
+              "minContains": 1,
+              "allOf": [
+                {
+                  "contains": { "type": "object", "properties": { "format": { "const": "vst3" } }, "required": ["format"] },
+                  "minContains": 1
+                }
+              ]
+            },
+            "osc": { "$ref": "#/$defs/adapter" },
+            "link_audio": { "$ref": "#/$defs/adapter" },
+            "open_engine": { "$ref": "#/$defs/adapter" }
+          }
+        }
+      ]
+    },
+    "phases": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/phase" },
+      "maxItems": 9
+    },
+    "artifacts": {
+      "type": "array",
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/artifact" }
+    },
+    "limits": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/limits" }
+      ]
+    },
+    "measurements": {
+      "oneOf": [
+        { "type": "null" },
+        { "$ref": "#/$defs/measurements" }
+      ]
+    },
+    "anomalies": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/anomaly" }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "state": { "enum": ["completed", "failed"] } },
+        "required": ["state"]
+      },
+      "then": {
+        "properties": {
+          "versions": {
+            "required": [
+              "neume_revision",
+              "operating_system",
+              "audio_driver",
+              "audio_interface_firmware",
+              "midi_controller_firmware",
+              "midi_clock_firmware",
+              "clap_plugin",
+              "vst3_plugin",
+              "osc_peer",
+              "link_audio_peer",
+              "open_engine"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["adapter", "version"],
+      "properties": {
+        "adapter": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "planned_seconds", "status", "started_at", "ended_at"],
+      "properties": {
+        "id": {
+          "enum": [
+            "establish_topology",
+            "baseline_performance",
+            "live_edits",
+            "midi_controller_and_clock",
+            "osc_and_link_audio",
+            "audio_reconnect",
+            "plugins_and_open_engine",
+            "project_save_reload",
+            "sustained_close"
+          ]
+        },
+        "planned_seconds": { "type": "integer", "minimum": 1 },
+        "status": { "const": "completed" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "ended_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "size_bytes", "sha256"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "performance_log",
+            "replay_report",
+            "runtime_telemetry",
+            "audio_profile",
+            "audio_device_catalog",
+            "plugin_discovery",
+            "midi_clock_status",
+            "osc_status",
+            "link_audio_status",
+            "open_engine_evidence",
+            "edit_evidence",
+            "reconnect_evidence",
+            "save_reload_evidence"
+          ]
+        },
+        "path": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+$" },
+        "size_bytes": { "type": "integer", "minimum": 0, "maximum": 16777216 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_rss_growth_bytes", "max_queue_depth", "max_audio_dropouts"],
+      "properties": {
+        "max_rss_growth_bytes": { "type": "integer", "minimum": 0 },
+        "max_queue_depth": { "type": "integer", "minimum": 0 },
+        "max_audio_dropouts": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["baseline_rss_bytes", "peak_rss_bytes", "peak_queue_depth", "audio_dropouts"],
+      "properties": {
+        "baseline_rss_bytes": { "type": "integer", "minimum": 0 },
+        "peak_rss_bytes": { "type": "integer", "minimum": 0 },
+        "peak_queue_depth": { "type": "integer", "minimum": 0 },
+        "audio_dropouts": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "anomaly": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "observed_at", "disposition", "explanation", "owner"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "category": { "enum": ["transport_stop", "silence", "fallback", "dropped_update", "memory", "queue", "other"] },
+        "observed_at": { "type": "string", "format": "date-time" },
+        "disposition": { "enum": ["explained", "unexplained"] },
+        "explanation": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

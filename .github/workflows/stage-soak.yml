@@ -1,0 +1,26 @@
+name: stage soak harness validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  harness-validation-only:
+    name: validate harness only, no physical execution
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate fixture suite
+        run: python3 -m unittest discover -s ops/stage-soak/tests -v
+      - name: Confirm honest not-run evidence
+        run: python3 ops/stage-soak/stage_soak.py validate ops/stage-soak/not-run.v1.json
+      - name: State the evidence boundary
+        run: >-
+          echo "Harness validation completed. No physical stage soak was run,
+          and this workflow is not stage acceptance evidence."

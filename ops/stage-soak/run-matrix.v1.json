@@ -1,0 +1,106 @@
+{
+  "matrix_version": 1,
+  "planned_duration_seconds": 28800,
+  "principle": "Exercise existing owners and collect their evidence. Do not create a parallel telemetry path.",
+  "phases": [
+    {
+      "id": "establish_topology",
+      "planned_seconds": 900,
+      "requirements": [
+        "Record Neume, operating system, driver, firmware, plugin, adapter, and engine versions",
+        "Resolve the selected audio profile against the device catalog",
+        "Confirm at least two physical input channels and two physical output channels"
+      ]
+    },
+    {
+      "id": "baseline_performance",
+      "planned_seconds": 3600,
+      "requirements": [
+        "Run transport and audio continuously",
+        "Capture performance log, replay evidence, runtime health, memory, and bounded queue depth"
+      ]
+    },
+    {
+      "id": "live_edits",
+      "planned_seconds": 5400,
+      "requirements": [
+        "Exercise sparse and full live revisions",
+        "Retain accepted, classified, queued, coalesced, dropped, rejected, and committed evidence"
+      ]
+    },
+    {
+      "id": "midi_controller_and_clock",
+      "planned_seconds": 3600,
+      "requirements": [
+        "Exercise a physical MIDI controller",
+        "Exercise MIDI clock start, continue, stop, tempo, and loss behavior"
+      ]
+    },
+    {
+      "id": "osc_and_link_audio",
+      "planned_seconds": 3600,
+      "requirements": [
+        "Exercise OSC input and output through the configured adapter",
+        "Exercise Ableton Link Audio lifecycle and synchronization health"
+      ]
+    },
+    {
+      "id": "audio_reconnect",
+      "planned_seconds": 3600,
+      "requirements": [
+        "Disconnect and reconnect the selected audio interface",
+        "Record exact reopen, approved fallback, gap, stale work, and transport evidence"
+      ]
+    },
+    {
+      "id": "plugins_and_open_engine",
+      "planned_seconds": 3600,
+      "requirements": [
+        "Load and sound at least one discovered CLAP plugin",
+        "Load and sound at least one discovered VST3 plugin",
+        "Run one configured open engine through its existing adapter"
+      ]
+    },
+    {
+      "id": "project_save_reload",
+      "planned_seconds": 1800,
+      "requirements": [
+        "Save the active project",
+        "Reload it through the normal project owner",
+        "Confirm topology, identity, and sounding state after reload"
+      ]
+    },
+    {
+      "id": "sustained_close",
+      "planned_seconds": 2700,
+      "requirements": [
+        "Continue all active paths after the last disruptive operation",
+        "Close with final runtime, adapter, resource, anomaly, and replay evidence"
+      ]
+    }
+  ],
+  "required_evidence_owners": [
+    "performance_log",
+    "replay_report",
+    "runtime_telemetry",
+    "audio_profile",
+    "audio_device_catalog",
+    "plugin_discovery",
+    "midi_clock_status",
+    "osc_status",
+    "link_audio_status",
+    "open_engine_evidence",
+    "edit_evidence",
+    "reconnect_evidence",
+    "save_reload_evidence"
+  ],
+  "acceptance": {
+    "minimum_elapsed_seconds": 28800,
+    "requires_physical_execution": true,
+    "requires_all_phases": true,
+    "requires_all_evidence_owners": true,
+    "requires_integrity_hashes": true,
+    "allows_unexplained_anomalies": false,
+    "allows_resource_limit_excess": false
+  }
+}
