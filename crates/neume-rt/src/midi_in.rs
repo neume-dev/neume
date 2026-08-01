@@ -3,8 +3,8 @@
 //! [`MidiInput`] mirrors the structure of [`crate::midi_out::MidiSink`]:
 //! it opens one or more `MidiInputConnection`s keyed by port name,
 //! decodes each inbound MIDI byte stream into a tagged
-//! [`MidiInputEvent`], and pushes events into a lock-free SPSC ring
-//! shared with the audio thread.
+//! [`MidiInputEvent`], and pushes events into a bounded shared queue
+//! drained by the audio thread.
 //!
 //! The audio thread calls [`MidiInput::pump`] once per block to drain
 //! the ring and obtain every event received since the previous block.
@@ -15,6 +15,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use midir::{Ignore, MidiInput as MidirInput, MidiInputConnection, MidiInputPort};
@@ -123,13 +124,84 @@ impl MidiMessage {
 pub struct MidiInputEvent {
     /// User-facing port name as reported by the OS.
     pub port: String,
-    /// Monotonic nanosecond timestamp (`SystemTime` since the UNIX
-    /// epoch on the host thread that received the event). Used by
-    /// downstream clock-sync code; consumers that only care about
-    /// ordering can ignore it.
+    /// Wall-clock nanosecond timestamp (`SystemTime` since the UNIX
+    /// epoch on the host thread that received the event). Recovery ordering is
+    /// owned separately by [`MidiInputEventClock`].
     pub timestamp_ns: u64,
     /// The decoded message.
     pub message: MidiMessage,
+}
+
+/// Shared sequence authority for MIDI inputs consumed by one audio callback.
+///
+/// Every producer reserves a sequence when its host callback receives the
+/// event, before it contends for the bounded input queue lock. A replacement
+/// audio callback marks a cutoff as its first action, then consumers discard
+/// every event whose receipt precedes that cutoff, including a delayed insert
+/// observed by a later audio block.
+#[derive(Clone, Debug, Default)]
+pub struct MidiInputEventClock {
+    next_sequence: Arc<AtomicU64>,
+    current_cutoff: Arc<AtomicU64>,
+}
+
+impl MidiInputEventClock {
+    /// Create an event clock with no active cutoff.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn reserve_event(&self) -> u64 {
+        self.next_sequence.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// Establish one recovery cutoff in producer ordering.
+    ///
+    /// This method is intended to be called by the replacement audio callback,
+    /// not by the control thread that prepares or starts the stream.
+    pub fn mark_replacement_cutoff(&self) -> u64 {
+        let cutoff = self.next_sequence.fetch_add(1, Ordering::AcqRel) + 1;
+        self.current_cutoff.store(cutoff, Ordering::Release);
+        cutoff
+    }
+
+    fn current_cutoff(&self) -> u64 {
+        self.current_cutoff.load(Ordering::Acquire)
+    }
+}
+
+/// One bounded MIDI drain after applying the active recovery cutoff.
+#[derive(Debug, Default)]
+pub struct MidiInputDrain {
+    events: Vec<SequencedMidiInputEvent>,
+    /// Events deliberately discarded because their reservation preceded the
+    /// cutoff.
+    pub discarded_before_cutoff: usize,
+}
+
+impl MidiInputDrain {
+    /// Number of events admitted after the replacement cutoff.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    /// Whether no event was admitted after the replacement cutoff.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    /// Consume admitted events from the input queue's existing allocation.
+    pub fn into_events(self) -> impl Iterator<Item = MidiInputEvent> {
+        self.events.into_iter().map(|queued| queued.event)
+    }
+
+    #[cfg(test)]
+    fn storage_capacity(&self) -> usize {
+        self.events.capacity()
+    }
 }
 
 /// Failure modes for [`MidiInput`].
@@ -160,13 +232,21 @@ pub struct MidiInput {
     open: Vec<OpenPort>,
     /// Shared event buffer. Each callback invocation pushes one
     /// [`MidiInputEvent`]; [`Self::pump`] drains the whole vec.
-    buffer: Arc<Mutex<Vec<MidiInputEvent>>>,
+    buffer: Arc<Mutex<Vec<SequencedMidiInputEvent>>>,
     /// Soft cap on the buffer length. When the buffer reaches this
     /// size the oldest event is dropped to make room for the newest;
     /// the eviction is silent because losing inbound notes during
     /// catastrophic UI-thread stalls is preferable to unbounded
     /// memory growth on the audio path.
     cap: usize,
+    /// Shared ordering authority used by every producer feeding this input.
+    event_clock: MidiInputEventClock,
+}
+
+#[derive(Debug)]
+struct SequencedMidiInputEvent {
+    sequence: u64,
+    event: MidiInputEvent,
 }
 
 impl MidiInput {
@@ -183,9 +263,22 @@ impl MidiInput {
         port_substrings: &[&str],
         capacity: usize,
     ) -> Result<Self, MidiInError> {
+        Self::open_with_event_clock(port_substrings, capacity, MidiInputEventClock::new())
+    }
+
+    /// Open inputs using a shared event-ordering authority.
+    ///
+    /// Inputs drained by the same audio callback must share one clock so a
+    /// recovery cutoff is linearized across every source.
+    pub fn open_with_event_clock(
+        port_substrings: &[&str],
+        capacity: usize,
+        event_clock: MidiInputEventClock,
+    ) -> Result<Self, MidiInError> {
         let probe = MidirInput::new("neume-probe")?;
         let ports: Vec<MidiInputPort> = probe.ports();
-        let buffer: Arc<Mutex<Vec<MidiInputEvent>>> = Arc::new(Mutex::new(Vec::with_capacity(256)));
+        let buffer: Arc<Mutex<Vec<SequencedMidiInputEvent>>> =
+            Arc::new(Mutex::new(Vec::with_capacity(256)));
         let mut open: Vec<OpenPort> = Vec::new();
         for port in ports {
             let name = probe
@@ -206,6 +299,7 @@ impl MidiInput {
             let buf = buffer.clone();
             let port_name = name.clone();
             let cap = capacity;
+            let callback_clock = event_clock.clone();
             let conn = one
                 .connect(
                     &port,
@@ -214,19 +308,23 @@ impl MidiInput {
                         let ts = SystemTime::now()
                             .duration_since(UNIX_EPOCH)
                             .map_or(0, |d| d.as_nanos() as u64);
-                        if let Some(msg) = decode_message(bytes) {
-                            let event = MidiInputEvent {
+                        let Some(msg) = decode_message(bytes) else {
+                            return;
+                        };
+                        let event = SequencedMidiInputEvent {
+                            sequence: callback_clock.reserve_event(),
+                            event: MidiInputEvent {
                                 port: port_name.clone(),
                                 timestamp_ns: ts,
                                 message: msg,
-                            };
-                            if let Ok(mut guard) = buf.lock() {
-                                if guard.len() >= cap {
-                                    // Drop oldest to bound memory.
-                                    guard.remove(0);
-                                }
-                                guard.push(event);
+                            },
+                        };
+                        if let Ok(mut guard) = buf.lock() {
+                            if guard.len() >= cap {
+                                // Drop oldest to bound memory.
+                                guard.remove(0);
                             }
+                            guard.push(event);
                         }
                     },
                     (),
@@ -241,6 +339,7 @@ impl MidiInput {
             open,
             buffer,
             cap: capacity,
+            event_clock,
         })
     }
 
@@ -251,24 +350,54 @@ impl MidiInput {
     }
 
     /// Drain every event received since the previous call. Returns an
-    /// empty vec when no events have arrived.
-    pub fn pump(&self) -> Vec<MidiInputEvent> {
+    /// empty drain when no events have arrived.
+    pub fn pump(&self) -> MidiInputDrain {
         let mut guard = match self.buffer.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
         };
-        std::mem::take(&mut *guard)
+        MidiInputDrain {
+            events: std::mem::take(&mut *guard),
+            discarded_before_cutoff: 0,
+        }
+    }
+
+    /// Drain events reserved after the current replacement cutoff.
+    ///
+    /// A pre-cutoff reservation is discarded even when its producer loses the
+    /// queue-lock race and appends it after the callback's first drain.
+    pub fn pump_after_replacement_cutoff(&self) -> MidiInputDrain {
+        let cutoff = self.event_clock.current_cutoff();
+        let mut guard = match self.buffer.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut events = std::mem::take(&mut *guard);
+        let received = events.len();
+        events.retain(|queued| queued.sequence > cutoff);
+        MidiInputDrain {
+            discarded_before_cutoff: received.saturating_sub(events.len()),
+            events,
+        }
     }
 
     /// Push an event into the ring as if it had arrived from a real
     /// port. Used by tests and by the CLI's `--midi-route` injector
     /// to drive the audio thread deterministically.
     pub fn inject(&self, event: MidiInputEvent) {
+        let queued = SequencedMidiInputEvent {
+            sequence: self.event_clock.reserve_event(),
+            event,
+        };
+        self.inject_sequenced(queued);
+    }
+
+    fn inject_sequenced(&self, queued: SequencedMidiInputEvent) {
         if let Ok(mut guard) = self.buffer.lock() {
             if guard.len() >= self.cap {
                 guard.remove(0);
             }
-            guard.push(event);
+            guard.push(queued);
         }
     }
 
@@ -596,7 +725,7 @@ mod tests {
         });
         let drained = inp.pump();
         assert_eq!(drained.len(), 1);
-        assert_eq!(drained[0].port, "test");
+        assert_eq!(drained.into_events().next().unwrap().port, "test");
         // Second pump returns empty.
         assert!(inp.pump().is_empty());
     }
@@ -621,9 +750,59 @@ mod tests {
         }
         let drained = inp.pump();
         assert_eq!(drained.len(), 4);
+        let drained = drained.into_events().collect::<Vec<_>>();
         // Oldest two dropped, so the first surviving event has
         // timestamp_ns = 2.
         assert_eq!(drained[0].timestamp_ns, 2);
         assert_eq!(drained[3].timestamp_ns, 5);
+    }
+
+    #[test]
+    fn replacement_cutoff_rejects_delayed_pre_cutoff_insertion() {
+        let clock = MidiInputEventClock::new();
+        let inp = match MidiInput::open_with_event_clock(&[], 4, clock.clone()) {
+            Ok(i) => i,
+            Err(MidiInError::Init(_)) => return,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        };
+
+        // Deterministically model the strongest interleaving: the producer
+        // receives and sequences a gap-era note after the control-side drain,
+        // loses the queue-lock race to the replacement callback's cutoff and
+        // first drain, then appends the older reservation afterward.
+        assert!(inp.pump().is_empty());
+        let gap_sequence = clock.reserve_event();
+        let cutoff = clock.mark_replacement_cutoff();
+        assert!(gap_sequence < cutoff);
+        assert!(inp.pump_after_replacement_cutoff().is_empty());
+        inp.inject_sequenced(SequencedMidiInputEvent {
+            sequence: gap_sequence,
+            event: MidiInputEvent {
+                port: "gap".into(),
+                timestamp_ns: 1,
+                message: MidiMessage::NoteOn {
+                    channel: 0,
+                    key: 60,
+                    velocity: 100,
+                },
+            },
+        });
+        inp.inject(MidiInputEvent {
+            port: "live".into(),
+            timestamp_ns: 2,
+            message: MidiMessage::NoteOn {
+                channel: 0,
+                key: 64,
+                velocity: 100,
+            },
+        });
+
+        let queue_capacity = inp.buffer.lock().unwrap().capacity();
+        let drain = inp.pump_after_replacement_cutoff();
+        assert_eq!(drain.discarded_before_cutoff, 1);
+        assert_eq!(drain.len(), 1);
+        assert_eq!(drain.storage_capacity(), queue_capacity);
+        let events = drain.into_events().collect::<Vec<_>>();
+        assert_eq!(events[0].port, "live");
     }
 }

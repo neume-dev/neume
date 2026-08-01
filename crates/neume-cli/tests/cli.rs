@@ -1,7 +1,30 @@
 //! Integration tests for the `neume` binary.
 
+use std::io::{BufRead as _, BufReader};
+use std::process::{Command as ProcessCommand, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
 use assert_cmd::Command;
 use predicates::prelude::*;
+
+fn run_json_diagnostic_command(arguments: &[&str]) -> (i32, Vec<serde_json::Value>) {
+    let output = Command::cargo_bin("neume")
+        .unwrap()
+        .arg("--diagnostic-format=json")
+        .args(arguments)
+        .output()
+        .unwrap();
+    let records = String::from_utf8(output.stderr)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            serde_json::from_str(line)
+                .unwrap_or_else(|error| panic!("stderr line is not JSON: {line:?}: {error}"))
+        })
+        .collect();
+    (output.status.code().unwrap(), records)
+}
 
 #[test]
 fn parse_failure_can_be_consumed_as_json_lines() {
@@ -45,6 +68,48 @@ fn clap_failure_can_be_consumed_as_json() {
 }
 
 #[test]
+fn command_failure_families_use_only_the_json_lines_emitter() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("absent");
+    let missing_text = missing.to_str().unwrap();
+    let cases: &[(&[&str], &str)] = &[
+        (&["project", "save", missing_text], "io"),
+        (
+            &[
+                "project",
+                "load",
+                missing_text,
+                "--audio-profile",
+                missing_text,
+            ],
+            "io",
+        ),
+        (
+            &["project", "metadata", missing_text],
+            "project_specification",
+        ),
+        (&["plugin", "list", "absent.clap"], "plugin"),
+        (
+            &["play", missing_text, "--audio-profile", missing_text],
+            "io",
+        ),
+    ];
+
+    for (arguments, expected_kind) in cases {
+        let (exit_code, records) = run_json_diagnostic_command(arguments);
+        assert_ne!(
+            exit_code, 0,
+            "command unexpectedly succeeded: {arguments:?}"
+        );
+        assert_eq!(records.len(), 1, "unexpected records for {arguments:?}");
+        assert_eq!(records[0]["schema_version"], 1);
+        assert_eq!(records[0]["record"], "error");
+        assert_eq!(records[0]["severity"], "error");
+        assert_eq!(records[0]["kind"], *expected_kind);
+    }
+}
+
+#[test]
 fn play_lists_shared_audio_catalog_as_json() {
     let output = Command::cargo_bin("neume")
         .unwrap()
@@ -71,6 +136,167 @@ fn play_lists_shared_audio_catalog_as_json() {
         .collect::<Vec<_>>();
     catalog_ids.sort_unstable();
     assert!(catalog_ids.windows(2).all(|pair| pair[0] != pair[1]));
+}
+
+fn available_live_audio_profile() -> Option<neume_rt::AudioProfile> {
+    let catalog = neume_rt::enumerate_audio_devices();
+    for device in catalog.devices {
+        if device.availability != neume_rt::AudioAvailability::Available
+            || device.identity_stability
+                != neume_rt::AudioIdentityStability::BackendReportedPersistent
+        {
+            continue;
+        }
+        let Some(backend_device_id) = device.backend_device_id else {
+            continue;
+        };
+        for configuration in device.configurations {
+            if configuration.direction != neume_rt::AudioDirection::Output
+                || configuration.channels < 2
+            {
+                continue;
+            }
+            let sample_format = match configuration.sample_format.as_str() {
+                "f32" => neume_rt::AudioSampleFormat::F32,
+                "i16" => neume_rt::AudioSampleFormat::I16,
+                "u16" => neume_rt::AudioSampleFormat::U16,
+                _ => continue,
+            };
+            let sample_rate_hz = 48_000_u32.clamp(
+                configuration.min_sample_rate_hz,
+                configuration.max_sample_rate_hz,
+            );
+            let (buffer_frames, buffer_size) = match configuration.buffer_range {
+                neume_rt::AudioBufferRange::Range {
+                    min_frames,
+                    max_frames,
+                } if min_frames != 0 && min_frames <= max_frames => (
+                    512_u32.clamp(min_frames, max_frames),
+                    neume_rt::BufferSizeFallback::Reject,
+                ),
+                _ => (512, neume_rt::BufferSizeFallback::BackendDefault),
+            };
+            return Some(neume_rt::AudioProfile {
+                schema_version: neume_rt::AUDIO_PROFILE_SCHEMA_VERSION,
+                id: "cli-runtime-diagnostic-test".to_owned(),
+                output: neume_rt::AudioStreamRequest {
+                    device: neume_rt::AudioDeviceIdentity {
+                        backend: device.backend.clone(),
+                        backend_device_id: backend_device_id.clone(),
+                    },
+                    sample_rate_hz,
+                    buffer_frames,
+                    sample_format,
+                    channels: configuration.channels,
+                    roles: vec![
+                        neume_rt::AudioChannelRole {
+                            channel: 0,
+                            role: "left".to_owned(),
+                            binding: None,
+                        },
+                        neume_rt::AudioChannelRole {
+                            channel: 1,
+                            role: "right".to_owned(),
+                            binding: None,
+                        },
+                    ],
+                },
+                input: None,
+                clock: None,
+                fallback: neume_rt::AudioFallbackPolicy {
+                    device: neume_rt::AudioDeviceFallback::Reject,
+                    sample_rate: neume_rt::SampleRateFallback::Reject,
+                    buffer_size,
+                    sample_format: neume_rt::SampleFormatFallback::Reject,
+                    channels: neume_rt::ChannelFallback::Reject,
+                    input: neume_rt::AudioInputFallback::Reject,
+                },
+            });
+        }
+    }
+    None
+}
+
+#[test]
+fn real_runtime_degradation_keeps_every_stderr_record_json() {
+    let Some(profile) = available_live_audio_profile() else {
+        eprintln!("skipping live runtime diagnostic process test: no persistent output device");
+        return;
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("degradation.neu");
+    let profile_path = directory.path().join("test.neume-audio.toml");
+    std::fs::write(&source, "@bpm 120\nvoice lead on default = \"60 62\"\n").unwrap();
+    std::fs::write(&profile_path, profile.to_canonical_toml().unwrap()).unwrap();
+
+    let missing_port = "NEUME_CLI_GUARANTEED_MISSING_MIDI_OUTPUT_7f8c20";
+    let mut child = ProcessCommand::new(env!("CARGO_BIN_EXE_neume"))
+        .args([
+            "--diagnostic-format=json",
+            "play",
+            source.to_str().unwrap(),
+            "--audio-profile",
+            profile_path.to_str().unwrap(),
+            "--midi",
+            missing_port,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (line_tx, line_rx) = mpsc::channel();
+    let stderr_reader = std::thread::spawn(move || {
+        let mut lines = Vec::new();
+        for line in BufReader::new(stderr).lines() {
+            let line = line.unwrap();
+            let _ = line_tx.send(line.clone());
+            lines.push(line);
+        }
+        lines
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if let Ok(line) = line_rx.recv_timeout(Duration::from_millis(50))
+            && serde_json::from_str::<serde_json::Value>(&line)
+                .is_ok_and(|record| record["kind"] == "runtime_endpoint_degraded")
+        {
+            break;
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+    }
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+    }
+    let _ = child.wait().unwrap();
+    let stderr_lines = stderr_reader.join().unwrap();
+    let records = stderr_lines
+        .iter()
+        .map(|line| {
+            serde_json::from_str::<serde_json::Value>(line)
+                .unwrap_or_else(|error| panic!("stderr line is not JSON: {line:?}: {error}"))
+        })
+        .collect::<Vec<_>>();
+    let degradation = records
+        .iter()
+        .find(|record| record["kind"] == "runtime_endpoint_degraded")
+        .unwrap_or_else(|| {
+            panic!(
+                "missing typed runtime degradation in: {}",
+                stderr_lines.join("\n")
+            )
+        });
+    assert_eq!(degradation["severity"], "warning");
+    assert_eq!(degradation["details"]["endpoint"]["kind"], "midi_output");
+    assert_eq!(
+        degradation["details"]["endpoint"]["requested_port"],
+        missing_port
+    );
+    assert_eq!(degradation["details"]["stage"], "resolve");
+    assert_eq!(degradation["details"]["reason"], "no_match");
+    assert_eq!(degradation["details"]["fallback"], "builtin_synth");
 }
 
 #[test]

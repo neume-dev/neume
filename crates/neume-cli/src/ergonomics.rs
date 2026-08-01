@@ -58,11 +58,14 @@ pub fn run_lint(args: &LintArgs) -> Result<(), CliError> {
     let diagnostics = lint_program(&loaded.program);
     for diagnostic in &diagnostics {
         let (line, column) = line_column(&loaded.source, diagnostic.span.start as usize);
-        eprintln!(
-            "{}:{line}:{column}: warning[{}]: {}",
-            args.file.display(),
-            diagnostic.code,
-            diagnostic.message
+        crate::DiagnosticEmitter::current().warning(
+            "ergonomic_lint",
+            format!(
+                "{}:{line}:{column}: warning[{}]: {}",
+                args.file.display(),
+                diagnostic.code,
+                diagnostic.message
+            ),
         );
     }
 

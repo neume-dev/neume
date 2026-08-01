@@ -4172,15 +4172,15 @@ impl App {
                 Ok(report) => {
                     self.snapshot.push_message(
                         format!(
-                            "audio recovered: gap={:.3}ms; config=exact; state={}; stale={}cmd/{}input",
+                            "audio recovered: gap={:.3}ms; config=exact; transport_and_session_revision={}; stale_commands_before_report={}; stale_input_events_before_report={}",
                             report.gap_ns as f64 / 1_000_000.0,
-                            if report.state_preserved {
+                            if report.transport_and_session_revision_preserved {
                                 "preserved"
                             } else {
                                 "changed"
                             },
-                            report.stale_commands_discarded,
-                            report.stale_input_events_discarded,
+                            report.stale_commands_discarded_before_report,
+                            report.stale_input_events_discarded_before_report,
                         ),
                         false,
                     );
@@ -4251,10 +4251,13 @@ fn audio_recovery_probe_label(probe: &neume_rt::AudioRecoveryProbe) -> String {
         neume_rt::AudioRecoveryProbe::DeviceAbsent {
             endpoints,
             available_replacements,
-        } => format!(
-            "device_absent(missing={},available_replacements={available_replacements})",
-            endpoints.len()
-        ),
+        } => {
+            let missing = serde_json::to_string(endpoints)
+                .expect("serializing missing audio endpoint identities cannot fail");
+            format!(
+                "device_absent(missing={missing},available_replacements={available_replacements})"
+            )
+        }
         neume_rt::AudioRecoveryProbe::ConfigurationChanged { diagnostic } => {
             format!("configuration_changed({diagnostic})")
         }
@@ -4562,6 +4565,34 @@ mod tests {
             Some("probe:device_absent"),
             "probe:configuration_changed"
         ));
+    }
+
+    #[test]
+    fn absent_audio_recovery_probe_names_every_exact_endpoint_identity() {
+        let probe = neume_rt::AudioRecoveryProbe::DeviceAbsent {
+            endpoints: vec![
+                neume_rt::MissingAudioEndpoint {
+                    direction: neume_rt::AudioDirection::Output,
+                    backend: "coreaudio".to_owned(),
+                    backend_device_id: "uid:with:colons".to_owned(),
+                },
+                neume_rt::MissingAudioEndpoint {
+                    direction: neume_rt::AudioDirection::Input,
+                    backend: "jack".to_owned(),
+                    backend_device_id: "capture 1".to_owned(),
+                },
+            ],
+            available_replacements: 2,
+        };
+
+        assert_eq!(
+            audio_recovery_probe_label(&probe),
+            concat!(
+                "device_absent(missing=",
+                r#"[{"direction":"output","backend":"coreaudio","backend_device_id":"uid:with:colons"},{"direction":"input","backend":"jack","backend_device_id":"capture 1"}]"#,
+                ",available_replacements=2)"
+            )
+        );
     }
 
     #[test]

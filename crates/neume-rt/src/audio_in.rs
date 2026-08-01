@@ -576,7 +576,6 @@ impl AudioInput {
 }
 
 fn note_input_stream_error(err: &cpal::StreamError, stream_failed: &AtomicBool) {
-    eprintln!("neume audio input error: {err}");
     if !matches!(err, cpal::StreamError::BufferUnderrun) {
         stream_failed.store(true, Ordering::SeqCst);
     }
@@ -1467,6 +1466,35 @@ mod tests {
 
         note_input_stream_error(&cpal::StreamError::DeviceNotAvailable, &failed);
         assert!(failed.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn input_stream_error_callback_contains_no_output_or_formatting() {
+        let source = include_str!("audio_in.rs");
+        let callback = source
+            .split_once("fn note_input_stream_error")
+            .expect("input stream error callback exists")
+            .1
+            .split_once("\n}\n")
+            .expect("input stream error callback has a bounded body")
+            .0;
+        for forbidden in [
+            "print",
+            "format",
+            "to_string",
+            "write",
+            "dbg!",
+            "stderr",
+            "stdout",
+            "std::io",
+            "tracing",
+            "log::",
+        ] {
+            assert!(
+                !callback.contains(forbidden),
+                "input error callback contains forbidden output or formatting token `{forbidden}`"
+            );
+        }
     }
 
     /// Live integration test: opens the default input device, records

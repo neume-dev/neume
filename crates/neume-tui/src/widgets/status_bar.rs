@@ -152,7 +152,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     if let Some(report) = app.snapshot.runtime.audio_recovery_report.as_ref() {
         spans.push(Span::styled(
             audio_recovery_report_label(report),
-            if report.state_preserved {
+            if report.transport_and_session_revision_preserved {
                 theme.style(Role::StatusOk)
             } else {
                 theme.style(Role::Error)
@@ -218,34 +218,34 @@ fn audio_recovery_report_label(report: &neume_rt::AudioRecoveryReport) -> String
     recovery_report_label(
         report.gap_ns,
         report.operator_approved_change,
-        report.state_preserved,
-        report.stale_commands_discarded,
-        report.stale_input_events_discarded,
+        report.transport_and_session_revision_preserved,
+        report.stale_commands_discarded_before_report,
+        report.stale_input_events_discarded_before_report,
     )
 }
 
 fn recovery_report_label(
     gap_ns: u64,
     operator_approved_change: bool,
-    state_preserved: bool,
-    stale_commands_discarded: usize,
-    stale_input_events_discarded: usize,
+    transport_and_session_revision_preserved: bool,
+    stale_commands_discarded_before_report: usize,
+    stale_input_events_discarded_before_report: usize,
 ) -> String {
     let configuration = if operator_approved_change {
         "approved-change"
     } else {
         "exact"
     };
-    let state = if state_preserved {
+    let transport_and_session_revision = if transport_and_session_revision_preserved {
         "preserved"
     } else {
         "changed"
     };
     format!(
-        " audio last-gap={:.3}ms config={configuration} state={state} stale={}cmd/{}input ",
+        " audio last-gap={:.3}ms config={configuration} transport_and_session_revision={transport_and_session_revision} stale_commands_before_report={} stale_input_events_before_report={} ",
         gap_ns as f64 / 1_000_000.0,
-        stale_commands_discarded,
-        stale_input_events_discarded,
+        stale_commands_discarded_before_report,
+        stale_input_events_discarded_before_report,
     )
 }
 
@@ -317,11 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn recovery_report_label_names_gap_configuration_state_and_drained_input() {
+    fn recovery_report_label_names_exact_preservation_evidence_and_drained_input() {
         let label = recovery_report_label(2_500_000, true, true, 3, 4);
-        assert!(label.contains("last-gap=2.500ms"));
-        assert!(label.contains("config=approved-change"));
-        assert!(label.contains("state=preserved"));
-        assert!(label.contains("stale=3cmd/4input"));
+        assert_eq!(
+            label,
+            " audio last-gap=2.500ms config=approved-change transport_and_session_revision=preserved stale_commands_before_report=3 stale_input_events_before_report=4 "
+        );
     }
 }

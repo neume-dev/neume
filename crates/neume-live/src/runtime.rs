@@ -55,11 +55,11 @@ use neume_rt::{
     BlockFn, BlockWindow, CallbackLatencySnapshot, ClockAuthority, ClockDriftMeter,
     ClockDriftSnapshot, ClockOutScheduler, DuplexClockError, DuplexClockMode, DuplexClockPlan,
     Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput,
-    MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo,
-    PreparedTempoMap, PulseClock, RoundTripCalibration, Transport, WindowId, WindowManagerHandle,
-    WindowRequest, bounded_async_audio_bridge, clip_player::ClipSource,
-    ensure_recovery_processing_compatible, enumerate_audio_devices, midi_clock::ClockInSnapshot,
-    resolve_and_negotiate, scheduler::SchedEvent,
+    MidiInputDrain, MidiInputEvent, MidiInputEventClock, MidiInputMessage, MidiSink, OscSink,
+    PluginEvent, PreparedAudioIo, PreparedTempoMap, PulseClock, RoundTripCalibration, Transport,
+    WindowId, WindowManagerHandle, WindowRequest, bounded_async_audio_bridge,
+    clip_player::ClipSource, ensure_recovery_processing_compatible, enumerate_audio_devices,
+    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -168,6 +168,15 @@ pub enum RuntimeError {
     /// approved candidate was available.
     #[error(transparent)]
     AudioRecovery(#[from] AudioRecoveryError),
+    /// The replacement stream started but did not execute its callback-owned
+    /// MIDI cutoff before the bounded control-side deadline.
+    #[error(
+        "replacement audio callback did not acknowledge its MIDI cutoff within {timeout_ms} ms"
+    )]
+    AudioRecoveryCallbackTimeout {
+        /// Bounded acknowledgement deadline.
+        timeout_ms: u64,
+    },
     /// An explicit physical channel map did not resolve against session owners.
     #[error(transparent)]
     HardwareRouting(#[from] HardwareRoutingError),
@@ -528,30 +537,152 @@ const MAX_PENDING_SCHEDULE_SWAPS: usize = 64;
 /// an owning value on the audio thread.
 const MAX_DEFERRED_TEARDOWNS: usize = 128;
 
+/// Private command transport envelope. Public application code continues to
+/// exchange [`Command`] values; only the runtime boundary attaches receipt
+/// ordering needed to reject gap-era work after a stream replacement.
+#[derive(Debug)]
+struct SequencedCommand {
+    sequence: u64,
+    command: Command,
+}
+
+/// Runtime-owned receipt ordering shared by every command producer.
+#[derive(Debug, Default)]
+struct CommandAdmissionSequence {
+    next_sequence: AtomicU64,
+    current_cutoff: AtomicU64,
+    discarded_before_report: AtomicUsize,
+    observe_discards: AtomicBool,
+}
+
+impl CommandAdmissionSequence {
+    fn reset_discard_evidence_for_fault(&self) {
+        self.observe_discards.store(false, Ordering::Release);
+        self.discarded_before_report.store(0, Ordering::Release);
+    }
+
+    fn reserve(&self) -> u64 {
+        self.next_sequence
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1)
+    }
+
+    fn begin_replacement_callback(&self) -> u64 {
+        self.observe_discards.store(true, Ordering::Release);
+        let cutoff = self
+            .next_sequence
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        self.current_cutoff.store(cutoff, Ordering::Release);
+        cutoff
+    }
+
+    fn is_at_or_before_cutoff(&self, sequence: u64) -> bool {
+        let cutoff = self.current_cutoff.load(Ordering::Acquire);
+        cutoff != 0 && sequence <= cutoff
+    }
+
+    fn note_discarded_before_cutoff(&self) {
+        // The counter itself is the evidence linearization authority. It is
+        // intentionally incremented without a separate active-state check so
+        // a report-side swap cannot race between a boolean load and this
+        // increment. A discard is therefore wholly before or wholly after the
+        // report horizon.
+        self.discarded_before_report.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn take_discarded_before_report(&self) -> usize {
+        self.observe_discards.store(false, Ordering::Release);
+        self.discarded_before_report.swap(0, Ordering::AcqRel)
+    }
+
+    fn finish_replacement_without_report(&self) {
+        self.observe_discards.store(false, Ordering::Release);
+    }
+
+    #[cfg(test)]
+    fn last_reserved(&self) -> u64 {
+        self.next_sequence.load(Ordering::Acquire)
+    }
+}
+
+/// Cloneable producer handle for the private sequenced command channel.
+#[derive(Clone, Debug)]
+struct CommandSender {
+    sender: Sender<SequencedCommand>,
+    admission: Arc<CommandAdmissionSequence>,
+}
+
+impl CommandSender {
+    fn reserve(&self, command: Command) -> SequencedCommand {
+        SequencedCommand {
+            sequence: self.admission.reserve(),
+            command,
+        }
+    }
+
+    fn try_send(&self, command: Command) -> Result<(), TrySendError<SequencedCommand>> {
+        self.try_send_reserved(self.reserve(command))
+    }
+
+    fn try_send_reserved(
+        &self,
+        command: SequencedCommand,
+    ) -> Result<(), TrySendError<SequencedCommand>> {
+        self.sender.try_send(command)
+    }
+
+    fn send_timeout_reserved(
+        &self,
+        command: SequencedCommand,
+        timeout: std::time::Duration,
+    ) -> Result<(), SendTimeoutError<SequencedCommand>> {
+        self.sender.send_timeout(command, timeout)
+    }
+
+    fn len(&self) -> usize {
+        self.sender.len()
+    }
+}
+
+fn command_channel(capacity: usize) -> (CommandSender, Receiver<SequencedCommand>) {
+    let (sender, receiver) = bounded(capacity);
+    let admission = Arc::new(CommandAdmissionSequence::default());
+    (CommandSender { sender, admission }, receiver)
+}
+
 /// Core must-deliver decision, factored out of [`LiveRuntime::deliver`]
 /// so the delivery contract is unit-testable without opening an audio
 /// device. Refuses immediately when the stream is dead, otherwise
 /// blocks on `tx` until the deadline. A `Disconnected` channel (every
 /// receiver dropped) is treated as a dead stream because, like a
 /// faulted callback, nothing will ever drain it.
-fn deliver_command(
-    tx: &Sender<Command>,
-    stream_failed: bool,
+fn deliver_command<F>(
+    tx: &CommandSender,
+    stream_failed: F,
     timeout: std::time::Duration,
     cmd: Command,
-) -> Result<(), DeliveryError> {
-    if stream_failed {
+) -> Result<(), DeliveryError>
+where
+    F: FnOnce() -> bool,
+{
+    let command = tx.reserve(cmd);
+    if stream_failed() {
         return Err(DeliveryError::StreamDead);
     }
-    match tx.send_timeout(cmd, timeout) {
+    match tx.send_timeout_reserved(command, timeout) {
         Ok(()) => Ok(()),
         Err(SendTimeoutError::Timeout(_)) => Err(DeliveryError::ChannelFull),
         Err(SendTimeoutError::Disconnected(_)) => Err(DeliveryError::StreamDead),
     }
 }
 
-fn try_admit_nudge(tx: &Sender<Command>, cmd: Command) -> bool {
-    tx.try_send(cmd).is_ok()
+fn try_admit_nudge<F>(tx: &CommandSender, stream_failed: F, cmd: Command) -> bool
+where
+    F: FnOnce() -> bool,
+{
+    let command = tx.reserve(cmd);
+    !stream_failed() && tx.try_send_reserved(command).is_ok()
 }
 
 /// Configuration knobs for [`LiveRuntime::start`].
@@ -1110,10 +1241,10 @@ pub enum Command {
         /// Cue name (matches the source's `cue 'NAME'`).
         name: String,
     },
-    /// Set a plugin parameter on `track_idx` to `value` directly. The
-    /// audio thread calls `host.set_param(param_id, value)` and clamps
-    /// to the parameter's range. A no-op if the track has no live
-    /// plugin instrument.
+    /// Queue a plugin parameter value on `track_idx`. The audio callback
+    /// delivers it as a frame-zero [`PluginEvent::ParamValue`] through the
+    /// same preallocated event pipeline as automation and scheduled events.
+    /// A no-op if the track has no live plugin instrument.
     SetPluginParam {
         /// Track index that owns the plugin host.
         track_idx: usize,
@@ -1216,6 +1347,203 @@ pub struct ActiveRampSnapshot {
     pub ticks_remaining: Ticks,
 }
 
+/// Stable identity of an external endpoint that degraded at runtime startup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeEndpointIdentity {
+    /// One requested external MIDI output port.
+    MidiOutput {
+        /// Stable port query supplied by the caller or session.
+        requested_port: String,
+    },
+    /// One named session or invocation MIDI input.
+    MidiInput {
+        /// Stable logical input name from the session or invocation.
+        source: String,
+        /// Stable port query supplied by the caller or session.
+        requested_port: String,
+    },
+    /// One requested OSC remote address.
+    OscOutput {
+        /// Requested remote socket address.
+        remote: String,
+    },
+    /// Master-side MIDI clock output.
+    MidiClockOutput {
+        /// Stable output port query from the clock configuration.
+        requested_port: String,
+    },
+    /// Slave-side MIDI clock input.
+    MidiClockInput {
+        /// Stable input port query from the clock configuration.
+        requested_port: String,
+    },
+}
+
+/// Startup phase that could not satisfy an endpoint request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeStartupStage {
+    /// Match a requested identity against available endpoints.
+    Resolve,
+    /// Initialize the operating-system or backend subsystem.
+    Initialize,
+    /// Open a resolved endpoint.
+    Open,
+    /// Connect an initialized input endpoint.
+    Connect,
+}
+
+/// Typed reason for a degraded runtime capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeDegradationReason {
+    /// No available endpoint matched the requested stable identity.
+    NoMatch,
+    /// The required operating-system or backend subsystem was unavailable.
+    SubsystemUnavailable,
+    /// Opening the requested endpoint failed.
+    OpenFailed,
+    /// Connecting the requested endpoint failed.
+    ConnectFailed,
+}
+
+/// Explicit behavior retained after a startup degradation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeFallback {
+    /// Route affected note events to the built-in synth.
+    BuiltinSynth,
+    /// Keep the runtime active while dropping events for this endpoint.
+    DropEvents,
+    /// Disable the requested optional capability.
+    Disabled,
+}
+
+/// Plugin GUI operation observed by the runtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeGuiOperation {
+    /// Request creation of a plugin editor window.
+    Open,
+    /// Attach the plugin editor to its prepared native window.
+    Attach,
+    /// Close the plugin editor and its native window.
+    Close,
+}
+
+/// Typed result of a GUI control operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimeGuiOutcome {
+    /// The plugin editor attached to its prepared native parent successfully.
+    Attached,
+    /// The plugin editor detached from its native parent successfully.
+    Detached,
+    /// The runtime was started without a window-manager authority.
+    NoWindowManager,
+    /// The identified track did not contain the expected plugin instance.
+    PluginMissing,
+    /// The plugin does not expose an embeddable editor.
+    Unsupported,
+    /// The plugin host rejected the requested GUI operation.
+    HostFailed,
+    /// A session replacement invalidated the plugin instance during attach.
+    RuntimeReplaced,
+    /// The bounded window-manager request channel rejected the request.
+    WindowRequestRejected,
+}
+
+/// Failure observed while delivering work to a plugin on the audio callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuntimePluginFailure {
+    /// Plugin audio processing failed for one callback block.
+    Process,
+    /// A block containing at least one parameter event failed to process.
+    ParameterDelivery,
+    /// A direct parameter command could not enter the preallocated event queue.
+    ParameterQueueFull,
+}
+
+/// One typed runtime health transition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeDiagnostic {
+    /// An external endpoint could not be established and a fallback is active.
+    EndpointDegraded {
+        /// Requested endpoint identity.
+        endpoint: RuntimeEndpointIdentity,
+        /// Startup phase that failed.
+        stage: RuntimeStartupStage,
+        /// Typed cause of the degradation.
+        reason: RuntimeDegradationReason,
+        /// Runtime behavior retained after the failure.
+        fallback: RuntimeFallback,
+    },
+    /// Result of one plugin GUI control operation.
+    GuiControl {
+        /// GUI operation being observed.
+        operation: RuntimeGuiOperation,
+        /// Typed operation result.
+        outcome: RuntimeGuiOutcome,
+        /// Track that owns the plugin instance.
+        track_index: usize,
+        /// Session-side plugin generation at the operation boundary.
+        plugin_generation: u64,
+        /// Native window identity when one had been reserved.
+        window_id: Option<WindowId>,
+    },
+    /// Coalesced failure observed on the audio callback.
+    PluginCallback {
+        /// Callback failure class.
+        failure: RuntimePluginFailure,
+        /// Track that owns the plugin instance.
+        track_index: usize,
+        /// Session-side plugin generation at the failure boundary.
+        plugin_generation: u64,
+        /// First affected parameter when the failure involved parameter data.
+        parameter_id: Option<u32>,
+    },
+}
+
+/// Runtime-local correlation identity paired with one diagnostic transition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeDiagnosticRecord {
+    /// Monotonically allocated runtime-local correlation identity.
+    ///
+    /// Concurrent producers can be admitted to the queue in a different order
+    /// from numeric allocation. Consumers must use batch record order as
+    /// admission order and use this value only for correlation.
+    pub sequence: u64,
+    /// Typed runtime transition.
+    pub diagnostic: RuntimeDiagnostic,
+}
+
+/// One bounded nonblocking diagnostic drain.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeDiagnosticBatch {
+    /// Records accepted since the prior drain, in bounded-queue admission order.
+    pub records: Vec<RuntimeDiagnosticRecord>,
+    /// Fixed queue capacity observed by this drain operation.
+    pub capacity: usize,
+    /// Queue depth observed immediately before this drain consumed records.
+    pub pending_before_drain: usize,
+    /// Records rejected by the full queue since the prior drain.
+    pub overflowed_since_last_drain: u64,
+    /// Repeated callback failures folded into a pending record since the prior drain.
+    pub coalesced_since_last_drain: u64,
+    /// Cumulative records rejected because the queue was full at this drain.
+    pub overflowed_total: u64,
+    /// Cumulative repeated callback failures folded into pending records at this drain.
+    pub coalesced_total: u64,
+}
+
+/// Read-only health of the bounded runtime diagnostic authority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RuntimeDiagnosticHealth {
+    /// Records currently waiting for the single consumer.
+    pub pending: usize,
+    /// Fixed queue capacity.
+    pub capacity: usize,
+    /// Total records rejected because the queue was full.
+    pub overflowed_total: u64,
+    /// Total repeated callback failures folded into pending records.
+    pub coalesced_total: u64,
+}
+
 /// Read-only snapshot of runtime telemetry. Fields are sampled
 /// independently from the audio thread's atomics so values may be
 /// momentarily inconsistent - fine for meters and dashboards.
@@ -1229,6 +1557,8 @@ pub struct RuntimeSnapshot {
     pub bpm: f64,
     /// Active tempo ramp, if any.
     pub active_ramp: Option<ActiveRampSnapshot>,
+    /// Bounded typed diagnostic queue health.
+    pub diagnostics: RuntimeDiagnosticHealth,
     /// Active synth voices (tonal + drum).
     pub voice_count: usize,
     /// Audio peak meter on the left channel.
@@ -1290,6 +1620,141 @@ pub struct RuntimeSnapshot {
     pub track_spectrum: Vec<Option<std::sync::Arc<neume_dsp::SpectrumFrame>>>,
 }
 
+const RUNTIME_DIAGNOSTIC_CAPACITY: usize = 128;
+const CALLBACK_DIAGNOSTIC_TRACK_CAPACITY: usize = 256;
+
+struct RuntimeDiagnosticAuthority {
+    sender: Sender<RuntimeDiagnosticRecord>,
+    receiver: Receiver<RuntimeDiagnosticRecord>,
+    next_sequence: AtomicU64,
+    overflowed_total: AtomicU64,
+    coalesced_total: AtomicU64,
+    reported_overflowed: AtomicU64,
+    reported_coalesced: AtomicU64,
+    process_pending: [AtomicBool; CALLBACK_DIAGNOSTIC_TRACK_CAPACITY],
+    parameter_pending: [AtomicBool; CALLBACK_DIAGNOSTIC_TRACK_CAPACITY],
+    parameter_queue_pending: [AtomicBool; CALLBACK_DIAGNOSTIC_TRACK_CAPACITY],
+    process_out_of_range_pending: AtomicBool,
+    parameter_out_of_range_pending: AtomicBool,
+    parameter_queue_out_of_range_pending: AtomicBool,
+}
+
+impl RuntimeDiagnosticAuthority {
+    fn new() -> Self {
+        let (sender, receiver) = bounded(RUNTIME_DIAGNOSTIC_CAPACITY);
+        Self {
+            sender,
+            receiver,
+            next_sequence: AtomicU64::new(1),
+            overflowed_total: AtomicU64::new(0),
+            coalesced_total: AtomicU64::new(0),
+            reported_overflowed: AtomicU64::new(0),
+            reported_coalesced: AtomicU64::new(0),
+            process_pending: std::array::from_fn(|_| AtomicBool::new(false)),
+            parameter_pending: std::array::from_fn(|_| AtomicBool::new(false)),
+            parameter_queue_pending: std::array::from_fn(|_| AtomicBool::new(false)),
+            process_out_of_range_pending: AtomicBool::new(false),
+            parameter_out_of_range_pending: AtomicBool::new(false),
+            parameter_queue_out_of_range_pending: AtomicBool::new(false),
+        }
+    }
+
+    fn record_control(&self, diagnostic: RuntimeDiagnostic) {
+        self.enqueue(diagnostic);
+    }
+
+    fn record_plugin_callback(
+        &self,
+        failure: RuntimePluginFailure,
+        track_index: usize,
+        plugin_generation: u64,
+        parameter_id: Option<u32>,
+    ) {
+        let pending = match failure {
+            RuntimePluginFailure::Process => self
+                .process_pending
+                .get(track_index)
+                .unwrap_or(&self.process_out_of_range_pending),
+            RuntimePluginFailure::ParameterDelivery => self
+                .parameter_pending
+                .get(track_index)
+                .unwrap_or(&self.parameter_out_of_range_pending),
+            RuntimePluginFailure::ParameterQueueFull => self
+                .parameter_queue_pending
+                .get(track_index)
+                .unwrap_or(&self.parameter_queue_out_of_range_pending),
+        };
+        if pending.swap(true, Ordering::AcqRel) {
+            self.coalesced_total.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        self.enqueue(RuntimeDiagnostic::PluginCallback {
+            failure,
+            track_index,
+            plugin_generation,
+            parameter_id,
+        });
+    }
+
+    fn enqueue(&self, diagnostic: RuntimeDiagnostic) {
+        let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
+        let record = RuntimeDiagnosticRecord {
+            sequence,
+            diagnostic,
+        };
+        if self.sender.try_send(record).is_err() {
+            self.overflowed_total.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn health(&self) -> RuntimeDiagnosticHealth {
+        RuntimeDiagnosticHealth {
+            pending: self.receiver.len(),
+            capacity: RUNTIME_DIAGNOSTIC_CAPACITY,
+            overflowed_total: self.overflowed_total.load(Ordering::Relaxed),
+            coalesced_total: self.coalesced_total.load(Ordering::Relaxed),
+        }
+    }
+
+    fn drain(&self) -> RuntimeDiagnosticBatch {
+        let pending_before_drain = self.receiver.len();
+        let records = self.receiver.try_iter().collect();
+
+        for pending in self
+            .process_pending
+            .iter()
+            .chain(&self.parameter_pending)
+            .chain(&self.parameter_queue_pending)
+        {
+            pending.store(false, Ordering::Release);
+        }
+        self.process_out_of_range_pending
+            .store(false, Ordering::Release);
+        self.parameter_out_of_range_pending
+            .store(false, Ordering::Release);
+        self.parameter_queue_out_of_range_pending
+            .store(false, Ordering::Release);
+
+        let overflowed_total = self.overflowed_total.load(Ordering::Acquire);
+        let coalesced_total = self.coalesced_total.load(Ordering::Acquire);
+        let reported_overflowed = self
+            .reported_overflowed
+            .swap(overflowed_total, Ordering::AcqRel);
+        let reported_coalesced = self
+            .reported_coalesced
+            .swap(coalesced_total, Ordering::AcqRel);
+        RuntimeDiagnosticBatch {
+            records,
+            capacity: RUNTIME_DIAGNOSTIC_CAPACITY,
+            pending_before_drain,
+            overflowed_since_last_drain: overflowed_total.saturating_sub(reported_overflowed),
+            coalesced_since_last_drain: coalesced_total.saturating_sub(reported_coalesced),
+            overflowed_total,
+            coalesced_total,
+        }
+    }
+}
+
 struct Metrics {
     playing: AtomicBool,
     transport_tick: AtomicI64,
@@ -1318,6 +1783,7 @@ struct Metrics {
     /// Per-track LUFS / true-peak / spectrum. Indexed in lock-step with
     /// `Session.tracks`.
     track_meters: std::sync::Mutex<TrackMeters>,
+    diagnostics: RuntimeDiagnosticAuthority,
 }
 
 /// Snapshot-side per-track meter buffer. Locked only when the audio
@@ -1353,6 +1819,7 @@ impl Metrics {
             master_true_peak_r_bits: AtomicU32::new((-200.0_f32).to_bits()),
             master_spectrum: arc_swap::ArcSwapOption::from(None),
             track_meters: std::sync::Mutex::new(TrackMeters::default()),
+            diagnostics: RuntimeDiagnosticAuthority::new(),
         }
     }
 
@@ -1380,6 +1847,7 @@ impl Metrics {
             transport_tick: self.transport_tick.load(Ordering::Relaxed),
             bpm: f64::from_bits(self.bpm_bits.load(Ordering::Relaxed)),
             active_ramp: ramp,
+            diagnostics: self.diagnostics.health(),
             voice_count: self.voice_count.load(Ordering::Relaxed),
             peak_l: f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
             peak_r: f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
@@ -1510,7 +1978,7 @@ struct AudioWorld {
     /// were saturated. At most one exists: command draining stops as soon as
     /// this slot is populated, and retries it before receiving another
     /// command on the next block.
-    deferred_session_load: Option<Box<PreparedSessionLoad>>,
+    deferred_session_load: Option<DeferredSessionLoad>,
     session: Session,
     /// Monotonic committed-source revision used by prepared-load receipts.
     session_revision: u64,
@@ -1590,6 +2058,14 @@ struct AudioWorld {
     deferred_teardown: Vec<TeardownItem>,
 }
 
+/// A prepared session load retained by the callback when teardown storage is
+/// temporarily saturated. Its original receipt sequence must survive the
+/// retry so a recovery cutoff can still reject it on a later block.
+struct DeferredSessionLoad {
+    sequence: u64,
+    load: Box<PreparedSessionLoad>,
+}
+
 struct AudioReopenRollback {
     input_clock_bridge: Option<InputClockBridge>,
     audio_recorder: Option<LoopRecorder>,
@@ -1665,26 +2141,23 @@ fn commit_audio_reopen_state(
 }
 
 fn classify_audio_fault(
-    plan: &AudioOpenPlan,
-    catalog: &neume_rt::AudioDeviceCatalog,
+    probe: &AudioRecoveryProbe,
     output_stream_failed: bool,
     input_stream_failed: bool,
-) -> Option<(AudioFaultKind, AudioRecoveryProbe)> {
-    let probe = neume_rt::probe_exact_plan(plan, catalog);
-    let kind = if output_stream_failed {
+) -> Option<AudioFaultKind> {
+    if output_stream_failed {
         Some(AudioFaultKind::OutputStreamFailed)
     } else if input_stream_failed {
         Some(AudioFaultKind::InputStreamFailed)
     } else {
-        match &probe {
+        match probe {
             AudioRecoveryProbe::DeviceAbsent { .. } => Some(AudioFaultKind::DeviceDisappeared),
             AudioRecoveryProbe::ConfigurationChanged { .. } => {
                 Some(AudioFaultKind::ConfigurationChanged)
             }
             AudioRecoveryProbe::ExactReopenReady => None,
         }
-    };
-    kind.map(|kind| (kind, probe))
+    }
 }
 
 fn silence_audio_fault_boundary(
@@ -1696,9 +2169,9 @@ fn silence_audio_fault_boundary(
     let context = LiveAudioFaultContext {
         transport_was_playing: transport.is_playing(),
         transport_tick: transport.tick(),
-        runtime_revision: world.session_revision,
-        stale_commands_discarded: 0,
-        stale_input_events_discarded: 0,
+        session_revision: world.session_revision,
+        stale_commands_discarded_before_report: 0,
+        stale_input_events_discarded_before_report: 0,
         notes_silenced: true,
     };
     transport.stop();
@@ -1713,7 +2186,7 @@ fn silence_audio_fault_boundary(
     context
 }
 
-fn discard_stale_commands(receiver: &Receiver<Command>) -> usize {
+fn discard_stale_commands(receiver: &Receiver<SequencedCommand>) -> usize {
     receiver.try_iter().count()
 }
 
@@ -1727,6 +2200,19 @@ fn discard_stale_midi_input_events(inputs: &MidiInputs) -> usize {
         .filter_map(|bundle| bundle.input.as_ref())
         .map(|input| input.pump().len())
         .sum()
+}
+
+fn accumulate_audio_fault_discards(
+    context: &mut LiveAudioFaultContext,
+    commands: usize,
+    input_events: usize,
+) {
+    context.stale_commands_discarded_before_report = context
+        .stale_commands_discarded_before_report
+        .saturating_add(commands);
+    context.stale_input_events_discarded_before_report = context
+        .stale_input_events_discarded_before_report
+        .saturating_add(input_events);
 }
 
 /// Single-owner audio state exchanged through a bounded non-blocking token.
@@ -2098,11 +2584,11 @@ struct AudioDeps {
     pulse: Arc<PulseClock>,
     engine: Arc<Engine>,
     metrics: Arc<Metrics>,
-    cmd_rx: Receiver<Command>,
+    cmd_rx: Receiver<SequencedCommand>,
     /// Sender corresponding to `cmd_rx`; used by the audio thread to
     /// re-queue commands as a side effect of route firing (e.g. a
     /// `route ... -> command 'play'` synthesises a `Command::Play`).
-    cmd_tx_self: Sender<Command>,
+    cmd_tx_self: CommandSender,
     rec_tx: Sender<FinishedRecording>,
     enable_synth: bool,
     external_midi_open: bool,
@@ -2152,13 +2638,49 @@ pub(crate) struct MidiInputBundle {
 /// Per-runtime MIDI input registry.
 pub(crate) struct MidiInputs {
     pub(crate) bundles: Mutex<Vec<MidiInputBundle>>,
+    event_clock: MidiInputEventClock,
+    discarded_before_cutoff: AtomicUsize,
+    observe_recovery_discards: AtomicBool,
 }
 
 impl MidiInputs {
     fn new() -> Self {
         Self {
             bundles: Mutex::new(Vec::new()),
+            event_clock: MidiInputEventClock::new(),
+            discarded_before_cutoff: AtomicUsize::new(0),
+            observe_recovery_discards: AtomicBool::new(false),
         }
+    }
+
+    fn reset_discard_evidence_for_fault(&self) {
+        self.observe_recovery_discards
+            .store(false, Ordering::Release);
+        self.discarded_before_cutoff.store(0, Ordering::Release);
+    }
+
+    /// Establish the one recovery cutoff from the replacement callback.
+    fn begin_replacement_callback(&self) {
+        self.observe_recovery_discards
+            .store(true, Ordering::Release);
+        self.event_clock.mark_replacement_cutoff();
+    }
+
+    fn finish_replacement_cutoff_observation(&self) {
+        self.observe_recovery_discards
+            .store(false, Ordering::Release);
+    }
+
+    fn note_discarded_before_cutoff(&self, count: usize) {
+        // As with command discards, this single atomic counter defines the
+        // report horizon. Avoiding a separate active-state gate prevents a
+        // callback increment from being stranded after the report-side swap.
+        self.discarded_before_cutoff
+            .fetch_add(count, Ordering::Relaxed);
+    }
+
+    fn take_discarded_before_cutoff(&self) -> usize {
+        self.discarded_before_cutoff.swap(0, Ordering::AcqRel)
     }
 }
 
@@ -2281,9 +2803,9 @@ fn apply_manual_click_state(
 struct LiveAudioFaultContext {
     transport_was_playing: bool,
     transport_tick: Ticks,
-    runtime_revision: u64,
-    stale_commands_discarded: usize,
-    stale_input_events_discarded: usize,
+    session_revision: u64,
+    stale_commands_discarded_before_report: usize,
+    stale_input_events_discarded_before_report: usize,
     notes_silenced: bool,
 }
 
@@ -2294,13 +2816,8 @@ pub struct LiveRuntime {
     /// pushing frames into the ring buffer drained by the audio
     /// thread's recorder. Dropped at runtime shutdown.
     audio_input: Option<AudioInput>,
-    /// Exact plan used to open the current streams. Reopen validates these
-    /// same persistent facts instead of renegotiating silently.
-    audio_plan: AudioOpenPlan,
-    /// Retained requested, negotiated, and fallback evidence.
-    audio_report: AudioNegotiationReport,
-    /// Pure incident, approval, and structured gap-report owner for the
-    /// current exact plan.
+    /// Sole active-plan authority plus incident, approval, and structured
+    /// gap-report ownership.
     audio_recovery: AudioRecoveryCoordinator,
     /// Monotonic origin used for runtime-relative recovery timestamps.
     audio_recovery_epoch: Instant,
@@ -2313,7 +2830,7 @@ pub struct LiveRuntime {
     audio_input_buffer_frames: usize,
     device_profile_dir: PathBuf,
     metrics: Arc<Metrics>,
-    cmd_tx: Sender<Command>,
+    cmd_tx: CommandSender,
     /// Finished recordings from the audio thread (track index +
     /// `ClipSource`). The UI thread drains this via
     /// [`Self::try_recv_recording`].
@@ -2874,6 +3391,11 @@ impl LiveRuntime {
             transport.set_bpm(options.initial_bpm);
         }
 
+        let metrics = Arc::new(Metrics::new());
+        metrics
+            .track_count
+            .store(session.tracks.len(), Ordering::Relaxed);
+
         // Auto-derive MIDI ports from session.tracks if none requested.
         let ports = derive_midi_ports(&session, &options.external_midi_ports);
 
@@ -2892,20 +3414,36 @@ impl LiveRuntime {
                 Ok(sink) => {
                     opened_ports = sink.open_ports().to_vec();
                     if opened_ports.is_empty() {
-                        eprintln!(
-                            "neume: no MIDI port matched {ports:?}; routing midi: \
-                             destinations to the built-in synth"
-                        );
+                        for requested_port in &ports {
+                            metrics.diagnostics.record_control(
+                                RuntimeDiagnostic::EndpointDegraded {
+                                    endpoint: RuntimeEndpointIdentity::MidiOutput {
+                                        requested_port: requested_port.clone(),
+                                    },
+                                    stage: RuntimeStartupStage::Resolve,
+                                    reason: RuntimeDegradationReason::NoMatch,
+                                    fallback: RuntimeFallback::BuiltinSynth,
+                                },
+                            );
+                        }
                     } else {
                         engine_builder = engine_builder.with_midi(sink);
                         external_midi_open = true;
                     }
                 }
-                Err(err) => {
-                    eprintln!(
-                        "neume: external MIDI unavailable ({err}); routing midi: \
-                         destinations to the built-in synth"
-                    );
+                Err(_error) => {
+                    for requested_port in &ports {
+                        metrics
+                            .diagnostics
+                            .record_control(RuntimeDiagnostic::EndpointDegraded {
+                                endpoint: RuntimeEndpointIdentity::MidiOutput {
+                                    requested_port: requested_port.clone(),
+                                },
+                                stage: RuntimeStartupStage::Open,
+                                reason: RuntimeDegradationReason::OpenFailed,
+                                fallback: RuntimeFallback::BuiltinSynth,
+                            });
+                    }
                 }
             }
         }
@@ -2918,8 +3456,15 @@ impl LiveRuntime {
                 Ok(sink) => {
                     engine_builder = engine_builder.with_osc_bus(destinations, sink);
                 }
-                Err(err) => {
-                    eprintln!("neume: OSC bus {remote} unavailable ({err}); its notes are dropped");
+                Err(_error) => {
+                    metrics
+                        .diagnostics
+                        .record_control(RuntimeDiagnostic::EndpointDegraded {
+                            endpoint: RuntimeEndpointIdentity::OscOutput { remote },
+                            stage: RuntimeStartupStage::Open,
+                            reason: RuntimeDegradationReason::OpenFailed,
+                            fallback: RuntimeFallback::DropEvents,
+                        });
                 }
             }
         }
@@ -2927,12 +3472,7 @@ impl LiveRuntime {
         let engine: Arc<Engine> = Arc::new(engine_builder);
         engine.set_click_enabled(session.click_default_enabled);
 
-        let metrics = Arc::new(Metrics::new());
-        metrics
-            .track_count
-            .store(session.tracks.len(), Ordering::Relaxed);
-
-        let (cmd_tx, cmd_rx) = bounded::<Command>(256);
+        let (cmd_tx, cmd_rx) = command_channel(256);
 
         // Install the provider-neutral Link boundary. The public MIT build
         // deliberately has no provider, but timing consumers still see the
@@ -3034,7 +3574,9 @@ impl LiveRuntime {
                     offset_ms: 0.0,
                 })
         });
-        let clock_out: Option<MasterClockState> = master_cfg.as_ref().and_then(open_master_clock);
+        let clock_out: Option<MasterClockState> = master_cfg
+            .as_ref()
+            .and_then(|config| open_master_clock(config, metrics.as_ref()));
         // Whether a master clock exists is fixed here: `clock_out` is
         // opened once and never reopened, so the control side can read
         // this without locking the audio world.
@@ -3126,11 +3668,23 @@ impl LiveRuntime {
                 .map(|w| w.session.inputs.clone())
                 .unwrap_or_default();
             for src in session_inputs {
-                let bundle = open_input_bundle(&src.name, &src.port, src.channel);
+                let bundle = open_input_bundle(
+                    &src.name,
+                    &src.port,
+                    src.channel,
+                    midi_inputs.event_clock.clone(),
+                    metrics.as_ref(),
+                );
                 guard.push(bundle);
             }
             for (name, port, channel) in &options.extra_midi_inputs {
-                let bundle = open_input_bundle(name, port, *channel);
+                let bundle = open_input_bundle(
+                    name,
+                    port,
+                    *channel,
+                    midi_inputs.event_clock.clone(),
+                    metrics.as_ref(),
+                );
                 guard.push(bundle);
             }
         }
@@ -3157,7 +3711,7 @@ impl LiveRuntime {
             teardown_tx,
         };
 
-        let block_fn = make_block_fn(world.clone(), deps.clone());
+        let block_fn = make_block_fn(world.clone(), deps.clone(), None);
         let prepared_audio = PreparedAudioIo::prepare_negotiated_with_channel_maps(
             &audio_plan,
             &transport,
@@ -3170,7 +3724,6 @@ impl LiveRuntime {
         )?;
         let active_audio = prepared_audio.start()?;
         let audio_clock_plan = active_audio.clock_plan.clone();
-        let audio_report = active_audio.report;
         let audio_sink = active_audio.output;
         let audio_input = active_audio.input;
         if let Some(consumer) = active_audio.input_consumer {
@@ -3190,7 +3743,7 @@ impl LiveRuntime {
         // between session start and PLL handoff get consumed
         // immediately rather than silently dropped.
         let (clock_in_snapshot, clock_in_thread) = match slave_cfg.as_ref() {
-            Some(cfg) => open_slave_clock(cfg, &transport, &cmd_tx),
+            Some(cfg) => open_slave_clock(cfg, &transport, &cmd_tx, metrics.as_ref()),
             None => (None, None),
         };
         if let Some(snapshot) = clock_in_snapshot.as_ref() {
@@ -3204,8 +3757,6 @@ impl LiveRuntime {
             audio_recovery: AudioRecoveryCoordinator::new(audio_plan.clone()),
             audio_recovery_epoch: Instant::now(),
             audio_fault_context: None,
-            audio_plan,
-            audio_report,
             audio_clock_plan: audio_clock_plan.clone(),
             audio_bridge_telemetry,
             audio_clock_drift: Mutex::new(
@@ -4138,14 +4689,16 @@ impl LiveRuntime {
                 },
                 midi_topology: MidiTopology::capture(&world.session),
                 audio_intent: derive_audio_source_intent(&world.session),
-                audio_input_channels: self.audio_plan.input.as_ref().map(|endpoint| {
-                    world
-                        .hardware_input_map
-                        .as_ref()
-                        .map_or(endpoint.channels, |map| {
-                            map.channel_map().logical_channels()
-                        })
-                }),
+                audio_input_channels: self.audio_recovery.active_plan().input.as_ref().map(
+                    |endpoint| {
+                        world
+                            .hardware_input_map
+                            .as_ref()
+                            .map_or(endpoint.channels, |map| {
+                                map.channel_map().logical_channels()
+                            })
+                    },
+                ),
                 osc_topology: OscTopology::capture(&world.session),
                 plugin_available: world
                     .plugins
@@ -4353,15 +4906,17 @@ impl LiveRuntime {
         // Rejoin the immutable audio profile bindings to the candidate's
         // stable owners before any callback-visible state is admitted. The
         // maps move with the prepared session and commit in the same swap.
-        let hardware_output_map = resolve_hardware_output_map(&session, &self.audio_plan.output)?;
+        let active_plan = self.audio_recovery.active_plan();
+        let hardware_output_map = resolve_hardware_output_map(&session, &active_plan.output)?;
         let hardware_input_map = self
-            .audio_plan
+            .audio_recovery
+            .active_plan()
             .input
             .as_ref()
             .map(|input| resolve_hardware_input_map(&session, input))
             .transpose()?
             .flatten();
-        let candidate_input_channels = self.audio_plan.input.as_ref().map(|endpoint| {
+        let candidate_input_channels = active_plan.input.as_ref().map(|endpoint| {
             hardware_input_map
                 .as_ref()
                 .map_or(endpoint.channels, |map| {
@@ -4576,6 +5131,17 @@ impl LiveRuntime {
         self.recordings_rx.try_recv().ok()
     }
 
+    /// Drain the single bounded typed runtime diagnostic authority.
+    ///
+    /// The call never waits. Records retain queue admission order while their
+    /// sequence values remain correlation identities, not a delivery-order
+    /// authority. The batch reports coalescing and overflow since the previous
+    /// drain together with cumulative values captured by this drain.
+    #[must_use]
+    pub fn drain_diagnostics(&self) -> RuntimeDiagnosticBatch {
+        self.metrics.diagnostics.drain()
+    }
+
     /// `true` if the runtime opened an audio input device on start.
     /// `false` when the option was disabled or the input could not
     /// be opened.
@@ -4587,8 +5153,8 @@ impl LiveRuntime {
     /// Requested, negotiated, and fallback facts retained from startup or the
     /// most recent exact reopen.
     #[must_use]
-    pub fn audio_report(&self) -> &AudioNegotiationReport {
-        &self.audio_report
+    pub fn audio_report(&self) -> AudioNegotiationReport {
+        self.audio_recovery.active_report()
     }
 
     /// Active audio fault incident, if streams are stopped awaiting an exact
@@ -4629,11 +5195,12 @@ impl LiveRuntime {
         let kind = if let Some(incident) = self.audio_recovery.active_incident() {
             Some(incident.kind)
         } else {
-            classify_audio_fault(&self.audio_plan, catalog, output_failed, input_failed)
-                .map(|(kind, _)| kind)
+            classify_audio_fault(&probe, output_failed, input_failed)
         }?;
 
         if self.audio_recovery.active_incident().is_none() {
+            self.cmd_tx.admission.reset_discard_evidence_for_fault();
+            self.midi_inputs.reset_discard_evidence_for_fault();
             let detected_at_ns =
                 u64::try_from(self.audio_recovery_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
             if let Some(input) = self.audio_input.as_mut() {
@@ -4651,8 +5218,9 @@ impl LiveRuntime {
                 self.deps.engine.as_ref(),
             );
             drop(world);
-            context.stale_commands_discarded = discard_stale_commands(&self.deps.cmd_rx);
-            context.stale_input_events_discarded =
+            context.stale_commands_discarded_before_report =
+                discard_stale_commands(&self.deps.cmd_rx);
+            context.stale_input_events_discarded_before_report =
                 discard_stale_midi_input_events(self.midi_inputs.as_ref());
             self.audio_recovery
                 .begin_fault(kind, detected_at_ns, context.transport_was_playing);
@@ -4839,10 +5407,10 @@ impl LiveRuntime {
         &self.external_midi_ports
     }
 
-    /// Set a plugin parameter on `track_idx` to a constant value. The
-    /// audio thread clamps to the parameter's plain range and calls
-    /// `set_param` on the live host. No-op when the track has no
-    /// plugin instrument.
+    /// Set a plugin parameter on `track_idx` to a constant value. The audio
+    /// callback queues a frame-zero [`PluginEvent::ParamValue`] and the host
+    /// receives it through its ordinary process event slice. No-op when the
+    /// track has no plugin instrument.
     pub fn set_plugin_param(&self, track_idx: usize, param_id: u32, value: f32) {
         let _ = self.try_set_plugin_param(track_idx, param_id, value);
     }
@@ -5107,13 +5675,10 @@ impl LiveRuntime {
     /// bursts and undo inverses use [`Self::send`] / [`Self::deliver`]
     /// instead, which block briefly and surface a typed error.
     fn nudge(&self, cmd: Command) -> bool {
-        if self.audio_command_path_unavailable() {
-            return false;
-        }
         let logged = LoggedCommand::from_command(&cmd);
         // Droppable by design: single interactive gesture, user repeats
         // if the channel is transiently full.
-        if try_admit_nudge(&self.cmd_tx, cmd) {
+        if try_admit_nudge(&self.cmd_tx, || self.audio_command_path_unavailable(), cmd) {
             self.record_delivered_command(logged);
             true
         } else {
@@ -5130,7 +5695,7 @@ impl LiveRuntime {
         let logged = LoggedCommand::from_command(&cmd);
         let result = deliver_command(
             &self.cmd_tx,
-            self.audio_command_path_unavailable(),
+            || self.audio_command_path_unavailable(),
             MUST_DELIVER_TIMEOUT,
             cmd,
         );
@@ -5395,10 +5960,18 @@ impl LiveRuntime {
             return Err(AudioRecoveryError::NoActiveIncident.into());
         }
         let catalog = enumerate_audio_devices();
-        let permit = self
-            .audio_recovery
-            .authorize(&self.audio_plan, &catalog, None)?;
-        self.reopen_audio_transaction(profile, overrides, true)?;
+        let permit = self.audio_recovery.authorize_exact(&catalog)?;
+        let plan = self.audio_recovery.active_plan().clone();
+        let intent = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            derive_audio_source_intent(&world.session)
+        };
+        let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
+        ensure_same_reopen_request(&plan.requested, &refreshed.requested)?;
+        self.reopen_audio_plan_transaction(&plan, true)?;
         self.complete_audio_recovery(permit)
     }
 
@@ -5423,8 +5996,8 @@ impl LiveRuntime {
         let catalog = enumerate_audio_devices();
         let permit = self
             .audio_recovery
-            .authorize(candidate, &catalog, Some(approval))?;
-        ensure_recovery_processing_compatible(&self.audio_plan, candidate)?;
+            .authorize_changed(candidate, &catalog, Some(approval))?;
+        ensure_recovery_processing_compatible(self.audio_recovery.active_plan(), candidate)?;
         self.reopen_audio_plan_transaction(candidate, true)?;
         self.complete_audio_recovery(permit)
     }
@@ -5433,10 +6006,10 @@ impl LiveRuntime {
         &mut self,
         permit: AudioRecoveryPermit,
     ) -> Result<AudioRecoveryReport, RuntimeError> {
-        let context = self
-            .audio_fault_context
-            .ok_or(AudioRecoveryError::NoActiveIncident)?;
-        let runtime_revision_after = {
+        if self.audio_fault_context.is_none() {
+            return Err(AudioRecoveryError::NoActiveIncident.into());
+        }
+        let session_revision_after = {
             let world = match self.world.lock() {
                 Ok(world) => world,
                 Err(error) => error.into_inner(),
@@ -5445,6 +6018,13 @@ impl LiveRuntime {
         };
         let recovered_at_ns =
             u64::try_from(self.audio_recovery_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        // Finalize both callback counters only after every other report fact
+        // has been captured. The atomic swaps below are the report evidence
+        // horizon: every stale discard linearizes wholly before or after it.
+        self.fold_replacement_discards_into_fault_context();
+        let context = self
+            .audio_fault_context
+            .expect("fault context was checked before report finalization");
         let report = self
             .audio_recovery
             .complete(
@@ -5453,10 +6033,12 @@ impl LiveRuntime {
                     recovered_at_ns,
                     transport_tick_before: context.transport_tick,
                     transport_tick_after: self.transport.tick(),
-                    runtime_revision_before: context.runtime_revision,
-                    runtime_revision_after,
-                    stale_commands_discarded: context.stale_commands_discarded,
-                    stale_input_events_discarded: context.stale_input_events_discarded,
+                    session_revision_before: context.session_revision,
+                    session_revision_after,
+                    stale_commands_discarded_before_report: context
+                        .stale_commands_discarded_before_report,
+                    stale_input_events_discarded_before_report: context
+                        .stale_input_events_discarded_before_report,
                     notes_silenced: context.notes_silenced,
                     transport_resumed: context.transport_was_playing,
                 },
@@ -5470,6 +6052,20 @@ impl LiveRuntime {
         Ok(report)
     }
 
+    /// Stop one replacement callback's discard observation and preserve its
+    /// evidence in the incident context. Failed reopen attempts may establish
+    /// multiple cutoffs before one succeeds, so each attempt must fold rather
+    /// than reset its observed gap work.
+    fn fold_replacement_discards_into_fault_context(&mut self) {
+        let commands = self.cmd_tx.admission.take_discarded_before_report();
+        self.cmd_tx.admission.finish_replacement_without_report();
+        self.midi_inputs.finish_replacement_cutoff_observation();
+        let inputs = self.midi_inputs.take_discarded_before_cutoff();
+        if let Some(context) = self.audio_fault_context.as_mut() {
+            accumulate_audio_fault_discards(context, commands, inputs);
+        }
+    }
+
     fn reopen_audio_transaction(
         &mut self,
         profile: &AudioProfile,
@@ -5477,7 +6073,8 @@ impl LiveRuntime {
         discard_gap_events: bool,
     ) -> Result<(), RuntimeError> {
         let catalog = enumerate_audio_devices();
-        self.audio_plan.revalidate(&catalog)?;
+        let plan = self.audio_recovery.active_plan().clone();
+        plan.revalidate(&catalog)?;
         let intent = {
             let world = match self.world.lock() {
                 Ok(world) => world,
@@ -5486,8 +6083,7 @@ impl LiveRuntime {
             derive_audio_source_intent(&world.session)
         };
         let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
-        ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
-        let plan = self.audio_plan.clone();
+        ensure_same_reopen_request(&plan.requested, &refreshed.requested)?;
         self.reopen_audio_plan_transaction(&plan, discard_gap_events)
     }
 
@@ -5496,8 +6092,6 @@ impl LiveRuntime {
         plan: &AudioOpenPlan,
         discard_gap_events: bool,
     ) -> Result<(), RuntimeError> {
-        let catalog = enumerate_audio_devices();
-        plan.revalidate(&catalog)?;
         let (hardware_output_map, hardware_input_map) = {
             let world = match self.world.lock() {
                 Ok(world) => world,
@@ -5527,7 +6121,24 @@ impl LiveRuntime {
             telemetry: audio_bridge_telemetry,
             logical_channels: bridged_input_channels,
         } = prepare_input_clock_bridge(&clock_plan, logical_input_channels, maximum_output_frames)?;
-        let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
+        let mut bridged_recorder = bridged_input_channels
+            .map(|channels| LoopRecorder::new_push(channels, clock_plan.output_rate_hz))
+            .transpose()?;
+        let next_audio_clock_drift = clock_plan
+            .input_rate_hz
+            .map(|input_rate| ClockDriftMeter::new(input_rate, clock_plan.output_rate_hz))
+            .transpose()?;
+        let (recovery_cutoff_ack_tx, recovery_cutoff_ack_rx) = if discard_gap_events {
+            let (sender, receiver) = bounded(1);
+            (Some(sender), Some(receiver))
+        } else {
+            (None, None)
+        };
+        let block_fn = make_block_fn(
+            self.world.clone(),
+            self.deps.clone(),
+            recovery_cutoff_ack_tx,
+        );
         let prepared = PreparedAudioIo::prepare_negotiated_with_channel_maps(
             plan,
             &self.transport,
@@ -5564,10 +6175,7 @@ impl LiveRuntime {
             let commands = discard_stale_commands(&self.deps.cmd_rx);
             let inputs = discard_stale_midi_input_events(self.midi_inputs.as_ref());
             if let Some(context) = self.audio_fault_context.as_mut() {
-                context.stale_commands_discarded =
-                    context.stale_commands_discarded.saturating_add(commands);
-                context.stale_input_events_discarded =
-                    context.stale_input_events_discarded.saturating_add(inputs);
+                accumulate_audio_fault_discards(context, commands, inputs);
             }
         }
         let mut active = match prepared.start() {
@@ -5583,9 +6191,33 @@ impl LiveRuntime {
                     let _ = input.start();
                 }
                 let _ = self.audio_sink.start();
+                if discard_gap_events {
+                    self.fold_replacement_discards_into_fault_context();
+                }
                 return Err(error.into());
             }
         };
+        if let Some(ack) = recovery_cutoff_ack_rx
+            && ack
+                .recv_timeout(std::time::Duration::from_millis(500))
+                .is_err()
+        {
+            let mut world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            rollback_audio_reopen(&mut world, rollback);
+            drop(world);
+            drop(active);
+            if let Some(input) = self.audio_input.as_mut() {
+                let _ = input.start();
+            }
+            let _ = self.audio_sink.start();
+            if discard_gap_events {
+                self.fold_replacement_discards_into_fault_context();
+            }
+            return Err(RuntimeError::AudioRecoveryCallbackTimeout { timeout_ms: 500 });
+        }
         let new_recorder = if let Some(consumer) = active.input_consumer.take() {
             let sample_rate = active
                 .input
@@ -5593,11 +6225,8 @@ impl LiveRuntime {
                 .expect("input consumer is paired with an input stream")
                 .sample_rate();
             Some(LoopRecorder::new(consumer, sample_rate))
-        } else if let Some(channels) = bridged_input_channels {
-            Some(LoopRecorder::new_push(
-                channels,
-                active.clock_plan.output_rate_hz,
-            )?)
+        } else if bridged_input_channels.is_some() {
+            bridged_recorder.take()
         } else {
             None
         };
@@ -5613,23 +6242,17 @@ impl LiveRuntime {
                 let _ = input.start();
             }
             let _ = self.audio_sink.start();
+            if discard_gap_events {
+                self.fold_replacement_discards_into_fault_context();
+            }
             return Err(error.into());
         }
         drop(world);
         self.audio_sink = active.output;
         self.audio_input = active.input;
-        self.audio_report = active.report;
         self.audio_clock_plan = active.clock_plan;
-        self.audio_plan = plan.clone();
         self.audio_bridge_telemetry = audio_bridge_telemetry;
-        self.audio_clock_drift = Mutex::new(
-            self.audio_clock_plan
-                .input_rate_hz
-                .map(|input_rate| {
-                    ClockDriftMeter::new(input_rate, self.audio_clock_plan.output_rate_hz)
-                })
-                .transpose()?,
-        );
+        self.audio_clock_drift = Mutex::new(next_audio_clock_drift);
         self.audio_round_trip = Mutex::new(None);
         self.record_audio_clock_evidence(AudioClockEvidencePhase::Reopened);
         Ok(())
@@ -5736,10 +6359,9 @@ impl Drop for LiveRuntime {
 /// input options are ignored: this entry point is meant for headless
 /// rendering and explicitly drops them.
 ///
-/// Errors only surface if `frames_per_block` is `0`. Plugin-instrument
-/// activation failures are logged through the host's existing
-/// `eprintln!` path (the same as the live runtime) and the offending
-/// track is silenced.
+/// Errors only surface if `frames_per_block` is `0`. A plugin process failure
+/// silences the offending track for that block. The live runtime exposes the
+/// corresponding typed diagnostic through [`LiveRuntime::drain_diagnostics`].
 pub fn render_offline(
     session: Session,
     plugins: LivePlugins,
@@ -6005,7 +6627,7 @@ fn render_offline_inner(
         .track_count
         .store(session.tracks.len(), Ordering::Relaxed);
 
-    let (cmd_tx, cmd_rx) = bounded::<Command>(256);
+    let (cmd_tx, cmd_rx) = command_channel(256);
     // Establish the transport's play / count-in state before the render
     // loop. The loop advances the transport ahead of each `audio_tick`
     // (the driver ordering), so the play-head must already be running by
@@ -6248,25 +6870,61 @@ pub fn write_stereo_wav(
 /// [`audio_tick`] against the captured [`AudioDeps`]. The same world
 /// can be shared between successive callbacks across device swaps.
 /// Open one MIDI input port for a single session input declaration.
-/// Failure to open the OS subsystem or the matched port is non-fatal:
-/// we log a single line to stderr and return a bundle whose `input`
-/// is `None`, so the rest of the session can run unimpeded.
-fn open_input_bundle(name: &str, port: &str, channel: Option<u8>) -> MidiInputBundle {
-    let res = MidiInput::open(&[port]);
+/// Failure to open the OS subsystem or the matched port is non-fatal and is
+/// retained by the runtime diagnostic authority.
+fn open_input_bundle(
+    name: &str,
+    port: &str,
+    channel: Option<u8>,
+    event_clock: MidiInputEventClock,
+    metrics: &Metrics,
+) -> MidiInputBundle {
+    let res = MidiInput::open_with_event_clock(&[port], 4096, event_clock);
     let input = match res {
         Ok(input) => {
             if input.open_ports().is_empty() {
-                eprintln!(
-                    "neume: no MIDI input port matched `{port}` for input `{name}`; \
-                     route will receive no events until the port appears"
-                );
+                metrics
+                    .diagnostics
+                    .record_control(RuntimeDiagnostic::EndpointDegraded {
+                        endpoint: RuntimeEndpointIdentity::MidiInput {
+                            source: name.to_owned(),
+                            requested_port: port.to_owned(),
+                        },
+                        stage: RuntimeStartupStage::Resolve,
+                        reason: RuntimeDegradationReason::NoMatch,
+                        fallback: RuntimeFallback::DropEvents,
+                    });
                 Some(input)
             } else {
                 Some(input)
             }
         }
-        Err(err) => {
-            eprintln!("neume: MIDI input `{name}` ({port}) failed to open: {err}");
+        Err(error) => {
+            let (stage, reason) = match error {
+                MidiInError::Init(_) => (
+                    RuntimeStartupStage::Initialize,
+                    RuntimeDegradationReason::SubsystemUnavailable,
+                ),
+                MidiInError::Connect(_) => (
+                    RuntimeStartupStage::Connect,
+                    RuntimeDegradationReason::ConnectFailed,
+                ),
+                MidiInError::NoPort(_) => (
+                    RuntimeStartupStage::Resolve,
+                    RuntimeDegradationReason::NoMatch,
+                ),
+            };
+            metrics
+                .diagnostics
+                .record_control(RuntimeDiagnostic::EndpointDegraded {
+                    endpoint: RuntimeEndpointIdentity::MidiInput {
+                        source: name.to_owned(),
+                        requested_port: port.to_owned(),
+                    },
+                    stage,
+                    reason,
+                    fallback: RuntimeFallback::DropEvents,
+                });
             None
         }
     };
@@ -6290,8 +6948,11 @@ fn dispatch_routed_event(
     session: &Session,
     engine: &Engine,
     launcher: &mut Launcher,
-    plugins: &mut LivePlugins,
-    cmd_tx_for_self: &Sender<Command>,
+    plugin_snapshot: &WorldSnapshot,
+    plugin_event_scratch: &mut [Vec<PluginEvent>],
+    diagnostics: &RuntimeDiagnosticAuthority,
+    plugin_generation: u64,
+    cmd_tx_for_self: &CommandSender,
 ) {
     use neume_dsl::ast::RouteTarget;
     let _ = bundle_name;
@@ -6357,24 +7018,20 @@ fn dispatch_routed_event(
             }
         }
         RouteTarget::Param { host, name } => {
-            // Locate the track + plugin slot for `host`, then look up
-            // the parameter id by name and push a ParamValue event into
-            // the plugin's event scratch.
+            // Resolve immutable parameter metadata captured before callback
+            // ownership, then queue the scaled value through PluginEvent. Host
+            // introspection and PluginHost::set_param are both control-side
+            // operations and never run here.
             let Some(track_idx) = session.tracks.iter().position(|t| &t.name == host) else {
                 return;
             };
-            let Some(slot) = plugins
-                .instruments
-                .get_mut(track_idx)
-                .and_then(|s| s.as_mut())
-            else {
+            let Some(view) = plugin_snapshot.view(track_idx) else {
                 return;
             };
-            let Some(param) = slot
-                .params()
+            let Some(param) = view
+                .params
                 .iter()
                 .find(|p| p.name.eq_ignore_ascii_case(name))
-                .cloned()
             else {
                 return;
             };
@@ -6386,7 +7043,23 @@ fn dispatch_routed_event(
                 _ => return,
             };
             let scaled = param.min + value * (param.max - param.min);
-            let _ = slot.set_param(param.id, scaled);
+            let Some(events) = plugin_event_scratch.get_mut(track_idx) else {
+                return;
+            };
+            if events.len() < events.capacity() {
+                events.push(PluginEvent::ParamValue {
+                    id: param.id,
+                    value: scaled,
+                    frame: 0,
+                });
+            } else {
+                diagnostics.record_plugin_callback(
+                    RuntimePluginFailure::ParameterQueueFull,
+                    track_idx,
+                    plugin_generation,
+                    Some(param.id),
+                );
+            }
         }
         RouteTarget::Command { name } => {
             let cmd = match name.to_ascii_lowercase().as_str() {
@@ -6420,16 +7093,22 @@ fn dispatch_routed_event(
 /// Open a dedicated [`MidiSink`] on the master clock's port and
 /// build a [`ClockOutScheduler`]. Returns `None` if the MIDI
 /// subsystem is unavailable or no port matched.
-fn open_master_clock(cfg: &MidiClockSessionConfig) -> Option<MasterClockState> {
+fn open_master_clock(cfg: &MidiClockSessionConfig, metrics: &Metrics) -> Option<MasterClockState> {
     let port = cfg.port.clone();
     let port_refs: Vec<&str> = vec![port.as_str()];
     match MidiSink::open(&port_refs) {
         Ok(sink) => {
             if sink.open_ports().is_empty() {
-                eprintln!(
-                    "neume: midi-clock master: no MIDI output port matched `{port}`; \
-                     clock generation disabled",
-                );
+                metrics
+                    .diagnostics
+                    .record_control(RuntimeDiagnostic::EndpointDegraded {
+                        endpoint: RuntimeEndpointIdentity::MidiClockOutput {
+                            requested_port: port,
+                        },
+                        stage: RuntimeStartupStage::Resolve,
+                        reason: RuntimeDegradationReason::NoMatch,
+                        fallback: RuntimeFallback::Disabled,
+                    });
                 return None;
             }
             let scheduler = ClockOutScheduler::new(port, cfg.send_transport, cfg.offset_ms);
@@ -6439,8 +7118,17 @@ fn open_master_clock(cfg: &MidiClockSessionConfig) -> Option<MasterClockState> {
                 block_frame: 0,
             })
         }
-        Err(err) => {
-            eprintln!("neume: midi-clock master unavailable on `{port}`: {err}");
+        Err(_error) => {
+            metrics
+                .diagnostics
+                .record_control(RuntimeDiagnostic::EndpointDegraded {
+                    endpoint: RuntimeEndpointIdentity::MidiClockOutput {
+                        requested_port: port,
+                    },
+                    stage: RuntimeStartupStage::Open,
+                    reason: RuntimeDegradationReason::OpenFailed,
+                    fallback: RuntimeFallback::Disabled,
+                });
             None
         }
     }
@@ -6454,7 +7142,8 @@ fn open_master_clock(cfg: &MidiClockSessionConfig) -> Option<MasterClockState> {
 fn open_slave_clock(
     cfg: &MidiClockSessionConfig,
     transport: &Transport,
-    cmd_tx: &Sender<Command>,
+    cmd_tx: &CommandSender,
+    metrics: &Metrics,
 ) -> (Option<Arc<ClockInSnapshot>>, Option<SlaveClockHandle>) {
     use midir::{Ignore, MidiInput};
     use neume_rt::midi_clock::{
@@ -6469,8 +7158,17 @@ fn open_slave_clock(
 
     let mut midi_in = match MidiInput::new("neume-clock-in") {
         Ok(m) => m,
-        Err(err) => {
-            eprintln!("neume: midi-clock slave init failed: {err}");
+        Err(_error) => {
+            metrics
+                .diagnostics
+                .record_control(RuntimeDiagnostic::EndpointDegraded {
+                    endpoint: RuntimeEndpointIdentity::MidiClockInput {
+                        requested_port: port_query,
+                    },
+                    stage: RuntimeStartupStage::Initialize,
+                    reason: RuntimeDegradationReason::SubsystemUnavailable,
+                    fallback: RuntimeFallback::Disabled,
+                });
             return (None, None);
         }
     };
@@ -6485,7 +7183,16 @@ fn open_slave_clock(
             .is_ok_and(|n| n.to_lowercase().contains(&port_query.to_lowercase()))
     });
     let Some(port) = matched.cloned() else {
-        eprintln!("neume: midi-clock slave: no MIDI input port matched `{port_query}`");
+        metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::EndpointDegraded {
+                endpoint: RuntimeEndpointIdentity::MidiClockInput {
+                    requested_port: port_query,
+                },
+                stage: RuntimeStartupStage::Resolve,
+                reason: RuntimeDegradationReason::NoMatch,
+                fallback: RuntimeFallback::Disabled,
+            });
         return (None, None);
     };
 
@@ -6495,7 +7202,7 @@ fn open_slave_clock(
     // channel so it remains `'static` for the duration of the midir
     // connection.
     let transport_for_cb: Transport = transport.clone();
-    let cmd_tx_for_cb: Sender<Command> = cmd_tx.clone();
+    let cmd_tx_for_cb = cmd_tx.clone();
 
     // Build the PLL inside the callback so all mutation lives on the
     // midir-owned thread. We compute arrival timestamps using the
@@ -6578,8 +7285,17 @@ fn open_slave_clock(
     );
     match conn_res {
         Ok(conn) => (Some(snapshot), Some(SlaveClockHandle { _conn: conn })),
-        Err(err) => {
-            eprintln!("neume: midi-clock slave connect failed: {err}");
+        Err(_error) => {
+            metrics
+                .diagnostics
+                .record_control(RuntimeDiagnostic::EndpointDegraded {
+                    endpoint: RuntimeEndpointIdentity::MidiClockInput {
+                        requested_port: port_query,
+                    },
+                    stage: RuntimeStartupStage::Connect,
+                    reason: RuntimeDegradationReason::ConnectFailed,
+                    fallback: RuntimeFallback::Disabled,
+                });
             (None, None)
         }
     }
@@ -6661,10 +7377,26 @@ fn pump_master_clock(state: &mut MasterClockState, transport: &Transport, frames
         neume_rt::pump_master_block(&mut state.scheduler, &state.sink, start, frames, transport);
 }
 
-fn make_block_fn(world: Arc<AudioWorldCell>, deps: AudioDeps) -> BlockFn {
+fn make_block_fn(
+    world: Arc<AudioWorldCell>,
+    deps: AudioDeps,
+    mut recovery_cutoff_ack: Option<Sender<()>>,
+) -> BlockFn {
+    let mut recovery_cutoff_marked = false;
     Box::new(move |out: &mut [f32], window: BlockWindow| {
+        if recovery_cutoff_ack.is_some() && !recovery_cutoff_marked {
+            // This is the recovery linearization point. Producers reserve
+            // order at receipt time, before their queue lock, so even a
+            // delayed pre-cutoff insertion remains stale on a later block.
+            deps.cmd_tx_self.admission.begin_replacement_callback();
+            deps.midi_inputs.begin_replacement_callback();
+            recovery_cutoff_marked = true;
+        }
         if let Ok(mut guard) = world.try_lock() {
             audio_tick(&mut guard, &deps, out, window);
+            if let Some(ack) = recovery_cutoff_ack.take() {
+                let _ = ack.try_send(());
+            }
         } else {
             out.fill(0.0);
         }
@@ -7076,6 +7808,13 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         return;
     }
 
+    // Begin every callback with empty preallocated plugin event queues. Direct
+    // parameter commands drained below then join scheduled events and mappings
+    // in this block's ordinary PluginEvent pipeline.
+    for events in &mut world.plugin_event_scratch {
+        events.clear();
+    }
+
     // Cross independent input clocks at the output callback boundary. This
     // runs even while disarmed so fill control stays stable and every recorded
     // sample belongs to the authoritative output frame domain.
@@ -7103,14 +7842,42 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     let mut full_session_committed = false;
     let mut deferred_session_load = world.deferred_session_load.take();
     loop {
-        let cmd = if let Some(load) = deferred_session_load.take() {
-            Command::CommitSessionLoad(load)
+        let queued = if let Some(deferred) = deferred_session_load.take() {
+            SequencedCommand {
+                sequence: deferred.sequence,
+                command: Command::CommitSessionLoad(deferred.load),
+            }
         } else {
-            let Ok(cmd) = cmd_rx.try_recv() else {
+            let Ok(queued) = cmd_rx.try_recv() else {
                 break;
             };
-            cmd
+            queued
         };
+        let SequencedCommand {
+            sequence: command_sequence,
+            command: cmd,
+        } = queued;
+        if deps
+            .cmd_tx_self
+            .admission
+            .is_at_or_before_cutoff(command_sequence)
+        {
+            if let Command::CommitSessionLoad(load) = cmd
+                && let Err(item) =
+                    try_offload_teardown(world, deps, TeardownItem::SessionLoad(load))
+            {
+                let TeardownItem::SessionLoad(load) = item else {
+                    unreachable!("session-load teardown returned a different item")
+                };
+                world.deferred_session_load = Some(DeferredSessionLoad {
+                    sequence: command_sequence,
+                    load,
+                });
+                break;
+            }
+            deps.cmd_tx_self.admission.note_discarded_before_cutoff();
+            continue;
+        }
         if !matches!(&cmd, Command::CommitSessionLoad(_)) {
             record_manual_override(&cmd, &mut world.manual_override_provenance);
             world.state_epoch = world.state_epoch.wrapping_add(1);
@@ -7153,9 +7920,30 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         match cmd {
             Command::SetClockAuthority(authority) => deps.pulse.set_authority(authority),
             Command::SetClockQuantum(quantum) => deps.pulse.set_quantum(quantum),
-            Command::SetPluginParam { .. }
-            | Command::SetPluginParamMapping { .. }
-            | Command::RemovePluginParamMapping { .. } => {
+            Command::SetPluginParam {
+                track_idx,
+                param_id,
+                value,
+            } => {
+                if let Some(events) = world.plugin_event_scratch.get_mut(track_idx) {
+                    if events.len() < events.capacity() {
+                        events.push(PluginEvent::ParamValue {
+                            id: param_id,
+                            value,
+                            frame: 0,
+                        });
+                    } else {
+                        deps.metrics.diagnostics.record_plugin_callback(
+                            RuntimePluginFailure::ParameterQueueFull,
+                            track_idx,
+                            world.plugins_generation,
+                            Some(param_id),
+                        );
+                    }
+                }
+                plugin_state_changed = true;
+            }
+            Command::SetPluginParamMapping { .. } | Command::RemovePluginParamMapping { .. } => {
                 apply_plugin_command(cmd, &mut world.plugins);
                 plugin_state_changed = true;
             }
@@ -7214,7 +8002,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                         .saturating_add(1)
                         > MAX_DEFERRED_TEARDOWNS
                 {
-                    world.deferred_session_load = Some(load);
+                    world.deferred_session_load = Some(DeferredSessionLoad {
+                        sequence: command_sequence,
+                        load,
+                    });
                     break;
                 }
 
@@ -7240,7 +8031,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 }
 
                 if !retire_pending_schedule_swaps(world, deps) {
-                    world.deferred_session_load = Some(load);
+                    world.deferred_session_load = Some(DeferredSessionLoad {
+                        sequence: command_sequence,
+                        load,
+                    });
                     break;
                 }
                 if engine_for_audio.cut_schedule_generation().is_none() {
@@ -7388,23 +8182,28 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // We hold the lock only long enough to copy out the per-input
     // event vecs; route evaluation runs without it so other control
     // threads can read activity counters concurrently.
-    let drained_inputs: Vec<(String, Option<u8>, Vec<MidiInputEvent>)> = {
+    let drained_inputs: Vec<(String, Option<u8>, MidiInputDrain)> = {
         let bundles = match deps.midi_inputs.bundles.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
         let mut out = Vec::with_capacity(bundles.len());
         for bundle in bundles.iter() {
-            let events = match bundle.input.as_ref() {
-                Some(i) => i.pump(),
-                None => Vec::new(),
+            let drain = match bundle.input.as_ref() {
+                Some(input) => {
+                    let drain = input.pump_after_replacement_cutoff();
+                    deps.midi_inputs
+                        .note_discarded_before_cutoff(drain.discarded_before_cutoff);
+                    drain
+                }
+                None => MidiInputDrain::default(),
             };
-            if !events.is_empty() {
+            if !drain.is_empty() {
                 bundle
                     .activity
-                    .fetch_add(events.len() as u64, Ordering::Relaxed);
+                    .fetch_add(drain.len() as u64, Ordering::Relaxed);
             }
-            out.push((bundle.name.clone(), bundle.channel_filter, events));
+            out.push((bundle.name.clone(), bundle.channel_filter, drain));
         }
         out
     };
@@ -7413,8 +8212,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
         // owns both lists so this is allocation-cheap.
         let session_routes = world.session.routes.clone();
         let extra_routes = world.extra_routes.clone();
-        for (source_name, channel_filter, events) in drained_inputs {
-            for ev in events {
+        let plugin_snapshot = deps.world_snapshot.load();
+        let plugin_generation = world.plugins_generation;
+        for (source_name, channel_filter, drain) in drained_inputs {
+            for ev in drain.into_events() {
                 for route in session_routes
                     .iter()
                     .chain(extra_routes.iter())
@@ -7428,7 +8229,10 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                             &world.session,
                             engine_for_audio,
                             &mut world.launcher,
-                            &mut world.plugins,
+                            &plugin_snapshot,
+                            &mut world.plugin_event_scratch,
+                            &deps.metrics.diagnostics,
+                            plugin_generation,
                             &deps.cmd_tx_self,
                         );
                     }
@@ -7680,9 +8484,6 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 *s = 0.0;
             }
         }
-        for ev in &mut world.plugin_event_scratch[..track_count] {
-            ev.clear();
-        }
         for s in &mut world.plugin_silent_input[..stereo_len] {
             *s = 0.0;
         }
@@ -7812,16 +8613,33 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             let host = world.plugins.instruments[idx]
                 .as_mut()
                 .expect("checked above");
+            let parameter_id = world.plugin_event_scratch[idx].iter().find_map(|event| {
+                if let PluginEvent::ParamValue { id, .. } = event {
+                    Some(*id)
+                } else {
+                    None
+                }
+            });
             let res = host.process(
                 &world.plugin_silent_input[..stereo_len],
                 &mut world.plugin_track_bufs[idx][..stereo_len],
                 &world.plugin_event_scratch[idx][..events_len],
             );
-            if let Err(err) = res {
-                eprintln!(
-                    "neume: plugin `{}` process error: {err}; track silenced this block",
-                    host.plugin_name()
+            if res.is_err() {
+                deps.metrics.diagnostics.record_plugin_callback(
+                    RuntimePluginFailure::Process,
+                    idx,
+                    world.plugins_generation,
+                    None,
                 );
+                if let Some(parameter_id) = parameter_id {
+                    deps.metrics.diagnostics.record_plugin_callback(
+                        RuntimePluginFailure::ParameterDelivery,
+                        idx,
+                        world.plugins_generation,
+                        Some(parameter_id),
+                    );
+                }
                 for s in &mut world.plugin_track_bufs[idx][..stereo_len] {
                     *s = 0.0;
                 }
@@ -7920,30 +8738,23 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 )
             })
             .collect();
-        // Drain ParamValue events queued in plugin_event_scratch
-        // through each send-return host's set_param so the effect
-        // sees this block's automation value before processing.
-        // Drum, tonal, and effect hosts use the same set_param shape
-        // (VST3 / CLAP / BuiltinSynthHost / DspEffectHost), so the
-        // dispatch is uniform.
+        // Send-return plugins consume the same ordered PluginEvent pipeline as
+        // ordinary instrument plugins. Parameter changes therefore stay on the
+        // callback-safe process path and never call PluginHost::set_param.
         for idx in 0..track_count {
             if !send_kinds.get(idx).copied().unwrap_or(false) {
                 continue;
             }
-            let Some(host) = world.plugins.instruments[idx].as_deref_mut() else {
-                continue;
-            };
-            for ev in &world.plugin_event_scratch[idx] {
-                if let PluginEvent::ParamValue { id, value, .. } = *ev {
-                    let _ = host.set_param(id, value);
-                }
-            }
+            world.plugin_event_scratch[idx].sort_by_key(plugin_event_frame);
         }
         // Reserve scratch big enough for one block of stereo audio so
         // the send-effect hook can keep an input copy while writing
         // back to the work buffer in place.
         let instruments = &mut world.plugins.instruments;
+        let plugin_events = &world.plugin_event_scratch;
         let scratch = &mut world.send_effect_scratch[..stereo_len];
+        let plugin_generation = world.plugins_generation;
+        let diagnostics = &deps.metrics.diagnostics;
         world.mixdown.render_with_send_effect_hook(
             &world.session,
             Some(synth),
@@ -7958,8 +8769,32 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 let Some(host) = slot.as_deref_mut() else {
                     return false;
                 };
+                let events = plugin_events.get(idx).map_or(&[][..], Vec::as_slice);
+                let parameter_id = events.iter().find_map(|event| {
+                    if let PluginEvent::ParamValue { id, .. } = event {
+                        Some(*id)
+                    } else {
+                        None
+                    }
+                });
                 scratch[..work_buf.len()].copy_from_slice(work_buf);
-                let res = host.process(&scratch[..work_buf.len()], work_buf, &[]);
+                let res = host.process(&scratch[..work_buf.len()], work_buf, events);
+                if res.is_err() {
+                    diagnostics.record_plugin_callback(
+                        RuntimePluginFailure::Process,
+                        idx,
+                        plugin_generation,
+                        None,
+                    );
+                    if let Some(parameter_id) = parameter_id {
+                        diagnostics.record_plugin_callback(
+                            RuntimePluginFailure::ParameterDelivery,
+                            idx,
+                            plugin_generation,
+                            Some(parameter_id),
+                        );
+                    }
+                }
                 res.is_ok()
             },
             frames,
@@ -8893,10 +9728,11 @@ pub(crate) fn apply_headless_command(
 /// plugin variant (and therefore handled); `false` lets the caller
 /// route the command through [`apply_command`] instead.
 ///
-/// The three plugin commands share one common pattern: they mutate
-/// either the live plugin host on `plugins.instruments[track_idx]`
-/// or the `plugins.param_mappings` table keyed by
-/// `(track_idx, param_id)`. They are intentionally split out from
+/// The three plugin commands share one common pattern: they update either a
+/// control-side host parameter or the `plugins.param_mappings` table keyed by
+/// `(track_idx, param_id)`. The audio callback intercepts direct parameter
+/// commands before this helper and delivers them through its preallocated
+/// [`PluginEvent`] queue. They are intentionally split out from
 /// [`apply_command`] because that function holds mutable borrows on
 /// the synth and session; the plugin path needs a separate borrow
 /// chain rooted at `LivePlugins`.
@@ -8909,12 +9745,8 @@ pub fn apply_plugin_command(cmd: Command, plugins: &mut LivePlugins) -> bool {
         } => {
             if let Some(slot) = plugins.instruments.get_mut(track_idx)
                 && let Some(host) = slot.as_mut()
-                && let Err(err) = host.set_param(param_id, value)
             {
-                eprintln!(
-                    "neume: plugin set_param failed on track {track_idx} \
-                     param {param_id}: {err}"
-                );
+                let _ = host.set_param(param_id, value);
             }
             true
         }
@@ -9028,11 +9860,17 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
         // Already open; refuse to spawn a duplicate window.
         return;
     }
+    let plugin_generation = world.plugins_generation;
     let Some(handle) = deps.window_handle.as_ref() else {
-        eprintln!(
-            "neume: OpenPluginGui ignored on track {track_idx}: runtime has no \
-             window-manager handle (build with `start_with_plugins_and_windows`)",
-        );
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::NoWindowManager,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: None,
+            });
         return;
     };
     let Some(world_arc) = deps.world.as_ref() else {
@@ -9040,28 +9878,46 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
         return;
     };
     let Some(slot) = world.plugins.instruments.get(track_idx) else {
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::PluginMissing,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: None,
+            });
         return;
     };
     let Some(host) = slot.as_ref() else {
-        eprintln!(
-            "neume: OpenPluginGui ignored on track {track_idx}: track has no plugin \
-             instrument",
-        );
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::PluginMissing,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: None,
+            });
         return;
     };
+    let id = WindowId::next();
     if !host.has_gui() {
-        eprintln!(
-            "neume: OpenPluginGui on track {track_idx} ({}): host has no GUI yet",
-            host.plugin_name(),
-        );
-        // Surface the diagnostic but still allocate a window so the
-        // user sees an empty NSWindow as documented in the brief.
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::Unsupported,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: Some(id),
+            });
     }
     let title = format!("{} (track {track_idx})", host.plugin_name());
     let size = host.gui_size().unwrap_or((640, 480));
-    let id = WindowId::next();
     let world_for_callback = world_arc.clone();
     let snapshot_cell = deps.world_snapshot.clone();
+    let metrics = deps.metrics.clone();
     let on_attach = Box::new(
         move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
             // Check the host out of its slot under a brief lock, then run
@@ -9077,14 +9933,30 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
                     Err(poisoned) => poisoned.into_inner(),
                 };
                 let generation = guard.plugins_generation;
-                let slot = guard
-                    .plugins
-                    .instruments
-                    .get_mut(track_idx)
-                    .ok_or_else(|| format!("track {track_idx} disappeared before GUI attach"))?;
-                let host = slot
-                    .take()
-                    .ok_or_else(|| format!("track {track_idx} lost its plugin instrument"))?;
+                let Some(slot) = guard.plugins.instruments.get_mut(track_idx) else {
+                    metrics
+                        .diagnostics
+                        .record_control(RuntimeDiagnostic::GuiControl {
+                            operation: RuntimeGuiOperation::Attach,
+                            outcome: RuntimeGuiOutcome::PluginMissing,
+                            track_index: track_idx,
+                            plugin_generation: generation,
+                            window_id: Some(id),
+                        });
+                    return Err("plugin track unavailable during GUI attach".to_owned());
+                };
+                let Some(host) = slot.take() else {
+                    metrics
+                        .diagnostics
+                        .record_control(RuntimeDiagnostic::GuiControl {
+                            operation: RuntimeGuiOperation::Attach,
+                            outcome: RuntimeGuiOutcome::PluginMissing,
+                            track_index: track_idx,
+                            plugin_generation: generation,
+                            window_id: Some(id),
+                        });
+                    return Err("plugin unavailable during GUI attach".to_owned());
+                };
                 guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
                 (host, generation)
             };
@@ -9109,28 +9981,52 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
             guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
             // else: `host` is stale and drops here on the main thread
             // (off the cpal callback), tearing down any view it opened.
-            let outcome = match result {
+            let (outcome, diagnostic_outcome) = match result {
                 Ok(()) if reinstated => {
                     guard.plugin_gui_windows.insert(track_idx, id);
                     guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
-                    Ok(())
+                    (Ok(()), RuntimeGuiOutcome::Attached)
                 }
-                Ok(()) => Err(format!(
-                    "track {track_idx} was replaced while its editor opened"
-                )),
-                Err(err) => Err(format!("open_gui failed: {err}")),
+                Ok(()) => (
+                    Err("runtime replaced during GUI attach".to_owned()),
+                    RuntimeGuiOutcome::RuntimeReplaced,
+                ),
+                Err(_error) => (
+                    Err("plugin GUI attach failed".to_owned()),
+                    RuntimeGuiOutcome::HostFailed,
+                ),
             };
+            metrics
+                .diagnostics
+                .record_control(RuntimeDiagnostic::GuiControl {
+                    operation: RuntimeGuiOperation::Attach,
+                    outcome: diagnostic_outcome,
+                    track_index: track_idx,
+                    plugin_generation: generation,
+                    window_id: Some(id),
+                });
             snapshot_cell.store(Arc::new(build_world_snapshot(&guard)));
             outcome
         },
     );
-    if let Err(err) = handle.post(WindowRequest::OpenForHost {
-        id,
-        title,
-        size,
-        on_attach,
-    }) {
-        eprintln!("neume: window-manager rejected OpenForHost: {err}");
+    if handle
+        .post(WindowRequest::OpenForHost {
+            id,
+            title,
+            size,
+            on_attach,
+        })
+        .is_err()
+    {
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::WindowRequestRejected,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: Some(id),
+            });
     }
 }
 
@@ -9145,20 +10041,53 @@ fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Au
     let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
         return;
     };
+    let plugin_generation = world.plugins_generation;
     world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
-    if let Some(slot) = world.plugins.instruments.get_mut(track_idx)
-        && let Some(host) = slot.as_mut()
-        && let Err(err) = host.close_gui()
+    let plugin_outcome = match world
+        .plugins
+        .instruments
+        .get_mut(track_idx)
+        .and_then(Option::as_mut)
     {
-        eprintln!("neume: close_gui failed on track {track_idx}: {err}");
-    }
+        Some(host) => match host.close_gui() {
+            Ok(()) => RuntimeGuiOutcome::Detached,
+            Err(_error) => RuntimeGuiOutcome::HostFailed,
+        },
+        None => RuntimeGuiOutcome::PluginMissing,
+    };
+    deps.metrics
+        .diagnostics
+        .record_control(RuntimeDiagnostic::GuiControl {
+            operation: RuntimeGuiOperation::Close,
+            outcome: plugin_outcome,
+            track_index: track_idx,
+            plugin_generation,
+            window_id: Some(id),
+        });
     deps.world_snapshot
         .store(Arc::new(build_world_snapshot(world)));
     let Some(handle) = deps.window_handle.as_ref() else {
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::NoWindowManager,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: Some(id),
+            });
         return;
     };
-    if let Err(err) = handle.post(WindowRequest::Close { id }) {
-        eprintln!("neume: window-manager rejected Close: {err}");
+    if handle.post(WindowRequest::Close { id }).is_err() {
+        deps.metrics
+            .diagnostics
+            .record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::WindowRequestRejected,
+                track_index: track_idx,
+                plugin_generation,
+                window_id: Some(id),
+            });
     }
 }
 
@@ -10705,7 +11634,8 @@ mod tests {
         }
         let capacity = world.deferred_teardown.capacity();
         let (tx, rx) = bounded::<TeardownItem>(16);
-        let deps = teardown_deps(bounded::<Command>(1).1, tx);
+        let (cmd_tx, cmd_rx) = command_channel(1);
+        let deps = teardown_deps(cmd_rx, cmd_tx, tx);
         flush_deferred_teardown(&mut world, &deps);
         assert!(world.deferred_teardown.is_empty());
         assert_eq!(world.deferred_teardown.capacity(), capacity);
@@ -11491,15 +12421,211 @@ mod tests {
 
     #[test]
     fn play_nudge_is_one_atomic_bounded_queue_entry() {
-        let (tx, rx) = bounded::<Command>(1);
-        assert!(try_admit_nudge(&tx, Command::Play));
-        assert!(matches!(rx.try_recv(), Ok(Command::Play)));
+        let (tx, rx) = command_channel(1);
+        assert!(try_admit_nudge(&tx, || false, Command::Play));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(SequencedCommand {
+                command: Command::Play,
+                ..
+            })
+        ));
         assert!(rx.try_recv().is_err());
 
-        assert!(try_admit_nudge(&tx, Command::Stop));
-        assert!(!try_admit_nudge(&tx, Command::Play));
-        assert!(matches!(rx.try_recv(), Ok(Command::Stop)));
+        assert!(try_admit_nudge(&tx, || false, Command::Stop));
+        assert!(!try_admit_nudge(&tx, || false, Command::Play));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(SequencedCommand {
+                command: Command::Stop,
+                ..
+            })
+        ));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn recovery_cutoff_rejects_nudge_reserved_before_check_but_inserted_after_drain() {
+        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+        let (tx, rx) = command_channel(8);
+        let deps = teardown_deps(rx, tx.clone(), teardown_tx);
+        let mut world = empty_world();
+        let mut out = vec![0.0_f32; 512];
+        let window = BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames: 256,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+
+        assert!(try_admit_nudge(
+            &tx,
+            || {
+                assert_eq!(tx.admission.last_reserved(), 1);
+                assert_eq!(tx.admission.begin_replacement_callback(), 2);
+                audio_tick(&mut world, &deps, &mut out, window);
+                false
+            },
+            Command::Play,
+        ));
+        assert!(!deps.transport.is_playing());
+
+        audio_tick(&mut world, &deps, &mut out, window);
+        assert!(!deps.transport.is_playing());
+        assert_eq!(tx.admission.take_discarded_before_report(), 1);
+
+        assert!(try_admit_nudge(&tx, || false, Command::Play));
+        audio_tick(&mut world, &deps, &mut out, window);
+        assert!(deps.transport.is_playing());
+
+        shutdown.store(true, Ordering::Release);
+        teardown_handle
+            .join()
+            .expect("teardown thread joins cleanly");
+    }
+
+    #[test]
+    fn runtime_diagnostic_authority_is_bounded_and_reports_overflow() {
+        let authority = RuntimeDiagnosticAuthority::new();
+        for track_index in 0..=RUNTIME_DIAGNOSTIC_CAPACITY {
+            authority.record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::NoWindowManager,
+                track_index,
+                plugin_generation: 7,
+                window_id: None,
+            });
+        }
+
+        let health = authority.health();
+        assert_eq!(health.pending, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(health.capacity, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(health.overflowed_total, 1);
+
+        let batch = authority.drain();
+        assert_eq!(batch.records.len(), RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.capacity, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.pending_before_drain, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.overflowed_since_last_drain, 1);
+        assert_eq!(batch.coalesced_since_last_drain, 0);
+        assert_eq!(batch.overflowed_total, 1);
+        assert_eq!(batch.coalesced_total, 0);
+        assert_eq!(authority.health().pending, 0);
+
+        let second = authority.drain();
+        assert_eq!(second.capacity, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(second.pending_before_drain, 0);
+        assert_eq!(second.overflowed_since_last_drain, 0);
+        assert_eq!(second.coalesced_since_last_drain, 0);
+        assert_eq!(second.overflowed_total, 1);
+        assert_eq!(second.coalesced_total, 0);
+    }
+
+    #[test]
+    fn diagnostic_batch_retains_increments_after_an_earlier_health_snapshot() {
+        let authority = RuntimeDiagnosticAuthority::new();
+        let earlier_health = authority.health();
+        assert_eq!(earlier_health.overflowed_total, 0);
+        assert_eq!(earlier_health.coalesced_total, 0);
+
+        for track_index in 0..RUNTIME_DIAGNOSTIC_CAPACITY {
+            authority.record_control(RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::NoWindowManager,
+                track_index,
+                plugin_generation: 3,
+                window_id: None,
+            });
+        }
+        authority.record_plugin_callback(RuntimePluginFailure::Process, 9, 4, None);
+        authority.record_plugin_callback(RuntimePluginFailure::Process, 9, 4, None);
+
+        let batch = authority.drain();
+        assert_eq!(batch.capacity, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.pending_before_drain, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.records.len(), RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.overflowed_since_last_drain, 1);
+        assert_eq!(batch.coalesced_since_last_drain, 1);
+        assert_eq!(batch.overflowed_total, 1);
+        assert_eq!(batch.coalesced_total, 1);
+    }
+
+    #[test]
+    fn callback_diagnostics_coalesce_until_the_single_drain() {
+        let authority = RuntimeDiagnosticAuthority::new();
+        for parameter_id in 0..64 {
+            authority.record_plugin_callback(
+                RuntimePluginFailure::ParameterDelivery,
+                3,
+                11,
+                Some(parameter_id),
+            );
+        }
+
+        let health = authority.health();
+        assert_eq!(health.pending, 1);
+        assert_eq!(health.coalesced_total, 63);
+        let batch = authority.drain();
+        assert_eq!(batch.records.len(), 1);
+        assert_eq!(batch.capacity, RUNTIME_DIAGNOSTIC_CAPACITY);
+        assert_eq!(batch.pending_before_drain, 1);
+        assert_eq!(batch.coalesced_since_last_drain, 63);
+        assert_eq!(batch.coalesced_total, 63);
+        assert!(matches!(
+            batch.records[0].diagnostic,
+            RuntimeDiagnostic::PluginCallback {
+                failure: RuntimePluginFailure::ParameterDelivery,
+                track_index: 3,
+                plugin_generation: 11,
+                parameter_id: Some(0),
+            }
+        ));
+
+        authority.record_plugin_callback(RuntimePluginFailure::ParameterDelivery, 3, 12, Some(99));
+        let next = authority.drain();
+        assert_eq!(next.records.len(), 1);
+        assert!(next.records[0].sequence > batch.records[0].sequence);
+    }
+
+    #[test]
+    fn callback_diagnostic_recording_uses_only_fixed_nonblocking_storage() {
+        let source = include_str!("runtime.rs");
+        let callback_path = source
+            .split("    fn record_plugin_callback(")
+            .nth(1)
+            .expect("callback diagnostic recorder exists")
+            .split("    fn health(")
+            .next()
+            .expect("diagnostic health method follows recorder");
+        assert!(callback_path.contains(".try_send("));
+        for forbidden in ["Vec::", "String::", "format!(", ".lock(", ".send("] {
+            assert!(
+                !callback_path.contains(forbidden),
+                "callback diagnostic recorder contains `{forbidden}`"
+            );
+        }
+    }
+
+    #[test]
+    fn production_runtime_has_no_raw_stderr_and_callback_has_no_set_param() {
+        let source = include_str!("runtime.rs");
+        let production = source
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production source precedes the test module");
+        assert!(!production.contains(concat!("eprint", "ln!(")));
+        assert!(!production.contains(concat!("eprint", "!(")));
+
+        let callback = production
+            .split("fn audio_tick(")
+            .nth(1)
+            .expect("audio callback exists")
+            .split("fn build_runtime_tempo_map(")
+            .next()
+            .expect("tempo-map helper follows callback");
+        assert!(!callback.contains(".set_param("));
+        assert!(callback.contains("PluginEvent::ParamValue"));
     }
 
     // ---- Must-deliver command channel (LIVE-05) ----
@@ -11509,10 +12635,10 @@ mod tests {
     /// channel.
     #[test]
     fn deliver_command_reports_stream_dead() {
-        let (tx, rx) = bounded::<Command>(4);
+        let (tx, rx) = command_channel(4);
         let result = deliver_command(
             &tx,
-            true,
+            || true,
             std::time::Duration::from_millis(10),
             Command::Stop,
         );
@@ -11551,15 +12677,60 @@ mod tests {
     /// A healthy, non-full channel delivers immediately.
     #[test]
     fn deliver_command_delivers_into_open_channel() {
-        let (tx, rx) = bounded::<Command>(4);
+        let (tx, rx) = command_channel(4);
         let result = deliver_command(
             &tx,
-            false,
+            || false,
             std::time::Duration::from_millis(10),
             Command::Stop,
         );
         assert_eq!(result, Ok(()));
-        assert!(matches!(rx.try_recv(), Ok(Command::Stop)));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(SequencedCommand {
+                command: Command::Stop,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn recovery_cutoff_rejects_must_deliver_reserved_before_check_but_inserted_after_drain() {
+        let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
+        let (tx, rx) = command_channel(8);
+        let deps = teardown_deps(rx, tx.clone(), teardown_tx);
+        let mut world = empty_world();
+        let mut out = vec![0.0_f32; 512];
+        let window = BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames: 256,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+
+        let result = deliver_command(
+            &tx,
+            || {
+                assert_eq!(tx.admission.last_reserved(), 1);
+                assert_eq!(tx.admission.begin_replacement_callback(), 2);
+                audio_tick(&mut world, &deps, &mut out, window);
+                false
+            },
+            std::time::Duration::from_millis(10),
+            Command::Play,
+        );
+        assert_eq!(result, Ok(()));
+        assert!(!deps.transport.is_playing());
+
+        audio_tick(&mut world, &deps, &mut out, window);
+        assert!(!deps.transport.is_playing());
+        assert_eq!(tx.admission.take_discarded_before_report(), 1);
+
+        shutdown.store(true, Ordering::Release);
+        teardown_handle
+            .join()
+            .expect("teardown thread joins cleanly");
     }
 
     /// A channel that stays saturated past the deadline surfaces
@@ -11567,11 +12738,11 @@ mod tests {
     /// receiver is held so the channel is not disconnected.
     #[test]
     fn deliver_command_reports_channel_full() {
-        let (tx, _rx) = bounded::<Command>(1);
-        tx.send(Command::Stop).unwrap(); // fill the single slot
+        let (tx, _rx) = command_channel(1);
+        tx.try_send(Command::Stop).unwrap(); // fill the single slot
         let result = deliver_command(
             &tx,
-            false,
+            || false,
             std::time::Duration::from_millis(20),
             Command::Play,
         );
@@ -11582,11 +12753,11 @@ mod tests {
     /// dead stream: nothing will ever drain it.
     #[test]
     fn deliver_command_disconnected_is_stream_dead() {
-        let (tx, rx) = bounded::<Command>(1);
+        let (tx, rx) = command_channel(1);
         drop(rx);
         let result = deliver_command(
             &tx,
-            false,
+            || false,
             std::time::Duration::from_millis(10),
             Command::Stop,
         );
@@ -11629,6 +12800,8 @@ mod tests {
         params: Vec<PluginParam>,
         last_set: Option<(u32, f32)>,
         param_cache: Arc<ParamValueCache>,
+        fail_process: bool,
+        fail_close: bool,
     }
 
     impl PluginHostFake {
@@ -11665,6 +12838,8 @@ mod tests {
                 params,
                 last_set: None,
                 param_cache,
+                fail_process: false,
+                fail_close: false,
             }
         }
     }
@@ -11679,6 +12854,9 @@ mod tests {
             output: &mut [f32],
             events: &[PluginEvent],
         ) -> Result<(), PluginHostError> {
+            if self.fail_process {
+                return Err(PluginHostError::NotActivated);
+            }
             for s in output {
                 *s = 0.0;
             }
@@ -11721,6 +12899,13 @@ mod tests {
         }
         fn plugin_vendor(&self) -> &'static str {
             "neume-tests"
+        }
+        fn close_gui(&mut self) -> Result<(), PluginHostError> {
+            if self.fail_close {
+                Err(PluginHostError::NotActivated)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -11849,8 +13034,11 @@ mod tests {
 
     /// Build an `AudioDeps` wired to a real teardown thread's sender and a
     /// caller-supplied command receiver, for driving `audio_tick` swaps.
-    fn teardown_deps(cmd_rx: Receiver<Command>, teardown_tx: Sender<TeardownItem>) -> AudioDeps {
-        let (cmd_tx_self, _cmd_rx_self) = bounded::<Command>(8);
+    fn teardown_deps(
+        cmd_rx: Receiver<SequencedCommand>,
+        cmd_tx_self: CommandSender,
+        teardown_tx: Sender<TeardownItem>,
+    ) -> AudioDeps {
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         AudioDeps {
             transport: Transport::new(),
@@ -11924,8 +13112,8 @@ mod tests {
     #[test]
     fn midi_panic_silences_synth_and_plugins_without_stopping_transport() {
         let (shutdown, teardown_handle, teardown_tx) = spawn_teardown_thread();
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
-        let deps = teardown_deps(cmd_rx, teardown_tx);
+        let (cmd_tx, cmd_rx) = command_channel(8);
+        let deps = teardown_deps(cmd_rx, cmd_tx.clone(), teardown_tx);
         deps.transport.set_sample_rate(48_000);
         deps.transport.play();
 
@@ -11966,7 +13154,7 @@ mod tests {
         assert!(deps.transport.is_playing());
 
         // Fire the panic and run one block.
-        cmd_tx.send(Command::MidiPanic).unwrap();
+        cmd_tx.try_send(Command::MidiPanic).unwrap();
         audio_tick(&mut world, &deps, &mut out, window(256));
 
         // The transport keeps rolling: MidiPanic never stops it.
@@ -12030,9 +13218,9 @@ mod tests {
             let mut g = world.lock().unwrap();
             dispatch_open_plugin_gui(0, &mut g, &deps);
         }
-        let on_attach = match win_rx.try_recv().expect("open request posted") {
-            WindowRequest::OpenForHost { on_attach, .. } => on_attach,
-            other => panic!("unexpected request: {other:?}"),
+        let (window_id, on_attach) = match win_rx.try_recv().expect("open request posted") {
+            WindowRequest::OpenForHost { id, on_attach, .. } => (id, on_attach),
+            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
         };
 
         // Run on_attach on a window-manager thread; open_gui blocks there.
@@ -12118,6 +13306,17 @@ mod tests {
             "the GUI window is recorded once the editor opened"
         );
         assert!(opened.load(Ordering::Acquire), "the host GUI is open");
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Attach,
+                outcome: RuntimeGuiOutcome::Attached,
+                track_index: 0,
+                plugin_generation: 0,
+                window_id: Some(id),
+            } if id == window_id
+        )));
     }
 
     #[test]
@@ -12409,13 +13608,33 @@ mod tests {
         // CI hosts may not have a MIDI subsystem at all; we accept
         // either failure path. The bundle always carries the requested
         // port name so the UI can report it.
-        let bundle = open_input_bundle("keys", "NONEXISTENT_NEUME_TEST_PORT_xyz", Some(1));
+        let metrics = Metrics::new();
+        let bundle = open_input_bundle(
+            "keys",
+            "NONEXISTENT_NEUME_TEST_PORT_xyz",
+            Some(1),
+            MidiInputEventClock::new(),
+            &metrics,
+        );
         assert_eq!(bundle.name, "keys");
         assert_eq!(bundle.requested_port, "NONEXISTENT_NEUME_TEST_PORT_xyz");
         assert_eq!(bundle.channel_filter, Some(1));
         if let Some(inp) = &bundle.input {
             assert!(inp.open_ports().is_empty());
         }
+        let diagnostics = metrics.diagnostics.drain();
+        assert_eq!(diagnostics.records.len(), 1);
+        assert!(matches!(
+            &diagnostics.records[0].diagnostic,
+            RuntimeDiagnostic::EndpointDegraded {
+                endpoint: RuntimeEndpointIdentity::MidiInput {
+                    source,
+                    requested_port,
+                },
+                fallback: RuntimeFallback::DropEvents,
+                ..
+            } if source == "keys" && requested_port == "NONEXISTENT_NEUME_TEST_PORT_xyz"
+        ));
     }
 
     #[test]
@@ -12433,8 +13652,10 @@ mod tests {
         transport.play();
         let engine = Engine::new(transport.clone());
         let mut launcher = Launcher::new();
-        let mut plugins = LivePlugins::empty_for(1);
-        let (cmd_tx, _cmd_rx) = bounded::<Command>(8);
+        let plugin_snapshot = WorldSnapshot::default();
+        let mut plugin_event_scratch = Vec::new();
+        let diagnostics = RuntimeDiagnosticAuthority::new();
+        let (cmd_tx, _cmd_rx) = command_channel(8);
 
         // Drive the transport well past tick 0 so a routed event
         // scheduled at 0 would be stranded below the dispatch window.
@@ -12457,7 +13678,10 @@ mod tests {
             &session,
             &engine,
             &mut launcher,
-            &mut plugins,
+            &plugin_snapshot,
+            &mut plugin_event_scratch,
+            &diagnostics,
+            0,
             &cmd_tx,
         );
 
@@ -12483,14 +13707,62 @@ mod tests {
     }
 
     #[test]
+    fn routed_plugin_parameter_uses_the_preallocated_event_pipeline() {
+        use neume_dsl::ast::RouteTarget;
+
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let snapshot = build_world_snapshot(&world);
+        world.plugin_event_scratch[0].clear();
+        let diagnostics = RuntimeDiagnosticAuthority::new();
+        let transport = Transport::new();
+        let engine = Engine::new(transport);
+        let mut launcher = Launcher::new();
+        let (cmd_tx, _cmd_rx) = command_channel(1);
+
+        dispatch_routed_event(
+            "knobs",
+            &MidiInputMessage::Cc {
+                channel: 0,
+                cc: 74,
+                value: 127,
+            },
+            &RouteTarget::Param {
+                host: "track".to_owned(),
+                name: "cutoff".to_owned(),
+            },
+            &world.session,
+            &engine,
+            &mut launcher,
+            &snapshot,
+            &mut world.plugin_event_scratch,
+            &diagnostics,
+            5,
+            &cmd_tx,
+        );
+
+        assert!(matches!(
+            world.plugin_event_scratch[0].as_slice(),
+            [PluginEvent::ParamValue {
+                id: 1,
+                value,
+                frame: 0,
+            }] if (*value - 1.0).abs() < f32::EPSILON
+        ));
+        assert_eq!(diagnostics.health().pending, 0);
+    }
+
+    #[test]
     fn dispatch_routed_event_command_fires_runtime_command() {
         use neume_dsl::ast::RouteTarget;
         let session = Session::new("t");
         let transport = Transport::new();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let mut plugins = LivePlugins::empty_for(0);
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let plugin_snapshot = WorldSnapshot::default();
+        let mut plugin_event_scratch = Vec::new();
+        let diagnostics = RuntimeDiagnosticAuthority::new();
+        let (cmd_tx, cmd_rx) = command_channel(8);
 
         dispatch_routed_event(
             "pads",
@@ -12505,11 +13777,14 @@ mod tests {
             &session,
             &engine,
             &mut launcher,
-            &mut plugins,
+            &plugin_snapshot,
+            &mut plugin_event_scratch,
+            &diagnostics,
+            0,
             &cmd_tx,
         );
         let cmd = cmd_rx.try_recv().expect("Command::Play queued");
-        assert!(matches!(cmd, Command::Play));
+        assert!(matches!(cmd.command, Command::Play));
     }
 
     #[test]
@@ -12537,8 +13812,10 @@ mod tests {
         let transport = Transport::new();
         let engine = Engine::new(transport);
         let mut launcher = Launcher::new();
-        let mut plugins = LivePlugins::empty_for(1);
-        let (cmd_tx, _cmd_rx) = bounded::<Command>(8);
+        let plugin_snapshot = WorldSnapshot::default();
+        let mut plugin_event_scratch = Vec::new();
+        let diagnostics = RuntimeDiagnosticAuthority::new();
+        let (cmd_tx, _cmd_rx) = command_channel(8);
 
         dispatch_routed_event(
             "pads",
@@ -12551,7 +13828,10 @@ mod tests {
             &session,
             &engine,
             &mut launcher,
-            &mut plugins,
+            &plugin_snapshot,
+            &mut plugin_event_scratch,
+            &diagnostics,
+            0,
             &cmd_tx,
         );
         assert_eq!(launcher.pending_count(), 1);
@@ -12565,7 +13845,7 @@ mod tests {
         window_handle: Option<neume_rt::WindowManagerHandle>,
         world: Option<Arc<AudioWorldCell>>,
     ) -> AudioDeps {
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let (cmd_tx, cmd_rx) = command_channel(8);
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         AudioDeps {
             transport: Transport::new(),
@@ -12657,7 +13937,7 @@ mod tests {
 
         assert!(context.transport_was_playing);
         assert_eq!(context.transport_tick, 1_920);
-        assert_eq!(context.runtime_revision, 17);
+        assert_eq!(context.session_revision, 17);
         assert!(context.notes_silenced);
         assert!(!transport.is_playing());
         assert_eq!(transport.tick(), 1_920);
@@ -12670,11 +13950,44 @@ mod tests {
 
     #[test]
     fn fault_boundary_discards_commands_instead_of_replaying_them() {
-        let (sender, receiver) = bounded(4);
-        sender.send(Command::Play).unwrap();
-        sender.send(Command::Stop).unwrap();
+        let (sender, receiver) = command_channel(4);
+        sender.try_send(Command::Play).unwrap();
+        sender.try_send(Command::Stop).unwrap();
         assert_eq!(discard_stale_commands(&receiver), 2);
         assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn failed_replacement_attempts_accumulate_discard_evidence_for_final_report() {
+        let admission = CommandAdmissionSequence::default();
+        let mut context = LiveAudioFaultContext {
+            transport_was_playing: false,
+            transport_tick: 0,
+            session_revision: 0,
+            stale_commands_discarded_before_report: 3,
+            stale_input_events_discarded_before_report: 5,
+            notes_silenced: true,
+        };
+
+        admission.begin_replacement_callback();
+        admission.note_discarded_before_cutoff();
+        admission.note_discarded_before_cutoff();
+        let first_attempt_commands = admission.take_discarded_before_report();
+        admission.finish_replacement_without_report();
+        accumulate_audio_fault_discards(&mut context, first_attempt_commands, 7);
+
+        // A callback discard that linearizes after the failed attempt's swap
+        // remains evidence for the next attempt rather than being erased by
+        // its cutoff initialization.
+        admission.note_discarded_before_cutoff();
+        admission.begin_replacement_callback();
+        admission.note_discarded_before_cutoff();
+        let second_attempt_commands = admission.take_discarded_before_report();
+        admission.finish_replacement_without_report();
+        accumulate_audio_fault_discards(&mut context, second_attempt_commands, 11);
+
+        assert_eq!(context.stale_commands_discarded_before_report, 7);
+        assert_eq!(context.stale_input_events_discarded_before_report, 23);
     }
 
     #[test]
@@ -12717,6 +14030,58 @@ mod tests {
     }
 
     #[test]
+    fn replacement_callback_ack_follows_cutoff_drain_and_observation_stays_active_until_report() {
+        let inputs = Arc::new(MidiInputs::new());
+        let Ok(input) = MidiInput::open_with_event_clock(&[], 4, inputs.event_clock.clone()) else {
+            return;
+        };
+        input.inject(MidiInputEvent {
+            port: "keys".to_owned(),
+            timestamp_ns: 1,
+            message: MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+            },
+        });
+        inputs.bundles.lock().unwrap().push(MidiInputBundle {
+            name: "keys".to_owned(),
+            requested_port: "none".to_owned(),
+            input: Some(input),
+            channel_filter: None,
+            activity: AtomicU64::new(0),
+        });
+
+        let world = Arc::new(AudioWorldCell::new(empty_world()));
+        let mut deps = deps_with_window_handle(None, Some(world.clone()));
+        deps.midi_inputs = inputs.clone();
+        let command_admission = Arc::clone(&deps.cmd_tx_self.admission);
+        let (ack_tx, ack_rx) = bounded(1);
+        let mut callback = make_block_fn(world, deps, Some(ack_tx));
+        let mut output = vec![0.0; 512];
+        callback(
+            &mut output,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 256,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
+
+        assert!(ack_rx.try_recv().is_ok());
+        assert_eq!(inputs.take_discarded_before_cutoff(), 1);
+        assert!(inputs.observe_recovery_discards.load(Ordering::Acquire));
+        assert!(command_admission.observe_discards.load(Ordering::Acquire));
+
+        inputs.finish_replacement_cutoff_observation();
+        command_admission.finish_replacement_without_report();
+        assert!(!inputs.observe_recovery_discards.load(Ordering::Acquire));
+        assert!(!command_admission.observe_discards.load(Ordering::Acquire));
+    }
+
+    #[test]
     fn failed_audio_reopen_restores_active_recording_and_all_armed_tracks() {
         let mut world = empty_world();
         world.session.add_track(Track::midi("second", 1));
@@ -12747,8 +14112,49 @@ mod tests {
     }
 
     #[test]
-    fn successful_exact_reopen_preserves_active_take_and_armed_tracks() {
+    fn exact_recovery_sequence_preserves_every_claimed_live_state_family() {
+        let transport = Transport::new();
+        transport.set_tick(3_840);
+        transport.play();
+        let pulse = PulseClock::new(transport.clone());
+        let engine = Engine::new(transport.clone());
         let mut world = empty_world();
+        world.session_revision = 17;
+        world.state_epoch = 23;
+        world.session.launch_quantize = crate::session::LaunchQuantize::None;
+        world.session.add_scene("recovery");
+        world.session.set_clip(
+            0,
+            0,
+            crate::clip::Clip::Midi {
+                name: "held phrase".into(),
+                pattern: neume_core::Pattern::from_events(
+                    [neume_core::MidiEvent::new(0, 240, 60, 100, 0).unwrap()],
+                    "held phrase",
+                ),
+                loop_ticks: Some(1_920),
+            },
+        );
+        world.mixdown.rebuild(&world.session);
+        world.mixdown.activate_audio_clip(
+            0,
+            ClipSource::new(vec![0.25; 64], 1, 48_000).unwrap(),
+            true,
+        );
+        world
+            .launcher
+            .launch_clip(&world.session, 0, 0, transport.tick())
+            .unwrap();
+
+        let plugin = PluginHostFake::new();
+        let plugin_cache = plugin.param_cache.clone();
+        world.plugins.instruments[0] = Some(Box::new(plugin));
+        world.plugins.instruments[0]
+            .as_mut()
+            .unwrap()
+            .set_param(1, 0.83)
+            .unwrap();
+
         world.audio_recorder = Some(LoopRecorder::new_push(2, 48_000).unwrap());
         world
             .audio_recorder
@@ -12765,10 +14171,34 @@ mod tests {
         world.active_recording = Some(0);
         world.session.tracks[0].armed = true;
 
+        let session_before = world.session.clone();
+        let launcher_revision_before = world.launcher.state_revision();
+        let launcher_cardinality_before = world.launcher.projection_cardinality();
+        let mixdown_before = world.mixdown.project_state();
+        let mut mix_runtime_before = MixDownRuntimeStateProjection::with_capacity(1);
+        let mix_runtime_report_before =
+            world.mixdown.project_runtime_state(&mut mix_runtime_before);
+        assert_eq!(launcher_cardinality_before.1, 1);
+        assert!(world.mixdown.audio_clip_playing(0));
+        assert_eq!(mix_runtime_report_before.copied, 1);
+
+        // Assemble the real recovery order: establish the fault boundary,
+        // stage stream-owned state, commit it into replacement recorder
+        // resources, then resume the transport exactly where it stopped.
+        let context = silence_audio_fault_boundary(&mut world, &transport, &pulse, &engine);
         let mut rollback = stage_audio_reopen(&mut world, None, None, None);
         let replacement = LoopRecorder::new_push(2, 48_000).unwrap();
         commit_audio_reopen_state(&mut world, Some(replacement), &mut rollback).unwrap();
+        if context.transport_was_playing {
+            pulse.start_active();
+            transport.play();
+        }
 
+        assert_eq!(world.session, session_before);
+        assert_eq!(world.session_revision, 17);
+        assert_eq!(world.state_epoch, 23);
+        assert_eq!(transport.tick(), context.transport_tick);
+        assert!(transport.is_playing());
         assert_eq!(world.active_recording, Some(0));
         assert!(world.session.tracks[0].armed);
         let recorder = world.audio_recorder.as_mut().unwrap();
@@ -12777,6 +14207,25 @@ mod tests {
         let source = recorder.stop().unwrap();
         assert_eq!(source.channels(), 1);
         assert_eq!(source.samples(), &[0.25, 0.75]);
+
+        assert_eq!(world.launcher.state_revision(), launcher_revision_before);
+        assert_eq!(
+            world.launcher.projection_cardinality(),
+            launcher_cardinality_before
+        );
+        assert_eq!(world.mixdown.project_state(), mixdown_before);
+        assert!(world.mixdown.audio_clip_playing(0));
+        let mut mix_runtime_after = MixDownRuntimeStateProjection::with_capacity(1);
+        assert_eq!(
+            world.mixdown.project_runtime_state(&mut mix_runtime_after),
+            mix_runtime_report_before
+        );
+        let retained_plugin = world.plugins.instruments[0].as_ref().unwrap();
+        assert_eq!(retained_plugin.get_param(1), Some(0.83));
+        assert!(Arc::ptr_eq(
+            &plugin_cache,
+            &retained_plugin.param_value_cache().unwrap()
+        ));
     }
 
     #[test]
@@ -12974,12 +14423,12 @@ mod tests {
     #[test]
     fn failed_admission_deactivates_candidate_hosts() {
         let (prepared, _receipt, deactivations) = prepared_load_with_lifecycle_host();
-        let (tx, rx) = bounded::<Command>(1);
+        let (tx, rx) = command_channel(1);
         drop(rx);
 
         let result = deliver_command(
             &tx,
-            false,
+            || false,
             std::time::Duration::from_millis(1),
             Command::CommitSessionLoad(Box::new(prepared)),
         );
@@ -12998,6 +14447,20 @@ mod tests {
         let deps = deps_with_window_handle(None, None);
         dispatch_open_plugin_gui(0, &mut world, &deps);
         assert!(world.plugin_gui_windows.is_empty());
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(matches!(
+            diagnostics.records.as_slice(),
+            [RuntimeDiagnosticRecord {
+                diagnostic: RuntimeDiagnostic::GuiControl {
+                    operation: RuntimeGuiOperation::Open,
+                    outcome: RuntimeGuiOutcome::NoWindowManager,
+                    track_index: 0,
+                    plugin_generation: 0,
+                    window_id: None,
+                },
+                ..
+            }]
+        ));
     }
 
     #[test]
@@ -13018,8 +14481,8 @@ mod tests {
             let mut guard = world.lock().unwrap();
             dispatch_open_plugin_gui(0, &mut guard, &deps);
         }
-        match rx.try_recv().expect("request posted") {
-            WindowRequest::OpenForHost { on_attach, .. } => {
+        let window_id = match rx.try_recv().expect("request posted") {
+            WindowRequest::OpenForHost { id, on_attach, .. } => {
                 // Drive the on_attach callback to confirm it surfaces
                 // the host's default `NotSupported` as an Err string.
                 #[cfg(target_os = "macos")]
@@ -13036,9 +14499,31 @@ mod tests {
                     result.is_err(),
                     "passthrough host has no GUI; on_attach must Err"
                 );
+                id
             }
-            other => panic!("unexpected request: {other:?}"),
-        }
+            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
+        };
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Open,
+                outcome: RuntimeGuiOutcome::Unsupported,
+                track_index: 0,
+                plugin_generation: 0,
+                window_id: Some(id),
+            } if id == window_id
+        )));
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Attach,
+                outcome: RuntimeGuiOutcome::HostFailed,
+                track_index: 0,
+                plugin_generation: 0,
+                window_id: Some(id),
+            } if id == window_id
+        )));
     }
 
     #[test]
@@ -13067,8 +14552,91 @@ mod tests {
         assert!(!world.plugin_gui_windows.contains_key(&0));
         match rx.try_recv().expect("close posted") {
             WindowRequest::Close { id: got } => assert_eq!(got, id),
-            other => panic!("unexpected request: {other:?}"),
+            other @ WindowRequest::OpenForHost { .. } => {
+                panic!("unexpected request: {other:?}")
+            }
         }
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::Detached,
+                track_index: 0,
+                plugin_generation: 0,
+                window_id: Some(got),
+            } if got == id
+        )));
+    }
+
+    #[test]
+    fn close_plugin_gui_reports_host_failure_without_claiming_detach() {
+        let mut world = empty_world();
+        let mut host = PluginHostFake::new();
+        host.fail_close = true;
+        world.plugins.instruments[0] = Some(Box::new(host));
+        let id = WindowId::next();
+        world.plugin_gui_windows.insert(0, id);
+        let (tx, rx) = bounded::<WindowRequest>(1);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let deps = deps_with_window_handle(Some(handle), None);
+
+        dispatch_close_plugin_gui(0, &mut world, &deps);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(WindowRequest::Close { id: posted }) if posted == id
+        ));
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::HostFailed,
+                track_index: 0,
+                plugin_generation: 0,
+                window_id: Some(got),
+            } if got == id
+        )));
+        assert!(!diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                outcome: RuntimeGuiOutcome::Detached,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn close_plugin_gui_reports_detach_and_rejected_window_request_separately() {
+        let mut world = empty_world();
+        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+        let id = WindowId::next();
+        world.plugin_gui_windows.insert(0, id);
+        let (tx, rx) = bounded::<WindowRequest>(1);
+        drop(rx);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let deps = deps_with_window_handle(Some(handle), None);
+
+        dispatch_close_plugin_gui(0, &mut world, &deps);
+        let diagnostics = deps.metrics.diagnostics.drain();
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::Detached,
+                window_id: Some(got),
+                ..
+            } if got == id
+        )));
+        assert!(diagnostics.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::GuiControl {
+                operation: RuntimeGuiOperation::Close,
+                outcome: RuntimeGuiOutcome::WindowRequestRejected,
+                window_id: Some(got),
+                ..
+            } if got == id
+        )));
     }
 
     // ---- WorldSnapshot publishing + lock-free reads ----
@@ -13185,6 +14753,77 @@ mod tests {
             published.info(0),
             Some(("fake".to_owned(), "neume-tests".to_owned()))
         );
+        let cutoff = published
+            .params(0)
+            .expect("plugin parameters are published")
+            .into_iter()
+            .find(|parameter| parameter.id == 1)
+            .expect("cutoff parameter exists");
+        assert!((cutoff.value - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn callback_plugin_failures_and_parameter_queue_pressure_are_typed() {
+        let mut world = empty_world();
+        let mut host = PluginHostFake::new();
+        host.fail_process = true;
+        world.plugins.instruments[0] = Some(Box::new(host));
+        world.plugin_event_scratch[0] = Vec::with_capacity(1);
+
+        let deps = deps_with_window_handle(None, None);
+        deps.transport.set_sample_rate(48_000);
+        for (param_id, value) in [(1, 0.25), (2, 0.75)] {
+            deps.cmd_tx_self
+                .try_send(Command::SetPluginParam {
+                    track_idx: 0,
+                    param_id,
+                    value,
+                })
+                .expect("test command queue has capacity");
+        }
+        let mut out = vec![0.0_f32; 512];
+        let window = BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames: 256,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+        audio_tick(&mut world, &deps, &mut out, window);
+        audio_tick(&mut world, &deps, &mut out, window);
+
+        let health = deps.metrics.diagnostics.health();
+        assert_eq!(health.pending, 3);
+        assert_eq!(health.coalesced_total, 1);
+        let batch = deps.metrics.diagnostics.drain();
+        assert_eq!(batch.coalesced_since_last_drain, 1);
+        assert!(batch.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::PluginCallback {
+                failure: RuntimePluginFailure::ParameterQueueFull,
+                track_index: 0,
+                plugin_generation: 0,
+                parameter_id: Some(2),
+            }
+        )));
+        assert!(batch.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::PluginCallback {
+                failure: RuntimePluginFailure::Process,
+                track_index: 0,
+                plugin_generation: 0,
+                parameter_id: None,
+            }
+        )));
+        assert!(batch.records.iter().any(|record| matches!(
+            record.diagnostic,
+            RuntimeDiagnostic::PluginCallback {
+                failure: RuntimePluginFailure::ParameterDelivery,
+                track_index: 0,
+                plugin_generation: 0,
+                parameter_id: Some(1),
+            }
+        )));
     }
 
     /// RT-01: with the driver advancing the transport before the block
@@ -13228,7 +14867,7 @@ mod tests {
             "test assumes the count-in is a whole number of blocks"
         );
 
-        let (cmd_tx, cmd_rx) = bounded::<Command>(8);
+        let (cmd_tx, cmd_rx) = command_channel(8);
         let (rec_tx, _rec_rx) = bounded::<FinishedRecording>(8);
         let deps = AudioDeps {
             transport: transport.clone(),

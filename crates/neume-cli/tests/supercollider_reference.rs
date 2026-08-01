@@ -1,4 +1,4 @@
-//! Deterministic acceptance checks for the SuperCollider 3.14.1 edge.
+//! Deterministic acceptance checks for the SuperCollider 3.14.1 application edge.
 //!
 //! The executable integration requires `sclang` and `scsynth`. These tests
 //! check the repository-owned contract without pretending to execute missing

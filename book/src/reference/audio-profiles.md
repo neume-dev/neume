@@ -253,15 +253,21 @@ or stream construction occurs in the audio callback.
 The CLI and TUI poll that coordinator. Their automatic policy is exact-only:
 
 1. If the persistent device identity is absent, playback remains stopped and
-   the status names the missing identity and observed replacements.
+   the status names each missing direction, backend, and persistent device ID,
+   then reports the number of available replacements. A replacement is
+   evidence only and is never selected automatically.
 2. If the identity exists but any retained stream fact changed, playback
    remains stopped. Automatic recovery does not use profile fallbacks.
 3. If the identity and complete configuration reappear exactly, the
    application reloads the same explicit profile and attempts one exact
    reopen transaction.
-4. A successful transaction drains stale commands and stale input, preserves
-   the live session state, restarts the exact stream plan, and reports the
-   silent gap.
+4. A successful transaction discards queued stale work, arms command and MIDI
+   receipt cutoffs at the first replacement callback, restarts the exact stream
+   plan, and reports the silent gap. A producer that received work before the
+   cutoff cannot evade it by inserting later. The report records whether the
+   transport tick and session revision remained unchanged. Other live state
+   remains owned by the existing runtime; the recovery report does not claim
+   to prove every part of that state.
 
 An intentionally changed configuration requires the explicit same-shape
 approval path owned by the runtime API or a full profile restart. Same-shape
@@ -269,12 +275,29 @@ means the new plan preserves the channel and clock topology required by the
 prepared graph. Applications must present the proposed change before calling
 that path. Neither control loop selects it automatically.
 
-Recovery reports carry `gap_ns`, `configuration`, `transport_resumed`,
-`state_preserved`, `stale_commands_discarded`, `stale_input_events_discarded`,
-and `notes_silenced`. The TUI renders the same evidence in the status bar. The
-CLI emits a single-line `key=value` record suitable for logs or assistive
-tools. Repeated probe and failure statuses are suppressed until the state
-changes.
+`AudioRecoveryReport` uses the following structured evidence fields:
+
+| Field | Meaning |
+| --- | --- |
+| `incident` | Correlated fault identity, kind, detection time, prior transport state, and expected negotiation facts. |
+| `recovered_at_ns` and `gap_ns` | Runtime-relative completion time and the saturating interval since fault detection. |
+| `recovered` | Exact `AudioNegotiationReport` for the plan that became active. This is the configuration record. |
+| `operator_approved_change` | Whether an incident-bound operator approval admitted changed facts. |
+| `transport_resumed` | Whether transport was deliberately resumed after replacement. |
+| `transport_and_session_revision_preserved` | Whether both the transport tick and session revision matched their values at the fault boundary. |
+| `transport_tick_before` and `transport_tick_after` | Values used to establish transport continuity. |
+| `session_revision_before` and `session_revision_after` | Values used to establish session revision continuity. |
+| `stale_commands_discarded_before_report` | Gap-era commands observed and rejected through the acknowledged first replacement callback. A producer that reserved a receipt before the cutoff but inserts after report publication remains filtered later and is intentionally outside this immutable count. |
+| `stale_input_events_discarded_before_report` | Gap-era input events observed and rejected through the acknowledged first replacement callback. A producer received before the cutoff but delayed beyond the report remains filtered later and is intentionally outside this immutable count. |
+| `notes_silenced` | Whether every note-silencing path was armed. |
+
+The runtime snapshot retains the complete report. The TUI status bar projects
+the gap, exact or operator-approved configuration status, bounded transport
+and session revision evidence, the stale command count, and the stale input
+count observed before the report. In text mode, the CLI emits a single-line
+`key=value` projection. In JSON diagnostic mode, it emits one structured JSON
+object per line with the same runtime-owned facts. Repeated probe and failure
+statuses are suppressed until the state changes.
 
 Pure coordinator and formatting tests cover transaction decisions without
 claiming physical hardware results. Fault detection, persistent identity

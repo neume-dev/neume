@@ -5,7 +5,7 @@
 //! a non-zero exit code.
 
 use clap::Parser;
-use neume_cli::{Cli, CliError, DiagnosticFormat, run};
+use neume_cli::{Cli, CliError, DiagnosticEmitter, DiagnosticFormat, run};
 
 fn main() {
     let arguments = std::env::args_os().collect::<Vec<_>>();
@@ -20,20 +20,7 @@ fn main() {
                 error.exit();
             }
             let exit_code = error.exit_code();
-            if requested_format == DiagnosticFormat::Json {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "record": "argument_error",
-                        "kind": format!("{:?}", error.kind()).to_ascii_lowercase(),
-                        "exit_code": exit_code,
-                        "message": error.to_string(),
-                    })
-                );
-            } else if let Err(print_error) = error.print() {
-                eprintln!("error: {print_error}");
-            }
+            DiagnosticEmitter::new(requested_format).clap_error(&error, exit_code);
             std::process::exit(exit_code);
         }
     };
@@ -45,20 +32,7 @@ fn main() {
             std::process::exit(code);
         }
         let exit_code = exit_code_for(&err);
-        if cli.diagnostic_format == DiagnosticFormat::Json {
-            eprintln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": 1,
-                    "record": "error",
-                    "kind": err.kind(),
-                    "exit_code": exit_code,
-                    "message": err.to_string(),
-                })
-            );
-        } else {
-            eprintln!("error: {err}");
-        }
+        DiagnosticEmitter::new(cli.diagnostic_format).cli_error(&err, exit_code);
         std::process::exit(exit_code);
     }
 }

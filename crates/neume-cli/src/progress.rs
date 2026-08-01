@@ -20,7 +20,7 @@ impl ProgressReporter {
             label,
             quiet,
             verbose,
-            tty: std::io::stderr().is_terminal(),
+            tty: std::io::stderr().is_terminal() && crate::diagnostic::permits_terminal_animation(),
             sample_rate: u64::from(sample_rate).max(1),
             last_verbose_frame: 0,
             started: Instant::now(),
@@ -42,9 +42,12 @@ impl ProgressReporter {
                 return;
             }
             self.last_verbose_frame = done;
-            eprintln!(
-                "{}: {:6.2}% ({done}/{total} frames, {elapsed:.1}s)",
-                self.label, percent
+            crate::DiagnosticEmitter::current().status(
+                "offline_progress",
+                format!(
+                    "{}: {:6.2}% ({done}/{total} frames, {elapsed:.1}s)",
+                    self.label, percent
+                ),
             );
         } else {
             eprint!(

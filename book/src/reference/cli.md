@@ -53,6 +53,17 @@ diagnostics, and final command errors. Help and version output remain ordinary
 text. Use JSON when an assistive tool, editor adapter, or automation needs
 fields instead of terminal layout.
 
+Long-running `play` and `gui` commands also project typed facts from the live
+runtime and native window manager. These are projections, not CLI-owned health
+state. `runtime_endpoint_degraded`, `runtime_plugin_callback`, and
+`runtime_gui_control` retain exact endpoint, track, plugin generation,
+parameter, and window identities. `window_manager_outcome` separately reports
+actual native request completion. `runtime_diagnostic_overflow`,
+`runtime_diagnostic_coalesced`, and `window_manager_overflow` expose bounded
+loss with exact counts. Runtime sequence values are correlation identities,
+not sorting or deduplication keys. Process every returned JSON Line even when a
+lower sequence arrives after a higher one.
+
 ## Common subcommand surfaces
 
 ### `neume parse FILE`
@@ -216,9 +227,15 @@ fault stops transport, silences retained notes, and produces textual status.
 Automatic recovery waits for the same persistent device identity and exact
 configuration. It never chooses a fallback. A changed configuration remains
 stopped until an explicit workflow approves it. A successful recovery record
-includes the silent gap, configuration decision, state-preservation result,
-and discarded stale command and input counts. `--verbose` keeps these records
-newline-delimited instead of overwriting a terminal line.
+includes the silent gap, configuration decision, transport and session
+revision continuity, and stale command and input counts observed before report
+publication. In JSON diagnostic mode, a probe record contains the serialized
+probe and exact missing endpoint identities, while a successful record contains
+the complete `AudioRecoveryReport`. Work reserved before the replacement
+callback cutoff remains rejected even if its producer inserts it after report
+publication, so both discard fields explicitly end in `before_report`.
+`--verbose` keeps text records newline-delimited instead of overwriting a
+terminal line.
 
 The `--output` (`-o`) flag writes a 16-bit stereo 48 kHz WAV instead of
 opening a device. With `--seconds`, this is the offline-render path used by

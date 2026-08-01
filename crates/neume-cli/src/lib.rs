@@ -9,6 +9,7 @@
 pub mod check;
 pub mod completions;
 pub mod convert;
+pub mod diagnostic;
 pub mod diff_project;
 pub mod ergonomics;
 pub mod export;
@@ -30,10 +31,13 @@ mod progress;
 pub mod project;
 pub mod recipes;
 pub mod replay;
+mod runtime_projection;
 pub mod save_project;
 pub mod source;
 pub mod transforms;
 pub mod tunings;
+
+pub use diagnostic::DiagnosticEmitter;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -318,7 +322,7 @@ pub(crate) fn load_explicit_audio_profile(
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
 pub fn run(cli: &Cli) -> Result<(), CliError> {
-    source::set_diagnostic_format(cli.diagnostic_format);
+    diagnostic::set_format(cli.diagnostic_format);
     let Some(command) = &cli.command else {
         println!(
             "neume: composable composition and live performance\n\

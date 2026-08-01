@@ -25,7 +25,7 @@ compatibility layers.
 | ACC-LSP-01 | P1 | LSP | Parser hints and typed remediation existed only in diagnostic extension data. Standard LSP diagnostic messages now include `Help:` lines, so clients that expose only code, range, severity, and message do not hide the corrective action. | In-process and framed out-of-process LSP suites verify diagnostics and protocol behavior. |
 | ACC-VSC-01 | P1 | VS Code | Language server startup used a spinning status icon and status meaning depended too much on icon interpretation. The icon is static, every state includes text, the status item has button accessibility information, and `Neume: Describe Language Server Status` reads the current state through a normal editor notification. | Node tests cover every status state and reject the `~spin` modifier. The extension bundle builds. |
 | ACC-TUI-01 | P1 | TUI | Transport state used only play and stop glyphs in its primary location. It now prints `PLAYING` or `STOPPED`; the shared status line also names the focused pane and the play or stop action. | Widget and snapshot tests inspect rendered terminal cells. |
-| ACC-TUI-02 | P1 | TUI and CLI | Audio device faults were not polled by either application control loop. Both now poll the existing runtime coordinator, stop and silence on a fault, display text status, wait on absent or changed hardware, and automatically reopen only the exact retained device and configuration. Completed recovery reports expose the gap, configuration decision, state preservation, stale commands, stale input, and note silencing. Repeated status is suppressed. | Pure decision and formatting tests plus TUI widget tests run without hardware. Runtime coordinator tests own the transaction laws. |
+| ACC-TUI-02 | P1 | TUI and CLI | Audio device faults were not polled by either application control loop. Both now poll the existing runtime coordinator, stop and silence on a fault, display text status, wait on absent or changed hardware, and automatically reopen only the exact retained device and configuration. Completed recovery reports expose the gap, configuration decision, exact transport and session revision continuity, before-report stale command and MIDI counts, and note silencing. Repeated status is suppressed. | Pure decision and formatting tests plus TUI widget tests run without hardware. Runtime coordinator tests own the transaction laws. |
 | ACC-TUI-03 | P2 | TUI | Continuous source playback tinting had no reduced-motion control. `neume-tui --reduced-motion` disables that tint and caps visual redraws at four frames per second while the control loop continues at 30 Hz. | Source widget tests verify that reduced motion leaves playback spans untinted. |
 
 ### Open evidence and limitations
@@ -71,8 +71,31 @@ neume play piece.neu --audio-profile studio.toml --verbose
 
 JSON diagnostics remain on standard error so successful command data on
 standard output is not mixed with errors. `--verbose` uses newline status
-records instead of an in-place progress line. Live audio recovery records are
-single-line `key=value` status records that can be logged or read aloud.
+records instead of an in-place progress line. In text mode, live recovery uses
+single-line `key=value` records that can be logged or read aloud. In JSON mode,
+the same record carries a structured probe or the complete runtime-owned
+`AudioRecoveryReport` in `details`.
+
+Runtime and window diagnostics retain their owner identities instead of asking
+an assistive client to parse prose:
+
+| Record kind | Structured evidence |
+| --- | --- |
+| `runtime_endpoint_degraded` | Exact requested endpoint identity, startup stage, typed reason, and active fallback. |
+| `runtime_plugin_callback` | Plugin failure class, track index, plugin generation, and affected parameter when known. |
+| `runtime_gui_control` | Plugin attach or detach operation, outcome, track, generation, and stable window identity. |
+| `runtime_diagnostic_overflow` | Per-drain and cumulative rejected-record counts, pending count, and fixed capacity. |
+| `runtime_diagnostic_coalesced` | Per-drain and cumulative callback-coalescing counts, pending count, and fixed capacity. |
+| `window_manager_outcome` | Native request kind, stable window identity, and typed manager disposition. |
+| `window_manager_overflow` | Exact number of native window outcomes coalesced after the bounded FIFO filled. |
+| `audio_recovery` | Structured recovery probe or complete recovery report, including both `before_report` discard horizons. |
+| `audio_recovery_failed` | Exact recovery phase, next action, and error text. |
+
+Runtime sequence values are correlation identities. Concurrent producers may
+be admitted in a different numeric order, so clients must process every JSON
+Line they receive and must not discard a lower sequence value. Overflow and
+coalescing records are the explicit evidence that a bounded authority could
+not retain every transition separately.
 
 ## Required external acceptance
 

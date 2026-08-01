@@ -26,6 +26,7 @@ use neume_live::{
     LaunchQuantize, LivePlugins, LiveRuntime, RuntimeOptions, Session,
     live_plugins::from_program as live_plugins_from_program,
 };
+use serde_json::{Value, json};
 
 use crate::CliError;
 
@@ -283,9 +284,12 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             let p = neume_live::Project::load(path).map_err(map_project_err)?;
             let actual_sha = neume_live::sha256_hex(&source_bytes);
             if actual_sha != p.source_sha256 {
-                eprintln!(
-                    "neume play: project SHA mismatch (expected {}, got {}); applying anyway",
-                    p.source_sha256, actual_sha
+                emit_play_warning(
+                    "project_source_digest_mismatch",
+                    format!(
+                        "neume play: project SHA mismatch (expected {}, got {}); applying anyway",
+                        p.source_sha256, actual_sha
+                    ),
                 );
             }
             apply_project_to_session(&p, &mut session);
@@ -294,7 +298,10 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             // take WAV paths against the project file's directory.
             let base_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
             for d in p.inject_takes(&mut session, base_dir) {
-                eprintln!("neume play: project take: {}", d.summary());
+                emit_play_warning(
+                    "project_take_restore",
+                    format!("neume play: project take: {}", d.summary()),
+                );
             }
             Some(p)
         }
@@ -412,68 +419,99 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         .map_err(|e| map_runtime_err(&e))?;
     if let Some(project) = project_loaded.as_ref() {
         for diagnostic in runtime.restore_project_plugin_states(project) {
-            eprintln!("neume play: project plugin state: {}", diagnostic.summary());
+            emit_play_warning(
+                "project_plugin_state_restore",
+                format!("neume play: project plugin state: {}", diagnostic.summary()),
+            );
         }
         let actual_sha = neume_live::sha256_hex(&source_bytes);
         let diagnostics = project.apply_with_source(&runtime, &actual_sha);
         for d in &diagnostics {
-            eprintln!("neume play: project: {}", d.summary());
+            emit_play_warning(
+                "project_apply",
+                format!("neume play: project: {}", d.summary()),
+            );
         }
     }
 
     let audio_report = runtime.audio_report();
     let output = &audio_report.negotiated.output;
-    eprintln!(
-        "neume play: audio output {}:{} at {} Hz, {} channels, {:?}, buffer {:?}; built-in synth {}",
-        output.device.backend,
-        output.device.backend_device_id,
-        output.sample_rate_hz,
-        output.channels,
-        output.sample_format,
-        output.buffer_frames,
-        if args.no_synth { "off" } else { "on" }
+    emit_play_status(
+        "audio_output",
+        format!(
+            "neume play: audio output {}:{} at {} Hz, {} channels, {:?}, buffer {:?}; built-in synth {}",
+            output.device.backend,
+            output.device.backend_device_id,
+            output.sample_rate_hz,
+            output.channels,
+            output.sample_format,
+            output.buffer_frames,
+            if args.no_synth { "off" } else { "on" }
+        ),
     );
     if let Some(input) = &audio_report.negotiated.input {
-        eprintln!(
-            "neume play: audio input {}:{} at {} Hz, {} channels, {:?}, buffer {:?}",
-            input.device.backend,
-            input.device.backend_device_id,
-            input.sample_rate_hz,
-            input.channels,
-            input.sample_format,
-            input.buffer_frames
+        emit_play_status(
+            "audio_input",
+            format!(
+                "neume play: audio input {}:{} at {} Hz, {} channels, {:?}, buffer {:?}",
+                input.device.backend,
+                input.device.backend_device_id,
+                input.sample_rate_hz,
+                input.channels,
+                input.sample_format,
+                input.buffer_frames
+            ),
         );
     }
     let clock_snapshot = runtime.snapshot();
-    eprintln!(
-        "neume play: audio clock {}",
-        clock_snapshot.audio_clock_mode.as_str()
+    crate::runtime_projection::drain(&runtime);
+    emit_play_status(
+        "audio_clock",
+        format!(
+            "neume play: audio clock {}",
+            clock_snapshot.audio_clock_mode.as_str()
+        ),
     );
     if let Some(neume_rt::AudioDuplexClockPolicy::IndependentBounded { tuning }) =
         audio_report.requested.clock.value
     {
-        eprintln!(
-            "neume play: input bridge capacity {} frames, target {}, correction limit {} ppm",
-            tuning.capacity_frames, tuning.target_fill_frames, tuning.max_correction_ppm
+        emit_play_status(
+            "audio_input_bridge",
+            format!(
+                "neume play: input bridge capacity {} frames, target {}, correction limit {} ppm",
+                tuning.capacity_frames, tuning.target_fill_frames, tuning.max_correction_ppm
+            ),
         );
     }
     for fallback in &audio_report.fallbacks {
-        eprintln!(
-            "neume play: audio fallback {:?}.{:?}: {} -> {} ({:?})",
-            fallback.direction,
-            fallback.field,
-            fallback.requested,
-            fallback.negotiated,
-            fallback.action
+        emit_play_warning(
+            "audio_fallback",
+            format!(
+                "neume play: audio fallback {:?}.{:?}: {} -> {} ({:?})",
+                fallback.direction,
+                fallback.field,
+                fallback.requested,
+                fallback.negotiated,
+                fallback.action
+            ),
         );
     }
     let ports = runtime.external_midi_ports();
     if ports.is_empty() {
-        eprintln!("neume play: external MIDI ports: (none)");
+        emit_play_status(
+            "external_midi_ports",
+            "neume play: external MIDI ports: (none)",
+        );
     } else {
-        eprintln!("neume play: external MIDI ports: {}", ports.join(", "));
+        emit_play_status(
+            "external_midi_ports",
+            format!("neume play: external MIDI ports: {}", ports.join(", ")),
+        );
     }
-    eprintln!("neume play: mode {}", describe_mode(mode));
+    emit_play_status(
+        "audition_mode",
+        format!("neume play: mode {}", describe_mode(mode)),
+    );
     print_plugin_banner(
         &plugin_track_names,
         param_mapping_count,
@@ -492,7 +530,10 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             if !plan.album.is_empty() {
                 meta_parts.push(format!("({})", plan.album));
             }
-            eprintln!("neume play: {}", meta_parts.join(" "));
+            emit_play_status(
+                "composition_metadata",
+                format!("neume play: {}", meta_parts.join(" ")),
+            );
         }
         let auto_cues = plan.cue_triggers.len();
         let manual_cues = plan.cues.len();
@@ -504,12 +545,15 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             .filter(|p| p.theory_override.is_some())
             .count();
         if auto_cues + manual_cues + lfo_count + auto_count + overrides > 0 {
-            eprintln!(
-                "neume play: cues {manual_cues} ({auto_cues} auto-fire), modulations {lfo_count}, automations {auto_count}, theory overrides {overrides}",
+            emit_play_status(
+                "schedule_features",
+                format!(
+                    "neume play: cues {manual_cues} ({auto_cues} auto-fire), modulations {lfo_count}, automations {auto_count}, theory overrides {overrides}",
+                ),
             );
         }
     }
-    eprintln!("neume play: press Ctrl-C to stop");
+    emit_play_status("operator_instruction", "neume play: press Ctrl-C to stop");
 
     // Drop quantize so a scene-launch fires at tick 0 rather than
     // waiting for the next bar boundary. Arrangement clips have
@@ -523,7 +567,10 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         }
         AuditionMode::SceneLoop { scene_index } | AuditionMode::SceneOnce { scene_index } => {
             runtime.launch_scene(scene_index);
-            eprintln!("neume play: launched scene {scene_index}");
+            emit_play_status(
+                "scene_launch",
+                format!("neume play: launched scene {scene_index}"),
+            );
         }
     }
 
@@ -538,7 +585,8 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     let mut last_recovery_probe: Option<neume_rt::AudioRecoveryProbe> = None;
     let mut last_exact_attempt: Option<Instant> = None;
     let mut last_recovery_error: Option<String> = None;
-    let stderr_is_tty = std::io::stderr().is_terminal();
+    let stderr_is_tty =
+        std::io::stderr().is_terminal() && crate::diagnostic::permits_terminal_animation();
     let mut status_line_open = false;
     while !stop_flag.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(250));
@@ -549,7 +597,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
                     eprintln!();
                     status_line_open = false;
                 }
-                eprintln!("{}", audio_recovery_probe_status(probe));
+                project_audio_recovery_probe(probe).emit();
             }
             last_recovery_probe.clone_from(&recovery_probe);
             last_recovery_error = None;
@@ -570,27 +618,39 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
                         eprintln!();
                         status_line_open = false;
                     }
-                    eprintln!("{}", audio_recovery_report_status(&report));
+                    let details = audio_recovery_report_details(&report);
+                    emit_play_status_with_details(
+                        "audio_recovery",
+                        audio_recovery_report_status(&report),
+                        &details,
+                    );
                     last_recovery_probe = None;
                     last_recovery_error = None;
                 }
                 Err(error) => {
+                    let error = error.to_string();
                     let message = format!(
                         "neume play: audio_recovery status=recovery_failed action=wait error={}",
-                        json_string(&error.to_string())
+                        json_string(&error)
                     );
                     if last_recovery_error.as_deref() != Some(&message) {
                         if status_line_open {
                             eprintln!();
                             status_line_open = false;
                         }
-                        eprintln!("{message}");
+                        let details = audio_recovery_failure_details(&error);
+                        emit_play_warning_with_details(
+                            "audio_recovery_failed",
+                            message.clone(),
+                            &details,
+                        );
                         last_recovery_error = Some(message);
                     }
                 }
             }
         }
         let snap = runtime.snapshot();
+        crate::runtime_projection::drain(&runtime);
         if snap.block_count != last_block_count {
             last_block_count = snap.block_count;
             if verbose {
@@ -605,14 +665,17 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
                         )
                     },
                 );
-                eprintln!(
-                    "tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2} | clock {}",
-                    snap.transport_tick,
-                    snap.bpm,
-                    snap.voice_count,
-                    snap.peak_l,
-                    snap.peak_r,
-                    clock,
+                emit_play_status(
+                    "runtime_snapshot",
+                    format!(
+                        "tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2} | clock {}",
+                        snap.transport_tick,
+                        snap.bpm,
+                        snap.voice_count,
+                        snap.peak_l,
+                        snap.peak_r,
+                        clock,
+                    ),
                 );
             } else if stderr_is_tty && !quiet {
                 eprint!(
@@ -628,9 +691,10 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     if status_line_open {
         eprintln!();
     }
-    eprintln!("neume play: stopping...");
+    emit_play_status("transport_stop", "neume play: stopping...");
     runtime.stop();
     std::thread::sleep(Duration::from_millis(150));
+    crate::runtime_projection::drain(&runtime);
     runtime.shutdown();
     Ok(())
 }
@@ -652,14 +716,66 @@ fn audio_recovery_probe_status(probe: &neume_rt::AudioRecoveryProbe) -> String {
         neume_rt::AudioRecoveryProbe::DeviceAbsent {
             endpoints,
             available_replacements,
-        } => format!(
-            "neume play: audio_recovery status=device_absent missing={} available_replacements={available_replacements} action=wait",
-            endpoints.len()
-        ),
+        } => {
+            let missing = endpoints
+                .iter()
+                .map(|endpoint| {
+                    format!(
+                        "direction={} backend={} backend_device_id={}",
+                        audio_direction_name(endpoint.direction),
+                        json_string(&endpoint.backend),
+                        json_string(&endpoint.backend_device_id),
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!(
+                "neume play: audio_recovery status=device_absent missing=[{missing}] available_replacements={available_replacements} action=wait"
+            )
+        }
         neume_rt::AudioRecoveryProbe::ConfigurationChanged { diagnostic } => format!(
             "neume play: audio_recovery status=configuration_changed action=blocked diagnostic={}",
             json_string(diagnostic)
         ),
+    }
+}
+
+fn audio_recovery_probe_details(probe: &neume_rt::AudioRecoveryProbe) -> Value {
+    json!({
+        "phase": "probe",
+        "action": match probe {
+            neume_rt::AudioRecoveryProbe::ExactReopenReady => "recover_exact",
+            neume_rt::AudioRecoveryProbe::DeviceAbsent { .. } => "wait",
+            neume_rt::AudioRecoveryProbe::ConfigurationChanged { .. } => "blocked",
+        },
+        "probe": probe,
+    })
+}
+
+#[derive(Debug)]
+struct AudioRecoveryProbeProjection {
+    warning: bool,
+    message: String,
+    details: Value,
+}
+
+impl AudioRecoveryProbeProjection {
+    fn emit(self) {
+        if self.warning {
+            emit_play_warning_with_details("audio_recovery", self.message, &self.details);
+        } else {
+            emit_play_status_with_details("audio_recovery", self.message, &self.details);
+        }
+    }
+}
+
+fn project_audio_recovery_probe(
+    probe: &neume_rt::AudioRecoveryProbe,
+) -> AudioRecoveryProbeProjection {
+    AudioRecoveryProbeProjection {
+        warning: !matches!(probe, neume_rt::AudioRecoveryProbe::ExactReopenReady),
+        message: audio_recovery_probe_status(probe),
+        details: audio_recovery_probe_details(probe),
     }
 }
 
@@ -668,9 +784,9 @@ fn audio_recovery_report_status(report: &neume_rt::AudioRecoveryReport) -> Strin
         report.gap_ns,
         report.operator_approved_change,
         report.transport_resumed,
-        report.state_preserved,
-        report.stale_commands_discarded,
-        report.stale_input_events_discarded,
+        report.transport_and_session_revision_preserved,
+        report.stale_commands_discarded_before_report,
+        report.stale_input_events_discarded_before_report,
         report.notes_silenced,
     )
 }
@@ -679,19 +795,56 @@ fn audio_recovery_report_fields_status(
     gap_ns: u64,
     operator_approved_change: bool,
     transport_resumed: bool,
-    state_preserved: bool,
-    stale_commands_discarded: usize,
-    stale_input_events_discarded: usize,
+    transport_and_session_revision_preserved: bool,
+    stale_commands_discarded_before_report: usize,
+    stale_input_events_discarded_before_report: usize,
     notes_silenced: bool,
 ) -> String {
     format!(
-        "neume play: audio_recovery status=recovered gap_ns={gap_ns} configuration={} transport_resumed={transport_resumed} state_preserved={state_preserved} stale_commands_discarded={stale_commands_discarded} stale_input_events_discarded={stale_input_events_discarded} notes_silenced={notes_silenced}",
+        "neume play: audio_recovery status=recovered gap_ns={gap_ns} configuration={} transport_resumed={transport_resumed} transport_and_session_revision_preserved={transport_and_session_revision_preserved} stale_commands_discarded_before_report={stale_commands_discarded_before_report} stale_input_events_discarded_before_report={stale_input_events_discarded_before_report} notes_silenced={notes_silenced}",
         if operator_approved_change {
             "approved_change"
         } else {
             "exact"
         }
     )
+}
+
+fn audio_recovery_report_details(report: &neume_rt::AudioRecoveryReport) -> Value {
+    let report = serde_json::to_value(report).expect("audio recovery reports must serialize");
+    audio_recovery_report_details_from_value(&report)
+}
+
+fn audio_recovery_report_details_from_value(report: &Value) -> Value {
+    json!({
+        "phase": "complete",
+        "action": "recovered",
+        "report": report,
+    })
+}
+
+fn audio_recovery_failure_details(error: &str) -> Value {
+    json!({
+        "phase": "recover_exact",
+        "action": "wait",
+        "error": error,
+    })
+}
+
+fn emit_play_status(kind: &'static str, message: impl Into<String>) {
+    crate::DiagnosticEmitter::current().status(kind, message);
+}
+
+fn emit_play_warning(kind: &'static str, message: impl Into<String>) {
+    crate::DiagnosticEmitter::current().warning(kind, message);
+}
+
+fn emit_play_status_with_details(kind: &'static str, message: impl Into<String>, details: &Value) {
+    crate::DiagnosticEmitter::current().status_with_details(kind, message, details);
+}
+
+fn emit_play_warning_with_details(kind: &'static str, message: impl Into<String>, details: &Value) {
+    crate::DiagnosticEmitter::current().warning_with_details(kind, message, details);
 }
 
 fn json_string(value: &str) -> String {
@@ -1222,20 +1375,32 @@ fn print_plugin_banner(
 ) {
     if plugin_tracks.is_empty() {
         if !diagnostics.is_empty() {
-            eprintln!("neume play: plugin instruments: (none loaded)");
+            emit_play_status(
+                "plugin_instruments",
+                "neume play: plugin instruments: (none loaded)",
+            );
         }
     } else {
         let summary: Vec<String> = plugin_tracks
             .iter()
             .map(|(track, name, vendor)| format!("{track} -> `{name}` ({vendor})"))
             .collect();
-        eprintln!("neume play: plugin instruments: {}", summary.join(", "));
+        emit_play_status(
+            "plugin_instruments",
+            format!("neume play: plugin instruments: {}", summary.join(", ")),
+        );
     }
     if param_mapping_count > 0 {
-        eprintln!("neume play: live parameter automations: {param_mapping_count}");
+        emit_play_status(
+            "plugin_parameter_automation",
+            format!("neume play: live parameter automations: {param_mapping_count}"),
+        );
     }
     for d in diagnostics {
-        eprintln!("neume play: plugin diagnostic: {}", d.summary());
+        emit_play_warning(
+            "plugin_load",
+            format!("neume play: plugin diagnostic: {}", d.summary()),
+        );
     }
 }
 
@@ -1303,17 +1468,23 @@ fn run_render_to_wav(
         .map_err(|error| CliError::Runtime(error.to_string()))?;
     if let Some(project) = project {
         for diagnostic in project.restore_plugin_states(&session, &mut plugins) {
-            eprintln!("neume play: project plugin state: {}", diagnostic.summary());
+            emit_play_warning(
+                "project_plugin_state_restore",
+                format!("neume play: project plugin state: {}", diagnostic.summary()),
+            );
         }
         apply_project_plugin_params(project, &session, &mut plugins);
     }
 
-    eprintln!(
-        "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",
-        wav_path.display(),
-        seconds,
-        SAMPLE_RATE,
-        total_frames,
+    emit_play_status(
+        "offline_render_start",
+        format!(
+            "neume play: offline render -> {} ({:.2} s @ {} Hz, {} frames)",
+            wav_path.display(),
+            seconds,
+            SAMPLE_RATE,
+            total_frames,
+        ),
     );
     print_plugin_banner(plugin_tracks, param_mapping_count, diagnostics);
 
@@ -1351,10 +1522,13 @@ fn run_render_to_wav(
             directory.join("stems.neume-stems.json"),
             render.manifest.to_canonical_json()?,
         )?;
-        eprintln!(
-            "neume play: wrote {} aligned stems and manifest to {}",
-            render.stems.len(),
-            directory.display()
+        emit_play_status(
+            "offline_stems_complete",
+            format!(
+                "neume play: wrote {} aligned stems and manifest to {}",
+                render.stems.len(),
+                directory.display()
+            ),
         );
         render.master
     } else {
@@ -1373,7 +1547,10 @@ fn run_render_to_wav(
     neume_live::runtime::write_stereo_wav(wav_path, &samples, SAMPLE_RATE)?;
 
     let (peak, rms) = peak_and_rms(&samples);
-    eprintln!("neume play: render complete; peak {peak:.4}, rms {rms:.4}");
+    emit_play_status(
+        "offline_render_complete",
+        format!("neume play: render complete; peak {peak:.4}, rms {rms:.4}"),
+    );
     Ok(())
 }
 
@@ -1629,23 +1806,70 @@ mod tests {
     #[test]
     fn recovery_probe_statuses_are_textual_stable_and_exact_only() {
         let absent = neume_rt::AudioRecoveryProbe::DeviceAbsent {
-            endpoints: vec![neume_rt::MissingAudioEndpoint {
-                direction: neume_rt::AudioDirection::Output,
-                backend: "fixture".to_owned(),
-                backend_device_id: "main".to_owned(),
-            }],
+            endpoints: vec![
+                neume_rt::MissingAudioEndpoint {
+                    direction: neume_rt::AudioDirection::Output,
+                    backend: "fixture output".to_owned(),
+                    backend_device_id: "main:1".to_owned(),
+                },
+                neume_rt::MissingAudioEndpoint {
+                    direction: neume_rt::AudioDirection::Input,
+                    backend: "fixture input".to_owned(),
+                    backend_device_id: "capture:2".to_owned(),
+                },
+            ],
             available_replacements: 2,
         };
         let changed = neume_rt::AudioRecoveryProbe::ConfigurationChanged {
             diagnostic: "sample rate changed".to_owned(),
         };
         let exact = neume_rt::AudioRecoveryProbe::ExactReopenReady;
-        assert!(audio_recovery_probe_status(&absent).contains("action=wait"));
+        let absent_projection = project_audio_recovery_probe(&absent);
+        let absent_status = &absent_projection.message;
+        for expected in [
+            "action=wait",
+            "direction=output backend=\"fixture output\" backend_device_id=\"main:1\"",
+            "direction=input backend=\"fixture input\" backend_device_id=\"capture:2\"",
+            "available_replacements=2",
+        ] {
+            assert!(
+                absent_status.contains(expected),
+                "missing {expected} in {absent_status}"
+            );
+        }
         assert!(audio_recovery_probe_status(&changed).contains("action=blocked"));
         assert!(
             audio_recovery_probe_status(&changed).contains("diagnostic=\"sample rate changed\"")
         );
         assert!(audio_recovery_probe_status(&exact).contains("action=recover_exact"));
+        assert!(absent_projection.warning);
+        assert!(project_audio_recovery_probe(&changed).warning);
+        assert!(!project_audio_recovery_probe(&exact).warning);
+        let absent_details = absent_projection.details;
+        assert_eq!(absent_details["phase"], "probe");
+        assert_eq!(absent_details["action"], "wait");
+        assert_eq!(absent_details["probe"]["status"], "device_absent");
+        assert_eq!(
+            absent_details["probe"]["endpoints"][0],
+            json!({
+                "direction": "output",
+                "backend": "fixture output",
+                "backend_device_id": "main:1",
+            })
+        );
+        assert_eq!(
+            absent_details["probe"]["endpoints"][1],
+            json!({
+                "direction": "input",
+                "backend": "fixture input",
+                "backend_device_id": "capture:2",
+            })
+        );
+        assert_eq!(audio_recovery_probe_details(&changed)["action"], "blocked");
+        assert_eq!(
+            audio_recovery_probe_details(&exact)["action"],
+            "recover_exact"
+        );
         let now = Instant::now();
         assert!(!should_attempt_exact_recovery(Some(&absent), None, now));
         assert!(!should_attempt_exact_recovery(Some(&changed), None, now));
@@ -1660,13 +1884,32 @@ mod tests {
             "gap_ns=2500000",
             "configuration=exact",
             "transport_resumed=true",
-            "state_preserved=true",
-            "stale_commands_discarded=3",
-            "stale_input_events_discarded=4",
+            "transport_and_session_revision_preserved=true",
+            "stale_commands_discarded_before_report=3",
+            "stale_input_events_discarded_before_report=4",
             "notes_silenced=true",
         ] {
             assert!(status.contains(expected), "missing {expected} in {status}");
         }
+    }
+
+    #[test]
+    fn recovery_report_and_failure_details_remain_structured() {
+        let serialized_report = json!({
+            "incident": { "id": 7, "kind": "output_stream_failed" },
+            "gap_ns": 2_500_000,
+            "stale_commands_discarded_before_report": 3,
+            "stale_input_events_discarded_before_report": 4,
+        });
+        let report_details = audio_recovery_report_details_from_value(&serialized_report);
+        assert_eq!(report_details["phase"], "complete");
+        assert_eq!(report_details["action"], "recovered");
+        assert_eq!(report_details["report"], serialized_report);
+
+        let failure = audio_recovery_failure_details("replacement callback timed out");
+        assert_eq!(failure["phase"], "recover_exact");
+        assert_eq!(failure["action"], "wait");
+        assert_eq!(failure["error"], "replacement callback timed out");
     }
 
     #[test]

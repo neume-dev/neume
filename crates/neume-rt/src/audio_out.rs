@@ -722,15 +722,14 @@ fn cpal_format(format: AudioSampleFormat) -> SampleFormat {
     }
 }
 
-/// Record a cpal stream error: log it and latch the shared
-/// stream-failed flag. Split from the closure so the flag-latching
-/// contract is unit-testable without provoking a real device fault.
+/// Publish a cpal stream error through the existing shared fault and
+/// dropout facts. Split from the closure so the callback contract is
+/// unit-testable without provoking a real device fault.
 fn note_stream_error(
     err: &cpal::StreamError,
     stream_failed: &AtomicBool,
     telemetry: &AudioTelemetry,
 ) {
-    eprintln!("neume audio output error: {err}");
     if matches!(err, cpal::StreamError::BufferUnderrun) {
         telemetry.record_dropout();
     } else {
@@ -967,6 +966,35 @@ mod tests {
             !flag.load(Ordering::SeqCst),
             "a recoverable underrun must not mark the stream dead"
         );
+    }
+
+    #[test]
+    fn output_stream_error_callback_contains_no_output_or_formatting() {
+        let source = include_str!("audio_out.rs");
+        let callback = source
+            .split_once("fn note_stream_error")
+            .expect("output stream error callback exists")
+            .1
+            .split_once("\n}\n")
+            .expect("output stream error callback has a bounded body")
+            .0;
+        for forbidden in [
+            "print",
+            "format",
+            "to_string",
+            "write",
+            "dbg!",
+            "stderr",
+            "stdout",
+            "std::io",
+            "tracing",
+            "log::",
+        ] {
+            assert!(
+                !callback.contains(forbidden),
+                "output error callback contains forbidden output or formatting token `{forbidden}`"
+            );
+        }
     }
 
     #[test]

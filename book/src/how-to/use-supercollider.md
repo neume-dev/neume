@@ -61,7 +61,7 @@ OSC input, or OSCQuery.
 From the workspace root:
 
 ```sh
-cargo run --release -p neume-live --example supercollider_edge -- PROFILE.toml
+cargo run --release -p neume-cli --example supercollider_edge -- PROFILE.toml
 ```
 
 Replace `PROFILE.toml` with your strict audio profile. The edge parses and
@@ -192,8 +192,8 @@ OSC event projection instead of creating a parallel host protocol.
 ## Run repository validation
 
 ```sh
-cargo test -p neume-live --test supercollider_reference
-cargo check -p neume-live --example supercollider_edge
+cargo test -p neume-cli --test supercollider_reference
+cargo check -p neume-cli --example supercollider_edge
 cargo run -p neume-cli -- check examples/integrations/supercollider/score.neu
 ```
 

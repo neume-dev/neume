@@ -18,6 +18,7 @@ name = "neume"
 path = "src/main.rs"
 
 [dependencies]
+neume-bus     = { path = "../neume-bus" }
 neume-bundle  = { path = "../neume-bundle" }
 neume-cat     = { path = "../neume-cat" }
 neume-constraint = { path = "../neume-constraint" }
@@ -61,4 +62,5 @@ assert_cmd = "2"
 midly      = { workspace = true }
 neume-app  = { path = "../neume-app" }
 predicates = "3"
+sha2       = { workspace = true }
 tempfile   = "3"

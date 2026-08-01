@@ -24,7 +24,6 @@ neume-structure = { path = "../neume-structure" }
 neume-tonal     = { path = "../neume-tonal" }
 neume-transform = { path = "../neume-transform" }
 neume-dsl       = { path = "../neume-dsl" }
-neume-recipe    = { path = "../neume-recipe" }
 neume-synth     = { path = "../neume-synth" }
 neume-output    = { path = "../neume-output", default-features = false }
 tree-sitter     = { workspace = true }

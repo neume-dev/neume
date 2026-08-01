@@ -11,7 +11,7 @@
 //! responsibilities. The solution is to invert the topology:
 //!
 //! 1. `main()` calls [`run_main_thread`], which keeps the calling
-//!    thread parked on the platform event loop forever.
+//!    thread parked on the platform event loop until the worker finishes.
 //! 2. [`run_main_thread`] spawns a worker thread, hands it a
 //!    [`WindowManagerHandle`], and runs the closure on that worker.
 //! 3. Inside the worker, code that needs a plugin window posts a
@@ -19,23 +19,29 @@
 //!    up on its next tick, creates the native window, and invokes the
 //!    request's `on_attach` callback with the platform-tagged
 //!    [`PluginWindowHandle`].
-//! 4. When the worker closure returns, the main thread drains any
-//!    pending requests, posts a [`WindowRequest::Shutdown`] to itself,
-//!    breaks out of the loop, and [`run_main_thread`] returns the
-//!    worker's value.
+//! 4. When the worker closure returns, an independent completion channel
+//!    wakes the main-thread loop. The loop drains requests published before
+//!    completion, tears down its windows, and [`run_main_thread`] returns the
+//!    worker's value. A worker panic disconnects that same completion channel,
+//!    so the manager still terminates and propagates the panic.
 //!
 //! On macOS the loop drives `NSApplication` plus a manual
 //! `CFRunLoopRunInMode` tick so plugin views receive their normal
 //! AppKit events. On Linux / Windows this brief ships a synchronous
 //! no-op manager that runs the worker on the calling thread and
-//! returns errors for every `OpenForHost` request; the trait surface
-//! is identical so higher-level callers stay platform-agnostic.
+//! emits a typed failure for every `OpenForHost` request; the trait
+//! surface is identical so higher-level callers stay platform-agnostic.
 
 #![allow(unsafe_code)]
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{
+    self, Receiver as CompletionReceiver, TryRecvError as CompletionTryRecvError,
+};
+use std::thread::JoinHandle;
 
-use crossbeam_channel::{Sender, TrySendError, bounded};
+use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError, bounded};
 
 use crate::plugin_host::PluginWindowHandle;
 
@@ -47,6 +53,12 @@ pub struct WindowId(pub u64);
 
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 
+const WINDOW_REQUEST_CAPACITY: usize = 64;
+
+/// Maximum number of window-manager events retained before later
+/// outcomes are represented by one explicit overflow event.
+pub const WINDOW_MANAGER_EVENT_CAPACITY: usize = 64;
+
 impl WindowId {
     /// Allocate a globally unique window id. Wraps at `u64::MAX`,
     /// which in practice never happens.
@@ -56,14 +68,68 @@ impl WindowId {
     }
 }
 
+/// Request class carried by a [`WindowManagerEvent::Outcome`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WindowRequestKind {
+    /// A request to create a parent window and attach a plugin view.
+    OpenForHost,
+    /// A request to close a manager-owned window.
+    Close,
+}
+
+/// Compact reason a window request could not be completed.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WindowManagerErrorDisposition {
+    /// The plugin host rejected the platform parent handle.
+    AttachRejected,
+    /// This build has no native window implementation for the platform.
+    PlatformUnsupported,
+}
+
+/// Result of one window request after the manager handled it.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WindowRequestDisposition {
+    /// The requested lifecycle transition completed.
+    Succeeded,
+    /// A close request named no manager-owned window.
+    IgnoredUnknownWindow,
+    /// The request failed for the enclosed stable reason.
+    Failed(WindowManagerErrorDisposition),
+}
+
+/// Bounded, nonblocking evidence emitted by the window manager.
+///
+/// Outcomes preserve manager processing order. If the bounded event
+/// channel fills, the manager retains its existing FIFO prefix and
+/// coalesces the rejected event and all later events into one
+/// [`Self::Overflow`] count. Normal publication resumes after the
+/// consumer drains that prefix and observes the overflow marker.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WindowManagerEvent {
+    /// Result of one request, with stable identity and request class.
+    Outcome {
+        /// Stable window identity supplied with the request.
+        id: WindowId,
+        /// Request class that produced this outcome.
+        request: WindowRequestKind,
+        /// Compact lifecycle result.
+        disposition: WindowRequestDisposition,
+    },
+    /// Number of outcomes coalesced after the event channel filled.
+    Overflow {
+        /// Saturating count of outcomes not retained individually.
+        dropped: u64,
+    },
+}
+
 /// One request flowing worker -> main thread.
 pub enum WindowRequest {
     /// Open a new top-level window sized for a plugin GUI and invoke
     /// `on_attach` with the platform handle. The plugin host is
     /// expected to embed its native view as a child of that handle
-    /// inside `on_attach`. Failure inside `on_attach` is surfaced as
-    /// `Err(String)`; the manager closes the just-created window
-    /// before continuing.
+    /// inside `on_attach`. When `on_attach` returns an error, the
+    /// manager closes the just-created window and emits a typed
+    /// [`WindowManagerEvent::Outcome`].
     OpenForHost {
         /// Stable id assigned by the caller (use [`WindowId::next`]).
         id: WindowId,
@@ -81,9 +147,6 @@ pub enum WindowRequest {
         /// Id returned from the matching `OpenForHost`.
         id: WindowId,
     },
-    /// Stop the main-thread loop. Sent automatically by
-    /// [`run_main_thread`] when the worker returns.
-    Shutdown,
 }
 
 impl std::fmt::Debug for WindowRequest {
@@ -98,7 +161,6 @@ impl std::fmt::Debug for WindowRequest {
                 .field("size", size)
                 .finish_non_exhaustive(),
             Self::Close { id } => f.debug_struct("Close").field("id", id).finish(),
-            Self::Shutdown => f.write_str("Shutdown"),
         }
     }
 }
@@ -120,6 +182,8 @@ pub enum WindowManagerSendError {
 #[derive(Clone)]
 pub struct WindowManagerHandle {
     tx: Sender<WindowRequest>,
+    event_rx: Receiver<WindowManagerEvent>,
+    dropped_events: Arc<AtomicU64>,
 }
 
 impl WindowManagerHandle {
@@ -133,13 +197,19 @@ impl WindowManagerHandle {
         }
     }
 
-    /// `true` if at least one consumer end of the channel is still
-    /// alive. Currently always `true` while the worker holds the
-    /// handle; surfaced for symmetry with the request-channel error
-    /// surface.
-    #[must_use]
-    pub fn is_connected(&self) -> bool {
-        !self.tx.is_full() || self.tx.try_send(WindowRequest::Shutdown).is_ok()
+    /// Return the next manager event without blocking.
+    ///
+    /// Cloned handles share one event stream. Applications should
+    /// designate one clone as the drain owner when deterministic
+    /// observation matters.
+    pub fn try_next_event(&self) -> Option<WindowManagerEvent> {
+        match self.event_rx.try_recv() {
+            Ok(event) => Some(event),
+            Err(TryRecvError::Empty | TryRecvError::Disconnected) => {
+                let dropped = self.dropped_events.swap(0, Ordering::AcqRel);
+                (dropped != 0).then_some(WindowManagerEvent::Overflow { dropped })
+            }
+        }
     }
 
     /// Construct a handle that posts into an arbitrary sender. Test-
@@ -147,8 +217,142 @@ impl WindowManagerHandle {
     /// requests without spinning up a real manager.
     #[must_use]
     pub fn for_sender(tx: Sender<WindowRequest>) -> Self {
-        Self { tx }
+        let (event_tx, event_rx) = bounded(1);
+        drop(event_tx);
+        Self {
+            tx,
+            event_rx,
+            dropped_events: Arc::new(AtomicU64::new(0)),
+        }
     }
+}
+
+struct WindowEventPublisher {
+    tx: Sender<WindowManagerEvent>,
+    dropped_events: Arc<AtomicU64>,
+}
+
+impl WindowEventPublisher {
+    fn publish(&self, event: WindowManagerEvent) {
+        if self.dropped_events.load(Ordering::Acquire) != 0 {
+            self.increment_dropped();
+            return;
+        }
+        match self.tx.try_send(event) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                self.increment_dropped();
+            }
+        }
+    }
+
+    fn outcome(
+        &self,
+        id: WindowId,
+        request: WindowRequestKind,
+        disposition: WindowRequestDisposition,
+    ) {
+        self.publish(WindowManagerEvent::Outcome {
+            id,
+            request,
+            disposition,
+        });
+    }
+
+    fn increment_dropped(&self) {
+        let _ = self
+            .dropped_events
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                Some(count.saturating_add(1))
+            });
+    }
+}
+
+fn channels(
+    request_capacity: usize,
+    event_capacity: usize,
+) -> (
+    Receiver<WindowRequest>,
+    WindowManagerHandle,
+    WindowEventPublisher,
+) {
+    let (tx, rx) = bounded(request_capacity);
+    let (event_tx, event_rx) = bounded(event_capacity);
+    let dropped_events = Arc::new(AtomicU64::new(0));
+    let handle = WindowManagerHandle {
+        tx,
+        event_rx,
+        dropped_events: Arc::clone(&dropped_events),
+    };
+    let publisher = WindowEventPublisher {
+        tx: event_tx,
+        dropped_events,
+    };
+    (rx, handle, publisher)
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum WorkerCompletion {
+    Running,
+    Returned,
+    SenderDisconnected,
+}
+
+impl WorkerCompletion {
+    const fn is_finished(self) -> bool {
+        !matches!(self, Self::Running)
+    }
+}
+
+fn spawn_window_worker<F, T>(
+    handle: WindowManagerHandle,
+    worker: F,
+) -> (JoinHandle<T>, CompletionReceiver<()>)
+where
+    F: FnOnce(WindowManagerHandle) -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let (completion_tx, completion_rx) = mpsc::channel();
+    let worker_thread = std::thread::Builder::new()
+        .name("neume-window-worker".into())
+        .spawn(move || {
+            let value = worker(handle);
+            // This independent unbounded channel cannot be rejected because
+            // the bounded request queue is full. If the worker panics before
+            // reaching this point, dropping the sender is itself observable.
+            let _ = completion_tx.send(());
+            value
+        })
+        .expect("spawn neume-window-worker thread");
+    (worker_thread, completion_rx)
+}
+
+/// Drain ready work, observe worker termination, then drain once more.
+///
+/// The completion receive synchronizes with everything the worker published
+/// before returning. The second drain is therefore the fence that prevents a
+/// request which raced the first drain from being abandoned at termination.
+/// Sender disconnection is terminal too, because it means the worker unwound
+/// before it could publish a normal completion signal.
+fn drain_requests_and_observe_worker(
+    rx: &Receiver<WindowRequest>,
+    completion_rx: &CompletionReceiver<()>,
+    mut handle_request: impl FnMut(WindowRequest),
+) -> WorkerCompletion {
+    while let Ok(request) = rx.try_recv() {
+        handle_request(request);
+    }
+    let completion = match completion_rx.try_recv() {
+        Ok(()) => WorkerCompletion::Returned,
+        Err(CompletionTryRecvError::Empty) => WorkerCompletion::Running,
+        Err(CompletionTryRecvError::Disconnected) => WorkerCompletion::SenderDisconnected,
+    };
+    if completion.is_finished() {
+        while let Ok(request) = rx.try_recv() {
+            handle_request(request);
+        }
+    }
+    completion
 }
 
 /// Run `worker` on a spawned thread while the calling thread drives
@@ -164,15 +368,14 @@ where
     F: FnOnce(WindowManagerHandle) -> T + Send + 'static,
     T: Send + 'static,
 {
-    let (tx, rx) = bounded::<WindowRequest>(64);
-    let handle = WindowManagerHandle { tx };
+    let (rx, handle, events) = channels(WINDOW_REQUEST_CAPACITY, WINDOW_MANAGER_EVENT_CAPACITY);
     #[cfg(target_os = "macos")]
     {
-        macos::run(&rx, &handle, worker)
+        macos::run(&rx, &handle, &events, worker)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        fallback::run(&rx, &handle, worker)
+        fallback::run(&rx, &handle, &events, worker)
     }
 }
 
@@ -183,8 +386,6 @@ mod macos {
     //! AppKit events.
 
     use std::collections::HashMap;
-    use std::sync::mpsc;
-    use std::thread;
 
     use crossbeam_channel::Receiver;
 
@@ -197,12 +398,17 @@ mod macos {
     use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
     use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
 
-    use super::{WindowId, WindowManagerHandle, WindowRequest};
+    use super::{
+        WindowEventPublisher, WindowId, WindowManagerErrorDisposition, WindowManagerHandle,
+        WindowRequest, WindowRequestDisposition, WindowRequestKind,
+        drain_requests_and_observe_worker, spawn_window_worker,
+    };
     use crate::plugin_host::PluginWindowHandle;
 
     pub(super) fn run<F, T>(
         rx: &Receiver<WindowRequest>,
         handle: &WindowManagerHandle,
+        events: &WindowEventPublisher,
         worker: F,
     ) -> T
     where
@@ -226,26 +432,14 @@ mod macos {
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);
 
-        let (done_tx, done_rx) = mpsc::channel::<T>();
-        let worker_tx = handle.tx.clone();
-        let worker_handle = handle.clone();
-        let worker_thread = thread::Builder::new()
-            .name("neume-window-worker".into())
-            .spawn(move || {
-                let value = worker(worker_handle);
-                // Signal the main loop that the worker has finished.
-                let _ = worker_tx.try_send(WindowRequest::Shutdown);
-                let _ = done_tx.send(value);
-            })
-            .expect("spawn neume-window-worker thread");
+        let (worker_thread, completion_rx) = spawn_window_worker(handle.clone(), worker);
 
         let mut windows: HashMap<WindowId, Retained<NSWindow>> = HashMap::new();
-        let mut shutdown = false;
 
         // Pump the CF run loop in short slices, then drain pending
         // requests. Each tick is 10 ms so plugin GUIs feel responsive
         // without burning a whole core when idle.
-        while !shutdown {
+        loop {
             // Drive AppKit / Core Animation for ~10 ms. We pass
             // `returnAfterSourceHandled = true` so the loop returns
             // promptly once any source has fired.
@@ -254,55 +448,14 @@ mod macos {
                 let _ = CFRunLoop::run_in_mode(mode, 0.01, true);
             }
 
-            // Drain everything the worker has posted since the last
-            // tick. The channel is non-blocking; failure to recv just
-            // means there's nothing to do this iteration.
-            while let Ok(req) = rx.try_recv() {
-                match req {
-                    WindowRequest::OpenForHost {
-                        id,
-                        title,
-                        size,
-                        on_attach,
-                    } => {
-                        let window = open_window(mtm, &title, size);
-                        let parent_view: *mut std::ffi::c_void = {
-                            let view = window.contentView();
-                            match view {
-                                Some(v) => {
-                                    Retained::as_ptr(&v).cast::<std::ffi::c_void>().cast_mut()
-                                }
-                                None => std::ptr::null_mut(),
-                            }
-                        };
-                        let handle = PluginWindowHandle::Cocoa(parent_view);
-                        match (on_attach)(handle) {
-                            Ok(()) => {
-                                // Show + focus the window. AppKit will
-                                // start delivering events into the
-                                // plugin view from this point onward.
-                                window.makeKeyAndOrderFront(None);
-                                windows.insert(id, window);
-                            }
-                            Err(err) => {
-                                eprintln!(
-                                    "neume window-manager: on_attach failed for `{title}`: {err}",
-                                );
-                                window.close();
-                                drop(window);
-                            }
-                        }
-                    }
-                    WindowRequest::Close { id } => {
-                        if let Some(window) = windows.remove(&id) {
-                            window.close();
-                            drop(window);
-                        }
-                    }
-                    WindowRequest::Shutdown => {
-                        shutdown = true;
-                    }
-                }
+            // A completion signal never competes for bounded request capacity.
+            // Once it is observed, the shared helper drains one final batch
+            // before allowing this loop to terminate.
+            let completion = drain_requests_and_observe_worker(rx, &completion_rx, |request| {
+                handle_request(mtm, &mut windows, events, request);
+            });
+            if completion.is_finished() {
+                break;
             }
         }
 
@@ -312,10 +465,73 @@ mod macos {
             drop(window);
         }
 
-        worker_thread.join().expect("worker thread panicked");
-        done_rx
-            .recv()
-            .expect("worker thread dropped its return value")
+        worker_thread.join().expect("worker thread panicked")
+    }
+
+    fn handle_request(
+        mtm: MainThreadMarker,
+        windows: &mut HashMap<WindowId, Retained<NSWindow>>,
+        events: &WindowEventPublisher,
+        request: WindowRequest,
+    ) {
+        match request {
+            WindowRequest::OpenForHost {
+                id,
+                title,
+                size,
+                on_attach,
+            } => {
+                let window = open_window(mtm, &title, size);
+                let parent_view: *mut std::ffi::c_void = {
+                    let view = window.contentView();
+                    match view {
+                        Some(view) => Retained::as_ptr(&view)
+                            .cast::<std::ffi::c_void>()
+                            .cast_mut(),
+                        None => std::ptr::null_mut(),
+                    }
+                };
+                let handle = PluginWindowHandle::Cocoa(parent_view);
+                if (on_attach)(handle).is_ok() {
+                    // Show and focus the window. AppKit starts delivering
+                    // events into the plugin view from this point onward.
+                    window.makeKeyAndOrderFront(None);
+                    windows.insert(id, window);
+                    events.outcome(
+                        id,
+                        WindowRequestKind::OpenForHost,
+                        WindowRequestDisposition::Succeeded,
+                    );
+                } else {
+                    window.close();
+                    drop(window);
+                    events.outcome(
+                        id,
+                        WindowRequestKind::OpenForHost,
+                        WindowRequestDisposition::Failed(
+                            WindowManagerErrorDisposition::AttachRejected,
+                        ),
+                    );
+                }
+            }
+            WindowRequest::Close { id } => {
+                if let Some(window) = windows.remove(&id) {
+                    window.close();
+                    drop(window);
+                    events.outcome(
+                        id,
+                        WindowRequestKind::Close,
+                        WindowRequestDisposition::Succeeded,
+                    );
+                } else {
+                    events.outcome(
+                        id,
+                        WindowRequestKind::Close,
+                        WindowRequestDisposition::IgnoredUnknownWindow,
+                    );
+                }
+            }
+        }
     }
 
     fn open_window(mtm: MainThreadMarker, title: &str, size: (u32, u32)) -> Retained<NSWindow> {
@@ -345,55 +561,65 @@ mod macos {
 
 #[cfg(not(target_os = "macos"))]
 mod fallback {
-    //! Linux / Windows fallback. No platform run loop; runs the worker
-    //! synchronously on the calling thread and surfaces `OpenForHost`
-    //! requests as errors through `on_attach`. The per-platform
-    //! follow-up briefs replace this with real X11 / Win32 hosting.
+    //! Linux / Windows fallback. No platform run loop is available, so the
+    //! manager emits a typed [`super::WindowManagerEvent`] failure for every
+    //! `OpenForHost` request without invoking its attachment callback. The
+    //! per-platform follow-up briefs replace this with real X11 or Win32
+    //! hosting.
 
     use crossbeam_channel::Receiver;
 
-    use super::{WindowManagerHandle, WindowRequest};
+    use super::{
+        WindowEventPublisher, WindowManagerErrorDisposition, WindowManagerHandle, WindowRequest,
+        WindowRequestDisposition, WindowRequestKind, drain_requests_and_observe_worker,
+        spawn_window_worker,
+    };
 
     pub(super) fn run<F, T>(
         rx: &Receiver<WindowRequest>,
         handle: &WindowManagerHandle,
+        events: &WindowEventPublisher,
         worker: F,
     ) -> T
     where
         F: FnOnce(WindowManagerHandle) -> T + Send + 'static,
         T: Send + 'static,
     {
-        // Spawn the worker on a side thread so its handle stays valid
-        // and so the test surface mirrors the macOS path (handle is
-        // posted to from a different thread than the receiver).
-        let worker_handle = handle.clone();
-        let join = std::thread::Builder::new()
-            .name("neume-window-worker".into())
-            .spawn(move || worker(worker_handle))
-            .expect("spawn neume-window-worker thread");
+        // The worker and completion signal use the same topology as macOS,
+        // while request handling below remains a headless platform fallback.
+        let (join, completion_rx) = spawn_window_worker(handle.clone(), worker);
 
-        // Drain requests until the worker returns. `OpenForHost` is
-        // rejected through `on_attach` with a clear error so the
-        // higher-level code's diagnostics path fires.
+        // Drain requests until the worker returns or panics. `OpenForHost` is
+        // rejected through the same typed event stream as every other
+        // lifecycle outcome. The shared helper performs a final request drain
+        // after observing termination.
         loop {
-            match rx.try_recv() {
-                Ok(WindowRequest::OpenForHost { on_attach, .. }) => {
-                    // The fallback manager has no real window to hand
-                    // out. Surface the platform mismatch through the
-                    // documented `on_attach` error channel rather than
-                    // panicking; callers' diagnostic paths fire on
-                    // `Err(String)`.
-                    drop(on_attach);
-                }
-                Ok(WindowRequest::Close { .. }) => {}
-                Ok(WindowRequest::Shutdown) => break,
-                Err(_) => {
-                    if join.is_finished() {
-                        break;
+            let completion = drain_requests_and_observe_worker(rx, &completion_rx, |request| {
+                match request {
+                    WindowRequest::OpenForHost { id, on_attach, .. } => {
+                        // The fallback manager has no real window to hand out.
+                        // Discard the callback without invoking it and expose
+                        // the platform mismatch as a typed outcome.
+                        drop(on_attach);
+                        events.outcome(
+                            id,
+                            WindowRequestKind::OpenForHost,
+                            WindowRequestDisposition::Failed(
+                                WindowManagerErrorDisposition::PlatformUnsupported,
+                            ),
+                        );
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    WindowRequest::Close { id } => events.outcome(
+                        id,
+                        WindowRequestKind::Close,
+                        WindowRequestDisposition::IgnoredUnknownWindow,
+                    ),
                 }
+            });
+            if completion.is_finished() {
+                break;
             }
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
         join.join().expect("worker thread panicked")
     }
@@ -412,6 +638,99 @@ mod tests {
     }
 
     #[test]
+    fn event_stream_carries_success_identity_and_request_kind() {
+        let (_request_rx, handle, events) = channels(1, 4);
+        let id = WindowId::next();
+        events.outcome(
+            id,
+            WindowRequestKind::OpenForHost,
+            WindowRequestDisposition::Succeeded,
+        );
+
+        assert_eq!(
+            handle.try_next_event(),
+            Some(WindowManagerEvent::Outcome {
+                id,
+                request: WindowRequestKind::OpenForHost,
+                disposition: WindowRequestDisposition::Succeeded,
+            })
+        );
+        assert_eq!(handle.try_next_event(), None);
+    }
+
+    #[test]
+    fn event_stream_carries_compact_failure_disposition() {
+        let (_request_rx, handle, events) = channels(1, 4);
+        let id = WindowId::next();
+        events.outcome(
+            id,
+            WindowRequestKind::OpenForHost,
+            WindowRequestDisposition::Failed(WindowManagerErrorDisposition::AttachRejected),
+        );
+
+        assert_eq!(
+            handle.try_next_event(),
+            Some(WindowManagerEvent::Outcome {
+                id,
+                request: WindowRequestKind::OpenForHost,
+                disposition: WindowRequestDisposition::Failed(
+                    WindowManagerErrorDisposition::AttachRejected,
+                ),
+            })
+        );
+    }
+
+    #[test]
+    fn event_overflow_is_visible_and_publication_recovers_after_drain() {
+        let (_request_rx, handle, events) = channels(1, 1);
+        let retained_id = WindowId::next();
+        events.outcome(
+            retained_id,
+            WindowRequestKind::OpenForHost,
+            WindowRequestDisposition::Succeeded,
+        );
+        events.outcome(
+            WindowId::next(),
+            WindowRequestKind::OpenForHost,
+            WindowRequestDisposition::Failed(WindowManagerErrorDisposition::AttachRejected),
+        );
+        events.outcome(
+            WindowId::next(),
+            WindowRequestKind::Close,
+            WindowRequestDisposition::IgnoredUnknownWindow,
+        );
+
+        assert_eq!(
+            handle.try_next_event(),
+            Some(WindowManagerEvent::Outcome {
+                id: retained_id,
+                request: WindowRequestKind::OpenForHost,
+                disposition: WindowRequestDisposition::Succeeded,
+            })
+        );
+        assert_eq!(
+            handle.try_next_event(),
+            Some(WindowManagerEvent::Overflow { dropped: 2 })
+        );
+
+        let resumed_id = WindowId::next();
+        events.outcome(
+            resumed_id,
+            WindowRequestKind::Close,
+            WindowRequestDisposition::IgnoredUnknownWindow,
+        );
+        assert_eq!(
+            handle.try_next_event(),
+            Some(WindowManagerEvent::Outcome {
+                id: resumed_id,
+                request: WindowRequestKind::Close,
+                disposition: WindowRequestDisposition::IgnoredUnknownWindow,
+            })
+        );
+        assert_eq!(handle.try_next_event(), None);
+    }
+
+    #[test]
     fn handle_post_delivers_request_into_channel() {
         let (tx, rx) = bounded::<WindowRequest>(8);
         let handle = WindowManagerHandle::for_sender(tx);
@@ -421,7 +740,9 @@ mod tests {
             .expect("post succeeds");
         match rx.try_recv().expect("request lands") {
             WindowRequest::Close { id: got } => assert_eq!(got, id),
-            other => panic!("unexpected request: {other:?}"),
+            other @ WindowRequest::OpenForHost { .. } => {
+                panic!("unexpected request: {other:?}")
+            }
         }
     }
 
@@ -451,7 +772,7 @@ mod tests {
                 assert_eq!(title, "test");
                 assert_eq!(size, (640, 480));
             }
-            other => panic!("unexpected request: {other:?}"),
+            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
         }
     }
 
@@ -529,7 +850,9 @@ mod tests {
                 WindowRequest::OpenForHost { id, .. } => {
                     assert_eq!(id, expected, "request order broken: expected {expected:?}");
                 }
-                other => panic!("unexpected request: {other:?}"),
+                other @ WindowRequest::Close { .. } => {
+                    panic!("unexpected request: {other:?}")
+                }
             }
         }
     }
@@ -551,7 +874,9 @@ mod tests {
         // The request must arrive cleanly; no panic, no error.
         match rx.try_recv().expect("close request lands") {
             WindowRequest::Close { id } => assert_eq!(id.0, 12345),
-            other => panic!("unexpected request: {other:?}"),
+            other @ WindowRequest::OpenForHost { .. } => {
+                panic!("unexpected request: {other:?}")
+            }
         }
         // Channel is now empty: the manager would simply consume and
         // ignore the unknown id.
@@ -562,78 +887,93 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_after_pending_requests_clean_drains() {
-        // Open + Open + Shutdown: the receiver must see all three in
-        // order so the manager loop processes both opens before the
-        // shutdown breaks it out.
-        let (tx, rx) = bounded::<WindowRequest>(8);
-        let handle = WindowManagerHandle::for_sender(tx);
+    fn saturated_request_queue_drains_before_independent_completion_exits() {
+        // Fill the entire bounded request queue before publishing completion.
+        // Completion uses a separate unbounded channel, so it cannot be lost
+        // behind these requests. The loop helper must process both requests in
+        // FIFO order before it returns the terminal observation.
+        let (tx, rx) = bounded::<WindowRequest>(2);
         let id_a = WindowId::next();
         let id_b = WindowId::next();
-        let cb_a: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
-            Box::new(|_| Ok(()));
-        let cb_b: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
-            Box::new(|_| Ok(()));
-        handle
-            .post(WindowRequest::OpenForHost {
-                id: id_a,
-                title: "a".into(),
-                size: (100, 100),
-                on_attach: cb_a,
-            })
-            .unwrap();
-        handle
-            .post(WindowRequest::OpenForHost {
-                id: id_b,
-                title: "b".into(),
-                size: (100, 100),
-                on_attach: cb_b,
-            })
-            .unwrap();
-        handle.post(WindowRequest::Shutdown).unwrap();
-        // Drain in order: A, B, Shutdown.
-        match rx.try_recv().unwrap() {
-            WindowRequest::OpenForHost { id, .. } => {
-                assert_eq!(id, id_a, "first open arrived out of order");
-            }
-            other => panic!("expected OpenForHost(a), got {other:?}"),
-        }
-        match rx.try_recv().unwrap() {
-            WindowRequest::OpenForHost { id, .. } => {
-                assert_eq!(id, id_b, "second open arrived out of order");
-            }
-            other => panic!("expected OpenForHost(b), got {other:?}"),
-        }
-        match rx.try_recv().unwrap() {
-            WindowRequest::Shutdown => {}
-            other => panic!("expected Shutdown after both opens, got {other:?}"),
-        }
+        tx.try_send(WindowRequest::Close { id: id_a }).unwrap();
+        tx.try_send(WindowRequest::Close { id: id_b }).unwrap();
+        assert!(tx.is_full());
+
+        let (completion_tx, completion_rx) = std::sync::mpsc::channel();
+        completion_tx.send(()).unwrap();
+        let mut seen = Vec::new();
+        let completion =
+            drain_requests_and_observe_worker(&rx, &completion_rx, |request| match request {
+                WindowRequest::Close { id } => seen.push(id),
+                other @ WindowRequest::OpenForHost { .. } => {
+                    panic!("expected Close, got {other:?}")
+                }
+            });
+
+        assert_eq!(completion, WorkerCompletion::Returned);
+        assert_eq!(seen, vec![id_a, id_b]);
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn worker_panic_disconnects_completion_and_cannot_strand_manager_loop() {
+        let (_request_rx, handle, _events) = channels(1, 1);
+        let (worker, completion_rx) = spawn_window_worker(handle, |_handle| -> () {
+            panic!("intentional worker panic");
+        });
+
+        // Joining first makes sender disconnection deterministic. The real
+        // manager observes the same disconnection before joining and then
+        // propagates this panic through its join result.
+        assert!(worker.join().is_err());
+        let (request_tx, request_rx) = bounded::<WindowRequest>(1);
+        drop(request_tx);
+        let completion =
+            drain_requests_and_observe_worker(&request_rx, &completion_rx, |_| unreachable!());
+        assert_eq!(completion, WorkerCompletion::SenderDisconnected);
     }
 
     /// Non-macOS fallback contract: posting an OpenForHost through the
-    /// real fallback manager must not panic, and the manager must
-    /// drain the request and exit cleanly once the worker returns.
-    /// The fallback has no native window to construct, so the
-    /// `on_attach` closure is discarded (we cannot deliver an `Err`
-    /// to a `FnOnce(PluginWindowHandle) -> Result<(), String>`); this
-    /// test pins down "no panic" as the actual contract.
+    /// real fallback manager yields a typed unsupported outcome before
+    /// the worker exits.
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn non_macos_open_for_host_returns_not_supported_via_on_attach() {
+    fn non_macos_open_for_host_emits_platform_unsupported() {
         let v = run_main_thread(|handle| {
+            let id = WindowId::next();
             let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
                 Box::new(|_| Ok(()));
             handle
                 .post(WindowRequest::OpenForHost {
-                    id: WindowId::next(),
+                    id,
                     title: "fallback".into(),
                     size: (320, 240),
                     on_attach: cb,
                 })
                 .expect("post succeeds");
-            7_u8
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            let event = loop {
+                if let Some(event) = handle.try_next_event() {
+                    break event;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "fallback outcome did not arrive"
+                );
+                std::thread::yield_now();
+            };
+            (id, event)
         });
-        assert_eq!(v, 7);
+        assert_eq!(
+            v.1,
+            WindowManagerEvent::Outcome {
+                id: v.0,
+                request: WindowRequestKind::OpenForHost,
+                disposition: WindowRequestDisposition::Failed(
+                    WindowManagerErrorDisposition::PlatformUnsupported
+                ),
+            }
+        );
     }
 
     #[test]

@@ -111,10 +111,13 @@ pub use routing::{
     MixDownStateTransferReport,
 };
 pub use runtime::{
-    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, PreparedSessionLoad, RuntimeError,
-    RuntimeOptions, RuntimeSnapshot, SessionLoadAdmissionError, SessionLoadPrepareError,
-    SessionLoadReceipt, SessionLoadReport, SessionLoadRestartReason, SessionLoadStatus,
-    SessionRouteError, SynthProgramPrepareError,
+    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, PreparedSessionLoad,
+    RuntimeDegradationReason, RuntimeDiagnostic, RuntimeDiagnosticBatch, RuntimeDiagnosticHealth,
+    RuntimeDiagnosticRecord, RuntimeEndpointIdentity, RuntimeError, RuntimeFallback,
+    RuntimeGuiOperation, RuntimeGuiOutcome, RuntimeOptions, RuntimePluginFailure, RuntimeSnapshot,
+    RuntimeStartupStage, SessionLoadAdmissionError, SessionLoadPrepareError, SessionLoadReceipt,
+    SessionLoadReport, SessionLoadRestartReason, SessionLoadStatus, SessionRouteError,
+    SynthProgramPrepareError,
 };
 pub use session::{
     ArrangementSection, AudioCaptureRoute, DeviceBinding, InputRoute, InputSource, LaunchQuantize,

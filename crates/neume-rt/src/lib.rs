@@ -116,7 +116,8 @@ pub use midi_clock::{
     encode_spp, pump_master_block, spp_sixteenths_to_tick, tick_to_spp_sixteenths,
 };
 pub use midi_in::{
-    MidiInError, MidiInput, MidiInputEvent, MidiMessage as MidiInputMessage, list_input_ports,
+    MidiInError, MidiInput, MidiInputDrain, MidiInputEvent, MidiInputEventClock,
+    MidiMessage as MidiInputMessage, list_input_ports,
 };
 pub use midi_out::{MidiError, MidiMessage, MidiSink, list_output_ports};
 pub use osc_out::{

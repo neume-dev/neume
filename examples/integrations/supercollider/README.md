@@ -29,7 +29,7 @@ as evidence that SuperCollider accepted or rendered the file.
 | `adapter/profile.json` | Closed contract for release identity, ports, commands, nodes, synths, tuning, gesture policy, latency, lifecycle, and losses. |
 | `project.neume-spec.toml` | Existing project-owner configuration for the score and adapter directory. |
 | `project.neume-lock.json` | Deterministic content lock for the exact score and adapter bytes. |
-| `supercollider_edge.rs` | Runnable host at `crates/neume-live/examples/supercollider_edge.rs`. |
+| `supercollider_edge.rs` | Runnable application edge at `crates/neume-cli/examples/supercollider_edge.rs`. |
 
 ## Architecture
 
@@ -117,7 +117,7 @@ profile for every machine.
 In one terminal from the workspace root, start the checked Neume edge:
 
 ```sh
-cargo run --release -p neume-live --example supercollider_edge -- PROFILE.toml
+cargo run --release -p neume-cli --example supercollider_edge -- PROFILE.toml
 ```
 
 In another terminal, ask the readable support code to own a private `scsynth`:
@@ -231,8 +231,8 @@ them.
 Run the deterministic, hardware-independent checks:
 
 ```sh
-cargo test -p neume-live --test supercollider_reference
-cargo check -p neume-live --example supercollider_edge
+cargo test -p neume-cli --test supercollider_reference
+cargo check -p neume-cli --example supercollider_edge
 cargo run -p neume-cli -- check examples/integrations/supercollider/score.neu
 cargo run -p neume-cli -- project metadata \
   examples/integrations/supercollider/project.neume-spec.toml \

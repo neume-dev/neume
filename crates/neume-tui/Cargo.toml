@@ -38,7 +38,6 @@ neume-standard = { path = "../neume-standard" }
 neume-foreign = { path = "../neume-foreign" }
 neume-grammar = { path = "../neume-grammar" }
 neume-rt      = { path = "../neume-rt" }
-cpal         = { workspace = true }
 tree-sitter  = { workspace = true }
 
 ratatui              = { workspace = true }

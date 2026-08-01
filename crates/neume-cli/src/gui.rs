@@ -19,9 +19,13 @@ use neume_live::{
     LaunchQuantize, LiveRuntime, RuntimeOptions,
     live_plugins::from_program as live_plugins_from_program,
 };
+use neume_rt::plugin_window::{
+    WindowManagerErrorDisposition, WindowManagerEvent, WindowRequestDisposition, WindowRequestKind,
+};
 use neume_rt::{WindowManagerHandle, run_main_thread};
+use serde_json::{Value, json};
 
-use crate::CliError;
+use crate::{CliError, DiagnosticEmitter, DiagnosticFormat};
 
 /// Arguments for `neume gui`.
 #[derive(Args, Debug)]
@@ -41,7 +45,15 @@ pub fn run(args: &GuiArgs) -> Result<(), CliError> {
     let file = args.file.clone();
     let track = args.track.clone();
     let audio_profile = args.audio_profile.clone();
-    run_main_thread(move |handle| worker(handle, &file, &track, &audio_profile))
+    let diagnostic_format = crate::diagnostic::format();
+    run_main_thread(move |handle| {
+        install_worker_diagnostic_format(diagnostic_format);
+        worker(handle, &file, &track, &audio_profile)
+    })
+}
+
+fn install_worker_diagnostic_format(format: DiagnosticFormat) {
+    crate::diagnostic::set_format(format);
 }
 
 fn worker(
@@ -50,6 +62,7 @@ fn worker(
     track: &str,
     audio_profile_path: &Path,
 ) -> Result<(), CliError> {
+    let window_events = handle.clone();
     let program = crate::source::load_program(file)?.program;
     let session_name = file
         .file_stem()
@@ -70,19 +83,20 @@ fn worker(
     };
     let runtime = LiveRuntime::start_with_plugins_and_windows(session, plugins, &options, handle)
         .map_err(|e| CliError::Runtime(e.to_string()))?;
+    crate::runtime_projection::drain(&runtime);
 
-    println!(
-        "neume gui: audio at {} Hz, opening plugin GUI on track `{track}` (#{track_idx})",
-        runtime.sample_rate(),
+    DiagnosticEmitter::current().status_with_details(
+        "gui_open",
+        format!(
+            "neume gui: audio at {} Hz, opening plugin GUI on track `{track}` (#{track_idx})",
+            runtime.sample_rate(),
+        ),
+        &json!({
+            "sample_rate_hz": runtime.sample_rate(),
+            "track": track,
+            "track_index": track_idx,
+        }),
     );
-    if !runtime.plugin_gui_is_open(track_idx) {
-        // The runtime may surface a diagnostic via eprintln! when the
-        // host has no GUI yet; the empty NSWindow still appears so the
-        // user can confirm the main-thread loop is alive.
-        println!(
-            "neume gui: track {track_idx} has no plugin instrument yet --- requesting a parent window anyway",
-        );
-    }
     runtime.set_launch_quantize(LaunchQuantize::None);
     runtime.open_plugin_gui(track_idx);
 
@@ -93,15 +107,105 @@ fn worker(
     })
     .map_err(|e| CliError::Io(std::io::Error::other(format!("ctrl-c handler: {e}"))))?;
 
-    println!("neume gui: press Ctrl-C to close");
+    DiagnosticEmitter::current().status("operator_instruction", "neume gui: press Ctrl-C to close");
     while !stop_flag.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(100));
+        drain_window_manager_events(&window_events);
+        crate::runtime_projection::drain(&runtime);
     }
-    println!("\nneume gui: closing...");
+    DiagnosticEmitter::current().status("gui_close", "neume gui: closing...");
     runtime.close_plugin_gui(track_idx);
     std::thread::sleep(Duration::from_millis(150));
+    drain_window_manager_events(&window_events);
+    crate::runtime_projection::drain(&runtime);
     runtime.shutdown();
     Ok(())
+}
+
+fn drain_window_manager_events(handle: &WindowManagerHandle) {
+    while let Some(event) = handle.try_next_event() {
+        project_window_manager_event(event).emit();
+    }
+}
+
+#[derive(Debug)]
+struct WindowManagerProjection {
+    warning: bool,
+    kind: &'static str,
+    message: String,
+    details: Value,
+}
+
+impl WindowManagerProjection {
+    fn emit(self) {
+        let emitter = DiagnosticEmitter::current();
+        if self.warning {
+            emitter.warning_with_details(self.kind, self.message, &self.details);
+        } else {
+            emitter.status_with_details(self.kind, self.message, &self.details);
+        }
+    }
+}
+
+fn project_window_manager_event(event: WindowManagerEvent) -> WindowManagerProjection {
+    match event {
+        WindowManagerEvent::Outcome {
+            id,
+            request,
+            disposition,
+        } => {
+            let request = window_request_name(request);
+            let (disposition, error, warning) = match disposition {
+                WindowRequestDisposition::Succeeded => ("succeeded", None, false),
+                WindowRequestDisposition::IgnoredUnknownWindow => {
+                    ("ignored_unknown_window", None, true)
+                }
+                WindowRequestDisposition::Failed(error) => {
+                    ("failed", Some(window_error_name(error)), true)
+                }
+            };
+            WindowManagerProjection {
+                warning,
+                kind: "window_manager_outcome",
+                message: format!(
+                    "neume gui: window_manager id={} request={request} disposition={disposition} error={}",
+                    id.0,
+                    error.unwrap_or("none")
+                ),
+                details: json!({
+                    "window_id": id.0,
+                    "request": request,
+                    "disposition": disposition,
+                    "error": error,
+                }),
+            }
+        }
+        WindowManagerEvent::Overflow { dropped } => WindowManagerProjection {
+            warning: true,
+            kind: "window_manager_overflow",
+            message: format!(
+                "neume gui: window_manager disposition=overflow events_dropped={dropped}"
+            ),
+            details: json!({
+                "disposition": "overflow",
+                "events_dropped": dropped,
+            }),
+        },
+    }
+}
+
+const fn window_request_name(request: WindowRequestKind) -> &'static str {
+    match request {
+        WindowRequestKind::OpenForHost => "open_for_host",
+        WindowRequestKind::Close => "close",
+    }
+}
+
+const fn window_error_name(error: WindowManagerErrorDisposition) -> &'static str {
+    match error {
+        WindowManagerErrorDisposition::AttachRejected => "attach_rejected",
+        WindowManagerErrorDisposition::PlatformUnsupported => "platform_unsupported",
+    }
 }
 
 fn resolve_track(session: &neume_live::Session, token: &str) -> Result<usize, CliError> {
@@ -120,4 +224,61 @@ fn resolve_track(session: &neume_live::Session, token: &str) -> Result<usize, Cl
         .ok_or_else(|| CliError::UnknownVoice {
             name: token.to_owned(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gui_worker_inherits_json_format_and_renders_one_json_line() {
+        let previous = crate::diagnostic::format();
+        crate::diagnostic::set_format(DiagnosticFormat::Json);
+        let selected = crate::diagnostic::format();
+        crate::diagnostic::set_format(previous);
+
+        let line = std::thread::spawn(move || {
+            assert_eq!(crate::diagnostic::format(), DiagnosticFormat::Text);
+            install_worker_diagnostic_format(selected);
+            DiagnosticEmitter::current()
+                .status_line_for_test("gui_open", "neume gui: opening fixture")
+        })
+        .join()
+        .unwrap();
+
+        let text = String::from_utf8(line).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.ends_with('\n'));
+        let record: serde_json::Value = serde_json::from_str(text.trim_end()).unwrap();
+        assert_eq!(record["record"], "status");
+        assert_eq!(record["kind"], "gui_open");
+        assert_eq!(record["message"], "neume gui: opening fixture");
+    }
+
+    #[test]
+    fn window_outcomes_retain_exact_identity_request_and_failure() {
+        let projection = project_window_manager_event(WindowManagerEvent::Outcome {
+            id: neume_rt::WindowId(42),
+            request: WindowRequestKind::OpenForHost,
+            disposition: WindowRequestDisposition::Failed(
+                WindowManagerErrorDisposition::AttachRejected,
+            ),
+        });
+
+        assert!(projection.warning);
+        assert_eq!(projection.details["window_id"], 42);
+        assert_eq!(projection.details["request"], "open_for_host");
+        assert_eq!(projection.details["disposition"], "failed");
+        assert_eq!(projection.details["error"], "attach_rejected");
+    }
+
+    #[test]
+    fn window_overflow_is_visible_with_its_exact_bound_loss() {
+        let projection = project_window_manager_event(WindowManagerEvent::Overflow { dropped: 17 });
+
+        assert!(projection.warning);
+        assert_eq!(projection.kind, "window_manager_overflow");
+        assert_eq!(projection.details["events_dropped"], 17);
+        assert!(projection.message.contains("events_dropped=17"));
+    }
 }

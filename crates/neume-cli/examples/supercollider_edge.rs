@@ -1,4 +1,4 @@
-//! Run the checked SuperCollider integration over Neume's existing OSC event
+//! Run the checked SuperCollider application edge over Neume's existing OSC event
 //! output, control input, endpoint projection, and OSCQuery publication.
 
 use std::io;

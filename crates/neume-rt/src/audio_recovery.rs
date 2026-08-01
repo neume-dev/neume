@@ -140,14 +140,14 @@ pub struct AudioRecoveryCompletion {
     pub transport_tick_before: i64,
     /// Transport tick observed after stream replacement.
     pub transport_tick_after: i64,
-    /// Runtime/session revision captured before silencing.
-    pub runtime_revision_before: u64,
-    /// Runtime/session revision observed after replacement.
-    pub runtime_revision_after: u64,
-    /// Commands discarded instead of delivering them to the replacement.
-    pub stale_commands_discarded: usize,
-    /// Input events discarded instead of replaying gap-era notes.
-    pub stale_input_events_discarded: usize,
+    /// Session revision captured before silencing.
+    pub session_revision_before: u64,
+    /// Session revision observed after replacement.
+    pub session_revision_after: u64,
+    /// Commands observed and discarded before the report evidence horizon.
+    pub stale_commands_discarded_before_report: usize,
+    /// Input events observed and discarded before the report evidence horizon.
+    pub stale_input_events_discarded_before_report: usize,
     /// Internal, plugin, and external note-silencing paths were armed.
     pub notes_silenced: bool,
     /// Transport was deliberately resumed after exact recovery.
@@ -170,22 +170,31 @@ pub struct AudioRecoveryReport {
     pub operator_approved_change: bool,
     /// Whether transport was resumed after the transaction.
     pub transport_resumed: bool,
-    /// Whether transport and runtime revision remained identical through the
-    /// gap. This is the bounded recovery counterpart of full-reload transfer
-    /// evidence.
-    pub state_preserved: bool,
+    /// Whether the transport tick and session revision were both unchanged.
+    ///
+    /// This deliberately narrow fact does not claim that every live-state
+    /// family has a serialized digest. The live owner separately preserves
+    /// recorder, launcher, mixer, synth, and plugin objects in place while it
+    /// replaces only the physical streams.
+    pub transport_and_session_revision_preserved: bool,
     /// Tick before recovery stopped transport.
     pub transport_tick_before: i64,
     /// Tick after replacement and before any resumed callback advances it.
     pub transport_tick_after: i64,
-    /// Session/runtime revision before replacement.
-    pub runtime_revision_before: u64,
-    /// Session/runtime revision after replacement.
-    pub runtime_revision_after: u64,
-    /// Queued commands intentionally discarded at the dead-stream boundary.
-    pub stale_commands_discarded: usize,
-    /// Gap-era input events intentionally discarded before restart.
-    pub stale_input_events_discarded: usize,
+    /// Session revision before replacement.
+    pub session_revision_before: u64,
+    /// Session revision after replacement.
+    pub session_revision_after: u64,
+    /// Gap-era commands observed and discarded before this report's evidence
+    /// horizon. A command reserved before the replacement cutoff but inserted
+    /// after that horizon remains safely filtered on a later callback and is
+    /// intentionally outside this immutable count.
+    pub stale_commands_discarded_before_report: usize,
+    /// Gap-era input events observed and discarded before this report's
+    /// evidence horizon. An event received before the cutoff but delayed past
+    /// that horizon remains safely filtered on a later callback and is
+    /// intentionally outside this immutable count.
+    pub stale_input_events_discarded_before_report: usize,
     /// Whether every note-silencing path was armed.
     pub notes_silenced: bool,
 }
@@ -333,6 +342,19 @@ impl AudioRecoveryCoordinator {
         self.active_incident.as_ref()
     }
 
+    /// Sole authoritative active plan.
+    #[must_use]
+    pub fn active_plan(&self) -> &AudioOpenPlan {
+        &self.active_plan
+    }
+
+    /// Requested, negotiated, and fallback evidence derived from the active
+    /// plan instead of retained as a second mutable truth.
+    #[must_use]
+    pub fn active_report(&self) -> AudioNegotiationReport {
+        self.active_plan.report()
+    }
+
     /// Last completed recovery report.
     #[must_use]
     pub fn last_report(&self) -> Option<&AudioRecoveryReport> {
@@ -345,13 +367,36 @@ impl AudioRecoveryCoordinator {
         probe_exact_plan(&self.active_plan, catalog)
     }
 
-    /// Authorize a candidate for the existing control-side opener.
+    /// Probe and authorize the retained plan against the current catalog.
     ///
-    /// The original plan needs no approval once it validates exactly. Any
-    /// other complete plan, including a fallback selected by the ordinary
-    /// profile negotiator, requires an approval bound to this incident and
-    /// this exact candidate.
-    pub fn authorize(
+    /// Readiness is derived inside this call so a caller cannot forge or reuse
+    /// a stale public probe as authorization evidence.
+    pub fn authorize_exact(
+        &self,
+        catalog: &AudioDeviceCatalog,
+    ) -> Result<AudioRecoveryPermit, AudioRecoveryError> {
+        let incident = self
+            .active_incident
+            .as_ref()
+            .ok_or(AudioRecoveryError::NoActiveIncident)?;
+        match self.probe(catalog) {
+            AudioRecoveryProbe::ExactReopenReady => Ok(AudioRecoveryPermit {
+                incident_id: incident.id,
+                candidate: self.active_plan.clone(),
+                operator_approved_change: false,
+            }),
+            AudioRecoveryProbe::DeviceAbsent { .. } => Err(AudioRecoveryError::DeviceAbsent),
+            AudioRecoveryProbe::ConfigurationChanged { diagnostic } => {
+                Err(AudioRecoveryError::ConfigurationChanged { diagnostic })
+            }
+        }
+    }
+
+    /// Authorize a changed complete plan for the existing control-side opener.
+    ///
+    /// The candidate is validated against the caller's catalog and requires
+    /// an approval bound to this incident and this exact plan.
+    pub fn authorize_changed(
         &self,
         candidate: &AudioOpenPlan,
         catalog: &AudioDeviceCatalog,
@@ -362,31 +407,20 @@ impl AudioRecoveryCoordinator {
             .as_ref()
             .ok_or(AudioRecoveryError::NoActiveIncident)?;
         if candidate == &self.active_plan {
-            match probe_exact_plan(candidate, catalog) {
-                AudioRecoveryProbe::ExactReopenReady => Ok(AudioRecoveryPermit {
-                    incident_id: incident.id,
-                    candidate: candidate.clone(),
-                    operator_approved_change: false,
-                }),
-                AudioRecoveryProbe::DeviceAbsent { .. } => Err(AudioRecoveryError::DeviceAbsent),
-                AudioRecoveryProbe::ConfigurationChanged { diagnostic } => {
-                    Err(AudioRecoveryError::ConfigurationChanged { diagnostic })
-                }
-            }
-        } else {
-            candidate
-                .revalidate(catalog)
-                .map_err(|error| AudioRecoveryError::CandidateUnavailable(error.to_string()))?;
-            let approval = approval.ok_or(AudioRecoveryError::ApprovalRequired)?;
-            if approval.incident_id != incident.id || approval.candidate != *candidate {
-                return Err(AudioRecoveryError::ApprovalMismatch);
-            }
-            Ok(AudioRecoveryPermit {
-                incident_id: incident.id,
-                candidate: candidate.clone(),
-                operator_approved_change: true,
-            })
+            return Err(AudioRecoveryError::ApprovalRequired);
         }
+        candidate
+            .revalidate(catalog)
+            .map_err(|error| AudioRecoveryError::CandidateUnavailable(error.to_string()))?;
+        let approval = approval.ok_or(AudioRecoveryError::ApprovalRequired)?;
+        if approval.incident_id != incident.id || approval.candidate != *candidate {
+            return Err(AudioRecoveryError::ApprovalMismatch);
+        }
+        Ok(AudioRecoveryPermit {
+            incident_id: incident.id,
+            candidate: candidate.clone(),
+            operator_approved_change: true,
+        })
     }
 
     /// Complete the active incident after physical stream start succeeds.
@@ -403,8 +437,9 @@ impl AudioRecoveryCoordinator {
             self.active_incident = Some(incident);
             return Err(AudioRecoveryError::StalePermit);
         }
-        let state_preserved = completion.transport_tick_before == completion.transport_tick_after
-            && completion.runtime_revision_before == completion.runtime_revision_after;
+        let transport_and_session_revision_preserved = completion.transport_tick_before
+            == completion.transport_tick_after
+            && completion.session_revision_before == completion.session_revision_after;
         let report = AudioRecoveryReport {
             gap_ns: completion
                 .recovered_at_ns
@@ -414,13 +449,15 @@ impl AudioRecoveryCoordinator {
             recovered: permit.candidate.report(),
             operator_approved_change: permit.operator_approved_change,
             transport_resumed: completion.transport_resumed,
-            state_preserved,
+            transport_and_session_revision_preserved,
             transport_tick_before: completion.transport_tick_before,
             transport_tick_after: completion.transport_tick_after,
-            runtime_revision_before: completion.runtime_revision_before,
-            runtime_revision_after: completion.runtime_revision_after,
-            stale_commands_discarded: completion.stale_commands_discarded,
-            stale_input_events_discarded: completion.stale_input_events_discarded,
+            session_revision_before: completion.session_revision_before,
+            session_revision_after: completion.session_revision_after,
+            stale_commands_discarded_before_report: completion
+                .stale_commands_discarded_before_report,
+            stale_input_events_discarded_before_report: completion
+                .stale_input_events_discarded_before_report,
             notes_silenced: completion.notes_silenced,
         };
         self.active_plan = permit.candidate;
@@ -651,14 +688,14 @@ mod tests {
             .begin_fault(AudioFaultKind::OutputStreamFailed, 10, true)
             .clone();
 
-        assert!(recovery.authorize(&original, &all, None).is_ok());
+        assert!(recovery.authorize_exact(&all).is_ok());
         assert_eq!(
-            recovery.authorize(&replacement, &all, None),
+            recovery.authorize_changed(&replacement, &all, None),
             Err(AudioRecoveryError::ApprovalRequired)
         );
         let approval = AudioRecoveryApproval::for_candidate(&incident, &replacement);
         let permit = recovery
-            .authorize(&replacement, &all, Some(&approval))
+            .authorize_changed(&replacement, &all, Some(&approval))
             .unwrap();
         let report = recovery
             .complete(
@@ -667,8 +704,8 @@ mod tests {
                     recovered_at_ns: 20,
                     transport_tick_before: 480,
                     transport_tick_after: 480,
-                    runtime_revision_before: 2,
-                    runtime_revision_after: 2,
+                    session_revision_before: 2,
+                    session_revision_after: 2,
                     notes_silenced: true,
                     transport_resumed: true,
                     ..AudioRecoveryCompletion::default()
@@ -677,7 +714,9 @@ mod tests {
             .unwrap();
         assert!(report.operator_approved_change);
         assert_eq!(report.recovered, replacement.report());
-        assert!(report.state_preserved);
+        assert!(report.transport_and_session_revision_preserved);
+        assert_eq!(recovery.active_plan(), &replacement);
+        assert_eq!(recovery.active_report(), replacement.report());
     }
 
     #[test]
@@ -709,7 +748,7 @@ mod tests {
             .clone();
         let approval = AudioRecoveryApproval::for_candidate(&incident, &replacement);
         assert_eq!(
-            recovery.authorize(&third, &all, Some(&approval)),
+            recovery.authorize_changed(&third, &all, Some(&approval)),
             Err(AudioRecoveryError::ApprovalMismatch)
         );
     }
@@ -720,7 +759,7 @@ mod tests {
         let all = catalog(vec![descriptor("main", 48_000)]);
         let mut recovery = AudioRecoveryCoordinator::new(original.clone());
         recovery.begin_fault(AudioFaultKind::DeviceDisappeared, 100, true);
-        let permit = recovery.authorize(&original, &all, None).unwrap();
+        let permit = recovery.authorize_exact(&all).unwrap();
         let report = recovery
             .complete(
                 permit,
@@ -728,10 +767,10 @@ mod tests {
                     recovered_at_ns: 350,
                     transport_tick_before: 960,
                     transport_tick_after: 960,
-                    runtime_revision_before: 7,
-                    runtime_revision_after: 7,
-                    stale_commands_discarded: 2,
-                    stale_input_events_discarded: 3,
+                    session_revision_before: 7,
+                    session_revision_after: 7,
+                    stale_commands_discarded_before_report: 2,
+                    stale_input_events_discarded_before_report: 3,
                     notes_silenced: true,
                     transport_resumed: true,
                 },
@@ -739,10 +778,10 @@ mod tests {
             .unwrap();
         assert_eq!(report.gap_ns, 250);
         assert_eq!(report.recovered, original.report());
-        assert!(report.state_preserved);
+        assert!(report.transport_and_session_revision_preserved);
         assert!(report.notes_silenced);
-        assert_eq!(report.stale_commands_discarded, 2);
-        assert_eq!(report.stale_input_events_discarded, 3);
+        assert_eq!(report.stale_commands_discarded_before_report, 2);
+        assert_eq!(report.stale_input_events_discarded_before_report, 3);
         assert!(report.transport_resumed);
         let json = serde_json::to_string(report).unwrap();
         assert_eq!(
@@ -757,7 +796,7 @@ mod tests {
         let all = catalog(vec![descriptor("main", 48_000)]);
         let mut recovery = AudioRecoveryCoordinator::new(original.clone());
         recovery.begin_fault(AudioFaultKind::OutputStreamFailed, 0, false);
-        let permit = recovery.authorize(&original, &all, None).unwrap();
+        let permit = recovery.authorize_exact(&all).unwrap();
         let report = recovery
             .complete(
                 permit,
@@ -765,12 +804,12 @@ mod tests {
                     recovered_at_ns: 1,
                     transport_tick_before: 1,
                     transport_tick_after: 2,
-                    runtime_revision_before: 3,
-                    runtime_revision_after: 4,
+                    session_revision_before: 3,
+                    session_revision_after: 4,
                     ..AudioRecoveryCompletion::default()
                 },
             )
             .unwrap();
-        assert!(!report.state_preserved);
+        assert!(!report.transport_and_session_revision_preserved);
     }
 }

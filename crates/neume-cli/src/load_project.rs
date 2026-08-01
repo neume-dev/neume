@@ -38,9 +38,12 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let loaded = crate::source::load_program(&source_path)?;
     let actual_sha = neume_live::sha256_hex(&loaded.bytes);
     if actual_sha != project.source_sha256 {
-        eprintln!(
-            "neume project load: source SHA mismatch (expected {}, got {})",
-            project.source_sha256, actual_sha
+        crate::DiagnosticEmitter::current().warning(
+            "project_source_digest_mismatch",
+            format!(
+                "neume project load: source SHA mismatch (expected {}, got {})",
+                project.source_sha256, actual_sha
+            ),
         );
     }
     let program = loaded.program;
@@ -62,7 +65,10 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
     for d in project.inject_takes(&mut session, base_dir) {
-        eprintln!("neume project load: {}", d.summary());
+        crate::DiagnosticEmitter::current().warning(
+            "project_take_restore",
+            format!("neume project load: {}", d.summary()),
+        );
     }
     let plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
@@ -75,14 +81,20 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
     let runtime = neume_live::LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| CliError::Runtime(e.to_string()))?;
     for diagnostic in runtime.restore_project_plugin_states(&project) {
-        eprintln!("neume project load: {}", diagnostic.summary());
+        crate::DiagnosticEmitter::current().warning(
+            "project_plugin_state_restore",
+            format!("neume project load: {}", diagnostic.summary()),
+        );
     }
     let diagnostics = project.apply_with_source(&runtime, &actual_sha);
     if diagnostics.is_empty() {
         println!("neume project load: applied cleanly");
     } else {
         for d in &diagnostics {
-            eprintln!("neume project load: {}", d.summary());
+            crate::DiagnosticEmitter::current().warning(
+                "project_apply",
+                format!("neume project load: {}", d.summary()),
+            );
         }
     }
     runtime.shutdown();

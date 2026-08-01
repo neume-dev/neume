@@ -402,13 +402,16 @@ fn run_realtime(args: &MeterArgs) -> Result<(), CliError> {
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(tick);
         let s = runtime.snapshot();
-        eprintln!(
-            "M {:>6.2} LUFS  S {:>6.2}  I {:>6.2}  TP L {:>6.2}  R {:>6.2} dBTP",
-            s.master_lufs_momentary,
-            s.master_lufs_short_term,
-            s.master_lufs_integrated,
-            s.master_true_peak_l,
-            s.master_true_peak_r,
+        crate::DiagnosticEmitter::current().status(
+            "realtime_meter",
+            format!(
+                "M {:>6.2} LUFS  S {:>6.2}  I {:>6.2}  TP L {:>6.2}  R {:>6.2} dBTP",
+                s.master_lufs_momentary,
+                s.master_lufs_short_term,
+                s.master_lufs_integrated,
+                s.master_true_peak_l,
+                s.master_true_peak_r,
+            ),
         );
     }
     runtime.stop();

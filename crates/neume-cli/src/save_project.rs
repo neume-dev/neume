@@ -52,7 +52,10 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
     let mut project =
         neume_live::Project::from_session(&session, &plugins, &source_file, &source_sha);
     for diagnostic in project.capture_plugin_states(&session, &mut plugins) {
-        eprintln!("neume project save: {}", diagnostic.summary());
+        crate::DiagnosticEmitter::current().warning(
+            "project_plugin_state_capture",
+            format!("neume project save: {}", diagnostic.summary()),
+        );
     }
     let out_path = args.out.clone().unwrap_or_else(|| {
         let mut p = args.file.clone();
