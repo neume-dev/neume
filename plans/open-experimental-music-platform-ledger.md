@@ -62,7 +62,7 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-004 | Complete | Project persistence now captures and restores bounded opaque CLAP and VST3 state through one existing-host API with exact plugin identity, checksums, visible incompatibility diagnostics, and cooperative round-trip tests. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
-| BRIDGE-003 | Active | The narrow one-bar `ProgramView` hub is being replaced by capability-indexed semantic routes, beginning with native Lilypond and ABC score witnesses. |
+| BRIDGE-003 | Active | Capability-indexed score routes now cover LilyPond, ABC, MusicXML, SMF, bounded Neume, canonical Csound, and finite SuperCollider; separate pattern, transform, and tuning routes plus old-hub removal remain. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
@@ -572,6 +572,31 @@ pass. The new tests cover lens laws, constructor laws, cross-target
 commutation, temporal exactness, native edits, stale complement removal,
 deterministic emission, normalization, explicit lossy authorization, and hard
 rejection boundaries. The phase is commit `c6195fe`.
+
+### BRIDGE-003 Phase 2 and 3 evidence
+
+Structural MusicXML and binary SMF codecs preserve their distinct carrier
+types while sharing the existing annotated composition owner. Their native
+tempo, meter, channel, velocity, chord, rest, duration, and identity fields
+round trip under target-specific limits. Explicit fidelity policy reports
+every normalization or loss before construction. That phase is commit
+`61084fc`.
+
+Bounded native Neume, canonical Csound, and finite SuperCollider codecs now
+join the same score family. One registry selects only actual score
+capabilities. Engine codecs validate their exact oscillator, root, method,
+call, tempo, identifier, and finite-stream topology, so unrelated source is
+never misreported as translatable. The Neume codec accepts only a
+constructible literal score subset, retains complements separately, and
+preserves raw percussion channel 9. Eighteen focused tests cover profiles,
+native edits, constructor laws, GetPut, PutGet, PutPut, temporal identity,
+cross-engine commutation, all-rest scores, and false-acceptance boundaries.
+All 219 library tests, every integration target, strict Clippy, formatting,
+and diff checks pass. This phase is commit `012500c`.
+
+BRIDGE-003 remains active. The narrow program hub still serves old CLI and TUI
+language views, and pattern, transform, and tuning route families do not yet
+have parity.
 
 ### Completed HOST-003 evidence
 

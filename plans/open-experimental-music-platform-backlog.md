@@ -1098,6 +1098,20 @@ The dependency order is:
   polyphony, residual timing, and bar-crossing ties. The old program hub stays
   temporarily only because the remaining route families do not yet have
   parity.
+- **Phase 2 and 3 evidence:** the score family now also has structural
+  MusicXML, Standard MIDI File, bounded native Neume, canonical executable
+  Csound, and finite executable SuperCollider codecs over the same annotated
+  composition owner. One capability-indexed registry selects only actual
+  score routes. MusicXML and SMF preserve their distinct text and binary
+  carriers. Engine codecs validate exact executable topology rather than
+  accepting arbitrary orchestra, synth graph, or infinite pattern source.
+  The Neume codec admits only a constructible literal score subset and keeps
+  raw percussion channel 9. Native fields, retained complements,
+  normalization, loss, and rejection remain explicit. Route-law and
+  cross-target tests cover all new codecs. Tidal Mini, full Tidal, and SCL are
+  intentionally absent from the score registry because their semantic owners
+  require separate pattern, transform, or tuning routes. The old program hub
+  and its CLI/TUI consumers still remain, so BRIDGE-003 is not complete.
 
 ## Operational and release evidence
 
