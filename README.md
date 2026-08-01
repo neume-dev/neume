@@ -207,10 +207,20 @@ schemas, crate boundaries, or persistence formats. Because the project is
 prerelease, architectural improvements should be clean changes rather than
 compatibility facades.
 
-Project participation and maintenance follow the [Code of
-Conduct](CODE_OF_CONDUCT.md), [Governance](GOVERNANCE.md), [Security
-Policy](SECURITY.md), and [Support Policy](SUPPORT.md). Security and conduct
-concerns have private reporting paths in their respective policies.
+Project participation and maintenance start with these repository policies:
+
+- [Code of Conduct](CODE_OF_CONDUCT.md), including its confidential conduct
+  route;
+- [Security Policy](SECURITY.md), including its private vulnerability route;
+- [Governance](GOVERNANCE.md), including roles, decisions, appeals, release
+  authority, and succession;
+- [Support Policy](SUPPORT.md), including current response expectations and
+  support boundaries;
+- [Dependency and License Policy](DEPENDENCY_POLICY.md); and
+- [Releasing Neume](RELEASING.md) for authorized maintainers.
+
+Security and conduct concerns have private reporting paths in their respective
+policies. Do not post confidential reports in public issues.
 
 ## License
 

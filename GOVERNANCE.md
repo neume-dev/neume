@@ -46,6 +46,13 @@ scope and permissions.
 Maintainers must protect confidential reports, disclose conflicts, preserve
 decision records, and avoid claiming evidence that has not been produced.
 
+An appointment, delegation, scope change, leave, or removal must have a dated
+record naming the affected role, permissions, effective date, decision owner,
+and any expiry or review date. Access to repository settings, publication
+services, signing material, and confidential reports must match that record.
+Changing a title in this document alone does not grant or revoke provider
+access.
+
 ## Decision process
 
 Routine corrections and well-scoped implementation work may be decided in a
@@ -101,6 +108,11 @@ Only a maintainer may merge to a protected project branch. Only the repository
 owner or a maintainer explicitly delegated release authority may authorize and
 push a release tag or approve publication credentials and environments.
 
+A release delegation must be recorded before use. The record names the
+delegate, exact authority, effective date, expiry or revocation condition, and
+the maintainer who granted it. A delegation to prepare or review artifacts does
+not imply authority to tag or publish them.
+
 Release authority must verify the requirements in [RELEASING.md](RELEASING.md),
 the private security status, version identity, checksums, and construction
 evidence. A reviewer, automation result, or passing test does not independently
@@ -133,6 +145,11 @@ credential revocation and the process in [SECURITY.md](SECURITY.md).
 It must not be marked complete until maintainers perform a dated exercise and
 retain its decision record.
 
+Use a synthetic proposal that is complex enough to test the process but does
+not expose a confidential conduct or security matter. The public record may
+name willing participants and should preserve the substantive options,
+decision, dissent, appeal, and follow-up work.
+
 - [ ] Choose a simulated material proposal with at least two credible options.
 - [ ] Name the decision owner, reviewers, affected users, and repository scope.
 - [ ] Record existing abstractions and dependency direction.
@@ -144,3 +161,38 @@ retain its decision record.
 - [ ] Confirm confidential conduct or security information stayed private.
 - [ ] Record gaps, correction owners, and deadlines, then update this policy if
   the documented process proved inaccurate.
+
+### Dated exercise record template
+
+Copy this template into a durable issue, pull request, or repository document.
+Replace every placeholder and mark inapplicable fields explicitly. A blank
+template is not evidence that the exercise occurred.
+
+```text
+Exercise date (YYYY-MM-DD):
+Start and end time (UTC):
+Coordinator:
+Decision owner:
+Reviewers and roles:
+Synthetic proposal identifier:
+Affected users and repository scope:
+Existing abstractions and dependency direction:
+Option A, benefits, costs, and deletion work:
+Option B, benefits, costs, and deletion work:
+Additional options considered:
+Safety, security, accessibility, and tradition implications:
+Evidence and acceptance checks:
+Declared conflicts:
+Recusal or independent-review action:
+Consensus status and material dissent:
+Decision, rationale, responsible maintainer, and date:
+Release-authority effect:
+Simulated appeal basis:
+Appeal reviewer, result, rationale, and date:
+Unresolved risks:
+Follow-up owner and deadline for each risk or gap:
+Confidential-information check:
+Policy or tooling changes required:
+Durable record link:
+Final status (pass/fail/follow-up required):
+```

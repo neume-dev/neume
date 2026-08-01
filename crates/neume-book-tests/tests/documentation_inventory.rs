@@ -4,6 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const ROOT_README: &str = include_str!("../../../README.md");
+const CONTRIBUTING_POLICY: &str = include_str!("../../../CONTRIBUTING.md");
+const CONDUCT_POLICY: &str = include_str!("../../../CODE_OF_CONDUCT.md");
+const SECURITY_POLICY: &str = include_str!("../../../SECURITY.md");
+const GOVERNANCE_POLICY: &str = include_str!("../../../GOVERNANCE.md");
+const SUPPORT_POLICY: &str = include_str!("../../../SUPPORT.md");
+const DEPENDENCY_POLICY: &str = include_str!("../../../DEPENDENCY_POLICY.md");
 const BOOK_INDEX: &str = include_str!("../../../book/src/index.md");
 const ARCHITECTURE: &str = include_str!("../../../book/src/explanation/architecture.md");
 const WHY_PANPROTO: &str = include_str!("../../../book/src/explanation/why-panproto.md");
@@ -138,6 +144,92 @@ fn authored_markdown_avoids_em_and_en_dashes() {
                 line_index + 1
             );
         }
+    }
+}
+
+#[test]
+fn governance_policy_entry_points_cover_the_repository_contract() {
+    for destination in [
+        "CODE_OF_CONDUCT.md",
+        "SECURITY.md",
+        "GOVERNANCE.md",
+        "SUPPORT.md",
+        "DEPENDENCY_POLICY.md",
+        "RELEASING.md",
+    ] {
+        assert!(
+            ROOT_README.contains(&format!("]({destination})")),
+            "root README omits policy entry point `{destination}`"
+        );
+    }
+
+    for destination in [
+        "CODE_OF_CONDUCT.md",
+        "SECURITY.md",
+        "GOVERNANCE.md",
+        "SUPPORT.md",
+    ] {
+        assert!(
+            CONTRIBUTING_POLICY.contains(&format!("]({destination})")),
+            "contributor entry point omits `{destination}`"
+        );
+    }
+
+    for marker in [
+        "GitHub Security Advisory",
+        "[NEUME SECURITY]",
+        "Three calendar days",
+        "Seven calendar days",
+        "Every fourteen calendar days",
+        "Status: pending maintainer execution",
+        "Exercise date (YYYY-MM-DD)",
+    ] {
+        assert!(
+            SECURITY_POLICY.contains(marker),
+            "security policy omits required marker `{marker}`"
+        );
+    }
+    for marker in [
+        "### Contributor",
+        "### Reviewer",
+        "### Maintainer",
+        "## Decision process",
+        "## Appeals",
+        "## Merge and release authority",
+        "## Inactivity and succession",
+        "Status: pending maintainer execution",
+        "Exercise date (YYYY-MM-DD)",
+    ] {
+        assert!(
+            GOVERNANCE_POLICY.contains(marker),
+            "governance policy omits required marker `{marker}`"
+        );
+    }
+    assert!(
+        CONDUCT_POLICY.contains("Confidential reporting")
+            && CONDUCT_POLICY.contains("Conflicts and appeals"),
+        "conduct policy must retain confidential reporting and appeal paths"
+    );
+    assert!(
+        SUPPORT_POLICY.contains("## Support boundaries")
+            && SUPPORT_POLICY.contains("## Response expectations"),
+        "support policy must retain response expectations and boundaries"
+    );
+    assert!(
+        DEPENDENCY_POLICY.contains("](GOVERNANCE.md)")
+            && DEPENDENCY_POLICY.contains("](SECURITY.md)"),
+        "dependency exceptions must link governance and private security paths"
+    );
+    for destination in [
+        "GOVERNANCE.md",
+        "SECURITY.md",
+        "SUPPORT.md",
+        "CODE_OF_CONDUCT.md",
+    ] {
+        assert!(
+            RELEASING_GUIDE.contains(&format!("]({destination})")),
+            "release entry point omits `{destination}`"
+        );
     }
 }
 

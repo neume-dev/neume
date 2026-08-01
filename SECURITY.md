@@ -110,6 +110,12 @@ following applicable law or a recognized coordinated-disclosure process.
 It must not be marked complete until maintainers perform a dated exercise and
 retain a non-sensitive record of the result.
 
+Use synthetic details only. Do not put a real exploit, credential, private
+report, or personal information into an exercise record. The maintainer should
+retain the detailed record in an access-controlled location and may publish a
+short repository note containing only the date, participants who consent to be
+named, outcome, and non-sensitive follow-up work.
+
 - [ ] Create a test private advisory without real vulnerability details.
 - [ ] Confirm who can receive, acknowledge, and assign the report.
 - [ ] Record the test acknowledgement time against the three-day target.
@@ -121,3 +127,36 @@ retain a non-sensitive record of the result.
 - [ ] Record the date, participants, gaps, owners, and correction deadlines.
 - [ ] Update this policy if the reporting path or response targets proved
   inaccurate.
+
+### Dated exercise record template
+
+Copy this template into the exercise record. Replace every placeholder and
+leave a field marked `not applicable` when it does not apply. A blank template
+is not evidence that the exercise occurred.
+
+```text
+Exercise date (YYYY-MM-DD):
+Start and end time (UTC):
+Coordinator:
+Participants and response roles:
+Synthetic scenario identifier:
+Private route exercised:
+Route recipient verified by:
+Report sent time (UTC):
+Acknowledgement time (UTC):
+Three-day acknowledgement target met (yes/no):
+Initial assessment time (UTC):
+Seven-day assessment target met or simulated (yes/no):
+Severity and affected surface:
+Conflict check and assigned owner:
+Containment and credential action rehearsed:
+Regression evidence proposed:
+Disclosure decision and rationale:
+Sensitive-data handling check:
+Observed gaps:
+Follow-up owner and deadline for each gap:
+Policy or tooling changes required:
+Detailed record location and access boundary:
+Repository note or decision link:
+Final status (pass/fail/follow-up required):
+```

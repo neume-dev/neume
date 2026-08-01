@@ -22,6 +22,11 @@ An exception is not a compatibility promise. Neume is fully prerelease, so the
 preferred response is to upgrade, replace, or remove the dependency cleanly.
 Any unavoidable exception must name the affected package or advisory, explain
 why Neume is not exposed, link to a removal issue, and include a review date.
+The exception is a material project decision under
+[GOVERNANCE.md](GOVERNANCE.md), so a non-conflicted maintainer must approve and
+record it. A suspected dependency compromise, malicious release, leaked
+publication credential, or exploitable advisory belongs in the private route
+defined by [SECURITY.md](SECURITY.md), not a public exception request.
 
 ## Local verification
 

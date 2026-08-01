@@ -7,7 +7,9 @@ schemas, project files, or editor protocol.
 This guide is for maintainers. Users should follow the installation and upgrade
 guides in the book. Release authority and conflict handling follow
 [GOVERNANCE.md](GOVERNANCE.md). Private vulnerability status and emergency
-escalation follow [SECURITY.md](SECURITY.md).
+escalation follow [SECURITY.md](SECURITY.md). Public release questions use the
+boundaries in [SUPPORT.md](SUPPORT.md), and release coordination remains subject
+to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Release identity
 
@@ -56,8 +58,10 @@ over every release asset. Publication jobs are guarded by `github.ref_type ==
 1. Make the tree clean and update all workspace, Python, and extension versions
    together.
 2. Run the repository checks described in `CONTRIBUTING.md`.
-3. Confirm that the release authority is recorded, conflicts are disclosed,
-   and unresolved private security reports have an explicit release decision.
+3. Create a dated release-authorization record naming the release authority,
+   exact commit and version, delegated permissions, disclosed conflicts, and
+   the decision for every unresolved private security report. Do not include
+   confidential report details in a public record.
 4. Verify public crate packaging:
 
    ```console
