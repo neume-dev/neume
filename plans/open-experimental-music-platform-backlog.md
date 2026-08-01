@@ -338,7 +338,7 @@ The dependency order is:
 
 ### LIVE-004: Extend replay with live-revision evidence
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** LIVE-002, LIVE-003.
 - **Extends:** `neume-live/src/perf_log.rs`, `crates/neume-cli/src/replay.rs`,
   runtime telemetry.
@@ -351,6 +351,15 @@ The dependency order is:
   revisions and final sounding state; a one-hour automated edit soak has
   bounded memory and no unexplained silence or transport stop; no second log
   or replay engine exists.
+- **Evidence:** the existing performance log now records stable revision
+  identity, source digest, classification, bounded queue action, sparse or
+  full commit state, state transfer, and adapter lifecycle. Callback paths
+  publish fixed-size receipts while control-side harvesting owns retained
+  semantic values. A 3,600-cycle deterministic soak drives the real sparse
+  admission and callback boundary functions, proves bounded retained bytes,
+  replays every revision, and finishes with sounding events and transport
+  still playing. TUI reparses use one generation identity, actual SHA-256,
+  parent correlation, and the same identity on every terminal path.
 
 ## Project extension environment
 
@@ -513,7 +522,7 @@ The dependency order is:
 
 ### AUDIO-003: Map typed buses to multichannel hardware I/O
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** AUDIO-002, CTRL-001.
 - **Extends:** `neume_bus::{TypedBus, PortKind}`, `neume-live` routing,
   `audio_out::write_block`, audio-input recording paths.
@@ -524,6 +533,14 @@ The dependency order is:
 - **Acceptance:** a virtual eight-in/eight-out fixture proves channel
   isolation, mono/stereo rules, silence for unmapped outputs, input polarity
   and ordering, and unchanged stereo-default behavior.
+- **Evidence:** audio profile schema v2 binds physical roles to the existing
+  `TypedBus` and `PortKind` identities. One control-side resolver joins those
+  bindings to session-owned tracks, groups, sends, master, and named input
+  capture routes. Startup, exact reopen, and atomic full reload retain the
+  resolved maps; the callback performs bounded scalar copies only. Virtual
+  eight-channel fixtures cover isolation, ordering, polarity, mono and stereo
+  layouts, unmapped silence, named recording ranges, and the unbound stereo
+  default.
 
 ### AUDIO-004: Model duplex clocks, latency, and drift
 
@@ -632,7 +649,7 @@ The dependency order is:
 
 ### CTRL-004: Expose one live-application command/query port
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** PROJ-002, CTRL-001.
 - **Extends:** existing CLI/TUI use-case handlers, `neume-lsp` JSON-RPC
   framing, extracted composition kernel, `LiveRuntime` operations,
@@ -652,6 +669,15 @@ The dependency order is:
   provenance/health identities as CLI and TUI; the repository has one
   application command handler, one query/subscription boundary, one JSON-RPC
   framing implementation where used, and no unnecessary always-running daemon.
+- **Evidence:** `neume-control` exposes one revision-checked in-process port
+  over the existing composition root, live runtime, endpoint publication, and
+  owner inspection projections. Its local authenticated JSON-RPC adapter adds
+  negotiation and explicit subscription release without exposing callback
+  commands or starting a daemon. `neume-jsonrpc` supplies one bounded
+  Content-Length framing implementation shared with the LSP. Independent
+  client tests cover load, play, inspect, edit, mapped writes, stop, stale
+  rejection, identity parity, finite slow-subscriber drops, and capacity
+  recovery after unsubscribe.
 
 ### CTRL-005: Make the Link provider path usable
 

@@ -33,19 +33,19 @@ its remaining acceptance conditions until the named dependency lands.
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
 | LIVE-002 | Complete | One TUI-owned generation and pending trigger coalesce opt-in buffer and watched-file changes through the existing reparse and swap paths. |
 | LIVE-003 | Complete | One prepared candidate, atomic callback commit, correlated receipt, generation cut, identity transfer report, and receipt-gated TUI publication cover full reloads without partial state. |
-| LIVE-004 | Ready | LIVE-002 and LIVE-003 are complete; existing replay can now gain live-revision events. |
+| LIVE-004 | Complete | One bounded performance log records and replays accepted, rejected, queued, sparse, full, transfer, and adapter revision evidence; a 3,600-cycle runtime soak remains sounding and playing. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
 | EXT-003 | Complete | Maintained source, native-package, and WIT guest scaffolds use public APIs; the LSP derives unopened import and locked extension metadata without another resolver, registry, or activation host. |
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
 | AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
-| AUDIO-003 | Ready | AUDIO-002 and CTRL-001 are complete; typed buses can now map to explicit physical channels. |
-| AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
+| AUDIO-003 | Complete | Profile schema v2 binds existing typed buses to resolved session owners, mapped callbacks, named input capture, and virtual eight-channel acceptance without changing the stereo default. |
+| AUDIO-004 | Active | AUDIO-002/003 are complete; the duplex clock, latency calibration, and bounded drift bridge are in implementation. |
 | AUDIO-005 | Ready | AUDIO-002 and LIVE-003 are complete; recovery can build on exact retained plans and atomic runtime replacement. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
-| CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
+| CTRL-004 | Complete | One in-process application port owns revisioned high-level commands, owner-backed queries, bounded subscriptions, local authentication, and shared finite JSON framing without a daemon. |
 | CTRL-005 | Complete | A separately locked GPL-2.0-or-later provider implements the existing port; build, install, boundary, clean-host, and real two-process tempo/phase smoke paths are automated while the root MIT graph remains free of `rusty_link`. |
 | ABL-001 | Externally blocked | Local Live 12 Suite is 12.3.8 build `2026-04-20_2bb671540a`; public evidence lists stable 12.4.3 and beta 12.4.5b9, while Extensions require Suite Beta 12.4.5 or later. No compatible beta or SDK package is installed, and local Node 24.10.0 is below the published 24.16.0 minimum. Exact calls, permissions, transactions, limits, and redistribution terms remain unaudited. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
