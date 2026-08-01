@@ -247,13 +247,38 @@ No partial Lilypond file is written. Other parser, scheduler, I/O, and writer
 failures continue to use their existing CLI errors and do not claim a completed
 export report.
 
-### `neume convert --from LANG --to LANG [FILE|-]`
+### `neume convert --from LANG --to LANG [--capability CAPABILITY] [FILE|-]`
 
-Translates source between music DSLs through the `neume_foreign` hub (`parse_view -> ProgramView -> emit_view`). `LANG` is one of `neume`, `lilypond`, `abc`, `supercollider`, `csound`, `tidal-mini`, `tidal`. The input defaults to stdin (`-`); `--output PATH` writes to a file instead of stdout. A source that fails to parse in `--from`, or a hub program that fails to emit in `--to`, exits non-zero with a diagnostic naming both languages.
+Translates one native document through an implemented semantic route. `LANG`
+is one of `neume`, `lilypond`, `abc`, `supercollider`, `csound`, `tidal-mini`,
+`tidal`, `music-xml`, `smf`, or `scl`. `CAPABILITY` is `score`, `pattern`,
+`transform`, `tuning`, `harmony`, `routing`, or `automation`.
+
+The input defaults to stdin (`-`). `--output PATH` writes to a file instead of
+stdout. Use a file path for binary SMF input and output. Other current carriers
+are UTF-8 text.
+
+If the current document has exactly one valid route to the target, the
+capability can be omitted. If several routes are valid, the command reports an
+ambiguity and requires `--capability`. It never resolves semantic ambiguity by
+registry order.
 
 ```text
-neume convert --from lilypond --to abc score.ly
+neume convert --from neume --to lilypond \
+  --capability score score.neu --output score.ly
+
+neume convert --from neume --to tidal \
+  --capability pattern loop.neu --output loop.hs
 ```
+
+The default policy rejects unrepresentable target fields. `--allow-lossy`
+permits only losses declared by the selected target profile. A parse failure,
+unsupported capability, forbidden loss, wrong text or binary carrier, or
+ambiguous route exits nonzero with source and target context.
+
+See the [foreign-language translation
+reference](./foreign-languages.md) for the complete route matrix and explicit
+nonclaims.
 
 ### `neume meter`
 

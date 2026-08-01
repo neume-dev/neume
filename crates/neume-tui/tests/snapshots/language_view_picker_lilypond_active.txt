@@ -7,24 +7,13 @@
 
 
 
-                                    ┌ Language View - Ctrl-Shift-L ────────────────┐
-                                    │     Native (.neu)                            │
-                                    │>  * Lilypond                                 │
-                                    │     ABC notation                             │
-                                    │     SuperCollider                            │
-                                    │     Csound                                   │
-                                    │     Tidal mini-notation                      │
-                                    │     Tidal Cycles                             │
-                                    │     MusicXML score                           │
-                                    │     Standard MIDI File                       │
-                                    │     Scala tuning (.scl)                      │
-                                    └──────────────────────────────────────────────┘
 
 
-
-
-
-
-
-
-
+                               ┌ Language View - Ctrl-Shift-L ──────────────────────────┐
+                               │     Native (.neu) (annotated score)                    │
+                               │>  * Lilypond (annotated score)                         │
+                               │     ABC notation (annotated score)                     │
+                               │     SuperCollider (annotated score)                    │
+                               │     Csound (annotated score)                           │
+                               │     MusicXML score (annotated score)                   │
+                               └────────────────────────────────────────────────────────┘

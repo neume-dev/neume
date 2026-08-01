@@ -28,7 +28,7 @@
 //!
 //! The capability record keeps three claims separate: Panproto's
 //! grammar-shape round trip, exact/canonical syntax preservation, and
-//! typed semantic view equivalence. ABC and full Tidal use
+//! capability-specific semantic route laws. ABC and full Tidal use
 //! schema-driven canonical repairs for Panproto's beam-boundary and
 //! Haskell-application defects. Tidal-mini carries its external program
 //! state in a typed, state-based complement. Standalone emission rejects
@@ -99,7 +99,7 @@ pub use evidence::{
     BridgeCapabilities, BridgeEvidence, CapabilityEvidence, DownstreamEvidence,
     DownstreamInvocation, DownstreamProvenance, DownstreamRunner, EVIDENCE_REVISION,
     EvidenceEquivalence, EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
-    StructuralLossEvidence,
+    SemanticRouteEvidence, StructuralLossEvidence,
 };
 pub use importers::{
     ImportError, ScalaIntervalView, ScalaScaleView, parse_musicxml, parse_scl, parse_smf,

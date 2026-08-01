@@ -65,7 +65,7 @@ struct GoldenScoreProfile {
 }
 
 #[test]
-fn profiles_pin_four_independent_runners_at_evidence_revision_seven() {
+fn profiles_pin_four_independent_runners_at_evidence_revision_eight() {
     let document: ProfilesDocument = serde_json::from_str(PROFILES).expect("profile document");
     assert_eq!(document.evidence_revision, EVIDENCE_REVISION);
     assert_eq!(document.profiles.len(), 4);

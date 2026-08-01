@@ -9,7 +9,7 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 5 min | [Your first sound](./01-first-sound.md) | A single kick drum playing through the built-in synth |
 | 20 min | [Your first track](./02-first-track.md) | A four-voice loop with drum kit and a one-bar bass line |
 | 3 hr | [Building Microhouse in D Dorian](./03-microhouse/index.md) | A 128-bar rominimal piece, with full mix, in seven chapters |
-| 30 min | [Switching language views as you compose](./04-language-views.md) | The same piece rendered through Lilypond, ABC, SuperCollider, Csound, Tidal, and TidalMini |
+| 30 min | [Translate by semantic capability](./04-language-views.md) | Select score, pattern, transform, tuning, and harmony routes; handle ambiguity and binary SMF |
 | 20 min | [A live-coding tour of the TUI](./05-tui-tour.md) | The composition / improv modes, the inspectors, scene launching |
 | 90 min | [Compose a Yaman sketch in teental](./06-hindustani/index.md) | A recurring Yaman motif developed from an alap-like opening into a measured gat sketch |
 | 90 min | [Javanese gamelan: compose toward the gong](./07-javanese-gamelan/index.md) | A layered electronic gongan with colotomic punctuation, elaboration, and bounded irama |

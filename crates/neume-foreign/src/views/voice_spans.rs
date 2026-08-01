@@ -15,7 +15,7 @@
 //!
 //! ## Per-language strategy
 //!
-//! * **Neume**: delegate to [`super::neume_view::extract_voice_spans`].
+//! * **Neume**: delegate to [`neume_dsl::voice_spans::voice_spans`].
 //! * **SuperCollider / Csound / ABC**: parse through the grammar and map
 //!   native `Pdef`, named score instrument, and tune structures directly.
 //! * **TidalMini**: bare source displays one voice while the state-based view
@@ -37,8 +37,6 @@ use neume_core::SourceSpan;
 use panproto_schema::Schema;
 
 use crate::registry::{Language, Registry};
-
-use super::neume_view;
 
 const ABC_METADATA: super::foreign_common::ForeignViewSpec =
     super::foreign_common::ForeignViewSpec {
@@ -79,7 +77,7 @@ pub fn extract_voice_spans_for_language(
         return Vec::new();
     }
     match language {
-        Language::Neume => neume_view::extract_voice_spans(src),
+        Language::Neume => neume_dsl::voice_spans::voice_spans(src),
         Language::SuperCollider | Language::Csound | Language::Abc => {
             native_voice_spans(language, src)
         }
@@ -149,7 +147,7 @@ fn tidal_mini_voice_event_spans(src: &str) -> VoiceEventSpans {
 
 /// For `Language::TidalMini`: the entire source is one anonymous
 /// voice, matching the view's parse which returns
-/// `VoiceView { name: "unnamed", ... }`.
+/// one anonymous source-span identity.
 fn single_anonymous_voice_span(src: &str) -> Vec<(String, SourceSpan)> {
     if src.is_empty() {
         return Vec::new();
@@ -213,7 +211,15 @@ fn abc_native_spans(schema: &Schema) -> Vec<(String, SourceSpan)> {
     sorted_vertices(schema, "tune")
         .into_iter()
         .filter_map(|tune| {
-            let name = descendants(schema, tune.id.as_ref())
+            let voice = descendants(schema, tune.id.as_ref())
+                .into_iter()
+                .find(|vertex| vertex.kind.as_ref() == "voice")?;
+            let header = schema
+                .edges
+                .keys()
+                .find(|edge| edge.tgt == voice.id)
+                .and_then(|edge| schema.vertices.get(&edge.src))?;
+            let name = descendants(schema, header.id.as_ref())
                 .into_iter()
                 .find(|vertex| vertex.kind.as_ref() == "noCommentText")
                 .and_then(|vertex| literal_of(schema, vertex.id.as_ref()))?
@@ -1065,277 +1071,4 @@ fn lilypond_note_spans(schema: &Schema, block_id: &str, src: &[u8]) -> Vec<Sourc
         i = j.max(i + 1);
     }
     spans
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::views::{ProgramView, VoiceView, emit_view};
-
-    fn native_program() -> ProgramView {
-        ProgramView {
-            bpm: Some(120),
-            voices: vec![
-                VoiceView {
-                    name: "kick".into(),
-                    bus: "drums".into(),
-                    body: r#""bd ~ bd ~""#.into(),
-                },
-                VoiceView {
-                    name: "snare".into(),
-                    bus: "drums".into(),
-                    body: r#""~ sn ~ sn""#.into(),
-                },
-            ],
-            complement: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn neume_dispatch_returns_native_voice_spans() {
-        let src = "voice kick on drums = \"bd ~ bd ~\"\n\
-                   voice snare on drums = \"~ sn ~ sn\"\n";
-        let spans = extract_voice_spans_for_language(Language::Neume, src);
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0].0, "kick");
-        assert_eq!(spans[1].0, "snare");
-    }
-
-    #[test]
-    fn supercollider_pdefs_yield_voice_spans() {
-        let src = emit_view(Language::SuperCollider, &native_program()).unwrap();
-        let spans = extract_voice_spans_for_language(Language::SuperCollider, &src);
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0].0, "kick");
-        assert_eq!(spans[1].0, "snare");
-        let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
-        assert!(kick_slice.contains("@neume voice kick"));
-    }
-
-    #[test]
-    fn csound_named_score_events_yield_voice_spans() {
-        let src = emit_view(Language::Csound, &native_program()).unwrap();
-        let spans = extract_voice_spans_for_language(Language::Csound, &src);
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0].0, "kick");
-        assert_eq!(spans[1].0, "snare");
-    }
-
-    #[test]
-    fn tidal_mini_returns_one_anonymous_voice_for_non_empty_source() {
-        let spans = extract_voice_spans_for_language(Language::TidalMini, "bd ~ bd ~");
-        assert_eq!(spans.len(), 1);
-        assert_eq!(spans[0].0, "unnamed");
-    }
-
-    #[test]
-    fn empty_source_returns_no_spans_for_any_language() {
-        for lang in Language::all() {
-            assert!(
-                extract_voice_spans_for_language(lang, "").is_empty(),
-                "{lang:?} returned spans for an empty source",
-            );
-        }
-    }
-
-    #[test]
-    fn lilypond_voice_spans_track_each_new_voice_block() {
-        let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"kick\" { c, 4 r 4 c, 4 r 4 }\n\
-                   \\new Voice = \"snare\" { r 4 d, 4 r 4 d, 4 }\n";
-        let spans = extract_voice_spans_for_language(Language::Lilypond, src);
-        let names: Vec<&str> = spans.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, vec!["kick", "snare"]);
-    }
-
-    #[test]
-    fn lilypond_per_event_spans_skip_rests_and_cover_each_pitch_token() {
-        let src = "\\version \"2.24.0\"\n\
-                   \\new Voice = \"kick\" { c, 4 r 4 c, 4 r 4 }\n";
-        let map = extract_voice_event_spans_for_language(Language::Lilypond, src);
-        let kick = map.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2, "two `c, 4` notes; rests skipped");
-        for span in kick {
-            let slice = &src[span.byte_start as usize..span.byte_end as usize];
-            assert!(
-                slice.starts_with('c'),
-                "each per-event span should slice a pitch note; got {slice:?}",
-            );
-        }
-    }
-
-    #[test]
-    fn tidal_voice_spans_track_each_p_binding() {
-        let src = "p \"kick\" $ s \"bd ~ bd ~\" # gain 0.8\n\
-                   p \"snare\" $ s \"~ sn ~ sn\" # gain 0.7\n";
-        let spans = extract_voice_spans_for_language(Language::Tidal, src);
-        assert_eq!(spans.len(), 2, "spans={spans:?}");
-        assert_eq!(spans[0].0, "kick");
-        assert_eq!(spans[1].0, "snare");
-        let kick_slice = &src[spans[0].1.byte_start as usize..spans[0].1.byte_end as usize];
-        assert!(kick_slice.starts_with("p \"kick\""));
-        assert!(kick_slice.contains("bd ~ bd ~"));
-    }
-
-    #[test]
-    fn tidal_voice_spans_track_dn_bindings() {
-        let src = "d1 $ s \"bd sn cp hh\"\n\
-                   d2 $ s \"~ ~ bd ~\"\n";
-        let spans = extract_voice_spans_for_language(Language::Tidal, src);
-        assert_eq!(spans.len(), 2);
-        assert_eq!(spans[0].0, "d1");
-        assert_eq!(spans[1].0, "d2");
-    }
-
-    #[test]
-    fn tidal_per_event_spans_align_with_mini_tokens() {
-        let src = "p \"kick\" $ s \"bd ~ bd ~\" # gain 0.8\n";
-        let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
-        let kick = event_spans
-            .get("kick")
-            .unwrap_or_else(|| panic!("kick spans missing: {event_spans:?}"));
-        assert_eq!(kick.len(), 2, "two `bd` tokens; got {kick:?}");
-        for span in kick {
-            let slice = &src[span.byte_start as usize..span.byte_end as usize];
-            assert_eq!(slice, "bd");
-        }
-    }
-
-    #[test]
-    fn tidal_per_event_spans_handle_pitched_tokens() {
-        let src = "p \"bass\" $ n \"c2 e2 g2 c3\" # gain 0.8\n";
-        let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
-        let bass = event_spans.get("bass").expect("bass spans");
-        assert_eq!(bass.len(), 4);
-        let tokens: Vec<&str> = bass
-            .iter()
-            .map(|s| &src[s.byte_start as usize..s.byte_end as usize])
-            .collect();
-        assert_eq!(tokens, vec!["c2", "e2", "g2", "c3"]);
-    }
-
-    #[test]
-    fn tidal_per_event_spans_omit_non_linear_mini() {
-        // Brackets / multipliers / slowdowns are non-linear; the
-        // mini walker declines, the per-event map omits this voice.
-        let src = "p \"x\" $ s \"[bd sn] cp\"\n\
-                   p \"y\" $ s \"bd*4\"\n";
-        let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
-        assert!(
-            event_spans.is_empty(),
-            "non-linear mini should not populate per-event spans: {event_spans:?}",
-        );
-    }
-
-    #[test]
-    fn tidal_bindings_with_transforms_still_locate_mini_string() {
-        // `fast 2`, `every 4 rev`, `jux`, etc. wrap the source-fn
-        // call. The mini-string remains the first `s "..."`
-        // occurrence inside the binding range, so the per-event
-        // walker locates it through any transform stack.
-        let src = "p \"kick\" $ fast 2 $ s \"bd ~ bd ~\" # gain \"0.8\"\n\
-                   p \"snare\" $ every 4 rev $ s \"~ sn ~ sn\"\n\
-                   p \"hat\" $ jux rev $ s \"hh hh hh hh\"\n";
-        let spans = extract_voice_spans_for_language(Language::Tidal, src);
-        assert_eq!(spans.len(), 3);
-        let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
-        for name in ["kick", "snare", "hat"] {
-            let s = event_spans
-                .get(name)
-                .unwrap_or_else(|| panic!("{name} spans missing: {event_spans:?}"));
-            assert!(!s.is_empty(), "{name} should have per-event spans");
-        }
-    }
-
-    #[test]
-    fn tidal_bindings_with_multiline_controls_track_per_event_tokens() {
-        // Real Tidal sets often span multiple lines with control
-        // merges indented under the base pattern. The mini-string
-        // still sits on the first physical line of the binding.
-        let src = "p \"kick\" $ s \"bd ~ bd ~\"\n  # gain \"0.8\"\n  # pan \"0.5\"\np \"snare\" $ s \"~ sn ~ sn\"\n";
-        let event_spans = extract_voice_event_spans_for_language(Language::Tidal, src);
-        let kick = event_spans.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2);
-        for span in kick {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "bd");
-        }
-        let snare = event_spans.get("snare").expect("snare spans");
-        assert_eq!(snare.len(), 2);
-        for span in snare {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "sn");
-        }
-    }
-
-    #[test]
-    fn supercollider_per_event_spans_cover_native_pitch_values() {
-        let src = emit_view(Language::SuperCollider, &native_program()).unwrap();
-        let map = extract_voice_event_spans_for_language(Language::SuperCollider, &src);
-        let kick = map.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2);
-        for span in kick {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "36");
-        }
-        let snare = map.get("snare").expect("snare spans");
-        assert_eq!(snare.len(), 2);
-        for span in snare {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "38");
-        }
-    }
-
-    #[test]
-    fn csound_per_event_spans_cover_native_pitch_pfields() {
-        let src = emit_view(Language::Csound, &native_program()).unwrap();
-        let map = extract_voice_event_spans_for_language(Language::Csound, &src);
-        let kick = map.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2);
-        for span in kick {
-            assert_eq!(
-                src[span.byte_start as usize..span.byte_end as usize].trim(),
-                "36"
-            );
-        }
-    }
-
-    #[test]
-    fn abc_per_event_spans_cover_native_notes() {
-        let abc_src = emit_view(Language::Abc, &native_program()).unwrap();
-        let map = extract_voice_event_spans_for_language(Language::Abc, &abc_src);
-        let kick = map.get("kick").expect("kick spans");
-        assert_eq!(kick.len(), 2);
-        for span in kick {
-            assert!(abc_src[span.byte_start as usize..span.byte_end as usize].contains('C'));
-        }
-    }
-
-    #[test]
-    fn tidal_mini_per_event_spans_tokenise_whole_source_under_unnamed_voice() {
-        let src = "bd ~ bd ~";
-        let map = extract_voice_event_spans_for_language(Language::TidalMini, src);
-        let spans = map.get("unnamed").expect("unnamed spans");
-        assert_eq!(spans.len(), 2);
-        for span in spans {
-            assert_eq!(&src[span.byte_start as usize..span.byte_end as usize], "bd");
-        }
-    }
-
-    #[test]
-    fn tidal_mini_per_event_spans_handle_pitched_tokens() {
-        let src = "c4 e4 g4 c5";
-        let map = extract_voice_event_spans_for_language(Language::TidalMini, src);
-        let spans = map.get("unnamed").expect("unnamed spans");
-        assert_eq!(spans.len(), 4);
-        let tokens: Vec<&str> = spans
-            .iter()
-            .map(|s| &src[s.byte_start as usize..s.byte_end as usize])
-            .collect();
-        assert_eq!(tokens, vec!["c4", "e4", "g4", "c5"]);
-    }
-
-    #[test]
-    fn tidal_voice_spans_disambiguate_dn_and_pname_in_same_source() {
-        let src = "d1 $ s \"bd bd\"\np \"lead\" $ n \"c4 e4\"\nd3 $ s \"hh hh\"\n";
-        let spans = extract_voice_spans_for_language(Language::Tidal, src);
-        let names: Vec<&str> = spans.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names, vec!["d1", "lead", "d3"], "spans={spans:?}");
-    }
 }

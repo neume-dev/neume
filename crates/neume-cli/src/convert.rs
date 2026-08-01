@@ -1,10 +1,8 @@
 //! `neume convert` subcommand.
 //!
-//! Reads source in one music DSL and writes it in another through the
-//! `neume_foreign` translation hub: `parse_view -> ProgramView ->
-//! emit_view` across all seven registered languages. The hub returns a
-//! [`neume_foreign::LanguageError`] on a parse or emit failure, which
-//! this handler surfaces as a non-zero exit rather than an empty file.
+//! Reads one native source carrier and selects a valid semantic score,
+//! pattern, transform, tuning, routing, automation, or harmony route for the
+//! current document. Unsupported constructs fail explicitly.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -33,6 +31,12 @@ pub enum Lang {
     TidalMini,
     /// Full Tidal Cycles (Haskell host).
     Tidal,
+    /// MusicXML score notation.
+    MusicXml,
+    /// Standard MIDI File binary data.
+    Smf,
+    /// Scala tuning definition.
+    Scl,
 }
 
 impl Lang {
@@ -47,6 +51,42 @@ impl Lang {
             Self::Csound => neume_foreign::Language::Csound,
             Self::TidalMini => neume_foreign::Language::TidalMini,
             Self::Tidal => neume_foreign::Language::Tidal,
+            Self::MusicXml => neume_foreign::Language::MusicXml,
+            Self::Smf => neume_foreign::Language::Smf,
+            Self::Scl => neume_foreign::Language::Scl,
+        }
+    }
+}
+
+/// Semantic capability selected for an otherwise ambiguous translation.
+#[derive(ValueEnum, Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Capability {
+    /// Finite annotated score.
+    Score,
+    /// Named one-cycle patterns.
+    Pattern,
+    /// Typed structural pattern transforms.
+    Transform,
+    /// Tuning intervals and reference state.
+    Tuning,
+    /// Typed bus routing and voice attachments.
+    Routing,
+    /// Parameter automation indexed by native addresses.
+    Automation,
+    /// Explicit spelling-aware tonal harmony.
+    Harmony,
+}
+
+impl Capability {
+    fn route(self) -> neume_foreign::routes::RouteCapability {
+        match self {
+            Self::Score => neume_foreign::routes::RouteCapability::Score,
+            Self::Pattern => neume_foreign::routes::RouteCapability::Pattern,
+            Self::Transform => neume_foreign::routes::RouteCapability::Transform,
+            Self::Tuning => neume_foreign::routes::RouteCapability::Tuning,
+            Self::Routing => neume_foreign::routes::RouteCapability::Routing,
+            Self::Automation => neume_foreign::routes::RouteCapability::Automation,
+            Self::Harmony => neume_foreign::routes::RouteCapability::Harmony,
         }
     }
 }
@@ -60,6 +100,12 @@ pub struct ConvertArgs {
     /// Target language.
     #[arg(long = "to", value_enum)]
     pub to: Lang,
+    /// Semantic capability to use when multiple routes are valid.
+    #[arg(long, value_enum)]
+    pub capability: Option<Capability>,
+    /// Permit losses that the selected target reports explicitly.
+    #[arg(long)]
+    pub allow_lossy: bool,
     /// Input file, or `-` for stdin (default).
     #[arg(default_value = "-")]
     pub file: String,
@@ -71,33 +117,63 @@ pub struct ConvertArgs {
 /// Read the convert input: stdin when `file` is `-`, otherwise the file
 /// at that path. Mirrors `export::read_input` so both subcommands share
 /// the same `-`-aware convention.
-fn read_input(file: &str) -> Result<String, CliError> {
+fn read_input(file: &str) -> Result<Vec<u8>, CliError> {
     if file == "-" {
-        let mut buf = String::new();
-        std::io::stdin().read_to_string(&mut buf)?;
+        let mut buf = Vec::new();
+        std::io::stdin().read_to_end(&mut buf)?;
         Ok(buf)
     } else {
-        Ok(std::fs::read_to_string(file)?)
+        Ok(std::fs::read(file)?)
     }
 }
 
-/// Run the convert subcommand: translate the input from `--from` to
-/// `--to` through [`neume_foreign::views::translate`] and write the
-/// result to stdout or `--output`.
+/// Run the convert subcommand through a valid typed semantic route and write
+/// the target carrier to stdout or `--output`.
 pub fn run(args: &ConvertArgs) -> Result<(), CliError> {
     let src = read_input(&args.file)?;
     let from = args.from.language();
     let to = args.to.language();
-    let emitted = neume_foreign::views::translate(from, to, &src).map_err(|err| {
-        CliError::Output(format!(
-            "converting {} -> {}: {err}",
-            from.protocol_name(),
-            to.protocol_name()
-        ))
-    })?;
+    let document = if from == neume_foreign::Language::Smf {
+        neume_foreign::routes::ForeignDocument::binary(from, src)
+    } else {
+        let source = String::from_utf8(src).map_err(|error| {
+            CliError::Output(format!(
+                "{} input must be UTF-8 text: {error}",
+                from.protocol_name()
+            ))
+        })?;
+        neume_foreign::routes::ForeignDocument::text(from, source)
+    };
+    let policy = neume_foreign::routes::TranslationPolicy {
+        allow_lossy: args.allow_lossy,
+    };
+    let emitted = args
+        .capability
+        .map_or_else(
+            || neume_foreign::routes::translate_document(&document, to, policy),
+            |capability| {
+                neume_foreign::routes::translate_with_capability(
+                    &document,
+                    to,
+                    capability.route(),
+                    policy,
+                )
+            },
+        )
+        .map_err(|err| {
+            CliError::Output(format!(
+                "converting {} -> {}: {err}",
+                from.protocol_name(),
+                to.protocol_name()
+            ))
+        })?;
+    let bytes = match emitted.source() {
+        neume_foreign::routes::ScoreSource::Text(source) => source.as_bytes(),
+        neume_foreign::routes::ScoreSource::Binary(source) => source.as_slice(),
+    };
     match &args.output {
-        Some(path) => std::fs::write(path, emitted.as_bytes())?,
-        None => std::io::stdout().write_all(emitted.as_bytes())?,
+        Some(path) => std::fs::write(path, bytes)?,
+        None => std::io::stdout().write_all(bytes)?,
     }
     Ok(())
 }

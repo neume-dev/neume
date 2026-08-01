@@ -327,6 +327,18 @@ pub struct TranslationPolicy {
 /// Failure from a score-route projection, put, or target constructor.
 #[derive(Debug, Error)]
 pub enum ScoreRouteError {
+    /// More than one semantic capability can translate the current document.
+    #[error(
+        "{source_language:?} to {target:?} is ambiguous across semantic routes: {capabilities:?}; select one capability explicitly"
+    )]
+    AmbiguousRoute {
+        /// Concrete source language.
+        source_language: Language,
+        /// Requested target language.
+        target: Language,
+        /// Valid capability names.
+        capabilities: Vec<&'static str>,
+    },
     /// The requested language has no codec for this semantic capability.
     #[error("{language:?} has no {capability} route")]
     UnsupportedRoute {

@@ -287,14 +287,6 @@ fn abc_to_pattern_in_set(
     Ok(Pattern::from_events(events, "abc"))
 }
 
-/// Translate only the notes contained by one ABC `tune` vertex.
-pub(crate) fn abc_tune_to_pattern(
-    schema: &Schema,
-    tune_id: &str,
-) -> Result<Pattern<MidiEvent>, AbcBridgeError> {
-    abc_to_pattern_in_set(schema, &descendant_ids(schema, tune_id))
-}
-
 /// Translate one ABC tune into annotated events without flattening chords or
 /// discarding its silent extent. Phase one recognizes `!accent!` and ties.
 pub fn abc_tune_to_annotated_pattern(

@@ -55,12 +55,11 @@ expression block with pitches, rests, and durations. A multi-voice source
 requires `--track-name`; tempo, metadata, bus labels, and other voices are not
 included.
 
-This differs from the program-level Lilypond language view
-([`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs)).
-`neume convert --from neume --to lilypond` can emit a translatable program as
-several encoded `\new Voice` blocks with a version preamble and optional
-tempo. Use `convert` for a multi-voice language projection and `export` for a
-single scheduled score pattern.
+This differs from the capability-indexed LilyPond score route in
+`neume-foreign`. `neume convert --from neume --to lilypond --capability score`
+projects the supported finite annotated score, applies the target loss policy,
+and emits a complete LilyPond document. Use `convert` for semantic score
+translation and `export` for one selected scheduled pattern.
 
 Pipe to `lilypond` to render a PDF:
 

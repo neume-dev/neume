@@ -49,20 +49,7 @@ pub enum TidalMiniBridgeError {
 /// melodic samples by [`resolve_sample_fields`].
 #[must_use]
 pub fn sample_name_to_drum_pitch(name: &str) -> Option<u8> {
-    match name {
-        "bd" | "kick" => Some(36),
-        "sn" | "snare" => Some(38),
-        "cp" | "clap" => Some(39),
-        "lt" => Some(43),        // low tom
-        "mt" => Some(47),        // mid tom
-        "ht" => Some(50),        // high tom
-        "ch" | "hh" => Some(42), // closed hi-hat
-        "oh" => Some(46),        // open hi-hat
-        "cr" | "crash" => Some(49),
-        "rd" | "ride" => Some(51),
-        "cb" | "cowbell" => Some(56),
-        _ => None,
-    }
+    neume_dsl::mini::drum_pitch(name)
 }
 
 /// A resolved Tidal sample: which pitch to play it at, on which MIDI
@@ -375,7 +362,7 @@ pub fn midi_pitch_to_sample_name(pitch: u8, _channel: u8) -> &'static str {
         36 => "bd",
         38 => "sn",
         39 => "cp",
-        43 => "lt",
+        41 => "lt",
         47 => "mt",
         50 => "ht",
         // 42 is closed hi-hat. Both `ch` and `hh` are aliases; we

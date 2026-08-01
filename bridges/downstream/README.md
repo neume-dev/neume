@@ -8,11 +8,12 @@ SuperCollider, Csound, and LilyPond language bridges.
 
 ## Purpose
 
-The bridge registry distinguishes grammar, source, semantic view, downstream
-parse, and downstream execution evidence. These runners test the last two
-layers with independent programs at exact versions. A successful scheduled run
-publishes supplemental evidence. It never edits the registry's revision 7
-`EvidenceManifest` and never upgrades its optic or semantic view claims.
+The bridge registry distinguishes grammar shape, exact source bytes,
+capability-indexed route laws, retained complement and losses, downstream
+parse, and downstream execution. These runners test the last two layers with
+independent programs at exact versions. A successful scheduled run publishes
+supplemental evidence. It never edits the registry's revision 8
+`EvidenceManifest` and never upgrades its grammar, source, or route-law claims.
 
 ## Pinned profiles
 
@@ -43,9 +44,10 @@ python3 bridges/downstream/run.py record-not-run \
 cargo test -p neume-foreign --test downstream_profiles
 ```
 
-`validate` checks revision 7, profile identities, fixture digests, the Csound
-golden contract, and the checked local not-run artifact. It does not search for
-or invoke downstream programs.
+`validate` checks revision 8, the exact seven-capability route set for every
+bridge, profile identities, fixture digests, the Csound golden contract, and
+the checked local not-run artifact. It does not search for or invoke downstream
+programs.
 
 ## Run one installed profile
 
@@ -59,7 +61,7 @@ python3 bridges/downstream/run.py run \
 
 The runner first asks the Rust corpus helper to regenerate the representative
 source and current evidence manifest. It refuses fixture drift, a manifest
-revision other than 7, a changed executable version, an accepted negative
+revision other than 8, a changed executable version, an accepted negative
 fixture, or an incomplete golden check.
 
 ## Scheduled workflow
@@ -76,7 +78,7 @@ dependency graph.
 
 ## Evidence boundary
 
-Each published `evidence.json` contains revision 7, exact runner and artifact
+Each published `evidence.json` contains revision 8, exact runner and artifact
 identity, `DownstreamEvidence` shaped positive and negative results, and a copy
 of the canonical bridge record used for the run. The field
 `canonical_manifest_updated` is always `false`. Repository tests also require

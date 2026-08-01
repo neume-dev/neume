@@ -12,14 +12,8 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, Vertex};
 use crate::registry::{Language, LanguageError, Registry};
 use crate::routes::{Projection, ScoreComplement, ScoreDocument, ScoreRouteError};
 
-use super::foreign_common::{
-    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
-};
-use super::native_pattern::{
-    GridStep, beats_to_ticks, events_to_body, pattern_to_grid, require_native_voices,
-    ticks_to_beats,
-};
-use super::{ProgramView, VoiceView};
+use super::foreign_common::{ForeignViewSpec, metadata_from_schema, voice_marker};
+use super::native_pattern::{GridStep, pattern_to_grid, ticks_to_beats};
 
 const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
     carrier_vertex_kinds: &["line_comment"],
@@ -33,33 +27,6 @@ fn protocol() -> Protocol {
         instance_theory: "ThSupercolliderInstance".into(),
         ..Protocol::default()
     }
-}
-
-/// Emit executable SuperCollider patterns.
-///
-/// # Errors
-///
-/// Returns an explicit loss error for opaque expressions or identifiers that
-/// cannot be represented as SuperCollider symbols.
-pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
-    let patterns = require_native_voices(Language::SuperCollider, program)?;
-    let voices = program
-        .voices
-        .iter()
-        .zip(patterns)
-        .map(|(voice, pattern)| NativeVoice {
-            name: voice.name.clone(),
-            bus: voice.bus.clone(),
-            events: pattern.events().to_vec(),
-        })
-        .collect::<Vec<_>>();
-    emit_native_score(
-        program.bpm.map(f64::from),
-        &voices,
-        neume_core::ticks::BAR,
-        &program.complement,
-        false,
-    )
 }
 
 #[derive(Clone, Debug)]
@@ -105,7 +72,7 @@ pub(crate) fn emit_score(
             detail: error.to_string(),
         })?;
     }
-    emit_native_score(Some(focus.bpm), &voices, section.duration_ticks, &[], true)
+    emit_native_score(Some(focus.bpm), &voices, section.duration_ticks, true)
         .map_err(|error| route_syntax(error.to_string()))
 }
 
@@ -113,7 +80,6 @@ fn emit_native_score(
     bpm: Option<f64>,
     voices: &[NativeVoice],
     extent: Ticks,
-    complement: &[String],
     finite: bool,
 ) -> Result<String, LanguageError> {
     for voice in voices {
@@ -131,27 +97,15 @@ fn emit_native_score(
             .map_err(schema_error)?;
     }
     for voice in voices {
-        let marker = VoiceView {
-            name: voice.name.clone(),
-            bus: voice.bus.clone(),
-            body: String::new(),
-        };
         builder = emit_comment(
             builder,
-            &voice_marker(Language::SuperCollider, &marker)?,
+            &voice_marker(Language::SuperCollider, &voice.name, &voice.bus)?,
             &mut counter,
         )?;
         let call = emit_voice(&mut builder, voice, extent, finite, &mut counter)?;
         builder = builder
             .edge("root", &call, "child_of", None)
             .map_err(schema_error)?;
-    }
-    for line in complement {
-        builder = emit_comment(
-            builder,
-            &complement_marker(Language::SuperCollider, line)?,
-            &mut counter,
-        )?;
     }
     let schema = builder.build_abstract().map_err(schema_error)?;
     let bytes = Registry::global()
@@ -483,8 +437,7 @@ pub(crate) fn project_score(
         .map_err(|error| route_syntax(error.to_string()))?;
     validate_finite_score_calls(&schema)?;
     let bpm = extract_tempo_exact(&schema)?;
-    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)
-        .map_err(|error| route_syntax(error.to_string()))?;
+    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC);
     let mut pdefs = calls_named(&schema, "Pdef");
     pdefs.sort_by_key(|call| start_byte(&schema, call.id.as_ref()).unwrap_or(i64::MAX));
     if pdefs.is_empty() {
@@ -907,122 +860,6 @@ fn route_syntax(detail: impl Into<String>) -> ScoreRouteError {
     }
 }
 
-/// Parse native SuperCollider `Pdef` and `Pbind` event streams.
-///
-/// # Errors
-///
-/// Returns a parse error when source is outside the supported executable
-/// subset rather than silently producing an empty program.
-pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
-    if source.trim().is_empty() {
-        return Ok(ProgramView::default());
-    }
-    let schema =
-        Registry::global().parse(Language::SuperCollider, source.as_bytes(), "view.scd")?;
-    let bpm = extract_tempo(&schema);
-    let mut pdefs = calls_named(&schema, "Pdef");
-    pdefs.sort_by_key(|call| start_byte(&schema, call.id.as_ref()).unwrap_or(i64::MAX));
-    let mut voices = Vec::new();
-    for pdef in pdefs {
-        let args = call_arguments(&schema, pdef);
-        if args.len() < 2 {
-            continue;
-        }
-        let Some(name) = symbol_value(&schema, args[0]) else {
-            continue;
-        };
-        let Some(pbind) = descendant_call_named(&schema, args[1], "Pbind") else {
-            continue;
-        };
-        let entries = pbind_entries(&schema, pbind);
-        let bus = entries
-            .get("neumeBus")
-            .and_then(|value| symbol_value(&schema, value))
-            .unwrap_or_else(|| "synth".to_owned());
-        let durations = entries
-            .get("dur")
-            .and_then(|value| pseq_values(&schema, value))
-            .ok_or_else(|| LanguageError::Parse(format!("Pdef `{name}` has no Pseq duration")))?;
-        let pitches = entries
-            .get("midinote")
-            .and_then(|value| pseq_values(&schema, value))
-            .ok_or_else(|| LanguageError::Parse(format!("Pdef `{name}` has no Pseq midinote")))?;
-        let mut events = Vec::new();
-        let mut cursor = 0;
-        for (index, duration) in durations.iter().enumerate() {
-            let (beats, rest) = numeric_or_rest(&schema, duration).ok_or_else(|| {
-                LanguageError::Parse(format!("Pdef `{name}` has a nonnumeric duration"))
-            })?;
-            let ticks = beats_to_ticks(beats).max(1);
-            if !rest {
-                let pitch = pitches
-                    .get(index)
-                    .and_then(|value| numeric_value(&schema, value))
-                    .ok_or_else(|| {
-                        LanguageError::Parse(format!(
-                            "Pdef `{name}` has no pitch for event {index}"
-                        ))
-                    })?;
-                events.push(
-                    MidiEvent::new(
-                        cursor,
-                        ticks,
-                        pitch.round().clamp(0.0, 127.0) as u8,
-                        100,
-                        if is_percussive(&bus) { 9 } else { 0 },
-                    )
-                    .map_err(|error| LanguageError::Parse(error.to_string()))?,
-                );
-            }
-            cursor += ticks;
-        }
-        voices.push(VoiceView {
-            name,
-            bus: bus.clone(),
-            body: events_to_body(events, &bus),
-        });
-    }
-    if voices.is_empty() {
-        return Err(LanguageError::UnencodableComplement {
-            language: Language::SuperCollider,
-            detail: "source contains no supported Pdef(Pbind(...)) event stream".to_owned(),
-        });
-    }
-    super::foreign_common::reject_error_nodes(
-        &schema,
-        Language::SuperCollider,
-        !voices.is_empty(),
-    )?;
-    let native = ProgramView {
-        bpm,
-        voices,
-        complement: Vec::new(),
-    };
-    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)?;
-    merge_metadata(Language::SuperCollider, native, metadata, true, true)
-}
-
-fn extract_tempo(schema: &Schema) -> Option<u32> {
-    schema
-        .vertices
-        .values()
-        .filter(|vertex| vertex.kind.as_ref() == "binary_expression")
-        .find_map(|binary| {
-            let left = edge_target(schema, binary, "left")?;
-            let names = descendants(schema, left.id.as_ref())
-                .into_iter()
-                .filter_map(|vertex| literal(schema, vertex.id.as_ref()))
-                .collect::<Vec<_>>();
-            (names.iter().any(|name| name.trim() == "TempoClock")
-                && names.iter().any(|name| name.trim() == "tempo"))
-            .then(|| {
-                let right = edge_target(schema, binary, "right")?;
-                tempo_expression_bpm(schema, right).map(|tempo| tempo.round() as u32)
-            })
-            .flatten()
-        })
-}
-
 fn pbind_entries<'a>(
     schema: &'a Schema,
     pbind: &'a Vertex,
@@ -1035,15 +872,6 @@ fn pbind_entries<'a>(
         }
     }
     entries
-}
-
-fn pseq_values<'a>(schema: &'a Schema, root: &'a Vertex) -> Option<Vec<&'a Vertex>> {
-    let call = descendant_call_named(schema, root, "Pseq")?;
-    let args = call_arguments(schema, call);
-    let collection = args
-        .first()
-        .and_then(|arg| descendant_of_kind(schema, arg, "collection"))?;
-    Some(ordered_children(schema, collection.id.as_ref()))
 }
 
 fn numeric_or_rest(schema: &Schema, vertex: &Vertex) -> Option<(f64, bool)> {
@@ -1207,11 +1035,6 @@ fn require_symbol(value: &str) -> Result<(), LanguageError> {
     }
 }
 
-fn is_percussive(bus: &str) -> bool {
-    let bus = bus.to_ascii_lowercase();
-    bus.contains("drum") || bus.contains("perc") || bus.contains("beat") || bus.contains("kit")
-}
-
 fn take<T>(
     builder: &mut SchemaBuilder,
     apply: impl FnOnce(SchemaBuilder) -> Result<SchemaBuilder, T>,
@@ -1230,46 +1053,4 @@ fn next_id(counter: &mut usize, prefix: &str) -> String {
 
 fn schema_error(error: impl std::fmt::Display) -> LanguageError {
     LanguageError::Parse(format!("schema: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample() -> ProgramView {
-        ProgramView {
-            bpm: Some(120),
-            voices: vec![VoiceView {
-                name: "bass".into(),
-                bus: "synth".into(),
-                body: "\"c2 ~ e2 g2\"".into(),
-            }],
-            complement: vec![],
-        }
-    }
-
-    #[test]
-    fn emits_native_pbind_and_round_trips_native_edits() {
-        let source = emit(&sample()).expect("emit SuperCollider");
-        assert!(source.contains("Pdef"));
-        assert!(source.contains("Pbind"));
-        assert!(source.contains("midinote"));
-        assert!(source.contains("// @neume voice bass on synth"));
-        assert_eq!(parse(&source).expect("parse SuperCollider"), sample());
-        let edited = source.replacen("36", "38", 1);
-        let parsed = parse(&edited).expect("parse edited SuperCollider");
-        assert_eq!(parsed.voices[0].body, "\"d2 ~ e2 g2\"");
-    }
-
-    #[test]
-    fn arbitrary_synthdef_is_not_misreported_as_a_program_translation() {
-        let source = "SynthDef(\\glass, { SinOsc.ar(440) }).add;";
-        assert!(matches!(
-            parse(source),
-            Err(LanguageError::UnencodableComplement {
-                language: Language::SuperCollider,
-                ..
-            })
-        ));
-    }
 }

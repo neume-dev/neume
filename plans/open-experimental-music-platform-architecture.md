@@ -374,13 +374,13 @@ Native packages and Wasm components deliberately have different trust and
 semantic power. The UI may catalog both, but the architecture must not pretend
 they are interchangeable binaries.
 
-### Inspection and language views
+### Inspection and semantic routes
 
 | Implemented foundation | Evidence | Remaining delta |
 | --- | --- | --- |
 | CLI structure, analysis, candidate, selected-path, cost, provenance, audition, and source-provenance views | `neume-cli::inspect` and integration tests | shared typed projections and stable JSON for external clients |
 | TUI regions, analyses, derivation, realization candidates, rejections, manual anchors, playback, scope, spectrum, LUFS, MIDI monitor, plugin pane | `StructureViewState`, `RealizationEditorState`, TUI widgets | extract rather than duplicate their read models |
-| Foreign editable views with incremental tree-sitter state and playback highlighting | `neume-foreign`, `neume-tui` | real downstream execution evidence and clearer view/adapter labels |
+| Foreign editable capability routes with incremental tree-sitter state and playback highlighting | `neume-foreign`, `neume-tui` | broaden route-specific downstream corpora without conflating local and external evidence |
 | Structural history, diff, merge, blame, bisect, and olog queries | `neume-history`, `neume-olog`, CLI | expose through shared application inspection where useful |
 
 There is already a stdio JSON-RPC implementation in `neume-lsp` and a
@@ -393,9 +393,9 @@ introduce another protocol stack or a new visual client.
 
 | Implemented foundation | Evidence | Remaining delta |
 | --- | --- | --- |
-| Separate grammar, exact-source, semantic-view, and structural-lens evidence | `neume_foreign::EvidenceManifest`, `BridgeCapabilities`, `OpticBinding` | add executable-target evidence as another distinct claim |
-| Explicit complements and structural loss reports | TidalMini typed complement; MusicXML/SMF/Scala structural lenses | extend implementation-loss coverage where useful |
-| Neume, LilyPond, ABC, SuperCollider, Csound, Tidal, and TidalMini views | grammar-backed view modules and optic corpus tests | real-tool validation and idiomatic executable profiles |
+| Revision 8 separates grammar, exact source, capability-indexed route laws, complement and loss, downstream parse, and downstream execution evidence | `neume_foreign::EvidenceManifest`, route-law tests, and optional downstream runners | extend named corpora without borrowing claims across layers |
+| Explicit typed complements and route-scoped loss reports | score, pattern, transform, tuning, routing, automation, and harmony route tests | extend target-specific loss coverage where useful |
+| Sparse semantic routes across Neume, LilyPond, ABC, SuperCollider, Csound, Tidal, Tidal Mini, MusicXML, SMF, and SCL | capability-specific codecs, document-route discovery, and ambiguity tests | broaden only where a lawful shared focus exists |
 | Multi-voice MIDI, MPE, MusicXML, and Reaper export | `neume-cli::export` and multi-voice tests | documentation correction, multi-voice LilyPond, shared report envelope with target-owned loss details |
 | Project snapshots with mixer, sends, effects, plugin parameter overrides, takes, groups, click, synth programs, meter, and source digest | `neume-live::Project` and edge-case tests | portable bundle, local dependency lock, opaque plugin state where available |
 | Offline master rendering and persisted audio takes | `neume play --output`, `render_offline`, audio-clip tests | one-command stems and asset manifest |
@@ -713,7 +713,7 @@ No hosted account, cloud registry, or network telemetry is introduced.
    patching language.
 4. Reimplementing the synthesis languages of Pure Data, SuperCollider, or
    Csound.
-5. Claiming arbitrary foreign programs are equivalent to `ProgramView`.
+5. Claiming arbitrary foreign programs share one universal semantic route.
 6. Runtime dynamic loading of native Rust packages without an explicit ABI,
    safety, and distribution decision.
 7. Network, filesystem, clock, or ambient randomness authority for Wasm by
@@ -770,7 +770,7 @@ semantics.
 
 ### R7. Bridge evidence remains claim-specific
 
-Grammar laws, exact source preservation, semantic view equivalence,
+Grammar laws, exact source preservation, semantic route laws,
 structural lenses, and executable acceptance are separate evidence fields.
 Live-adapter lifecycle/health evidence remains with its integration.
 

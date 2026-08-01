@@ -21,10 +21,24 @@ mod harness;
 
 use crossterm::event::{KeyCode, KeyModifiers};
 use harness::{E2eApp, k, k_mod};
+use neume_foreign::Language;
+use neume_foreign::routes::{RouteCapability, RouteDescriptor};
 use neume_tui::language_view::LanguageView;
 
 fn fresh() -> E2eApp {
     E2eApp::new(120, 40)
+}
+
+fn fresh_score() -> E2eApp {
+    let mut harness = fresh();
+    harness
+        .app_mut()
+        .load_buffer(
+            "keybind.neu",
+            "@bpm 120\nvoice lead on synth = \"c4 e4 g4 b4\"\n",
+        )
+        .expect("load score witness");
+    harness
 }
 
 // ---------------------------------------------------------------------------
@@ -255,12 +269,25 @@ fn colon_view_alias_opens_picker() {
 
 #[test]
 fn language_picker_navigation_then_enter_switches_view() {
-    let mut h = fresh();
+    let mut h = fresh_score();
     h.press(&k_mod(
         KeyCode::Char('V'),
         KeyModifiers::ALT | KeyModifiers::SHIFT,
     ));
-    h.press(&k(KeyCode::Down));
+    let target = RouteDescriptor {
+        capability: RouteCapability::Score,
+        target: Language::Lilypond,
+    };
+    let position = h
+        .app()
+        .language_view_menu
+        .entries
+        .iter()
+        .position(|entry| *entry == target)
+        .expect("Lilypond score route");
+    while h.app().language_view_menu.selected != position {
+        h.press(&k(KeyCode::Down));
+    }
     h.press(&k(KeyCode::Enter));
     assert!(!h.app_mut().show_language_view);
     assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);

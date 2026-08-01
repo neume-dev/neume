@@ -235,22 +235,16 @@ fn export_lilypond_emits_score_and_notes() {
     );
 }
 
-/// A neume-view program (voice / bus / body) that every lossless view
-/// can carry, so it survives a round-trip through the `neume_foreign`
-/// hub without loss.
-fn sample_neume_view() -> &'static str {
-    "@bpm 124\n\
-     voice kick on drums = \"bd ~ bd ~\"\n\
-     voice bass on synth = \"c2 ~ g2 ~\"\n"
+fn sample_neume_score() -> &'static str {
+    "@bpm 124\n@title 'CLI witness'\nvoice lead on synth = \"c4 d4 e4 f4\"\n"
 }
 
 #[test]
-fn convert_neume_to_abc_round_trips_voice_bodies() {
+fn convert_neume_to_abc_uses_explicit_score_route() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("song.neu");
-    std::fs::write(&input, sample_neume_view()).unwrap();
+    std::fs::write(&input, sample_neume_score()).unwrap();
 
-    // neume -> abc through the hub.
     let abc = Command::cargo_bin("neume")
         .unwrap()
         .args([
@@ -259,6 +253,8 @@ fn convert_neume_to_abc_round_trips_voice_bodies() {
             "neume",
             "--to",
             "abc",
+            "--capability",
+            "score",
             input.to_str().unwrap(),
         ])
         .assert()
@@ -267,27 +263,46 @@ fn convert_neume_to_abc_round_trips_voice_bodies() {
         .stdout
         .clone();
 
-    // abc -> neume recovers the original voice bodies verbatim.
     Command::cargo_bin("neume")
         .unwrap()
-        .args(["convert", "--from", "abc", "--to", "neume"])
+        .args([
+            "convert",
+            "--from",
+            "abc",
+            "--to",
+            "neume",
+            "--capability",
+            "score",
+        ])
         .write_stdin(abc)
         .assert()
         .success()
-        .stdout(predicate::str::contains(
-            "voice kick on drums = \"bd ~ bd ~\"",
-        ))
-        .stdout(predicate::str::contains(
-            "voice bass on synth = \"c2 ~ g2 ~\"",
-        ));
+        .stdout(predicate::str::contains("voice lead on synth ="))
+        .stdout(predicate::str::contains("c4 d4 e4 f4"));
 }
 
 #[test]
 fn convert_reads_lilypond_from_stdin() {
     Command::cargo_bin("neume")
         .unwrap()
-        .args(["convert", "--from", "lilypond", "--to", "abc"])
-        .write_stdin("{ c'4 d'4 e'4 }\n")
+        .args([
+            "convert",
+            "--from",
+            "lilypond",
+            "--to",
+            "supercollider",
+            "--capability",
+            "score",
+        ])
+        .write_stdin(
+            r#"\version "2.24.0"
+\tempo 4 = 120
+\time 4/4
+<<
+  \new Voice = "lead" { c'4 d'4 e'4 f'4 }
+>>
+"#,
+        )
         .assert()
         .success()
         .stdout(predicate::str::is_empty().not());
@@ -297,7 +312,7 @@ fn convert_reads_lilypond_from_stdin() {
 fn convert_writes_to_output_file() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("song.neu");
-    std::fs::write(&input, sample_neume_view()).unwrap();
+    std::fs::write(&input, sample_neume_score()).unwrap();
     let output = dir.path().join("song.abc");
 
     Command::cargo_bin("neume")
@@ -308,6 +323,8 @@ fn convert_writes_to_output_file() {
             "neume",
             "--to",
             "abc",
+            "--capability",
+            "score",
             input.to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
@@ -316,23 +333,119 @@ fn convert_writes_to_output_file() {
         .success();
 
     let body = std::fs::read_to_string(&output).unwrap();
-    assert!(body.contains("Q: 1/4=124"), "got: {body:?}");
-    assert!(body.contains("C, zC, z"), "got: {body:?}");
+    assert!(body.contains("Q:1/4=124"), "got: {body:?}");
+    assert!(body.contains("c16 d16 e16 f16"), "got: {body:?}");
 }
 
 #[test]
 fn convert_malformed_source_exits_non_zero() {
-    // A lilypond source the grammar cannot recover: `parse_view`
-    // surfaces `LanguageError::Parse`, which the CLI maps to a non-zero
-    // `Output` exit rather than emitting an empty file.
     Command::cargo_bin("neume")
         .unwrap()
-        .args(["convert", "--from", "lilypond", "--to", "abc"])
+        .args([
+            "convert",
+            "--from",
+            "lilypond",
+            "--to",
+            "supercollider",
+            "--capability",
+            "score",
+        ])
         .write_stdin("} } )")
         .assert()
         .failure()
-        .stderr(predicate::str::contains("lilypond -> abc"))
-        .stderr(predicate::str::contains("parse error"));
+        .stderr(predicate::str::contains("lilypond -> supercollider"))
+        .stderr(predicate::str::contains("outside the score route"));
+}
+
+#[test]
+fn convert_requires_capability_when_routes_are_ambiguous() {
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args(["convert", "--from", "neume", "--to", "supercollider"])
+        .write_stdin(sample_neume_score())
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("ambiguous"))
+        .stderr(predicate::str::contains("annotated score"))
+        .stderr(predicate::str::contains("cyclic pattern"));
+}
+
+#[test]
+fn convert_preserves_smf_bytes_exactly() {
+    let dir = tempfile::tempdir().unwrap();
+    let pattern = dir.path().join("pattern.json");
+    let input = dir.path().join("input.mid");
+    let output = dir.path().join("output.mid");
+    std::fs::write(&pattern, sample_pattern_json()).unwrap();
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "export",
+            "--input",
+            pattern.to_str().unwrap(),
+            "--output",
+            input.to_str().unwrap(),
+            "--format",
+            "midi",
+        ])
+        .assert()
+        .success();
+
+    Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "convert",
+            "--from",
+            "smf",
+            "--to",
+            "smf",
+            "--capability",
+            "score",
+            input.to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+
+    assert_eq!(
+        std::fs::read(input).unwrap(),
+        std::fs::read(output).unwrap()
+    );
+}
+
+#[test]
+fn convert_accepts_explicit_routing_automation_and_harmony_capabilities() {
+    for (capability, source) in [
+        (
+            "routing",
+            "bus synth : synth 'default'\nvoice lead on synth = \"c4 e4\"\n",
+        ),
+        (
+            "automation",
+            "bus synth : synth 'default'\nparam synth.gain = 0.5\n",
+        ),
+        (
+            "harmony",
+            "use org.neume.tonal.western exposing [chord_symbol]\nharmony = [chord_symbol('Dbmaj7'), chord_symbol('G7')]\n",
+        ),
+    ] {
+        Command::cargo_bin("neume")
+            .unwrap()
+            .args([
+                "convert",
+                "--from",
+                "neume",
+                "--to",
+                "neume",
+                "--capability",
+                capability,
+            ])
+            .write_stdin(source)
+            .assert()
+            .success()
+            .stdout(predicate::eq(source));
+    }
 }
 
 #[test]

@@ -160,18 +160,19 @@ A schema makes structural history possible; it does not guarantee that every
 merge policy is musically correct. Conflict policy and semantic validation
 remain Neume responsibilities.
 
-### Views and lenses
+### Semantic routes and lenses
 
-An alternate notation or language view can operate on structural schemas
-without becoming canonical musical data. A lawful editable lens must state and
-test its round-trip laws and preserve omitted information in a complement.
+An alternate notation or language document can operate on structural schemas
+without becoming canonical musical data. A lawful editable route must name its
+capability, focus owner, complement, domain, and checked round-trip laws.
 
-Not every exporter is a lens. MusicXML, MIDI, and Scala become structural
-lenses only by naming a typed view and complement, then testing parse, emit,
-and reparse over that declared view. Their evidence keeps notation limits
-separate from current implementation losses. Panproto's lens types provide
-machinery; the existence of a lens value is not evidence that a particular
-bridge is lawful without tests over its declared domain.
+Not every exporter is a lens. MusicXML, SMF, and Scala have dedicated
+structural codecs. Score, pattern, transform, tuning, routing, automation, and
+harmony use distinct semantic focuses rather than one universal language view.
+Their evidence keeps notation limits separate from current implementation
+losses. Panproto's lens types provide machinery; the existence of a lens value
+is not evidence that a particular route is lawful without tests over its
+declared domain.
 
 ### Model checking
 

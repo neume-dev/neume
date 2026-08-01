@@ -85,11 +85,13 @@ fn language_view_picker_shows_native_label() {
 #[test]
 fn language_view_picker_shows_foreign_languages() {
     let mut h = E2eApp::new(140, 40);
-    h.app_mut().show_language_view = true;
+    h.load_source("@bpm 120\nvoice lead on synth = \"c4 e4 g4 b4\"\n");
+    h.app_mut().toggle_language_view_menu();
     let buf = render(&mut h);
-    // Lilypond and Tidal should appear as menu entries.
+    // The current document has valid score and pattern routes.
     assert!(buf.contains("Lilypond"));
     assert!(buf.contains("Tidal"));
+    assert!(!buf.contains("Standard MIDI File"));
 }
 
 #[test]

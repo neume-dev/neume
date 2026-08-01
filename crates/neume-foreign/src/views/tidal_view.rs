@@ -37,7 +37,7 @@
 //! always recognised (`p "name"` / `d1` channel bindings, the `s`
 //! / `n` / `note` / `sound` / `neume` pattern-source functions,
 //! the `$`-chained transform stack, the `#`-chained control
-//! merges). Each [`TidalConnection`] becomes one [`VoiceView`].
+//! merges). Each [`TidalConnection`] remains a typed pattern connection.
 //!
 //! ## Round-trip
 //!
@@ -49,47 +49,22 @@
 use panproto_parse::LayoutPolicy;
 use panproto_schema::{Protocol, Schema, SchemaBuilder};
 
-use crate::bridges::tidal_full::{ChannelKind, TidalConnection, tidal_to_connections};
-use crate::registry::{Language, LanguageError, Registry};
+use crate::bridges::tidal_full::{ChannelKind, PatternTransform, TidalConnection};
+use crate::registry::{LanguageError, Registry};
 
-use super::foreign_common::{
-    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
-};
-use super::{ProgramView, VoiceView};
-
-const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
-    carrier_vertex_kinds: &["comment"],
-    carrier_prefixes: &["--"],
-};
-
-/// Emit a [`ProgramView`] as Tidal Cycles (Haskell-host) source via
-/// one SchemaBuilder → `pretty_with_protocol` pass.
-///
-/// # Errors
-///
-/// Returns [`LanguageError::Parse`] when schema construction or the
-/// grammar's pretty pass fails.
-pub fn emit(pv: &ProgramView) -> Result<String, LanguageError> {
-    require_tidal_program(pv)?;
-    emit_inner(pv).map_err(LanguageError::Parse)
+/// Emit typed Tidal pattern connections through the Haskell Panproto pretty
+/// path.
+pub(crate) fn emit_connections(
+    bpm: Option<f64>,
+    connections: &[TidalConnection],
+) -> Result<String, LanguageError> {
+    emit_connections_inner(bpm, connections).map_err(LanguageError::Parse)
 }
 
-fn require_tidal_program(program: &ProgramView) -> Result<(), LanguageError> {
-    for voice in &program.voices {
-        if mini_string_inner(&voice.body).is_none() {
-            return Err(LanguageError::UnencodableComplement {
-                language: Language::Tidal,
-                detail: format!(
-                    "voice `{}` uses an opaque Neume expression; Tidal emission requires mini-notation",
-                    voice.name
-                ),
-            });
-        }
-    }
-    Ok(())
-}
-
-fn emit_inner(pv: &ProgramView) -> Result<String, String> {
+fn emit_connections_inner(
+    bpm: Option<f64>,
+    connections: &[TidalConnection],
+) -> Result<String, String> {
     let proto = haskell_protocol();
     let mut b = SchemaBuilder::new(&proto);
     let mut counter: usize = 0;
@@ -114,7 +89,7 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
     // hand-built `parens` vertex as just its inner expression with
     // no enclosing punctuation; the `$`-shape sidesteps that by
     // using only infix nodes the driver already renders correctly).
-    if let Some(bpm) = pv.bpm {
+    if let Some(bpm) = bpm {
         let splice = next_id(&mut counter);
         b = b
             .vertex(&splice, "top_splice", None)
@@ -131,11 +106,11 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
             &mut b,
             &mut counter,
             &[
-                InfixAtom::Integer(bpm.to_string()),
+                InfixAtom::Number(bpm.to_string()),
                 InfixAtom::Op("/"),
-                InfixAtom::Integer("60".into()),
+                InfixAtom::Number("60".into()),
                 InfixAtom::Op("/"),
-                InfixAtom::Integer("4".into()),
+                InfixAtom::Number("4".into()),
             ],
         )?;
         let dollar = build_dollar_infix(&mut b, &mut counter, &setcps_var, &chain);
@@ -145,47 +120,17 @@ fn emit_inner(pv: &ProgramView) -> Result<String, String> {
     }
 
     // One top_splice per voice.
-    for v in &pv.voices {
-        let comment = next_id(&mut counter);
-        b = b
-            .vertex(&comment, "comment", None)
-            .map_err(|e| format!("schema: {e}"))?
-            .edge("decls", &comment, "child_of", None)
-            .map_err(|e| format!("schema: {e}"))?
-            .constraint(
-                &comment,
-                "literal-value",
-                &format!(
-                    "-- {}\n",
-                    voice_marker(Language::Tidal, v).map_err(|error| error.to_string())?
-                ),
-            );
+    for connection in connections {
         let splice = next_id(&mut counter);
         b = b
             .vertex(&splice, "top_splice", None)
             .map_err(|e| format!("schema: {e}"))?
             .edge("decls", &splice, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
-        let voice_root = build_voice_expr(&mut b, &mut counter, v);
+        let voice_root = build_connection_expr(&mut b, &mut counter, connection);
         b = b
             .edge(&splice, &voice_root, "child_of", None)
             .map_err(|e| format!("schema: {e}"))?;
-    }
-    for line in &pv.complement {
-        let comment = next_id(&mut counter);
-        b = b
-            .vertex(&comment, "comment", None)
-            .map_err(|e| format!("schema: {e}"))?
-            .edge("decls", &comment, "child_of", None)
-            .map_err(|e| format!("schema: {e}"))?
-            .constraint(
-                &comment,
-                "literal-value",
-                &format!(
-                    "-- {}\n",
-                    complement_marker(Language::Tidal, line).map_err(|error| error.to_string())?
-                ),
-            );
     }
 
     let schema = b.build_abstract().map_err(|e| format!("schema: {e}"))?;
@@ -230,7 +175,7 @@ enum AppArg {
 }
 
 enum InfixAtom {
-    Integer(String),
+    Number(String),
     Op(&'static str),
 }
 
@@ -318,7 +263,7 @@ fn build_infix_chain(
     let left = build_infix_atom(b, counter, &atoms[0])?;
     let op_text = match &atoms[1] {
         InfixAtom::Op(s) => *s,
-        InfixAtom::Integer(_) => return Err("expected operator in infix chain".into()),
+        InfixAtom::Number(_) => return Err("expected operator in infix chain".into()),
     };
     let right = build_infix_chain(b, counter, &atoms[2..])?;
     let infix_id = next_id(counter);
@@ -345,17 +290,18 @@ fn build_infix_atom(
     atom: &InfixAtom,
 ) -> Result<String, String> {
     match atom {
-        InfixAtom::Integer(n) => {
+        InfixAtom::Number(n) => {
             let lit_id = next_id(counter);
-            let int_id = next_id(counter);
+            let scalar_id = next_id(counter);
+            let kind = if n.contains('.') { "float" } else { "integer" };
             take_mut(b, |bld| {
                 bld.vertex(&lit_id, "literal", None)
                     .expect("literal vertex")
-                    .vertex(&int_id, "integer", None)
-                    .expect("integer vertex")
-                    .edge(&lit_id, &int_id, "child_of", None)
-                    .expect("literal -> integer edge")
-                    .constraint(&int_id, "literal-value", n)
+                    .vertex(&scalar_id, kind, None)
+                    .expect("numeric vertex")
+                    .edge(&lit_id, &scalar_id, "child_of", None)
+                    .expect("literal to numeric edge")
+                    .constraint(&scalar_id, "literal-value", n)
             });
             Ok(lit_id)
         }
@@ -363,31 +309,134 @@ fn build_infix_atom(
     }
 }
 
-/// Build the full `p "name" $ source-fn "body" # ctrl1 "..." # ctrl2 "..." ...`
-/// expression tree for one voice. Returns the id of the outermost
-/// infix node (or the apply itself, if no `#`-chained controls).
-fn build_voice_expr(b: &mut SchemaBuilder, counter: &mut usize, v: &VoiceView) -> String {
-    let (source_fn, mini_source) = decompose_body(&v.body);
-
-    // p "name"
-    let p_apply = build_apply(
-        b,
+fn build_connection_expr(
+    builder: &mut SchemaBuilder,
+    counter: &mut usize,
+    connection: &TidalConnection,
+) -> String {
+    let channel = match &connection.channel_kind {
+        ChannelKind::Dn(name) => build_variable(builder, counter, name),
+        ChannelKind::PName(name) => build_apply(
+            builder,
+            counter,
+            ApplyArgs {
+                function: AppFn::Variable("p"),
+                argument: AppArg::StringLit(quote(name)),
+            },
+        ),
+    };
+    let mut body = build_apply_owned(
+        builder,
         counter,
-        ApplyArgs {
-            function: AppFn::Variable("p"),
-            argument: AppArg::StringLit(quote(&v.name)),
+        &connection.source_fn,
+        AppArg::StringLit(quote(&connection.mini_source)),
+    );
+    for (name, mini) in &connection.controls {
+        let control = build_apply_owned(builder, counter, name, AppArg::StringLit(quote(mini)));
+        body = build_named_infix(builder, counter, &body, "#", &control);
+    }
+    for transform in connection.transforms.iter().rev() {
+        let function = build_transform_expr(builder, counter, transform);
+        body = build_dollar_infix(builder, counter, &function, &body);
+    }
+    build_dollar_infix(builder, counter, &channel, &body)
+}
+
+fn build_transform_expr(
+    builder: &mut SchemaBuilder,
+    counter: &mut usize,
+    transform: &PatternTransform,
+) -> String {
+    match transform {
+        PatternTransform::Fast(value) => build_numeric_apply(builder, counter, "fast", *value),
+        PatternTransform::Slow(value) => build_numeric_apply(builder, counter, "slow", *value),
+        PatternTransform::Rev => build_variable(builder, counter, "rev"),
+        PatternTransform::Ply(value) => {
+            build_numeric_apply(builder, counter, "ply", f64::from(*value))
+        }
+        PatternTransform::Chop(value) => {
+            build_numeric_apply(builder, counter, "chop", f64::from(*value))
+        }
+        PatternTransform::Striate(value) => {
+            build_numeric_apply(builder, counter, "striate", f64::from(*value))
+        }
+        PatternTransform::Degrade => build_variable(builder, counter, "degrade"),
+        PatternTransform::DegradeBy(value) => {
+            build_numeric_apply(builder, counter, "degradeBy", *value)
+        }
+        PatternTransform::Every { period, inner } => {
+            let function = build_numeric_apply(builder, counter, "every", f64::from(*period));
+            let argument = build_transform_expr(builder, counter, inner);
+            build_apply_ids(builder, counter, &function, &argument)
+        }
+        PatternTransform::Jux(inner) => build_transform_apply(builder, counter, "jux", inner),
+        PatternTransform::Sometimes(inner) => {
+            build_transform_apply(builder, counter, "sometimes", inner)
+        }
+        PatternTransform::Often(inner) => build_transform_apply(builder, counter, "often", inner),
+        PatternTransform::Rarely(inner) => build_transform_apply(builder, counter, "rarely", inner),
+        PatternTransform::Unknown { name, arg } => match arg {
+            Some(value) => build_numeric_apply(builder, counter, name, *value),
+            None => build_variable(builder, counter, name),
         },
-    );
+    }
+}
 
-    // <source_fn> "body"
-    let source_apply = build_apply_owned(
-        b,
-        counter,
-        &source_fn,
-        AppArg::StringLit(quote(&mini_source)),
-    );
+fn build_transform_apply(
+    builder: &mut SchemaBuilder,
+    counter: &mut usize,
+    name: &str,
+    inner: &PatternTransform,
+) -> String {
+    let function = build_variable(builder, counter, name);
+    let argument = build_transform_expr(builder, counter, inner);
+    build_apply_ids(builder, counter, &function, &argument)
+}
 
-    build_dollar_infix(b, counter, &p_apply, &source_apply)
+fn build_numeric_apply(
+    builder: &mut SchemaBuilder,
+    counter: &mut usize,
+    name: &str,
+    value: f64,
+) -> String {
+    let function = build_variable(builder, counter, name);
+    let argument = build_number_literal(builder, counter, value);
+    build_apply_ids(builder, counter, &function, &argument)
+}
+
+fn build_variable(builder: &mut SchemaBuilder, counter: &mut usize, name: &str) -> String {
+    let id = next_id(counter);
+    take_mut(builder, |builder| {
+        builder
+            .vertex(&id, "variable", None)
+            .expect("variable vertex")
+            .constraint(&id, "literal-value", name)
+    });
+    id
+}
+
+fn build_number_literal(builder: &mut SchemaBuilder, counter: &mut usize, value: f64) -> String {
+    let value = value.to_string();
+    build_infix_atom(builder, counter, &InfixAtom::Number(value)).expect("numeric atom")
+}
+
+fn build_apply_ids(
+    builder: &mut SchemaBuilder,
+    counter: &mut usize,
+    function: &str,
+    argument: &str,
+) -> String {
+    let apply = next_id(counter);
+    take_mut(builder, |builder| {
+        builder
+            .vertex(&apply, "apply", None)
+            .expect("apply vertex")
+            .edge(&apply, function, "constructor", None)
+            .expect("apply constructor")
+            .edge(&apply, argument, "argument", None)
+            .expect("apply argument")
+    });
+    apply
 }
 
 fn build_apply_owned(
@@ -472,157 +521,6 @@ fn quote(s: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// Extract a checked Neume mini-string body for Tidal output.
-fn decompose_body(body: &str) -> (String, String) {
-    ("s".into(), mini_string_inner(body).unwrap_or_default())
-}
-
-/// Parse `body` through the neume grammar (again wrapped in a
-/// canonical voice declaration) and read the byte range of its
-/// body's `string_fragment` child to return the inner mini-source
-/// text. Returns `None` if the body isn't a mini_string.
-fn mini_string_inner(body: &str) -> Option<String> {
-    let probe = neume_probe(body);
-    let schema = Registry::global()
-        .parse(
-            crate::registry::Language::Neume,
-            probe.as_bytes(),
-            "probe.neu",
-        )
-        .ok()?;
-    let voice_decl = schema.vertices.iter().find_map(|(id, v)| {
-        let k: &str = v.kind.as_ref();
-        if k == "voice_decl" {
-            Some(id.clone())
-        } else {
-            None
-        }
-    })?;
-    let body_id = schema.outgoing.get(&voice_decl)?.iter().find_map(|e| {
-        let k: &str = e.kind.as_ref();
-        if k == "body" {
-            Some(e.tgt.clone())
-        } else {
-            None
-        }
-    })?;
-    let body_kind = schema.vertices.get(&body_id).map(|v| {
-        let k: &str = v.kind.as_ref();
-        k.to_owned()
-    })?;
-    if body_kind != "mini_string" {
-        return None;
-    }
-    // The mini_string vertex's byte range covers the quotes;
-    // skip one byte on each side to get the inner text. This is
-    // reading the schema's byte-offset constraints, not pattern
-    // matching the text.
-    let cs = schema.constraints.get(&body_id)?;
-    let start = cs.iter().find_map(|c| {
-        let s: &str = c.sort.as_ref();
-        if s == "start-byte" {
-            c.value.parse::<usize>().ok()
-        } else {
-            None
-        }
-    })?;
-    let end = cs.iter().find_map(|c| {
-        let s: &str = c.sort.as_ref();
-        if s == "end-byte" {
-            c.value.parse::<usize>().ok()
-        } else {
-            None
-        }
-    })?;
-    if end < start + 2 {
-        return None;
-    }
-    let bytes = probe.as_bytes();
-    if end - 1 <= start + 1 || end - 1 > bytes.len() {
-        return None;
-    }
-    let inner = &bytes[start + 1..end - 1];
-    std::str::from_utf8(inner).ok().map(str::to_owned)
-}
-
-/// Canonical "wrap `body` in a fresh voice declaration" probe used
-/// by the AST-driven body classifier. The neume-side parse only
-/// inspects the body vertex, never the rest of this template.
-fn neume_probe(body: &str) -> String {
-    // The probe text is built by concatenation here because we are
-    // synthesising *neume* source for the registered neume grammar
-    // to parse: this is encoding into a grammar's input, not
-    // pattern-matching a grammar's output. Compare with the
-    // strictly forbidden case: scanning Tidal source for `setcps `
-    // by string prefix.
-    let mut s = String::with_capacity(body.len() + 40);
-    s.push_str("voice _probe on _bus = ");
-    s.push_str(body);
-    s.push('\n');
-    s
-}
-
-// ─────────────────────────────────────────────────────────────────────
-//   Parse
-// ─────────────────────────────────────────────────────────────────────
-
-/// Parse Tidal Cycles source through the real `lang-haskell` grammar
-/// (via [`tidal_to_connections`]) and project the discovered
-/// [`TidalConnection`]s into a [`ProgramView`].
-///
-/// # Errors
-///
-/// Returns [`LanguageError::Parse`] when the Haskell grammar rejects
-/// `src` or the Tidal connection walk fails. Empty input yields
-/// `Ok(ProgramView::default())`.
-pub fn parse(src: &str) -> Result<ProgramView, LanguageError> {
-    let mut pv = ProgramView::default();
-    if src.trim().is_empty() {
-        return Ok(pv);
-    }
-    let bytes = src.as_bytes();
-    let schema = Registry::global().parse(Language::Tidal, bytes, "view.hs")?;
-    let metadata = metadata_from_schema(&schema, bytes, &METADATA_SPEC)?;
-    pv.bpm = extract_setcps_bpm(&schema);
-    let connections =
-        tidal_to_connections(bytes).map_err(|e| LanguageError::Parse(format!("{e}")))?;
-    pv.voices = connections
-        .iter()
-        .map(connection_to_voice)
-        .collect::<Result<Vec<_>, _>>()?;
-    // A recovered `ERROR` vertex is a real syntax error only when no
-    // connection or tempo was recovered from the parse.
-    let recovered_content = !pv.voices.is_empty() || pv.bpm.is_some();
-    super::foreign_common::reject_error_nodes(&schema, Language::Tidal, recovered_content)?;
-    if pv.voices.is_empty() && pv.bpm.is_none() {
-        return Err(LanguageError::UnencodableComplement {
-            language: Language::Tidal,
-            detail: "source contains no supported Tidal pattern connection".to_owned(),
-        });
-    }
-    merge_metadata(Language::Tidal, pv, metadata, true, false)
-}
-
-fn connection_to_voice(c: &TidalConnection) -> Result<VoiceView, LanguageError> {
-    if !c.transforms.is_empty() || !c.controls.is_empty() {
-        return Err(LanguageError::UnencodableComplement {
-            language: Language::Tidal,
-            detail: "Tidal transforms and controls are outside the executable common subset"
-                .to_owned(),
-        });
-    }
-    // Read the channel name from the structured field, not by
-    // pattern-matching the display string. `tidal_full` already
-    // walked the schema for this; we use its typed output directly.
-    let channel = match &c.channel_kind {
-        ChannelKind::PName(n) | ChannelKind::Dn(n) => n.clone(),
-    };
-    let name = channel;
-    let bus = "drums".to_owned();
-    let body = format!(r#""{}""#, c.mini_source);
-    Ok(VoiceView { name, bus, body })
 }
 
 /// Recover the bpm from a `setcps`-shaped tempo preamble by
@@ -774,94 +672,9 @@ fn extract_setcps_bpm(schema: &Schema) -> Option<u32> {
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::registry::Language;
-
-    fn pv() -> ProgramView {
-        ProgramView {
-            bpm: Some(122),
-            voices: vec![
-                VoiceView {
-                    name: "kick".into(),
-                    bus: "drums".into(),
-                    body: r#""bd ~ bd ~""#.into(),
-                },
-                VoiceView {
-                    name: "snare".into(),
-                    bus: "drums".into(),
-                    body: r#""~ sn ~ sn""#.into(),
-                },
-            ],
-            complement: vec![],
-        }
-    }
-
-    #[test]
-    fn emit_uses_grammar_pretty_for_full_tidal_program() {
-        let text = emit(&pv()).expect("emit tidal");
-        // setcps tempo preamble.
-        assert!(text.contains("setcps"), "expected setcps in:\n{text}");
-        // Real Tidal channel-binding shape.
-        assert!(
-            text.contains(r#"p "kick""#),
-            "expected human-facing user-named `p` binding in:\n{text}",
-        );
-        assert!(text.contains(r#"-- @neume voice kick on drums = """#));
-        assert!(
-            text.contains(r#"s "bd ~ bd ~""#),
-            "expected `s \"bd ~ bd ~\"` (real mini-notation source) in:\n{text}",
-        );
-        assert!(!text.contains("# bus"));
-        // The output re-parses through the registered grammar.
-        let parsed = Registry::global()
-            .parse(Language::Tidal, text.as_bytes(), "rt.hs")
-            .expect("Tidal pretty output should be valid Haskell to re-parse");
-        let saw_apply = parsed.vertices.values().any(|v| {
-            let k: &str = v.kind.as_ref();
-            k == "apply"
-        });
-        assert!(
-            saw_apply,
-            "expected `apply` vertex in re-parsed output:\n{text}"
-        );
-    }
-
-    #[test]
-    fn round_trip_mini_string_voices() {
-        let p = pv();
-        let text = emit(&p).expect("emit tidal");
-        let recovered = parse(&text).expect("parse tidal");
-        assert_eq!(recovered, p, "round-trip failed:\n{text}");
-    }
-
-    #[test]
-    fn opaque_expression_is_not_claimed_as_tidal_translation() {
-        let p = ProgramView {
-            bpm: Some(120),
-            voices: vec![VoiceView {
-                name: "lead".into(),
-                bus: "synth".into(),
-                body: r"(kick_4ofloor |> repeat(80) |> fade_in(0, 4, 0))".into(),
-            }],
-            complement: vec![],
-        };
-        assert!(matches!(
-            emit(&p),
-            Err(LanguageError::UnencodableComplement {
-                language: Language::Tidal,
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn empty_program_emits_only_haskell_root_and_parses_back_empty() {
-        let p = ProgramView::default();
-        let text = emit(&p).expect("emit tidal");
-        let recovered = parse(&text).expect("parse tidal");
-        assert_eq!(recovered.voices.len(), 0);
-        assert_eq!(recovered.bpm, None);
-    }
+pub(crate) fn extract_bpm(source: &str) -> Option<f64> {
+    let schema = Registry::global()
+        .parse(crate::Language::Tidal, source.as_bytes(), "tempo-route.hs")
+        .ok()?;
+    extract_setcps_bpm(&schema).map(f64::from)
 }

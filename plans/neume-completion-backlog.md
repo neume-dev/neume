@@ -58,7 +58,7 @@ Changes in the following groups must have one owner at a time:
 | language activation | `neume-grammar`, generated parser, DSL AST, walker, elaborator, unparser, formatter | package-local carriers, realizers, examples |
 | application composition | CLI package registry, structural realization boundary, scheduler adapters | Panproto codecs, LSP, release metadata |
 | Panproto structure | schema inventories, identity codecs, program denotation | package-local musical logic, runtime telemetry |
-| foreign optics | foreign registry, evidence manifest, shared `ProgramView` | bundled package activation, release engineering |
+| foreign optics | foreign registry, capability-indexed route contracts, evidence manifest | bundled package activation, release engineering |
 | runtime snapshot | engine metrics, TUI snapshot, transport widgets | DSL package work, Panproto persistence |
 | distribution | workspace manifests, CI, license, release workflows | package-local implementation and tutorials |
 | book navigation | `SUMMARY.md`, architecture chapters, reference indexes | code-only slices with no book edits |
@@ -584,7 +584,7 @@ Priority: P1.
 Work:
 
 - Add dedicated parse/emit lens evidence where the format permits it.
-- Expose canonical `ProgramView` or a more appropriate typed score/tuning view.
+- Expose dedicated typed score and tuning views with their own complements.
 - Keep notation limits distinct from implementation loss.
 
 Completion:

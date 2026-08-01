@@ -14,7 +14,9 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Bar.** The unit of musical time defined by the meter. At default PPQ 480 and 4/4 meter, one bar = 1920 ticks.
 
-**Bridge.** A `panproto-lens::Lens` between two language schemas (neume and a foreign language). See [Foreign-language bridges](./reference/foreign-languages.md).
+**Bridge.** A grammar or semantic connection at one explicitly named layer.
+A semantic translation bridge is indexed by capability, source language, and
+target language. See [Foreign-language translation](./reference/foreign-languages.md).
 
 **Bundle.** A function from axes to recipes, resolved from and projected back to genre metadata. See [Recipe sections and merge](./explanation/recipe-section-merge.md).
 
@@ -24,7 +26,9 @@ Terms used across the book, with one-sentence definitions and pointers to the ch
 
 **Catamorphism.** A fold over an initial algebra; the canonical recursion scheme on a free hierarchy. See [Free hierarchy](./explanation/free-hierarchy.md).
 
-**Complement.** Information a lens cannot represent in its codomain but carries through as a side-channel; the inverse lens reads it back. See [Foreign bridges](./explanation/foreign-bridges.md).
+**Complement.** Typed information outside a route focus that is retained so an
+unchanged put can restore native state. Complement retention does not claim
+native target behavior. See [Foreign bridges](./explanation/foreign-bridges.md).
 
 **Composition.** (1) The application of a function to another's output (`f ∘ g`). (2) A finished neume program (a 128-bar piece, for example).
 
@@ -79,8 +83,6 @@ bounded sample carrier and records that scope in a certificate.
 ## H
 
 **Handler.** A function from `Effect` to `Value` implementing an effect family. Handlers compose via `Chain<A, B>`. See [Effect monad](./explanation/semantics/07-effects.md).
-
-**Hub form.** The `ProgramView` representation that every language view's parse / emit goes through. See [Foreign bridges](./explanation/foreign-bridges.md).
 
 **Humanize.** Transform that adds uniform timing and velocity noise. See
 [Transform catalogue](./reference/transforms.md).
@@ -138,7 +140,13 @@ operators](./reference/composition-operators.md).
 
 **Revision.** A content-addressed schema in the history repository. 64-char hex object id.
 
-**Round-trip.** The property `parse(emit(x)) = x` (modulo declared complement). Verified by the law-check harness for every foreign-language bridge.
+**Route capability.** One semantic translation focus: score, pattern,
+transform, tuning, harmony, routing, or automation. See [Foreign-language
+translation](./reference/foreign-languages.md).
+
+**Round-trip.** A scoped equality at one declared layer, such as grammar shape,
+exact source bytes, or a capability-specific focus plus complement. Evidence at
+one layer does not establish the others.
 
 ## S
 

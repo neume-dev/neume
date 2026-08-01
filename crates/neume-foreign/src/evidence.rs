@@ -1,20 +1,21 @@
 //! Typed evidence for foreign-language bridge capabilities.
 //!
-//! A grammar registration has three distinct questions:
+//! A bridge registration has six distinct questions:
 //!
 //! - Does Panproto's canonical parse/pretty section preserve the
 //!   parsed grammar shape?
-//! - Does the operational registry preserve source syntax?
-//! - Does the higher-level [`crate::views::ProgramView`] projection
-//!   preserve its semantic view?
-//! - Has an independent downstream tool parsed or executed the emitted
-//!   artifact?
+//! - Does the operational registry preserve exact source bytes?
+//! - Which [`crate::routes::RouteCapability`] values have checked semantic
+//!   route laws?
+//! - What typed complement and losses belong to each route?
+//! - Has an independent downstream tool parsed the emitted artifact?
+//! - Has an independent downstream tool executed the emitted artifact?
 //!
 //! Those are deliberately separate claims. In particular, an exact
 //! source reconstruction does not imply that Panproto's canonical
 //! pretty-printer preserves every grammar node, and neither claim
-//! implies that a lossy semantic projection is a lens. Native source
-//! emission also does not establish downstream parse or execution support.
+//! implies that a semantic route is lawful. A locally lawful route does not
+//! establish downstream parse or execution support.
 
 use std::collections::HashSet;
 
@@ -22,12 +23,13 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::registry::Language;
+use crate::routes::RouteCapability;
 
 /// Panproto release against which the built-in witnesses were checked.
 pub const PANPROTO_EVIDENCE_VERSION: &str = "0.69.0";
 
 /// Revision of the evidence schema and built-in corpus.
-pub const EVIDENCE_REVISION: u32 = 7;
+pub const EVIDENCE_REVISION: u32 = 8;
 
 /// The exact optic associated with an operational bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,10 +74,9 @@ pub enum EvidenceEquivalence {
     ExactSourceBytes,
     /// Parsing canonical output recovers the same schema content.
     SchemaSection,
-    /// `parse_view(emit_view(value))` recovers the same `ProgramView`.
-    SemanticProgramView,
-    /// Full-language views agree on the executable linear-pattern subset.
-    ExecutableProgramView,
+    /// The capability-specific projection, unchanged put, and target
+    /// constructor laws agree on the named corpus.
+    SemanticRouteLaws,
     /// Parsing emitted source recovers the same dedicated typed view.
     TypedStructuralView,
 }
@@ -87,6 +88,19 @@ pub struct StructuralLossEvidence {
     pub notation_limits: Vec<String>,
     /// File-format features not yet represented by this implementation.
     pub implementation_losses: Vec<String>,
+}
+
+/// Law, complement, and loss evidence for one semantic route capability.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemanticRouteEvidence {
+    /// Authoritative semantic capability selected by the route.
+    pub capability: RouteCapability,
+    /// Scoped result for the capability-specific route laws.
+    pub route_laws: CapabilityEvidence,
+    /// Typed state retained outside the selected semantic focus.
+    pub retained_complement: Vec<String>,
+    /// Route-scoped notation and implementation losses.
+    pub losses: StructuralLossEvidence,
 }
 
 /// Result of checking one narrowly stated bridge capability.
@@ -185,15 +199,16 @@ pub enum DownstreamEvidence {
     },
 }
 
-/// Evidence for the three independent capability layers of one bridge.
+/// Evidence for the independent local capability layers of one bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeCapabilities {
     /// Result from Panproto v0.69.0's `check_parse_emit`.
     pub grammar_round_trip: CapabilityEvidence,
-    /// Result for operational parse followed by operational emit.
-    pub syntax_preservation: CapabilityEvidence,
-    /// Result for the language's `ProgramView` projection.
-    pub semantic_view_equivalence: CapabilityEvidence,
+    /// Result for operational parse followed by operational emit, measured
+    /// against exact source bytes.
+    pub exact_source_round_trip: CapabilityEvidence,
+    /// One explicit record for every authoritative semantic capability.
+    pub semantic_routes: Vec<SemanticRouteEvidence>,
 }
 
 /// Complete capability record for one language.
@@ -244,6 +259,23 @@ impl EvidenceManifest {
             if !seen.insert(evidence.language) {
                 return Err(EvidenceError::DuplicateLanguage(evidence.language));
             }
+            let mut routes = HashSet::new();
+            for route in &evidence.capabilities.semantic_routes {
+                if !routes.insert(route.capability) {
+                    return Err(EvidenceError::DuplicateRouteCapability {
+                        language: evidence.language,
+                        capability: route.capability,
+                    });
+                }
+            }
+            for capability in RouteCapability::all() {
+                if !routes.contains(&capability) {
+                    return Err(EvidenceError::MissingRouteCapability {
+                        language: evidence.language,
+                        capability,
+                    });
+                }
+            }
             validate_downstream_claim(evidence.language, "parse", &evidence.downstream_parse)?;
             validate_downstream_claim(evidence.language, "execute", &evidence.downstream_execute)?;
         }
@@ -260,6 +292,9 @@ impl EvidenceManifest {
             }
             if claimed.capabilities != expected.capabilities {
                 return Err(EvidenceError::StaleCapability(language));
+            }
+            if claimed.structural_losses != expected.structural_losses {
+                return Err(EvidenceError::StaleStructuralLosses(language));
             }
             if claimed.downstream_parse != expected.downstream_parse {
                 return Err(EvidenceError::StaleDownstreamParse(language));
@@ -296,12 +331,31 @@ pub enum EvidenceError {
     /// More than one record claimed authority for a language.
     #[error("duplicate bridge evidence for {0:?}")]
     DuplicateLanguage(Language),
+    /// A language supplied more than one record for one semantic capability.
+    #[error("duplicate {capability:?} route evidence for {language:?}")]
+    DuplicateRouteCapability {
+        /// Language carrying the duplicate route record.
+        language: Language,
+        /// Duplicated semantic capability.
+        capability: RouteCapability,
+    },
+    /// A language omitted one authoritative semantic capability.
+    #[error("missing {capability:?} route evidence for {language:?}")]
+    MissingRouteCapability {
+        /// Language with incomplete route evidence.
+        language: Language,
+        /// Missing semantic capability.
+        capability: RouteCapability,
+    },
     /// The claimed optic no longer matches Panproto's descriptor.
     #[error("optic evidence is stale for {0:?}")]
     StaleOptic(Language),
     /// A capability claim no longer matches the checked corpus result.
     #[error("capability evidence is stale for {0:?}")]
     StaleCapability(Language),
+    /// Dedicated structural codec losses no longer match the built-in record.
+    #[error("structural loss evidence is stale for {0:?}")]
+    StaleStructuralLosses(Language),
     /// A downstream result omits exact runner or artifact evidence.
     #[error("invalid downstream {stage} evidence for {language:?}: {detail}")]
     InvalidDownstream {

@@ -34,7 +34,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 
 ## TUI workflow
 
-- [Switch language views in the TUI](./switch-language-views.md)
+- [Switch semantic translation routes in the TUI](./switch-language-views.md)
 - [Save and load a runtime project](./save-load-project.md)
 
 ## Export and version control

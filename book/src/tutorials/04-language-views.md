@@ -1,255 +1,297 @@
-# Translate and edit a pattern across language views
+# Translate by semantic capability
 
 Time budget: about thirty minutes.
 
-In this tutorial you will translate one executable pattern to ABC,
-SuperCollider, Csound, Lilypond, and Tidal. You will edit native
-SuperCollider and Csound pitches and translate those edits back to Neume. You
-will also observe an intentional translation failure.
+In this tutorial you will translate five different kinds of musical document.
+You will see why the same source can have more than one valid meaning, select
+the intended route explicitly, move a score through binary Standard MIDI File
+data, and inspect honest failures.
 
-The tutorial uses only the current executable common subset: tempo, ordered
-voices, bus identities, and quoted linear mini-notation.
+Neume does not translate every language through one universal program type.
+Each successful conversion selects one implemented semantic capability:
 
-## Create the source program
+- `score` for a finite annotated composition;
+- `pattern` for named one-cycle patterns;
+- `transform` for typed structural pattern transforms;
+- `tuning` for tuning intervals and reference state;
+- `harmony` for ordered spelling-aware tonal chords;
+- `routing` for typed bus identities and attachments; or
+- `automation` for stable parameter automation.
 
-Create `language_views.neu` in the workspace root:
+The source and target must both implement the selected capability for the
+specific document.
+
+## Create a source with two valid meanings
+
+Create `route_score.neu`:
+
+```neume
+@bpm 120
+voice lead on synth = "c4 e4 g4 b4"
+```
+
+This source is both a finite score and a one-cycle pattern. Ask Neume to choose
+without further information:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from neume --to supercollider route_score.neu
+```
+
+The command rejects the ambiguous request. Choosing the first route would make
+meaning depend on registry order, so the converter requires an explicit
+capability instead.
+
+Select the finite score route:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from neume --to supercollider \
+  --capability score route_score.neu \
+  --output route_score.scd
+```
+
+The result is a finite SuperCollider score document. Its score complement
+retains Neume state that is not native to the target, including the exact
+source layout and voice bus identity. The target source remains the authority
+for native pitch edits.
+
+## Translate a cyclic pattern
+
+Create `route_pattern.neu`:
 
 ```neume
 @bpm 120
 voice kick on drums = "bd ~ bd ~"
-voice bass on synth = "c2 ~ e2 g2"
+voice hats on drums = "hh hh:1 hh hh:1"
 ```
 
-Do not add instrument declarations or transform expressions yet. They are
-useful Neume features, but the stateless foreign views do not currently have a
-shared representation for them.
-
-## Run the translation tests
-
-First confirm that the bridge suite passes:
-
-```sh
-cargo test -p neume-foreign --test e2e_translation --locked
-```
-
-The suite checks every full-language pair on the same kind of program used in
-this tutorial. It also checks that native pitch edits propagate back.
-
-## Translate to ABC
-
-Run:
+Translate through the cyclic pattern route:
 
 ```sh
 cargo run -p neume-cli -- convert \
-  --from neume --to abc language_views.neu \
-  -o language_views.abc
+  --from neume --to tidal \
+  --capability pattern route_pattern.neu \
+  --output route_pattern.hs
 ```
 
-Open `language_views.abc`. You will see two tunes. Each has headers like these:
-
-```abc
-X:1
-T: kick
-M: 4/4
-L: 1/4
-Q: 1/4=120
-N: @neume voice kick on drums = ""
-K: C
-C, zC, z |
-```
-
-The carrier is a complete, grammar-valid Neume identity sentinel. `T:` keeps
-the human-facing voice name. The `N:` field retains bus identity
-and any program complement that ABC cannot express natively. Its empty body is
-intentional. The notes and rests below the headers are the sole musical
-authority, so ABC renderers play the real translated music and native edits
-cannot be overwritten by stale metadata.
-
-Edit the first sounding note in the bass tune, then translate back:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from abc --to neume language_views.abc
-```
-
-The changed ABC pitch appears in the bass mini-notation.
-
-## Translate to SuperCollider
-
-Run:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from neume --to supercollider language_views.neu \
-  -o language_views.scd
-```
-
-The generated source contains executable structures of this form:
-
-```supercollider
-TempoClock.default.tempo = 2;
-// @neume voice bass on synth = ""
-Pdef(\bass, Pbind(
-    \dur, Pseq([1, Rest(1), 1, 1], inf),
-    \midinote, Pseq([36, 60, 40, 43], inf),
-    \amp, 0.2,
-    \neumeBus, \synth
-)).play;
-```
-
-The duration sequence marks rests with `Rest`. The pitch at the matching rest
-position is ignored. SuperCollider's default synth plays the sounding MIDI
-notes.
-
-Change the first bass `\midinote` value from `36` to `38`. Translate the file
-back:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from supercollider --to neume language_views.scd
-```
-
-The bass body now begins with `d2`:
-
-```neume
-voice bass on synth = "d2 ~ e2 g2"
-```
-
-This edit came from the parsed `Pbind` tree. The adjacent comment retains only
-voice and bus identity. Its empty body cannot restore or override music.
-
-## Translate to Csound
-
-Run:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from neume --to csound language_views.neu \
-  -o language_views.csd
-```
-
-The result is a complete Csound document. The bass portion has this shape:
-
-```csound
-<CsoundSynthesizer>
-<CsInstruments>
-instr bass
-out oscili(p5, cpsmidinn(p4))
-endin
-</CsInstruments>
-<CsScore>
-; @neume voice bass on synth = ""
-t 0 120
-i "bass" 0 1 36 0.15748
-i "bass" 2 1 40 0.15748
-i "bass" 3 1 43 0.15748
-</CsScore>
-</CsoundSynthesizer>
-```
-
-The score omits an event at beat 1, which represents the rest. `p4` is MIDI
-pitch and `p5` is amplitude.
-
-Change the first bass score pitch from `36` to `38`, then run:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from csound --to neume language_views.csd
-```
-
-The translated bass again begins with `d2`.
-
-## Translate to Lilypond and Tidal
-
-Generate both views:
-
-```sh
-cargo run -p neume-cli -- convert \
-  --from neume --to lilypond language_views.neu \
-  -o language_views.ly
-
-cargo run -p neume-cli -- convert \
-  --from neume --to tidal language_views.neu \
-  -o language_views.tidal.hs
-```
-
-Lilypond uses real voice blocks, pitches, rests, and durations:
-
-```lilypond
-% @neume voice bass on synth = ""
-\new Voice = "bass" { c,4 r4 e,4 g,4 }
-```
-
-Tidal uses real, human-named `p` connections:
+The generated Tidal source contains named connections such as:
 
 ```haskell
-setcps $ 120 / 60 / 4
--- @neume voice kick on drums = ""
 p "kick" $ s "bd ~ bd ~"
--- @neume voice bass on synth = ""
-p "bass" $ s "c2 ~ e2 g2"
+p "hats" $ s "hh hh:1 hh hh:1"
 ```
 
-Both views read supported native note edits back into the common program view.
-Their structural comments carry bus identity and program complement only.
+The route focus is a source-ordered map of `Pattern<AnnotatedMidiEvent>`
+values. `PatternComplement` retains tempo, cycle extent, channel form, source
+function, bus identity, and exact layouts. A Tidal control pattern such as
+`# gain "0.8"` is not silently treated as part of this base pattern route.
 
-You can also translate an ordinary anonymous Lilypond snippet from stdin:
+Translate the result back through the same capability:
 
 ```sh
-printf "{ c'4 d'4 e'4 }\n" | cargo run -p neume-cli -- convert \
-  --from lilypond --to abc
+cargo run -p neume-cli -- convert \
+  --from tidal --to neume \
+  --capability pattern route_pattern.hs
 ```
 
-A bare top-level Lilypond block has no native voice label. The bridge assigns
-the documented shared-view default `voice_1` on the `synth` bus, then emits a
-normal ABC tune with those notes.
+The supported named patterns return as Neume voices.
 
-## Switch views in the TUI
+## Translate a structural transform
 
-Open the subset program:
-
-```sh
-cargo run -p neume-tui -- language_views.neu --audio-profile /path/to/studio.toml
-```
-
-Press Alt-Shift-V. On terminals using the Kitty keyboard protocol you can also
-press Ctrl-Shift-L. Choose a view with the arrow keys and Enter. Choose Native
-to return to Neume.
-
-While a translated view is active, playback highlighting follows native nodes:
-ABC notes, SuperCollider `\midinote` values, Csound pitch p-fields, Lilypond
-pitch tokens, or Tidal mini-notation tokens.
-
-## Observe an honest failure
-
-Create `not_shared.neu`:
+Create `route_transform.neu`:
 
 ```neume
 @bpm 120
-voice bass on synth = (bass_line |> repeat(32) |> fade_in(0, 4, 0))
+voice lead on synth = "c4 e4 g4 b4" |> fast(2) |> rev
 ```
 
-Try to translate it:
+Now select the transform route:
 
 ```sh
 cargo run -p neume-cli -- convert \
-  --from neume --to supercollider not_shared.neu
+  --from neume --to tidal \
+  --capability transform route_transform.neu \
+  --output route_transform.hs
 ```
 
-The command exits with an `UnencodableComplement` error. The bridge does not
-put the expression in a comment and claim success. The current shared view has
-no typed meaning for `bass_line`, `repeat`, or `fade_in` that SuperCollider can
-execute equivalently.
+This route carries typed `TransformTerm` values. The base patterns and pattern
+state remain in `TransformComplement`. Neume and Tidal currently share the
+implemented `fast`, `slow`, `rev`, and supported `every` forms used by the
+route tests. The converter does not turn an unknown function into target text.
 
-The TUI applies the same rule. If a view switch would lose structure, it keeps
-the current source and displays the error.
+Try an unsupported transform target:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from neume --to lilypond \
+  --capability transform route_transform.neu
+```
+
+This fails because LilyPond has no registered structural transform route.
+SuperCollider can construct only the identity transform in its finite pattern
+target, so a nonidentity transform is not advertised as a document route.
+
+## Keep tuning separate from score data
+
+Create `five_limit.scl`:
+
+```text
+five limit
+5
+9/8
+5/4
+3/2
+5/3
+2/1
+```
+
+Exercise its tuning route:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from scl --to scl \
+  --capability tuning five_limit.scl \
+  --output five_limit_copy.scl
+```
+
+Scala SCL is currently the only tuning target. `TuningComplement` retains the
+reference key, reference frequency, exact visited layouts, and Scala interval
+tokens. It does not pretend that SCL contains notes, voices, or a performance
+schedule.
+
+This request therefore fails:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from scl --to neume \
+  --capability score five_limit.scl
+```
+
+The failure is a capability mismatch, not a parse failure.
+
+## Preserve authored chord spelling
+
+The harmony route is separate from score because a performed pitch collection
+does not determine whether its author meant `C#maj7` or `Dbmaj7`. Create
+`harmony.musicxml` with explicitly authored MusicXML harmony elements:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Keys</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>480</divisions></attributes>
+      <harmony>
+        <offset>0</offset>
+        <root><root-step>D</root-step><root-alter>-1</root-alter></root>
+        <kind>major-seventh</kind>
+      </harmony>
+      <harmony>
+        <offset>480</offset>
+        <root><root-step>G</root-step></root>
+        <kind>dominant</kind>
+      </harmony>
+      <harmony>
+        <offset>960</offset>
+        <root><root-step>C</root-step></root>
+        <kind>minor-ninth</kind>
+      </harmony>
+    </measure>
+  </part>
+</score-partwise>
+```
+
+Translate the structural harmony to Neume:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from music-xml --to neume \
+  --capability harmony harmony.musicxml \
+  --output harmony.neu
+```
+
+The result is:
+
+```neume
+use org.neume.tonal.western as tonal exposing [chord_symbol]
+harmony = [chord_symbol('Dbmaj7'), chord_symbol('G7'), chord_symbol('Cm9')]
+```
+
+The route focus is an ordered list of `neume_tonal::TonalChord` values, not
+notes inferred from coincident pitches. Its complement retains MusicXML
+divisions, voice identity, harmony identity, and onset slots.
+
+The reverse command on a fresh `harmony.neu` file is deliberately unsupported:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from neume --to music-xml \
+  --capability harmony harmony.neu
+```
+
+A raw Neume chord list does not say which MusicXML voice owns each chord, when
+it begins, or which stable entity it edits. The library can return an edited
+Neume view to the original MusicXML document while its typed complement is
+still present and the chord count is unchanged. A separate CLI invocation has
+no such in-memory complement, so it refuses to invent those facts.
+
+## Cross the binary SMF boundary
+
+First create MusicXML through the score route:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from neume --to music-xml \
+  --capability score route_score.neu \
+  --allow-lossy --output route_score.musicxml
+```
+
+Then create a Standard MIDI File:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from music-xml --to smf \
+  --capability score route_score.musicxml \
+  --allow-lossy --output route_score.mid
+```
+
+`route_score.mid` is binary and begins with the SMF `MThd` header. Do not send
+it through a UTF-8 pipe or paste it into a text editor. Convert it back by
+naming the binary source language:
+
+```sh
+cargo run -p neume-cli -- convert \
+  --from smf --to music-xml \
+  --capability score route_score.mid \
+  --allow-lossy --output returned.musicxml
+```
+
+The score focus preserves the fields represented by both formats. The
+translation plan classifies every other field as native, normalized, retained,
+or rejected. `--allow-lossy` permits only losses that the selected target
+reports explicitly.
+
+## Understand what conversion did not prove
+
+Producing SuperCollider, Csound, Tidal, or LilyPond source proves that Neume's
+target constructor accepted the selected route. It does not prove that an
+independent language runtime parsed or executed that artifact. Those are
+separate evidence claims.
+
+The optional downstream workflow runs pinned external programs against a
+maintained corpus. It records parse and execution results with the exact
+runner version and artifact digest. A route can be locally lawful while its
+downstream status remains `not_run`.
 
 ## What you accomplished
 
-You translated a real musical subset into native syntax for five targets,
-propagated edits from two audio programming languages back to Neume, and saw
-the bridge reject a program outside its semantic domain.
-
-This boundary is described in [Foreign bridges as partial semantic
-lenses](../explanation/foreign-bridges.md). Exact capabilities are listed in
-[Foreign-language translation reference](../reference/foreign-languages.md).
+You selected finite score, cyclic pattern, structural transform, tuning, and
+spelling-aware harmony routes; handled an ambiguous source; crossed a binary
+SMF boundary; and saw unsupported capability pairs fail explicitly. The [translation
+reference](../reference/foreign-languages.md) lists every current route. The
+[bridge explanation](../explanation/foreign-bridges.md) explains why the
+capabilities remain separate.

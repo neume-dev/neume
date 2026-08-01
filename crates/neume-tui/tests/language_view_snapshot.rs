@@ -15,8 +15,10 @@ use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 
 use neume_tui::App;
-use neume_tui::language_view::{LanguageView, all_views};
+use neume_tui::language_view::LanguageView;
 use neume_tui::widgets;
+
+use neume_foreign::routes::{RouteCapability, RouteDescriptor};
 
 fn render_to_string<F: FnOnce(&mut ratatui::Frame<'_>)>(w: u16, h: u16, draw: F) -> String {
     let backend = TestBackend::new(w, h);
@@ -35,6 +37,9 @@ fn buffer_to_string(buf: &Buffer) -> String {
             out.pop();
         }
         out.push('\n');
+    }
+    while out.ends_with("\n\n") {
+        out.pop();
     }
     out
 }
@@ -68,7 +73,13 @@ fn assert_snapshot(name: &str, rendered: &str) {
 
 #[test]
 fn snapshot_language_view_picker_native() {
-    let app = App::new();
+    let mut app = App::new();
+    app.load_buffer(
+        "snapshot.neu",
+        "@bpm 120\n@title 'Route picker'\nvoice lead on synth = \"c4 e4 g4 b4\"\n",
+    )
+    .expect("load route witness");
+    app.toggle_language_view_menu();
     assert_eq!(app.active_language_view, LanguageView::Neume);
     let s = render_to_string(120, 30, |f| {
         widgets::language_view_picker::draw(f, f.area(), &app);
@@ -79,12 +90,16 @@ fn snapshot_language_view_picker_native() {
 #[test]
 fn snapshot_language_view_picker_lilypond_active() {
     let mut app = App::new();
-    app.active_language_view = LanguageView::Lilypond;
-    let entries = all_views();
-    app.language_view_menu.selected = entries
-        .iter()
-        .position(|v| *v == LanguageView::Lilypond)
-        .expect("Lilypond entry present");
+    app.load_buffer(
+        "snapshot.neu",
+        "@bpm 120\n@title 'Route picker'\nvoice lead on synth = \"c4 e4 g4 b4\"\n",
+    )
+    .expect("load route witness");
+    assert!(app.switch_language_route(RouteDescriptor {
+        capability: RouteCapability::Score,
+        target: LanguageView::Lilypond,
+    }));
+    app.toggle_language_view_menu();
     let s = render_to_string(120, 30, |f| {
         widgets::language_view_picker::draw(f, f.area(), &app);
     });

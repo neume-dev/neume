@@ -26,6 +26,16 @@ BRIDGE_ROOT = ROOT / "bridges" / "downstream"
 PROFILES_PATH = BRIDGE_ROOT / "profiles.json"
 LOCAL_NOT_RUN_PATH = BRIDGE_ROOT / "evidence" / "local-not-run.json"
 EXPECTED_LANGUAGES = {"tidal", "super_collider", "csound", "lilypond"}
+EXPECTED_ROUTE_CAPABILITIES = {
+    "score",
+    "pattern",
+    "transform",
+    "tuning",
+    "harmony",
+    "routing",
+    "automation",
+}
+EVIDENCE_REVISION = 8
 
 
 class ContractError(RuntimeError):
@@ -79,12 +89,16 @@ def profile_by_id(identifier: str) -> dict[str, Any]:
 
 def validate_static() -> None:
     document = profiles_document()
-    if document.get("evidence_revision") != 7:
-        raise ContractError("profiles must use EvidenceManifest revision 7")
+    if document.get("evidence_revision") != EVIDENCE_REVISION:
+        raise ContractError(
+            f"profiles must use EvidenceManifest revision {EVIDENCE_REVISION}"
+        )
     manifest_path = repository_path(document["canonical_manifest_fixture"])
     manifest = load_json(manifest_path)
-    if manifest.get("revision") != 7:
-        raise ContractError("canonical schema fixture is not revision 7")
+    if manifest.get("revision") != EVIDENCE_REVISION:
+        raise ContractError(
+            f"canonical schema fixture is not revision {EVIDENCE_REVISION}"
+        )
 
     profiles = document.get("profiles")
     if not isinstance(profiles, list) or len(profiles) != 4:
@@ -99,10 +113,23 @@ def validate_static() -> None:
     manifest_records = {
         bridge.get("language"): bridge for bridge in manifest.get("bridges", [])
     }
+    for language, record in manifest_records.items():
+        routes = record.get("capabilities", {}).get("semantic_routes")
+        if not isinstance(routes, list):
+            raise ContractError(f"revision {EVIDENCE_REVISION} fixture lacks routes for {language}")
+        capabilities = [route.get("capability") for route in routes]
+        if len(capabilities) != len(set(capabilities)):
+            raise ContractError(f"duplicate route capability for {language}")
+        if set(capabilities) != EXPECTED_ROUTE_CAPABILITIES:
+            raise ContractError(
+                f"unexpected route capability set for {language}: {set(capabilities)}"
+            )
     for language in EXPECTED_LANGUAGES:
         record = manifest_records.get(language)
         if record is None:
-            raise ContractError(f"revision 7 fixture lacks {language}")
+            raise ContractError(
+                f"revision {EVIDENCE_REVISION} fixture lacks {language}"
+            )
         for field in ("downstream_parse", "downstream_execute"):
             if record.get(field, {}).get("status") != "not_run":
                 raise ContractError(
@@ -167,8 +194,10 @@ def validate_profile(profile: dict[str, Any]) -> None:
 
 def validate_local_not_run() -> None:
     evidence = load_json(LOCAL_NOT_RUN_PATH)
-    if evidence.get("evidence_revision") != 7:
-        raise ContractError("local not-run evidence must use revision 7")
+    if evidence.get("evidence_revision") != EVIDENCE_REVISION:
+        raise ContractError(
+            f"local not-run evidence must use revision {EVIDENCE_REVISION}"
+        )
     if evidence.get("canonical_manifest_updated") is not False:
         raise ContractError("local not-run evidence must not update the canonical manifest")
     records = evidence.get("profiles")
@@ -337,8 +366,10 @@ def current_manifest_and_source(
         manifest = json.loads(manifest_result.stdout)
     except json.JSONDecodeError as error:
         raise ContractError("current EvidenceManifest generator returned invalid JSON") from error
-    if manifest.get("revision") != 7:
-        raise ContractError("current registry no longer uses EvidenceManifest revision 7")
+    if manifest.get("revision") != EVIDENCE_REVISION:
+        raise ContractError(
+            f"current registry no longer uses EvidenceManifest revision {EVIDENCE_REVISION}"
+        )
     record = next(
         (
             bridge
@@ -740,7 +771,7 @@ def run_profile(identifier: str, output_dir: pathlib.Path) -> None:
     positive_invocation = invocation(profile, representative)
     invalid_invocation = invocation(profile, invalid)
     evidence = {
-        "evidence_revision": 7,
+        "evidence_revision": EVIDENCE_REVISION,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "profile": profile["id"],
         "language": profile["language"],
@@ -797,7 +828,7 @@ def record_not_run(output: pathlib.Path) -> None:
     write_json(
         output,
         {
-            "evidence_revision": 7,
+            "evidence_revision": EVIDENCE_REVISION,
             "canonical_manifest_updated": False,
             "profiles": records,
         },

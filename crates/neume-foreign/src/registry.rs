@@ -28,8 +28,9 @@ use tree_sitter::{ParseOptions, Parser};
 use crate::evidence::{
     BridgeCapabilities, BridgeEvidence, CapabilityEvidence, DownstreamEvidence, EVIDENCE_REVISION,
     EvidenceEquivalence, EvidenceError, EvidenceManifest, OpticBinding, PANPROTO_EVIDENCE_VERSION,
-    StructuralLossEvidence,
+    SemanticRouteEvidence, StructuralLossEvidence,
 };
+use crate::routes::RouteCapability;
 
 /// Wall-clock budget for a single grammar parse.
 ///
@@ -912,6 +913,18 @@ fn unsupported(reason: &str) -> CapabilityEvidence {
     }
 }
 
+fn counterexample(
+    equivalence: EvidenceEquivalence,
+    witness: &str,
+    detail: &str,
+) -> CapabilityEvidence {
+    CapabilityEvidence::Counterexample {
+        equivalence,
+        witness: witness.to_owned(),
+        detail: detail.to_owned(),
+    }
+}
+
 fn downstream_not_run() -> DownstreamEvidence {
     DownstreamEvidence::NotRun {
         reason: "no pinned downstream runner result is bundled for this bridge".to_owned(),
@@ -919,13 +932,14 @@ fn downstream_not_run() -> DownstreamEvidence {
 }
 
 fn capabilities_for(language: Language) -> BridgeCapabilities {
-    use EvidenceEquivalence::{
-        ExactSourceBytes, ExecutableProgramView, PanprotoKindsAndEdges, SchemaSection,
-        SemanticProgramView, TypedStructuralView,
-    };
+    use EvidenceEquivalence::{ExactSourceBytes, PanprotoKindsAndEdges};
 
-    let syntax = match language {
-        Language::Scl => verified(SchemaSection, "score-io-v1/scl", 1),
+    let exact_source_round_trip = match language {
+        Language::Scl => counterexample(
+            ExactSourceBytes,
+            "score-io-v1/scl-canonical-layout",
+            "SCL preserves the checked schema section but canonicalizes comments and layout",
+        ),
         _ => verified(
             ExactSourceBytes,
             &format!("foreign-syntax-v1/{}", language.protocol_name()),
@@ -952,28 +966,125 @@ fn capabilities_for(language: Language) -> BridgeCapabilities {
             1,
         ),
     };
-    let semantic_view_equivalence = match language {
-        Language::TidalMini => verified(
-            SemanticProgramView,
-            "tidal-mini-state-v1/typed-complement",
-            2,
-        ),
-        Language::MusicXml | Language::Smf | Language::Scl => verified(
-            TypedStructuralView,
-            &format!("structural-view-v1/{}", language.protocol_name()),
-            1,
-        ),
-        _ => verified(
-            ExecutableProgramView,
-            &format!("executable-program-view-v2/{}", language.protocol_name()),
-            3,
-        ),
-    };
     BridgeCapabilities {
         grammar_round_trip,
-        syntax_preservation: syntax,
-        semantic_view_equivalence,
+        exact_source_round_trip,
+        semantic_routes: RouteCapability::all()
+            .into_iter()
+            .map(|capability| semantic_route_evidence(language, capability))
+            .collect(),
     }
+}
+
+fn semantic_route_evidence(
+    language: Language,
+    capability: RouteCapability,
+) -> SemanticRouteEvidence {
+    use EvidenceEquivalence::SemanticRouteLaws;
+    use RouteCapability::{Automation, Harmony, Pattern, Routing, Score, Transform, Tuning};
+
+    let supported = match capability {
+        Score => matches!(
+            language,
+            Language::Neume
+                | Language::Lilypond
+                | Language::Abc
+                | Language::SuperCollider
+                | Language::Csound
+                | Language::MusicXml
+                | Language::Smf
+        ),
+        Pattern => matches!(
+            language,
+            Language::Neume | Language::TidalMini | Language::Tidal | Language::SuperCollider
+        ),
+        Transform => matches!(language, Language::Neume | Language::Tidal),
+        Tuning => language == Language::Scl,
+        Harmony => matches!(language, Language::Neume | Language::MusicXml),
+        Routing | Automation => matches!(language, Language::Neume | Language::Tidal),
+    };
+    let route_laws = if supported {
+        verified(
+            SemanticRouteLaws,
+            &format!(
+                "semantic-route-v1/{}/{}",
+                route_capability_id(capability),
+                language.protocol_name()
+            ),
+            1,
+        )
+    } else {
+        unsupported(route_unsupported_reason(language, capability))
+    };
+    SemanticRouteEvidence {
+        capability,
+        route_laws,
+        retained_complement: if supported {
+            route_complement_fields(capability)
+        } else {
+            Vec::new()
+        },
+        losses: if supported && capability == Score {
+            structural_losses_for(language).unwrap_or_default()
+        } else {
+            StructuralLossEvidence::default()
+        },
+    }
+}
+
+const fn route_capability_id(capability: RouteCapability) -> &'static str {
+    match capability {
+        RouteCapability::Score => "score",
+        RouteCapability::Pattern => "pattern",
+        RouteCapability::Transform => "transform",
+        RouteCapability::Tuning => "tuning",
+        RouteCapability::Harmony => "harmony",
+        RouteCapability::Routing => "routing",
+        RouteCapability::Automation => "automation",
+    }
+}
+
+fn route_unsupported_reason(language: Language, capability: RouteCapability) -> &'static str {
+    if language == Language::SuperCollider && capability == RouteCapability::Transform {
+        "the finite SuperCollider constructor accepts identity only and is not advertised as a structural transform route"
+    } else {
+        "the language has no registered route for this semantic capability"
+    }
+}
+
+fn route_complement_fields(capability: RouteCapability) -> Vec<String> {
+    let fields: &[&str] = match capability {
+        RouteCapability::Score => &[
+            "exact visited source carriers",
+            "voice bus, channel, role, and pattern identity",
+            "retained meters and composition or section metadata",
+        ],
+        RouteCapability::Pattern => &[
+            "exact visited source carriers and stable pattern order",
+            "tempo, cycle extent, bus, channel, and Tidal connection state",
+        ],
+        RouteCapability::Transform => &["base patterns", "the complete cyclic pattern complement"],
+        RouteCapability::Tuning => &[
+            "exact visited source carriers and Scala interval tokens",
+            "base key and reference frequency",
+        ],
+        RouteCapability::Harmony => &[
+            "exact visited source carriers",
+            "Neume statement skeleton and chord-list binding identity",
+            "MusicXML divisions, voices, harmony entity and voice identities, and onset slots",
+        ],
+        RouteCapability::Routing => &[
+            "exact visited source carriers",
+            "native bus declarations or Tidal connection carriers",
+            "stable voice attachment identities",
+        ],
+        RouteCapability::Automation => &[
+            "exact visited source carriers",
+            "native Neume program or Tidal connection carriers",
+            "stable native automation addresses",
+        ],
+    };
+    fields.iter().map(|field| (*field).to_owned()).collect()
 }
 
 fn structural_optic_for(language: Language) -> OpticBinding {

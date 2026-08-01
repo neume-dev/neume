@@ -25,7 +25,7 @@ env:
 
 jobs:
   repository-contract:
-    name: revision 7 repository contract
+    name: revision 8 repository contract
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -36,7 +36,7 @@ jobs:
           key: downstream-bridge-contract
       - name: Validate profiles, fixtures, and honest local evidence
         run: python3 bridges/downstream/run.py validate
-      - name: Check revision 7 and target profile alignment
+      - name: Check revision 8 and target profile alignment
         run: cargo test -p neume-foreign --test downstream_profiles
       - name: Check shell runner syntax
         run: |

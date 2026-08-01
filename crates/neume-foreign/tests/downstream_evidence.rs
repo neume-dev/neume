@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 
+use neume_foreign::routes::RouteCapability;
 use neume_foreign::{
     DownstreamEvidence, DownstreamInvocation, DownstreamProvenance, DownstreamRunner,
     EVIDENCE_REVISION, EvidenceError, EvidenceManifest, Language, LanguageError, Registry,
 };
 
-const CURRENT_SCHEMA: &str = include_str!("fixtures/evidence-schema-revision-7.json");
-const LEGACY_SCHEMA: &str = include_str!("fixtures/evidence-schema-revision-6.json");
+const CURRENT_SCHEMA: &str = include_str!("fixtures/evidence-schema-revision-8.json");
+const LEGACY_SCHEMA: &str = include_str!("fixtures/evidence-schema-revision-7.json");
 
 fn invocation() -> DownstreamInvocation {
     DownstreamInvocation {
@@ -28,9 +29,9 @@ fn invocation() -> DownstreamInvocation {
 }
 
 #[test]
-fn revision_seven_schema_fixture_covers_every_bridge() {
+fn revision_eight_schema_fixture_covers_every_bridge_and_route_capability() {
     let manifest: EvidenceManifest =
-        serde_json::from_str(CURRENT_SCHEMA).expect("deserialize revision seven fixture");
+        serde_json::from_str(CURRENT_SCHEMA).expect("deserialize revision eight fixture");
     assert_eq!(manifest.revision, EVIDENCE_REVISION);
     assert_eq!(manifest.bridges.len(), Language::all().len());
 
@@ -42,6 +43,13 @@ fn revision_seven_schema_fixture_covers_every_bridge() {
     let expected: HashSet<_> = Language::all().into_iter().collect();
     assert_eq!(actual, expected);
     for bridge in manifest.bridges {
+        let routes = bridge
+            .capabilities
+            .semantic_routes
+            .iter()
+            .map(|route| route.capability)
+            .collect::<HashSet<_>>();
+        assert_eq!(routes, RouteCapability::all().into_iter().collect());
         assert!(matches!(
             bridge.downstream_parse,
             DownstreamEvidence::NotRun { .. }
@@ -54,7 +62,7 @@ fn revision_seven_schema_fixture_covers_every_bridge() {
 }
 
 #[test]
-fn revision_six_fixture_cannot_silently_migrate_missing_claims() {
+fn revision_seven_fixture_cannot_silently_migrate_legacy_claims() {
     let fixture: serde_json::Value =
         serde_json::from_str(LEGACY_SCHEMA).expect("deserialize legacy JSON shape");
     let bridges = fixture["bridges"]
@@ -70,8 +78,44 @@ fn revision_six_fixture_cannot_silently_migrate_missing_claims() {
     assert_eq!(actual, expected);
 
     let error = serde_json::from_str::<EvidenceManifest>(LEGACY_SCHEMA)
-        .expect_err("revision six lacks required downstream claims");
-    assert!(error.to_string().contains("downstream_parse"));
+        .expect_err("revision seven lacks capability-indexed route claims");
+    assert!(error.to_string().contains("exact_source_round_trip"));
+}
+
+#[test]
+fn registry_rejects_missing_and_duplicate_route_capabilities() {
+    let current = Registry::new().evidence().clone();
+
+    let mut missing = current.clone();
+    missing.bridges[0]
+        .capabilities
+        .semantic_routes
+        .retain(|route| route.capability != RouteCapability::Automation);
+    assert!(matches!(
+        Registry::with_evidence(missing),
+        Err(LanguageError::Evidence(
+            EvidenceError::MissingRouteCapability {
+                language: Language::Neume,
+                capability: RouteCapability::Automation,
+            }
+        ))
+    ));
+
+    let mut duplicate = current;
+    let route = duplicate.bridges[0].capabilities.semantic_routes[0].clone();
+    duplicate.bridges[0]
+        .capabilities
+        .semantic_routes
+        .push(route);
+    assert!(matches!(
+        Registry::with_evidence(duplicate),
+        Err(LanguageError::Evidence(
+            EvidenceError::DuplicateRouteCapability {
+                language: Language::Neume,
+                capability: RouteCapability::Score,
+            }
+        ))
+    ));
 }
 
 #[test]
@@ -163,6 +207,28 @@ fn registry_validation_compares_parse_and_execute_claims() {
         Registry::with_evidence(stale_execute),
         Err(LanguageError::Evidence(
             EvidenceError::StaleDownstreamExecute(Language::Csound)
+        ))
+    ));
+}
+
+#[test]
+fn registry_validation_compares_dedicated_structural_losses() {
+    let mut claimed = Registry::new().evidence().clone();
+    claimed
+        .bridges
+        .iter_mut()
+        .find(|bridge| bridge.language == Language::MusicXml)
+        .expect("MusicXML bridge")
+        .structural_losses
+        .as_mut()
+        .expect("MusicXML structural losses")
+        .implementation_losses
+        .push("tampered".to_owned());
+
+    assert!(matches!(
+        Registry::with_evidence(claimed),
+        Err(LanguageError::Evidence(
+            EvidenceError::StaleStructuralLosses(Language::MusicXml)
         ))
     ));
 }

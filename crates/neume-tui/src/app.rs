@@ -418,12 +418,11 @@ pub struct App {
     /// active foreign source buffer. Native Neume editing keeps using its
     /// dedicated lightweight walker.
     foreign_edit_state: Option<neume_foreign::IncrementalForeignDocument>,
-    /// Checked stateful projection for the active TidalMini view.
+    /// Typed semantic route retained across language-view switches.
     ///
-    /// Bare mini-notation cannot encode tempo, voice identity, sibling
-    /// voices, or other program state. The projection retains that typed
-    /// complement while the source pane exposes only the editable pattern.
-    tidal_mini_projection: Option<neume_foreign::views::tidal_mini_view::TidalMiniProjection>,
+    /// Its capability-specific complement preserves state omitted by the
+    /// active concrete syntax, including a Tidal Mini pattern's identity.
+    translation_route: Option<neume_foreign::routes::RoutedDocument>,
     /// Last wall-clock instant at which [`Self::refresh_project_drift`]
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
@@ -562,7 +561,7 @@ impl App {
             voice_spans: Vec::new(),
             voice_event_spans: neume_dsl::voice_spans::VoiceEventSpans::default(),
             foreign_edit_state: None,
-            tidal_mini_projection: None,
+            translation_route: None,
             last_drift_check: Instant::now(),
             scope: Scope::new(),
             show_scope: false,
@@ -1434,7 +1433,7 @@ impl App {
     /// representing the last program that compiled successfully.
     fn install_source_buffer(&mut self, path: Option<PathBuf>, source: &str) {
         self.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
-        self.tidal_mini_projection = None;
+        self.translation_route = None;
         self.ast_scroll = 0;
         if path.is_none() {
             self.watch_source_file = false;
@@ -2869,29 +2868,31 @@ impl App {
         }
     }
 
-    /// Switch the active language view to `target`: re-render the
-    /// source pane in the new language and refresh the
-    /// playback-highlight span tables against the new displayed
-    /// source. Mirrors what the Ctrl-Shift-L Enter key-handler does.
-    /// Switch the active language view to `target`. Returns `true`
-    /// when the switch completed. When the source cannot be
-    /// translated into `target`, the switch is refused: the source
-    /// buffer and the active view are left untouched, a diagnostic is
-    /// pushed, and the function returns `false` so callers can skip
-    /// any success messaging.
-    pub fn switch_language_view(&mut self, target: crate::language_view::LanguageView) -> bool {
+    /// Return the semantic capability retained for the active translation.
+    #[must_use]
+    pub fn active_translation_capability(&self) -> Option<neume_foreign::routes::RouteCapability> {
+        self.translation_route
+            .as_ref()
+            .map(neume_foreign::routes::RoutedDocument::capability)
+    }
+
+    /// Switch through one explicit semantic route. Returns `true` when the
+    /// target was constructed and installed.
+    pub fn switch_language_route(&mut self, route: crate::language_view::LanguageRoute) -> bool {
         let from = self.active_language_view;
-        if from != target && !self.retranslate_source(from, target) {
+        let already_selected =
+            from == route.target && self.active_translation_capability() == Some(route.capability);
+        if !already_selected && !self.retranslate_source(from, route) {
             return false;
         }
-        self.active_language_view = target;
+        self.active_language_view = route.target;
         self.refresh_voice_spans_for_active_view();
         true
     }
 
-    /// Re-emit the current source-pane text in `to` after parsing it
-    /// in `from`. Neume is the hub: every cross-view translation goes
-    /// through the canonical [`ProgramView`].
+    /// Re-emit the current source-pane text through a valid typed semantic
+    /// route. An ambiguous document is refused until its capability is
+    /// selected by a prior routed view.
     ///
     /// Returns `true` when the translation succeeded and the buffer
     /// was replaced. On a parse or emit failure the buffer is left
@@ -2901,45 +2902,41 @@ impl App {
     fn retranslate_source(
         &mut self,
         from: crate::language_view::LanguageView,
-        to: crate::language_view::LanguageView,
+        route: crate::language_view::LanguageRoute,
     ) -> bool {
         let current = self.source.lines().to_vec().join("\n");
-        let translated = match (from, to) {
-            (_, neume_foreign::Language::TidalMini) => {
-                neume_foreign::views::parse_view(from, &current).and_then(|program| {
-                    neume_foreign::views::tidal_mini_view::project(&program).map(|projection| {
-                        let source = projection.source.clone();
-                        self.tidal_mini_projection = Some(projection);
-                        source
-                    })
-                })
-            }
-            (neume_foreign::Language::TidalMini, _) => self
-                .tidal_mini_projection
-                .clone()
-                .ok_or_else(|| {
-                    neume_foreign::LanguageError::StateBridge(
-                        "the active TidalMini view has no retained complement".to_owned(),
-                    )
-                })
-                .and_then(|projection| projection.put(&current))
-                .and_then(|projection| projection.recover())
-                .and_then(|program| neume_foreign::views::emit_view(to, &program))
-                .inspect(|_| {
-                    self.tidal_mini_projection = None;
-                }),
-            _ => neume_foreign::views::translate(from, to, &current).inspect(|_| {
-                self.tidal_mini_projection = None;
-            }),
-        };
+        let policy = neume_foreign::routes::TranslationPolicy::default();
+        let translated =
+            if let Some(mut routed) = self.translation_route.clone().filter(|routed| {
+                routed.language() == from && routed.capability() == route.capability
+            }) {
+                routed.replace_source(neume_foreign::routes::ScoreSource::text(current));
+                neume_foreign::routes::translate_routed_document(&routed, route.target, policy)
+            } else {
+                neume_foreign::routes::translate_with_capability(
+                    &neume_foreign::routes::ForeignDocument::text(from, current),
+                    route.target,
+                    route.capability,
+                    policy,
+                )
+            };
         match translated {
             Ok(translated) => {
-                let lines: Vec<String> = translated.lines().map(str::to_owned).collect();
+                let neume_foreign::routes::ScoreSource::Text(source) = translated.source() else {
+                    let label = crate::language_view::route_label(route);
+                    self.snapshot.push_message(
+                        format!("{label} view unavailable: target carrier is binary"),
+                        true,
+                    );
+                    return false;
+                };
+                let lines: Vec<String> = source.lines().map(str::to_owned).collect();
                 self.source = tui_textarea::TextArea::from(lines);
+                self.translation_route = Some(translated);
                 true
             }
             Err(err) => {
-                let label = crate::language_view::label(to);
+                let label = crate::language_view::route_label(route);
                 self.snapshot
                     .push_message(format!("{label} view unavailable: {err}"), true);
                 false
@@ -2966,13 +2963,48 @@ impl App {
             self.show_language_view = false;
             return;
         }
-        // Position the cursor on the currently-active view so the
-        // user sees their selection highlighted by default.
         let active = self.active_language_view;
-        let entries = crate::language_view::all_views();
-        let idx = entries.iter().position(|v| *v == active).unwrap_or(0);
-        self.language_view_menu = crate::language_view::LanguageMenu { selected: idx };
+        let active_capability = self.active_translation_capability();
+        let entries = self.available_language_routes();
+        self.language_view_menu =
+            crate::language_view::LanguageMenu::for_entries(entries, active, active_capability);
         self.show_language_view = true;
+    }
+
+    fn available_language_routes(&self) -> Vec<crate::language_view::LanguageRoute> {
+        let policy = neume_foreign::routes::TranslationPolicy::default();
+        let current = self.source.lines().to_vec().join("\n");
+        let active = self.active_language_view;
+        if let Some(mut routed) = self
+            .translation_route
+            .clone()
+            .filter(|routed| routed.language() == active)
+        {
+            routed.replace_source(neume_foreign::routes::ScoreSource::text(current));
+            let capability = routed.capability();
+            neume_foreign::Language::all()
+                .into_iter()
+                .filter_map(|target| {
+                    neume_foreign::routes::translate_routed_document(&routed, target, policy)
+                        .is_ok_and(|document| document.source().as_text().is_some())
+                        .then_some(neume_foreign::routes::RouteDescriptor { capability, target })
+                })
+                .collect::<Vec<_>>()
+        } else {
+            let document = neume_foreign::routes::ForeignDocument::text(active, current);
+            neume_foreign::routes::available_document_routes(&document, policy)
+                .into_iter()
+                .filter(|route| {
+                    neume_foreign::routes::translate_with_capability(
+                        &document,
+                        route.target,
+                        route.capability,
+                        policy,
+                    )
+                    .is_ok_and(|routed| routed.source().as_text().is_some())
+                })
+                .collect::<Vec<_>>()
+        }
     }
 
     /// Install the immutable package registry used by source completion.
@@ -3042,11 +3074,14 @@ impl App {
                 self.language_view_menu.move_down();
             }
             KeyCode::Enter => {
-                let to = self.language_view_menu.current();
-                let switched = self.switch_language_view(to);
+                let Some(route) = self.language_view_menu.current() else {
+                    self.show_language_view = false;
+                    return;
+                };
+                let switched = self.switch_language_route(route);
                 self.show_language_view = false;
                 if switched {
-                    let label = crate::language_view::label(to);
+                    let label = crate::language_view::route_label(route);
                     self.snapshot
                         .push_message(format!("language view: {label}"), false);
                 }
@@ -4379,6 +4414,7 @@ mod tests {
                 roles: Vec::new(),
             },
             input: None,
+            clock: None,
             fallback: neume_rt::AudioFallbackPolicy {
                 device: neume_rt::AudioDeviceFallback::Reject,
                 sample_rate: neume_rt::SampleRateFallback::Reject,

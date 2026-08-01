@@ -12,13 +12,8 @@ use panproto_schema::{Protocol, Schema, SchemaBuilder, Vertex};
 use crate::registry::{Language, LanguageError, Registry};
 use crate::routes::{Projection, ScoreComplement, ScoreDocument, ScoreRouteError};
 
-use super::foreign_common::{
-    ForeignViewSpec, complement_marker, merge_metadata, metadata_from_schema, voice_marker,
-};
-use super::native_pattern::{
-    beats_to_ticks, events_to_body, require_native_voices, ticks_to_beats,
-};
-use super::{ProgramView, VoiceView};
+use super::foreign_common::{ForeignViewSpec, metadata_from_schema, voice_marker};
+use super::native_pattern::ticks_to_beats;
 
 const METADATA_SPEC: ForeignViewSpec = ForeignViewSpec {
     carrier_vertex_kinds: &["comment"],
@@ -32,32 +27,6 @@ fn protocol() -> Protocol {
         instance_theory: "ThCsoundInstance".into(),
         ..Protocol::default()
     }
-}
-
-/// Emit a complete executable Csound document.
-///
-/// # Errors
-///
-/// Returns an explicit loss error for opaque expressions or invalid carrier
-/// identifiers, and a parse error for schema or pretty-print failures.
-pub fn emit(program: &ProgramView) -> Result<String, LanguageError> {
-    let patterns = require_native_voices(Language::Csound, program)?;
-    let voices = program
-        .voices
-        .iter()
-        .zip(patterns)
-        .map(|(voice, pattern)| NativeVoice {
-            name: voice.name.clone(),
-            bus: voice.bus.clone(),
-            events: pattern.events().to_vec(),
-        })
-        .collect::<Vec<_>>();
-    emit_native_score(
-        program.bpm.map(f64::from),
-        &voices,
-        (!voices.is_empty()).then_some(neume_core::ticks::BAR),
-        &program.complement,
-    )
 }
 
 #[derive(Clone, Debug)]
@@ -103,7 +72,7 @@ pub(crate) fn emit_score(
             });
         }
     }
-    emit_native_score(Some(focus.bpm), &voices, Some(section.duration_ticks), &[])
+    emit_native_score(Some(focus.bpm), &voices, Some(section.duration_ticks))
         .map_err(|error| route_syntax(error.to_string()))
 }
 
@@ -111,7 +80,6 @@ fn emit_native_score(
     bpm: Option<f64>,
     voices: &[NativeVoice],
     extent: Option<Ticks>,
-    complement: &[String],
 ) -> Result<String, LanguageError> {
     let mut builder = SchemaBuilder::new(&protocol())
         .vertex("root", "source_file", None)
@@ -176,23 +144,10 @@ fn emit_native_score(
         .edge(&score_element, &score, "child_of", None)
         .map_err(schema_error)?;
     for voice in voices {
-        let marker = VoiceView {
-            name: voice.name.clone(),
-            bus: voice.bus.clone(),
-            body: String::new(),
-        };
         builder = emit_comment(
             builder,
             &score,
-            &voice_marker(Language::Csound, &marker)?,
-            &mut counter,
-        )?;
-    }
-    for line in complement {
-        builder = emit_comment(
-            builder,
-            &score,
-            &complement_marker(Language::Csound, line)?,
+            &voice_marker(Language::Csound, &voice.name, &voice.bus)?,
             &mut counter,
         )?;
     }
@@ -490,8 +445,7 @@ pub(crate) fn project_score(
     let defined_instruments = validate_canonical_orchestra(&schema)?;
     let bpm = score_tempo_exact(&schema)?;
     let extent = score_extent(&schema)?;
-    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)
-        .map_err(|error| route_syntax(error.to_string()))?;
+    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC);
 
     let mut grouped: Vec<(String, Vec<AnnotatedMidiEvent>)> = Vec::new();
     let mut statements = schema
@@ -948,119 +902,6 @@ fn route_syntax(detail: impl Into<String>) -> ScoreRouteError {
     }
 }
 
-/// Parse Csound score events into the shared program view.
-///
-/// # Errors
-///
-/// Returns an explicit unsupported error when the source has no translatable
-/// score events rather than treating arbitrary orchestra code as an empty song.
-pub fn parse(source: &str) -> Result<ProgramView, LanguageError> {
-    if source.trim().is_empty() {
-        return Ok(ProgramView::default());
-    }
-    let schema = Registry::global().parse(Language::Csound, source.as_bytes(), "view.csd")?;
-    let metadata = metadata_from_schema(&schema, source.as_bytes(), &METADATA_SPEC)?;
-    let bpm = score_tempo(&schema);
-    let mut grouped: Vec<(String, Vec<MidiEvent>)> = Vec::new();
-    let mut statements = schema
-        .vertices
-        .values()
-        .filter(|vertex| vertex.kind.as_ref() == "score_statement_instr")
-        .collect::<Vec<_>>();
-    statements
-        .sort_by_key(|statement| start_byte(&schema, statement.id.as_ref()).unwrap_or(i64::MAX));
-    for statement in statements {
-        let instrument = named_literal(&schema, statement, "instr")?
-            .trim()
-            .trim_matches('"')
-            .to_owned();
-        let start = named_number(&schema, statement, "start_time")?;
-        let duration = named_number(&schema, statement, "duration")?;
-        let pfields = named_numbers(&schema, statement, "pfield");
-        let Some(pitch) = pfields.first().copied() else {
-            continue;
-        };
-        let bus = metadata
-            .voices
-            .iter()
-            .find(|voice| voice.name == instrument)
-            .map_or_else(|| "synth".to_owned(), |voice| voice.bus.clone());
-        let event = MidiEvent::new(
-            beats_to_ticks(start),
-            beats_to_ticks(duration).max(1),
-            pitch.round().clamp(0.0, 127.0) as u8,
-            100,
-            if is_percussive(&bus) { 9 } else { 0 },
-        )
-        .map_err(|error| LanguageError::Parse(error.to_string()))?;
-        if let Some((_, events)) = grouped.iter_mut().find(|(name, _)| name == &instrument) {
-            events.push(event);
-        } else {
-            grouped.push((instrument, vec![event]));
-        }
-    }
-    super::foreign_common::reject_error_nodes(
-        &schema,
-        Language::Csound,
-        !grouped.is_empty() || bpm.is_some(),
-    )?;
-    if grouped.is_empty() {
-        let has_instrument = schema
-            .vertices
-            .values()
-            .any(|vertex| vertex.kind.as_ref() == "instrument_definition");
-        if !has_instrument {
-            return Ok(ProgramView {
-                bpm,
-                voices: Vec::new(),
-                complement: Vec::new(),
-            });
-        }
-        return Err(LanguageError::UnencodableComplement {
-            language: Language::Csound,
-            detail: "source contains no supported Csound i-statements with a MIDI pitch p-field"
-                .to_owned(),
-        });
-    }
-    let voices = grouped
-        .into_iter()
-        .map(|(instrument, events)| {
-            let bus = metadata
-                .voices
-                .iter()
-                .find(|voice| voice.name == instrument)
-                .map_or_else(|| "synth".to_owned(), |voice| voice.bus.clone());
-            VoiceView {
-                name: instrument,
-                body: events_to_body(events, &bus),
-                bus,
-            }
-        })
-        .collect();
-    let native = ProgramView {
-        bpm,
-        voices,
-        complement: Vec::new(),
-    };
-    merge_metadata(Language::Csound, native, metadata, true, true)
-}
-
-fn score_tempo(schema: &Schema) -> Option<u32> {
-    schema
-        .vertices
-        .values()
-        .filter(|vertex| vertex.kind.as_ref() == "score_statement")
-        .find_map(|statement| {
-            let marker = edge_target(schema, statement, "statement")
-                .and_then(|vertex| literal(schema, vertex.id.as_ref()))?;
-            marker.trim().starts_with('t').then(|| {
-                named_numbers(schema, statement, "pfield")
-                    .get(1)
-                    .map(|bpm| bpm.round() as u32)
-            })?
-        })
-}
-
 fn named_number(schema: &Schema, source: &Vertex, edge_kind: &str) -> Result<f64, LanguageError> {
     named_numbers(schema, source, edge_kind)
         .first()
@@ -1203,54 +1044,6 @@ fn format_number(value: f64) -> String {
     value.to_string()
 }
 
-fn is_percussive(bus: &str) -> bool {
-    let bus = bus.to_ascii_lowercase();
-    bus.contains("drum") || bus.contains("perc") || bus.contains("beat") || bus.contains("kit")
-}
-
 fn schema_error(error: impl std::fmt::Display) -> LanguageError {
     LanguageError::Parse(format!("schema: {error}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample() -> ProgramView {
-        ProgramView {
-            bpm: Some(110),
-            voices: vec![VoiceView {
-                name: "bass".into(),
-                bus: "synth".into(),
-                body: "\"c2 ~ e2 g2\"".into(),
-            }],
-            complement: vec![],
-        }
-    }
-
-    #[test]
-    fn emits_native_csd_and_round_trips_score_edits() {
-        let source = emit(&sample()).expect("emit Csound");
-        assert!(source.contains("<CsoundSynthesizer>"));
-        assert!(source.contains("instr bass"));
-        assert!(source.contains("oscili"));
-        assert!(source.contains("i "));
-        assert!(source.contains("; @neume voice bass on synth = \"\""));
-        assert_eq!(parse(&source).expect("parse Csound"), sample());
-        let edited = source.replacen(" 36 ", " 38 ", 1);
-        let parsed = parse(&edited).expect("parse edited Csound");
-        assert_eq!(parsed.voices[0].body, "\"d2 ~ e2 g2\"");
-    }
-
-    #[test]
-    fn orchestra_without_score_is_not_claimed_as_translation() {
-        let source = "<CsoundSynthesizer>\n<CsInstruments>\ninstr 1\na1 oscili 0.1, 440\nout a1\nendin\n</CsInstruments>\n<CsScore>\n</CsScore>\n</CsoundSynthesizer>\n";
-        assert!(matches!(
-            parse(source),
-            Err(LanguageError::UnencodableComplement {
-                language: Language::Csound,
-                ..
-            })
-        ));
-    }
 }

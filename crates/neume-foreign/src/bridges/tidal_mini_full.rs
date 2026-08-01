@@ -548,10 +548,15 @@ fn evaluate(
         MiniNode::Event { name, sample } => {
             let suffix = sample.map(|s| s.to_string());
             let resolved = resolve_sample_fields(name, suffix.as_deref());
-            // Construct the AnnotatedMidiEvent with the sample reference
-            // preserved alongside the resolved pitch.
             let midi = MidiEvent::new(cursor, span, resolved.pitch, 100, resolved.channel)
                 .map_err(|e| TidalMiniFullError::InvalidMidi(format!("{e}")))?;
+            let pitched_token = neume_dsl::mini::drum_pitch(name).is_none()
+                && neume_dsl::mini::resolve_token(name).is_some();
+            if sample.is_none() && pitched_token {
+                out.push(AnnotatedMidiEvent::from_midi(midi));
+                return Ok(());
+            }
+            // Concrete drum and sample names retain their bank reference.
             // Use "dirt-samples" as the default bank when the sample
             // is a known drum name; otherwise an empty bank tag
             // (Tidal's `s "arpy"` doesn't bind a bank explicitly).

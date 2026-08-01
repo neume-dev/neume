@@ -2017,6 +2017,7 @@ name = "neume-foreign"
 version = "0.1.0"
 dependencies = [
  "midly",
+ "neume-bus",
  "neume-cat",
  "neume-core",
  "neume-dsl",

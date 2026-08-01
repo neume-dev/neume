@@ -9,13 +9,16 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState};
 
 use crate::app::App;
-use crate::language_view::all_views;
 use crate::theme::Role;
 
 /// Render the language-view picker centred over `area`.
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let theme = &app.theme;
-    let centred = centre(area, 48, 12);
+    let entries = &app.language_view_menu.entries;
+    let desired_height = u16::try_from(entries.len())
+        .unwrap_or(u16::MAX)
+        .saturating_add(2);
+    let centred = centre(area, 58, desired_height);
     frame.render_widget(Clear, centred);
 
     let block = Block::default().borders(Borders::ALL).title(Span::styled(
@@ -23,13 +26,19 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         theme.style(Role::BorderActive),
     ));
 
-    let entries = all_views();
-    let active = app.active_language_view;
     let items: Vec<ListItem<'_>> = entries
         .iter()
-        .map(|view| {
-            let marker = if *view == active { " *" } else { "  " };
-            let label = crate::language_view::label(*view);
+        .map(|route| {
+            let marker = if route.target == app.active_language_view
+                && app
+                    .active_translation_capability()
+                    .is_some_and(|capability| capability == route.capability)
+            {
+                " *"
+            } else {
+                "  "
+            };
+            let label = crate::language_view::route_label(*route);
             ListItem::new(Line::from(vec![Span::raw(format!("{marker} {label}"))]))
         })
         .collect();

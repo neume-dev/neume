@@ -906,10 +906,10 @@ The Panproto components have distinct responsibilities:
 - `panproto-vcs`: structural history, diff, merge, and olog queries.
 
 Native parse/format uses the CST and an explicitly law-tested
-source-to-semantic lens. Alternate language and notation views operate through
-structural lenses with declared laws and domains. Unsupported
-information travels in a complement; a lossy view cannot silently overwrite
-canonical structure.
+source-to-semantic lens. Alternate language and notation documents operate
+through capability-indexed partial lenses with declared laws and domains.
+Unsupported information travels in a typed route complement; a lossy route
+cannot silently overwrite canonical structure.
 
 `ModelValue` is a bridge representation, not an excuse to erase every domain
 value into a string. The current `to_panproto` fallback that unparses solves,

@@ -151,7 +151,9 @@ Development is organized across 50 workspace crates:
 - `crates/neume-ext-contract`: metadata-only component manifest and ABI
   contract.
 - `crates/neume-ext`: fuel-metered WebAssembly transform extensions.
-- `crates/neume-foreign`: grammar-driven foreign-language bridges and views.
+- `crates/neume-foreign`: grammar adapters plus capability-indexed score,
+  pattern, transform, tuning, harmony, routing, and automation routes with
+  explicit complements, losses, and downstream evidence.
 - `crates/neume-panproto`: generalized structural schemas and strict wire
   adapters.
 - `crates/neume-olog`: finite olog presentation graphs and queries.

@@ -202,7 +202,41 @@ pub fn k_mod(code: KeyCode, mods: KeyModifiers) -> InputEvent {
 mod language_view_tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
+    use neume_foreign::Language;
+    use neume_foreign::routes::{RouteCapability, RouteDescriptor};
     use neume_tui::language_view::LanguageView;
+
+    fn score_harness() -> E2eApp {
+        let mut harness = E2eApp::new(120, 40);
+        harness
+            .app_mut()
+            .load_buffer(
+                "picker.neu",
+                "@bpm 120\nvoice lead on synth = \"c4 e4 g4 b4\"\n",
+            )
+            .expect("load score witness");
+        harness
+    }
+
+    fn lilypond_score() -> RouteDescriptor {
+        RouteDescriptor {
+            capability: RouteCapability::Score,
+            target: Language::Lilypond,
+        }
+    }
+
+    fn move_to(harness: &mut E2eApp, route: RouteDescriptor) {
+        let position = harness
+            .app()
+            .language_view_menu
+            .entries
+            .iter()
+            .position(|entry| *entry == route)
+            .expect("route in picker");
+        while harness.app().language_view_menu.selected != position {
+            harness.press(&k(KeyCode::Down));
+        }
+    }
 
     #[test]
     fn ctrl_shift_l_opens_the_picker() {
@@ -225,18 +259,20 @@ mod language_view_tests {
 
     #[test]
     fn picker_moves_down_with_arrow_keys() {
-        let mut h = E2eApp::new(120, 40);
+        let mut h = score_harness();
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
         let start = h.app_mut().language_view_menu.selected;
+        let len = h.app().language_view_menu.entries.len();
+        assert!(len > 1);
         h.press(&k(KeyCode::Down));
-        assert_eq!(h.app_mut().language_view_menu.selected, start + 1);
+        assert_eq!(h.app_mut().language_view_menu.selected, (start + 1) % len);
     }
 
     #[test]
     fn enter_confirms_selection_and_closes_picker() {
-        let mut h = E2eApp::new(120, 40);
+        let mut h = score_harness();
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
-        h.press(&k(KeyCode::Down));
+        move_to(&mut h, lilypond_score());
         h.press(&k(KeyCode::Enter));
         assert!(!h.app_mut().show_language_view);
         assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);
@@ -244,7 +280,7 @@ mod language_view_tests {
 
     #[test]
     fn esc_closes_picker_without_changing_active_view() {
-        let mut h = E2eApp::new(120, 40);
+        let mut h = score_harness();
         let before = h.app_mut().active_language_view;
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
         h.press(&k(KeyCode::Down));
@@ -256,18 +292,20 @@ mod language_view_tests {
 
     #[test]
     fn picker_opens_with_cursor_on_active_view() {
-        let mut h = E2eApp::new(120, 40);
+        let mut h = score_harness();
         // First switch to Lilypond.
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
-        h.press(&k(KeyCode::Down));
+        move_to(&mut h, lilypond_score());
         h.press(&k(KeyCode::Enter));
         assert_eq!(h.app_mut().active_language_view, LanguageView::Lilypond);
         // Now re-open the picker. The cursor should be on Lilypond.
         h.press(&k_mod(KeyCode::Char('L'), KeyModifiers::CONTROL));
-        let entries = neume_tui::language_view::all_views();
-        let expected = entries
+        let expected = h
+            .app()
+            .language_view_menu
+            .entries
             .iter()
-            .position(|v| *v == LanguageView::Lilypond)
+            .position(|route| *route == lilypond_score())
             .unwrap();
         assert_eq!(h.app_mut().language_view_menu.selected, expected);
     }

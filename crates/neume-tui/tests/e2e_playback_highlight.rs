@@ -423,9 +423,17 @@ fn event_firing_window_is_half_open_start_inclusive_end_exclusive() {
 // expose them through `neume_foreign::views::voice_spans`.
 // -------------------------------------------------------------------
 
-/// Convenience wrapper over [`App::switch_language_view`] for tests.
+/// Select the semantic route exercised by each playback-highlight target.
 fn switch_view(app: &mut App, target: neume_foreign::Language) {
-    app.switch_language_view(target);
+    let capability = match target {
+        neume_foreign::Language::Tidal | neume_foreign::Language::TidalMini => {
+            neume_foreign::routes::RouteCapability::Pattern
+        }
+        _ => neume_foreign::routes::RouteCapability::Score,
+    };
+    assert!(
+        app.switch_language_route(neume_foreign::routes::RouteDescriptor { capability, target })
+    );
 }
 
 #[test]
@@ -471,12 +479,12 @@ fn app_voice_spans_index_into_csound_source_after_view_switch() {
 fn app_voice_spans_index_into_abc_source_after_view_switch() {
     use neume_foreign::Language;
     let mut app = App::new();
-    let src = "voice kick on drums = \"bd ~ bd ~\"\n";
+    let src = "@title 'ABC highlight'\nvoice kick on drums = \"bd ~ bd ~\"\n";
     app.load_buffer("view.neu", src).expect("load");
     let _ = app.reparse();
     switch_view(&mut app, Language::Abc);
     let displayed = app.current_source();
-    assert!(displayed.contains("@neume voice kick"));
+    assert!(displayed.contains("V:kick"));
     let spans = &app.voice_spans;
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].0, "kick");

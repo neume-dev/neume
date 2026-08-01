@@ -1,6 +1,6 @@
 {
-  "evidence_revision": 7,
-  "canonical_manifest_fixture": "crates/neume-foreign/tests/fixtures/evidence-schema-revision-7.json",
+  "evidence_revision": 8,
+  "canonical_manifest_fixture": "crates/neume-foreign/tests/fixtures/evidence-schema-revision-8.json",
   "profiles": [
     {
       "id": "tidal-1.10.1-ghci-v1",

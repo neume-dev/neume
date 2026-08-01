@@ -1,4 +1,4 @@
-//! Emit the pinned downstream corpus or the current revision 7 manifest.
+//! Emit the pinned downstream corpus or the current revision 8 manifest.
 
 use std::env;
 

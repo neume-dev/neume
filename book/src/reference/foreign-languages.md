@@ -1,258 +1,262 @@
 # Foreign-language translation reference
 
-Neume provides grammar-backed views for Neume, Lilypond, ABC, SuperCollider,
-Csound, Tidal Cycles, and Tidal mini-notation. Translation is defined over a
-typed common subset. Registering a grammar does not imply that every program in
-that grammar has an equivalent in every other language.
+Neume translates documents through capability-specific semantic routes. There
+is no universal foreign-language hub type and no claim that arbitrary programs
+in two languages are interchangeable.
 
-The implementation is in
-[`crates/neume-foreign/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
+## Public document API
 
-## Translation operation
-
-Every full program view uses this hub type:
+The application-facing entry types live in `neume_foreign::routes`:
 
 ```rust,ignore
-pub struct ProgramView {
-    pub bpm: Option<u32>,
-    pub voices: Vec<VoiceView>,
-    pub complement: Vec<String>,
+pub struct ForeignDocument {
+    pub language: Language,
+    pub source: ScoreSource,
 }
 
-pub struct VoiceView {
-    pub name: String,
-    pub bus: String,
-    pub body: String,
+pub enum ScoreSource {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+pub enum RouteCapability {
+    Score,
+    Pattern,
+    Transform,
+    Tuning,
+    Harmony,
+    Routing,
+    Automation,
 }
 ```
 
-Translation performs two checked steps:
+Use `ForeignDocument::text` for Neume, LilyPond, ABC, SuperCollider, Csound,
+Tidal Mini, Tidal, MusicXML, and SCL. Use `ForeignDocument::binary` for SMF.
+The carrier distinction is retained through `RoutedDocument::source`.
 
-```text
-parse_view(source_language, source)
-emit_view(target_language, program_view)
+Route selection functions are:
+
+```rust,ignore
+available_document_routes(document, policy) -> Vec<RouteDescriptor>
+available_document_targets(document, policy) -> Vec<Language>
+translate_document(document, target, policy) -> Result<RoutedDocument, ScoreRouteError>
+translate_with_capability(document, target, capability, policy)
+    -> Result<RoutedDocument, ScoreRouteError>
+translate_routed_document(document, target, policy)
+    -> Result<RoutedDocument, ScoreRouteError>
 ```
 
-Either step can return `LanguageError::UnencodableComplement`. This is a
-normal result when the source contains valid material outside the shared
-semantic subset.
+`translate_document` succeeds only when exactly one capability constructs the
+requested target for the current document. It returns `AmbiguousRoute` when
+several capabilities are valid. `translate_with_capability` is the explicit
+path used by the CLI `--capability` option.
 
-## Executable common subset
+## Current capability matrix
 
-The stateless full-language views currently share these fields:
+This table describes registered semantic document routes. A grammar parser by
+itself does not add a check mark.
 
-| Field | Representation |
-| --- | --- |
-| Tempo | Integer beats per minute |
-| Voice identity | One stable name per voice |
-| Bus identity | One identifier per voice |
-| Rhythm | One bar of linearly spaced notes and rests |
-| Pitch | MIDI pitches 0 through 127 |
-| Velocity | A fixed bridge velocity |
+| Language | Score | Pattern | Transform | Tuning | Harmony | Routing | Automation | Carrier |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Neume | yes | yes | yes | no | yes | yes | yes | text |
+| LilyPond | yes | no | no | no | no | no | no | text |
+| ABC | yes | no | no | no | no | no | no | text |
+| SuperCollider | yes | yes | identity only, not advertised | no | no | no | no | text |
+| Csound | yes | no | no | no | no | no | no | text |
+| Tidal Mini | no | yes | no | no | no | no | no | text |
+| Tidal | no | yes | yes | no | no | yes | yes | text |
+| MusicXML | yes | no | no | no | yes | no | no | text |
+| SMF | yes | no | no | no | no | no | no | binary |
+| SCL | no | no | no | yes | no | no | no | text |
 
-Voice bodies in this subset use quoted linear mini-notation, for example
-`"c2 ~ e2 g2"` or `"bd ~ sn ~"`. Nested mini-notation, probability,
-polyrhythm, target-specific effects, arbitrary Neume expressions, and
-target-specific executable structures are outside this stateless subset.
+The matrix is a route inventory, not a promise that every source accepted by a
+language grammar projects into every checked capability. Route discovery
+constructs the target under the requested loss policy before advertising it.
 
-Full views retain voice and bus identity plus program-level complement in
-grammar-parsed structural carriers. A voice carrier always uses an empty Neume
-body such as `@neume voice bass on synth = ""`. Native notes, rests, timing,
-and pitches remain the sole musical authority.
+## Score route
 
-The two retained fields have different semantics:
+The score focus is `Composition<AnnotatedMidiEvent>`. Its codecs are Neume,
+LilyPond, ABC, SuperCollider, Csound, MusicXML, and SMF.
 
-| Carrier field | Purpose | Foreign runtime effect |
-| --- | --- | --- |
-| Empty voice sentinel | Neume voice identity and bus metadata | None; the native voice supplies the music |
-| `@neume-complement` entry | One unselected Neume program line | None; it is restored by the inverse bridge |
+`ScoreComplement` retains:
 
-A nonempty complement is accepted when every entry fits safely on one source
-line. This preserves the whole `ProgramView` as data, but only the selected
-common subset has equivalent foreign behavior. This is distinct from
-TidalMini, whose typed complement lives outside its bare source text.
+- exact source carriers for visited languages;
+- voice bus, MIDI channel, role, and pattern identity;
+- meters that are not native in a target;
+- composition and section identity and metadata.
 
-## Capability matrix
+Every completed score translation carries a `TranslationPlan`. Each field is
+classified as `Native`, `Normalized`, `Retained`, or `Rejected`. The default
+policy rejects target construction when required information would be lost.
+`TranslationPolicy { allow_lossy: true }` permits only the losses reported by
+that target profile.
 
-| View | Native output | Native edits read back | Important current boundary |
-| --- | --- | --- | --- |
-| Neume | Neume declarations and expressions | Yes | Owns opaque Neume expressions |
-| Lilypond | `\new Voice`, pitches, rests, durations, tempo | Yes | No opaque Neume expressions |
-| ABC | Tunes, headers, notes, rests, accidentals, durations | Yes | No arbitrary ABC directives or ornaments in the hub |
-| SuperCollider | `TempoClock`, `Pdef`, `Pbind`, `Pseq`, `Rest` | Yes | No `SynthDef`, arbitrary functions, or pattern transforms in the hub |
-| Csound | Complete CSD, named instruments, oscillator, score `i` events | Yes | No arbitrary orchestra opcodes or score features in the hub |
-| Tidal Cycles | `setcps`, human-named `p` channels, and `s` patterns | Yes | Full mini-notation is accepted; host-level transforms and controls are not |
-| TidalMini | Bare mini-notation | Yes, with stateful projection | Source alone has no tempo, voice name, bus, or extra voices |
+ABC currently accepts the tested one-voice score form. SuperCollider and
+Csound construct finite executable scores, not arbitrary synthesis graphs.
+MusicXML preserves a partwise score carrier. SMF preserves a binary standard
+MIDI file carrier and cannot be shown as UTF-8 source.
 
-## Native forms
+## Pattern route
 
-### Lilypond
+The pattern focus is a source-ordered map of named
+`Pattern<AnnotatedMidiEvent>` values with one cycle of material. Neume, full
+Tidal, Tidal Mini, and finite SuperCollider patterns implement this route.
 
-Each voice is a real Lilypond context:
+`PatternComplement` retains exact layouts, order, tempo, bus and channel
+identity, Tidal source functions and channel forms, and cycle length.
 
-```lilypond
-\tempo 4 = 120
-% @neume voice bass on synth = ""
-\new Voice = "bass" { c,4 r4 e,4 g,4 }
-```
+The base pattern route rejects structural transforms and target controls.
+For example, `fast 2 $ s "bd sd"` belongs to the transform route. A Tidal
+`# gain "0.8"` control does not become an unexplained pattern annotation.
 
-The label stays human-facing. The structural comment retains independent bus
-identity, while notes and rests remain native music tokens. An opaque body such
-as `(line |> repeat(4))` is rejected. A bare top-level block such as
-`{ c'4 d'4 e'4 }` projects to the documented default `voice_1` on `synth`.
+## Transform route
 
-### ABC
+The transform focus is a map of stable pattern identities to typed
+`TransformTerm` values. `TransformComplement` retains the base patterns and
+their `PatternComplement`.
 
-Each voice is a separate tune with real ABC note material:
+Neume and full Tidal implement bona fide nonidentity structural transforms.
+The supported corpus covers current typed forms such as `fast`, `slow`, `rev`,
+and the implemented `every` combinations. SuperCollider's finite target can
+accept only identity transforms. That constructor is tested directly but does
+not cause document discovery to advertise a structural transform route.
 
-```abc
-X:1
-T:bass
-M:4/4
-L:1/4
-Q:1/4=120
-N: @neume voice bass on synth = ""
-K:C
-C, z E, G, |
-```
+LilyPond, ABC, Csound, Tidal Mini, MusicXML, SMF, and SCL do not implement this
+capability.
 
-`T:` carries the voice name. The `N:` structural carrier retains bus identity
-because ABC has no execution bus concept. Its body is empty. The genuine ABC
-body remains renderable, and the bridge reads edits to notes, rests,
-accidentals, octaves, and lengths from the parsed ABC tree.
+## Tuning route
 
-### SuperCollider
+SCL implements the tuning route over `TuningTable`. `TuningComplement` retains
+exact visited layouts, Scala interval tokens and description, base key, and
+reference frequency.
 
-Each voice is an executable pattern:
+SCL has no score or pattern route. Neume currently has no SCL target syntax,
+so SCL-to-Neume tuning conversion is unsupported. This separation prevents a
+scale definition from being misreported as a composition.
 
-```supercollider
-TempoClock.default.tempo = 2;
-// @neume voice bass on synth = ""
-Pdef(\bass, Pbind(
-    \dur, Pseq([1, 1, 1, 1], inf),
-    \midinote, Pseq([36, 40, 43, 48], inf),
-    \amp, 0.2,
-    \neumeBus, \synth
-)).play;
-```
+## Harmony route
 
-`\neumeBus` is a harmless event key used for reversible bus identity. Pitch
-edits in the `\midinote` sequence translate back to Neume. A standalone
-`SynthDef` has no equivalent `ProgramView` voice and is rejected.
+The harmony focus is an ordered list of spelling-aware
+`neume_tonal::TonalChord` values. Neume contributes a bounded structural
+chord-symbol list. MusicXML contributes structural harmony elements. The route
+reuses the tonal owner rather than reducing a chord to pitch-class integers or
+copying it into a bridge DTO.
 
-### Csound
+This capability is distinct from score. The score route intentionally
+normalizes performed pitch spelling where its event focus has no enharmonic
+authority. The harmony route retains chord roots, quality, extensions,
+alterations, omissions, suspension, inversion or slash-bass information, and
+the exact target-specific carrier represented by its complement.
 
-Emission produces a complete CSD with executable named instruments and score
-events:
+Neume and MusicXML are the only current harmony codecs. Other grammar
+languages do not gain harmony support merely because they can spell notes.
+Both codecs satisfy checked same-language lens laws. A structural MusicXML
+source can construct Neume harmony. Raw Neume-to-MusicXML construction is
+unsupported because a chord list has no MusicXML voice, entity, or onset
+slots. After MusicXML has supplied that complement, the library can propagate
+same-arity Neume edits back into those existing slots.
 
-```csound
-<CsoundSynthesizer>
-<CsInstruments>
-instr bass
-out oscili(p5, cpsmidinn(p4))
-endin
-</CsInstruments>
-<CsScore>
-; @neume voice bass on synth = ""
-t 0 120
-i "bass" 0 1 36 0.15748
-i "bass" 2 1 40 0.15748
-</CsScore>
-</CsoundSynthesizer>
-```
+## Routing route
 
-The named instrument preserves the human-facing voice name. The structural
-comment retains its bus. Score `p4` is MIDI pitch and `p5` is amplitude.
-Editing `p4` changes the translated Neume pitch. An orchestra with no supported
-MIDI-pitch score events is rejected.
+The routing focus uses the existing `neume_bus::TypedBus` and `PortKind`
+owners. Voice attachments retain distinct stable connection identities.
 
-### Tidal Cycles
+Current native witnesses are:
 
-Each voice is a real Tidal connection:
+- Neume target bus declarations and voice-to-bus attachments; and
+- constant numeric Tidal `orbit` controls represented as
+  `TypedBus::Sink { kind: PortKind::Osc, name: "superdirt:orbit:N" }`.
 
-```haskell
-setcps $ 120 / 60 / 4
--- @neume voice bass on synth = ""
-p "bass" $ s "c2 ~ e2 g2"
-```
+Dynamic orbit expressions and invented target connections are rejected. The
+typed complement retains target-specific carriers. An unchanged put preserves
+the exact native source. Same-language projection, edit, and put laws are
+supported. Raw Neume-to-Tidal or Tidal-to-Neume routing construction is
+rejected today because the route cannot infer a target carrier or a lawful
+identity correspondence. A caller must supply those facts explicitly before a
+pairwise route can exist.
 
-The generated `p` channel keeps the user's voice name. The structural comment
-retains its bus and complement without introducing a fake Tidal control. The
-bridge recognizes `p` and numbered `d` channels plus the supported pattern
-source functions. Tidal emission accepts the full mini-notation language,
-including nested and repeated patterns. Host-level transforms and controls are
-rejected by the common view. A valid Haskell module with no supported Tidal
-connection is not treated as an empty composition.
+## Automation route
 
-### TidalMini
+The automation focus uses `neume_effect::ParamAutomation`, keyed by stable
+`(owner, parameter)` identity.
 
-Bare Tidal mini-notation contains one visible pattern:
+Current native witnesses are numeric Neume statements of the form
+`param HOST.PARAM = NUMBER` and numeric full Tidal `# CONTROL "MINI"` control
+patterns. Dynamic Neume expressions are unsupported until a lawful expression
+evaluator exists. Tidal Mini alone is not a full automation document target.
+Same-language projection, edit, and put laws are supported. Raw cross-language
+construction is rejected because native parameter addresses do not establish a
+lawful owner and parameter mapping in the other language.
 
-```text
-bd ~ sn ~
-```
+## Ambiguity
 
-`TidalMiniProjection` pairs this text with a typed complement containing tempo,
-voice identity, bus identity, extra voices, declarations, and other program
-state. Standalone emission succeeds only for the canonical anonymous drums
-voice with no external state.
+One source can project through more than one capability. A simple Neume voice
+can be both a finite score and a cyclic pattern. The target may implement both.
+In that case `translate_document(source, target, policy)` returns
+`ScoreRouteError::AmbiguousRoute` with the valid capability names. Use
+`translate_with_capability` or CLI `--capability` to state the intended
+meaning. Registry priority never resolves semantic ambiguity.
 
-## Rejection behavior
+## Fully supported examples
 
-The following are explicit errors, not lossy success:
+These are representative of checked route corpora:
 
-- a target cannot execute an opaque Neume expression;
-- foreign source parses but contains no supported musical projection;
-- a full carrier-backed view receives a voice or bus name that is not a valid
-  Neume identifier;
-- a native voice name or bus representation disagrees with its structural
-  carrier;
-- a program-complement entry contains a line break and cannot remain one
-  carrier node;
-- bare TidalMini would discard program-level state.
+| Source | Target | Capability | Result |
+|---|---|---|---|
+| one-voice finite Neume notes | LilyPond | score | native notes, rests, duration, tempo, and voice identity with explicit field report |
+| Neume drum patterns | Tidal | pattern | named full Tidal connections with the same projected pattern focus |
+| Neume `fast(2) |> rev` chain | Tidal | transform | equivalent typed transform terms and retained base patterns |
+| MusicXML partwise score | SMF | score | binary SMF output beginning with `MThd`, subject to explicit loss policy |
+| SCL interval list | SCL | tuning | same tuning focus with reference state retained in the complement |
+| MusicXML structural harmony | Neume chord-symbol list | harmony | ordered spelling-aware `TonalChord` focus with MusicXML identity and timing retained |
+| Neume bus attachment | edited Neume routing document | routing | same typed bus and stable attachment identity with exact unchanged put |
+| Tidal constant orbit | edited Tidal routing document | routing | same typed OSC sink and connection identity |
+| numeric Neume parameter | edited Neume automation document | automation | same stable owner and parameter identity with numeric value |
+| numeric Tidal control | edited Tidal automation document | automation | same native address and numeric automation focus |
 
-Callers should show the `UnencodableComplement` detail to the user and leave
-the original source unchanged.
+"Supported" means that the current route constructs and reparses the checked
+focus under its stated complement and loss policy. It does not mean that every
+program in either source language is supported.
 
-## Grammar and semantic evidence
+## Explicitly unsupported examples
 
-Panproto grammar evidence, source-byte evidence, and semantic-view evidence are
-reported separately. Passing a grammar corpus establishes parser and optic
-behavior for that corpus. It does not establish semantic equivalence for all
-programs in the source language.
+| Request | Why it fails |
+|---|---|
+| arbitrary SuperCollider `SynthDef` to ABC | a synthesis graph is not a finite annotated score |
+| Tidal `fast` expression through the pattern route | structural transformation belongs to the transform route |
+| nonidentity transform to SuperCollider | the current finite constructor accepts identity only |
+| SCL to Neume through score | SCL owns tuning data, not score events |
+| Tidal or SMF through harmony | neither language has a registered spelling-aware harmony codec |
+| raw Neume chord list to MusicXML harmony | the source supplies no MusicXML voice, entity, or onset slots |
+| dynamic Tidal orbit expression through routing | the route requires a constant numeric orbit |
+| dynamic Neume parameter expression through automation | no lawful expression evaluator is registered |
+| raw Neume routing to Tidal orbit | no target carrier or lawful attachment identity mapping was supplied |
+| raw Neume automation to Tidal control | native addresses alone do not define a lawful cross-language identity mapping |
+| SMF in a text-only TUI pane | SMF is a binary carrier |
+| arbitrary conversion between any two grammar languages | grammar availability does not establish a semantic route |
 
-The executable common subset is tested across every full-language pair in
-[`e2e_translation.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/tests/e2e_translation.rs).
-The same suite verifies native pitch edits, content-free voice sentinels,
-one-line program-complement retention, multiline-carrier rejection, and
-explicit failure for opaque voice expressions.
+## Evidence revision 8
 
-## Playback spans
+`EvidenceManifest` revision 8 separates six claim classes:
 
-Playback highlighting follows native AST nodes:
+1. Panproto grammar shape round trip;
+2. exact operational source-byte round trip;
+3. capability-indexed semantic route laws;
+4. retained complement and route-scoped loss accounting;
+5. independent downstream parse; and
+6. independent downstream execution.
 
-- ABC tune and note nodes;
-- SuperCollider `Pdef` regions and sounding `\midinote` values;
-- Csound named score events and pitch p-fields;
-- Lilypond voice blocks and pitch tokens;
-- Tidal connections and mini-notation tokens.
+Every language record covers all seven `RouteCapability` values exactly once.
+A route law result names its corpus, equivalence, and case count or its explicit
+unsupported reason. Adding a capability to the authoritative route enum makes
+an incomplete evidence manifest invalid.
 
-The implementation is
-[`voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs).
+SCL is the important source-fidelity counterexample. Its dedicated codec
+preserves the checked semantic schema section while canonicalizing comments and
+layout, so it does not claim exact source bytes. MusicXML and SMF retain exact
+source carriers in their checked structural paths.
 
-## Dedicated structural file lenses
-
-MusicXML, SMF, and Scala use typed structural codecs rather than the stateless
-language-view hub.
-
-| Format | Typed view | Retained boundary |
-| --- | --- | --- |
-| MusicXML | `ImportedScore` and structural projection | Original bytes retained as complement |
-| SMF | `ImportedScore` | Controllers and other unselected events remain outside the typed view |
-| Scala SCL | `ScalaScaleView` | Comments and layout canonicalized |
-
-## See also
-
-- [Tutorial: switching language views](../tutorials/04-language-views.md)
-- [Explanation: foreign bridges as partial semantic lenses](../explanation/foreign-bridges.md)
-- [Explanation: playback highlighting](../explanation/playback-highlighting.md)
+Downstream results remain independent. Emitting a Csound document does not
+prove that Csound parsed or rendered it. A verified downstream result requires
+the exact runner identity and version, invocation profile, corpus, artifact,
+and SHA-256 digest. `not_run`, `rejected`, and `verified` are distinct states.
