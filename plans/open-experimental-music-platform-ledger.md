@@ -40,7 +40,7 @@ its remaining acceptance conditions until the named dependency lands.
 | AUDIO-001 | Complete | `neume-rt` owns one serializable deterministic input/output catalog and the CLI renders it as text or JSON. |
 | AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
 | AUDIO-003 | Complete | Profile schema v2 binds existing typed buses to resolved session owners, mapped callbacks, named input capture, and virtual eight-channel acceptance without changing the stereo default. |
-| AUDIO-004 | Active | AUDIO-002/003 are complete; the duplex clock, latency calibration, and bounded drift bridge are in implementation. |
+| AUDIO-004 | Complete | Schema v3, exact shared or bounded independent clocks, callback latency, drift correction, output-domain recording, calibration evidence, and atomic reopen are integrated without reusing the fixed-asset resampler. |
 | AUDIO-005 | Ready | AUDIO-002 and LIVE-003 are complete; recovery can build on exact retained plans and atomic runtime replacement. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
@@ -502,6 +502,33 @@ declared audio root while leaving profile parsing and negotiation in
 `neume-rt`. Malicious authored and locked traversal is rejected before any
 filesystem read. Runtime, project, LSP, mdBook, strict Clippy, dependency, and
 policy checks pass. Physical device tests remain explicitly hardware-bound.
+
+### Completed AUDIO-004 evidence
+
+Audio profile schema v3 requires an explicit clock policy whenever input is
+enabled. One exact device identity and rate establishes a shared clock.
+Distinct devices require an independently bounded bridge with authored queue,
+prefill, and correction limits. Output-only profiles reject clock overrides,
+and unsafe split-device configurations fail before stream publication.
+
+CPAL input and output callback timestamps feed fixed-storage latency meters.
+Independent input callbacks map hardware channels into one bounded producer;
+the output callback consumes, interpolates, and records them in the
+authoritative output clock domain. The existing fixed-asset clip resampler is
+unchanged. Runtime snapshots, CLI status, and performance logs expose clock
+mode, correction, fill, drift, callback and backend latency, and optional
+round-trip calibration without inventing a physical measurement.
+
+Exact reopen prepares replacement streams and bridge ownership before pausing
+the retained streams. It releases the world lock before replacement callbacks
+start, and a failed start restores the old bridge, recorder, active take,
+channel maps, and every armed track before resuming the old streams. Full
+reload retains the immutable clock plan, accepts same-width input-map changes,
+and rejects width changes as restart-required. Synthetic loopback tests
+measure exact frames, while a ten-minute `+500 ppm` mismatch remains bounded.
+The 434 runtime and 407 live tests, strict Clippy, formatting, mdBook build and
+test, profile fixtures, and prose checks pass. Ten physical tests remain
+honestly ignored. The implementation is commit `5d4e738`.
 
 ### Completed CTRL-003 evidence
 

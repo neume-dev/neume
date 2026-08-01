@@ -544,7 +544,7 @@ The dependency order is:
 
 ### AUDIO-004: Model duplex clocks, latency, and drift
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** AUDIO-002, AUDIO-003.
 - **Extends:** CPAL stream setup, `Transport`, input frame clock, runtime
   metrics and performance logs.
@@ -558,6 +558,23 @@ The dependency order is:
 - **Acceptance:** loopback tests measure round-trip frames; a synthetic
   mismatched-clock test cannot overrun or underrun an unbounded buffer; UI/logs
   show clock mode, drift correction/rejection, and calibrated latency.
+- **Evidence:** strict profile schema v3 requires every full-duplex profile to
+  declare either one exact shared device clock or an independently bounded
+  bridge. CPAL callback timestamps feed lock-free input and output latency
+  meters. Independent inputs cross one fixed-capacity drift-correcting bridge
+  into the authoritative output domain before named recording. Runtime
+  snapshots, CLI status, and bounded performance evidence expose clock mode,
+  correction, fill, drift, callback latency, backend latency, and an optional
+  physical calibration result. Exact reopen prepares and starts replacement
+  state transactionally, restores the prior bridge, recorder, active take,
+  channel maps, and armed tracks on failure, and never blocks the replacement
+  callback on the world lock. Full reload admits only same-width input maps.
+  Synthetic loopback tests measure frames, and a ten-minute `+500 ppm`
+  mismatch remains bounded without overrun or underrun. The runtime and live
+  suites pass 434 and 407 tests respectively, with ten hardware tests ignored;
+  strict Clippy, formatting, mdBook build/test, profile examples, diff checks,
+  and prose checks pass. Physical calibration remains explicitly absent until
+  a user routes and publishes a real hardware probe.
 
 ### AUDIO-005: Recover from device faults without silent rerouting
 
