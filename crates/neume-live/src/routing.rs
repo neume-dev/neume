@@ -39,11 +39,13 @@
 
 use std::collections::HashMap;
 
+use neume_rt::AudioBusChannel;
 use neume_rt::clip_player::{ClipPlayer, ClipSource};
 use neume_synth::DefaultSynth;
 
 use crate::clip::Clip;
 use crate::effect::{EffectChain, EffectChainTransferPlan};
+use crate::hardware_routing::{ResolvedHardwareOutputMap, ResolvedHardwareOutputSource};
 use crate::mixer::{db_to_gain, pan_law};
 use crate::session::{Session, TrackGroupState};
 use crate::stems::{ResolvedStemSource, StemCapture, StemStage};
@@ -1300,6 +1302,101 @@ impl MixDown {
         &self.master
     }
 
+    /// Route the most recently rendered named mixer buffers into an explicit
+    /// physical interleaved layout.
+    ///
+    /// `master_output` is the final stereo master delivered by the caller. It
+    /// may include post-mixer signals such as the click. Every destination is
+    /// cleared before the bounded copy, so physical channels absent from
+    /// `map` are silent. The control-side resolver has already checked owner
+    /// identity, mono/stereo shape, physical bounds, and duplicate channels.
+    pub fn write_hardware_output(
+        &self,
+        session: &Session,
+        map: &ResolvedHardwareOutputMap,
+        master_output: &[f32],
+        frames: u32,
+        output: &mut [f32],
+    ) {
+        let physical_channels = usize::from(map.physical_channels());
+        let frames = (frames as usize).min(output.len() / physical_channels);
+        output.fill(0.0);
+        let any_solo =
+            session.tracks.iter().any(|track| track.solo) || session.groups.iter().any(|g| g.solo);
+        for route in map.routes() {
+            let source = match route.source {
+                ResolvedHardwareOutputSource::Master => None,
+                source => self.mapped_source(session, source, any_solo),
+            };
+            for frame in 0..frames {
+                let (left, right) = if route.source == ResolvedHardwareOutputSource::Master {
+                    let base = frame * 2;
+                    (
+                        master_output.get(base).copied().unwrap_or(0.0),
+                        master_output.get(base + 1).copied().unwrap_or(0.0),
+                    )
+                } else if let Some((buffer, left_gain, right_gain)) = source {
+                    let base = frame * 2;
+                    (
+                        buffer.get(base).copied().unwrap_or(0.0) * left_gain,
+                        buffer.get(base + 1).copied().unwrap_or(0.0) * right_gain,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                let sample = match route.bus_channel {
+                    AudioBusChannel::Mono => 0.5 * (left + right),
+                    AudioBusChannel::Left => left,
+                    AudioBusChannel::Right => right,
+                };
+                output[frame * physical_channels + usize::from(route.physical_channel)] =
+                    route.polarity.apply(sample);
+            }
+        }
+    }
+
+    fn mapped_source<'a>(
+        &'a self,
+        session: &Session,
+        source: ResolvedHardwareOutputSource,
+        any_solo: bool,
+    ) -> Option<(&'a [f32], f32, f32)> {
+        match source {
+            ResolvedHardwareOutputSource::Track(index) => {
+                let track = session.tracks.get(index)?;
+                let group = self.group_state.get(index)?;
+                let track_is_solo = track.solo || group.ancestor_solo;
+                let suppressed = (group.ancestor_mute || track.mute || any_solo) && !track_is_solo;
+                if suppressed {
+                    return None;
+                }
+                let gain = db_to_gain(track.volume_db + group.vca_gain_db);
+                let pan = (track.pan + group.vca_pan).clamp(-1.0, 1.0);
+                let (left, right) = pan_law(pan);
+                Some((self.track_bufs.get(index)?, gain * left, gain * right))
+            }
+            ResolvedHardwareOutputSource::Group(index) => {
+                let group = session.groups.get(index)?;
+                if group.mute && !group.solo {
+                    return None;
+                }
+                let gain = db_to_gain(group.volume_db);
+                let (left, right) = pan_law(group.pan);
+                Some((self.group_bus.get(index)?, gain * left, gain * right))
+            }
+            ResolvedHardwareOutputSource::Send(index) => {
+                let track = session.tracks.get(index)?;
+                if is_silenced(track, any_solo) {
+                    return None;
+                }
+                let gain = db_to_gain(track.volume_db);
+                let (left, right) = pan_law(track.pan);
+                Some((self.track_bufs.get(index)?, gain * left, gain * right))
+            }
+            ResolvedHardwareOutputSource::Master => None,
+        }
+    }
+
     /// Resize the master limiter when the sample rate is known to have
     /// changed. The current runtime sets sample rate at open and never
     /// changes it, but this hook exists for audio-profile reconfiguration
@@ -1548,12 +1645,17 @@ fn tap_sends_higher_only(
 mod tests {
     use super::*;
     use crate::effect::{EffectKind, EffectSlot};
+    use crate::hardware_routing::resolve_hardware_output_map;
     use crate::session::Group;
     use crate::stems::{
         RenderedStem, StemDestination, StemManifest, StemRecombinationRole, StemRequest,
         StemSelection, StemSource,
     };
     use crate::track::SendSlot;
+    use neume_rt::{
+        AudioChannelBinding, AudioChannelPolarity, AudioChannelRole, AudioDeviceIdentity,
+        AudioDirection, AudioSampleFormat, PreparedAudioEndpoint,
+    };
 
     fn track_midi(name: &str, ch: u8) -> Track {
         let mut t = Track::midi(name, 0);
@@ -2554,5 +2656,124 @@ mod tests {
         assert_eq!(post_limiter, final_output);
         assert_eq!(final_output, out);
         assert_eq!(manifest.mixer_traversals, 1);
+    }
+
+    #[test]
+    fn virtual_eight_output_fixture_isolates_named_owners_and_silences_unmapped() {
+        fn role(
+            physical: u16,
+            bus: &str,
+            bus_channel: AudioBusChannel,
+            polarity: AudioChannelPolarity,
+        ) -> AudioChannelRole {
+            AudioChannelRole {
+                channel: physical,
+                role: format!("physical_{physical}"),
+                binding: Some(AudioChannelBinding {
+                    bus: bus.to_owned(),
+                    bus_channel,
+                    polarity,
+                }),
+            }
+        }
+
+        let mut session = Session::new("virtual 8x8");
+        let kick = session.add_track(track_midi("kick", 0));
+        let send = session.add_track(Track::send_return("verb"));
+        session
+            .groups
+            .push(Group::submix("band", vec!["kick".to_owned()]));
+        let endpoint = PreparedAudioEndpoint {
+            direction: AudioDirection::Output,
+            device: AudioDeviceIdentity {
+                backend: "virtual".to_owned(),
+                backend_device_id: "eight-by-eight".to_owned(),
+            },
+            sample_rate_hz: 48_000,
+            buffer_frames: Some(64),
+            sample_format: AudioSampleFormat::F32,
+            channels: 8,
+            roles: vec![
+                role(
+                    0,
+                    "track/kick",
+                    AudioBusChannel::Mono,
+                    AudioChannelPolarity::Normal,
+                ),
+                role(
+                    1,
+                    "group/band",
+                    AudioBusChannel::Left,
+                    AudioChannelPolarity::Normal,
+                ),
+                role(
+                    2,
+                    "group/band",
+                    AudioBusChannel::Right,
+                    AudioChannelPolarity::Inverted,
+                ),
+                role(
+                    3,
+                    "send/verb",
+                    AudioBusChannel::Left,
+                    AudioChannelPolarity::Normal,
+                ),
+                role(
+                    4,
+                    "send/verb",
+                    AudioBusChannel::Right,
+                    AudioChannelPolarity::Normal,
+                ),
+                role(
+                    5,
+                    "master",
+                    AudioBusChannel::Left,
+                    AudioChannelPolarity::Normal,
+                ),
+                role(
+                    6,
+                    "master",
+                    AudioBusChannel::Right,
+                    AudioChannelPolarity::Normal,
+                ),
+            ],
+        };
+        let map = resolve_hardware_output_map(&session, &endpoint)
+            .unwrap()
+            .unwrap();
+        let mut mix = MixDown::new(48_000.0, 2);
+        mix.rebuild(&session);
+        mix.track_bufs[kick][..4].copy_from_slice(&[1.0, 3.0, 2.0, 4.0]);
+        mix.group_bus[0][..4].copy_from_slice(&[5.0, 6.0, 15.0, 16.0]);
+        mix.track_bufs[send][..4].copy_from_slice(&[7.0, 8.0, 17.0, 18.0]);
+        let master = [9.0, 10.0, 19.0, 20.0];
+        let mut physical = [99.0; 16];
+        mix.write_hardware_output(&session, &map, &master, 2, &mut physical);
+
+        let center = std::f32::consts::FRAC_1_SQRT_2;
+        let expected = [
+            2.0 * center,
+            5.0 * center,
+            -6.0 * center,
+            7.0 * center,
+            8.0 * center,
+            9.0,
+            10.0,
+            0.0,
+            3.0 * center,
+            15.0 * center,
+            -16.0 * center,
+            17.0 * center,
+            18.0 * center,
+            19.0,
+            20.0,
+            0.0,
+        ];
+        assert!(
+            physical
+                .iter()
+                .zip(expected)
+                .all(|(actual, expected)| (*actual - expected).abs() < f32::EPSILON)
+        );
     }
 }

@@ -1,0 +1,124 @@
+schema_version = 2
+id = "virtual_eight_by_eight"
+
+[output]
+sample_rate_hz = 48000
+buffer_frames = 64
+sample_format = "f32"
+channels = 8
+
+[output.device]
+backend = "virtual"
+backend_device_id = "eight-by-eight"
+
+[[output.roles]]
+channel = 0
+role = "kick_mono"
+
+[output.roles.binding]
+bus = "track/kick"
+bus_channel = "mono"
+polarity = "normal"
+
+[[output.roles]]
+channel = 1
+role = "band_left"
+
+[output.roles.binding]
+bus = "group/band"
+bus_channel = "left"
+polarity = "normal"
+
+[[output.roles]]
+channel = 2
+role = "band_right"
+
+[output.roles.binding]
+bus = "group/band"
+bus_channel = "right"
+polarity = "inverted"
+
+[[output.roles]]
+channel = 3
+role = "verb_left"
+
+[output.roles.binding]
+bus = "send/verb"
+bus_channel = "left"
+polarity = "normal"
+
+[[output.roles]]
+channel = 4
+role = "verb_right"
+
+[output.roles.binding]
+bus = "send/verb"
+bus_channel = "right"
+polarity = "normal"
+
+[[output.roles]]
+channel = 5
+role = "master_left"
+
+[output.roles.binding]
+bus = "master"
+bus_channel = "left"
+polarity = "normal"
+
+[[output.roles]]
+channel = 6
+role = "master_right"
+
+[output.roles.binding]
+bus = "master"
+bus_channel = "right"
+polarity = "normal"
+
+[[output.roles]]
+channel = 7
+role = "spare"
+
+[input]
+sample_rate_hz = 48000
+buffer_frames = 64
+sample_format = "f32"
+channels = 8
+
+[input.device]
+backend = "virtual"
+backend_device_id = "eight-by-eight"
+
+[[input.roles]]
+channel = 2
+role = "vocal_left"
+
+[input.roles.binding]
+bus = "input/vocal"
+bus_channel = "left"
+polarity = "inverted"
+
+[[input.roles]]
+channel = 5
+role = "guitar"
+
+[input.roles.binding]
+bus = "input/guitar"
+bus_channel = "mono"
+polarity = "normal"
+
+[[input.roles]]
+channel = 7
+role = "vocal_right"
+
+[input.roles.binding]
+bus = "input/vocal"
+bus_channel = "right"
+polarity = "normal"
+
+[fallback]
+device = "reject"
+sample_rate = "reject"
+buffer_size = "reject"
+sample_format = "reject"
+channels = "reject"
+input = "reject"

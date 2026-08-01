@@ -275,6 +275,32 @@ pub enum GroupError {
     },
 }
 
+/// Stable assignment from a profile-owned named input bus to an audio track.
+///
+/// The profile decides which physical channels form `input/NAME`. The session
+/// decides which existing recording path consumes `NAME`. Keeping those
+/// authorities separate lets one hardware profile serve many sessions without
+/// putting device channel numbers into musical state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioCaptureRoute {
+    /// Name after the profile binding's `input/` prefix.
+    pub input_bus: String,
+    /// Stable name of an existing [`TrackKind::Audio`] track.
+    pub track: String,
+}
+
+impl AudioCaptureRoute {
+    /// Assign a named profile input bus to a named audio track.
+    #[must_use]
+    pub fn new(input_bus: impl Into<String>, track: impl Into<String>) -> Self {
+        Self {
+            input_bus: input_bus.into(),
+            track: track.into(),
+        }
+    }
+}
+
 /// The full session model. One `Session` corresponds to one Ableton
 /// `.als` project (without the audio engine state).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -402,6 +428,10 @@ pub struct Session {
     /// agnostic.
     #[serde(default)]
     pub midi_clocks: Vec<MidiClockSessionConfig>,
+    /// Stable assignments from named profile input buses to audio tracks.
+    /// Physical channels and polarity remain profile-owned.
+    #[serde(default)]
+    pub audio_capture_routes: Vec<AudioCaptureRoute>,
 }
 
 /// Serializable form of a `MidiClockConfig` for sessions. Mirrors
@@ -543,6 +573,7 @@ impl Session {
             devices: Vec::new(),
             routes: Vec::new(),
             midi_clocks: Vec::new(),
+            audio_capture_routes: Vec::new(),
         }
     }
 

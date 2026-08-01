@@ -38,7 +38,10 @@ use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
 use crate::clip_player::{ClipError, ClipSource};
-use crate::{AudioDirection, AudioSampleFormat, PreparedAudioEndpoint};
+use crate::{
+    AudioChannelMapError, AudioDirection, AudioSampleFormat, HardwareInputChannelMap,
+    PreparedAudioEndpoint,
+};
 
 /// Errors raised by audio input setup.
 #[derive(Debug, thiserror::Error)]
@@ -55,11 +58,25 @@ pub enum AudioInError {
     /// Clip-source construction failed during recorder finalise.
     #[error(transparent)]
     Clip(#[from] ClipError),
+    /// An explicit physical input map does not match the negotiated endpoint.
+    #[error(transparent)]
+    ChannelMap(#[from] AudioChannelMapError),
+    /// A recorder selected channels outside its mapped logical input block.
+    #[error("input channel range {first}..{end} is outside 0..{channels}")]
+    InvalidChannelSelection {
+        /// First selected logical channel.
+        first: u16,
+        /// Exclusive selected end.
+        end: u16,
+        /// Available logical channel count.
+        channels: u16,
+    },
 }
 
 /// Open audio input stream + write side of the ring buffer.
 pub struct AudioInput {
     stream: Stream,
+    hardware_channels: u16,
     channels: u16,
     sample_rate: u32,
     /// Total frames the callback has consumed since open. Read by
@@ -113,17 +130,60 @@ impl AudioInput {
         Self::build_on_device(&device, &config, format, buffer_frames)
     }
 
+    /// Build an explicitly mapped input stream without playing it.
+    ///
+    /// The CPAL callback copies the declared physical channels into the map's
+    /// logical order, applies polarity, and writes whole logical frames to the
+    /// existing bounded ring. Unmapped logical channels are silent. The map is
+    /// rejected before stream construction when its hardware width differs
+    /// from the negotiated endpoint.
+    pub fn prepare_mapped_from_plan(
+        endpoint: &PreparedAudioEndpoint,
+        buffer_frames: usize,
+        channel_map: HardwareInputChannelMap,
+    ) -> Result<(Self, RingConsumer), AudioInError> {
+        if endpoint.direction != AudioDirection::Input {
+            return Err(AudioInError::NoConfig(
+                "prepared endpoint is not an input".to_owned(),
+            ));
+        }
+        if channel_map.hardware_channels() != endpoint.channels {
+            return Err(AudioChannelMapError::HardwareChannelCountMismatch {
+                expected: endpoint.channels,
+                actual: channel_map.hardware_channels(),
+            }
+            .into());
+        }
+        let device = find_prepared_device(endpoint)?;
+        let (config, format) = prepared_input_config(&device, endpoint)?;
+        Self::build_on_device_with_map(&device, &config, format, buffer_frames, Some(channel_map))
+    }
+
     fn build_on_device(
         device: &cpal::Device,
         config: &StreamConfig,
         format: SampleFormat,
         buffer_frames: usize,
     ) -> Result<(Self, RingConsumer), AudioInError> {
-        let sample_rate = config.sample_rate;
-        let channels = config.channels;
+        Self::build_on_device_with_map(device, config, format, buffer_frames, None)
+    }
 
-        let channels_usize = usize::from(channels);
-        let ring = HeapRb::<f32>::new(buffer_frames * channels_usize * 4);
+    fn build_on_device_with_map(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+        buffer_frames: usize,
+        channel_map: Option<HardwareInputChannelMap>,
+    ) -> Result<(Self, RingConsumer), AudioInError> {
+        let sample_rate = config.sample_rate;
+        let hardware_channels = config.channels;
+        let channels = channel_map
+            .as_ref()
+            .map_or(hardware_channels, HardwareInputChannelMap::logical_channels);
+
+        let hardware_channels_usize = usize::from(hardware_channels);
+        let logical_channels_usize = usize::from(channels);
+        let ring = HeapRb::<f32>::new(buffer_frames * logical_channels_usize * 4);
         let (mut prod, cons) = ring.split();
         let frame_clock = Arc::new(AtomicUsize::new(0));
         let frame_clock_cb = frame_clock.clone();
@@ -136,13 +196,23 @@ impl AudioInput {
                 .build_input_stream(
                     config,
                     move |buf: &[f32], _| {
-                        push_block(
-                            &mut prod,
-                            buf,
-                            &frame_clock_cb,
-                            &dropped_frames_cb,
-                            channels_usize,
-                        );
+                        if let Some(map) = &channel_map {
+                            push_mapped_block(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                map,
+                            );
+                        } else {
+                            push_block(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                hardware_channels_usize,
+                            );
+                        }
                     },
                     err_fn,
                     None,
@@ -152,13 +222,23 @@ impl AudioInput {
                 .build_input_stream(
                     config,
                     move |buf: &[i16], _| {
-                        push_block_from::<i16>(
-                            &mut prod,
-                            buf,
-                            &frame_clock_cb,
-                            &dropped_frames_cb,
-                            channels_usize,
-                        );
+                        if let Some(map) = &channel_map {
+                            push_mapped_block_from::<i16>(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                map,
+                            );
+                        } else {
+                            push_block_from::<i16>(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                hardware_channels_usize,
+                            );
+                        }
                     },
                     err_fn,
                     None,
@@ -168,13 +248,23 @@ impl AudioInput {
                 .build_input_stream(
                     config,
                     move |buf: &[u16], _| {
-                        push_block_from::<u16>(
-                            &mut prod,
-                            buf,
-                            &frame_clock_cb,
-                            &dropped_frames_cb,
-                            channels_usize,
-                        );
+                        if let Some(map) = &channel_map {
+                            push_mapped_block_from::<u16>(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                map,
+                            );
+                        } else {
+                            push_block_from::<u16>(
+                                &mut prod,
+                                buf,
+                                &frame_clock_cb,
+                                &dropped_frames_cb,
+                                hardware_channels_usize,
+                            );
+                        }
                     },
                     err_fn,
                     None,
@@ -185,6 +275,7 @@ impl AudioInput {
         Ok((
             Self {
                 stream,
+                hardware_channels,
                 channels,
                 sample_rate,
                 frame_clock,
@@ -224,6 +315,12 @@ impl AudioInput {
     #[must_use]
     pub fn channels(&self) -> u16 {
         self.channels
+    }
+
+    /// Negotiated physical input channel count before explicit mapping.
+    #[must_use]
+    pub fn hardware_channels(&self) -> u16 {
+        self.hardware_channels
     }
 
     /// Input sample rate.
@@ -379,6 +476,72 @@ fn push_block_from<T: Sample + cpal::FromSample<f32>>(
     }
 }
 
+fn push_mapped_block(
+    prod: &mut HeapProd<f32>,
+    buf: &[f32],
+    clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
+    map: &HardwareInputChannelMap,
+) {
+    push_mapped_frames(prod, buf, clock, dropped, map, |sample| sample);
+}
+
+fn push_mapped_block_from<T>(
+    prod: &mut HeapProd<f32>,
+    buf: &[T],
+    clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
+    map: &HardwareInputChannelMap,
+) where
+    T: Sample + cpal::FromSample<f32>,
+    f32: cpal::FromSample<T>,
+{
+    push_mapped_frames(prod, buf, clock, dropped, map, Sample::to_sample);
+}
+
+fn push_mapped_frames<T, F>(
+    prod: &mut HeapProd<f32>,
+    buf: &[T],
+    clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
+    map: &HardwareInputChannelMap,
+    convert: F,
+) where
+    T: Copy,
+    F: Fn(T) -> f32,
+{
+    let hardware_channels = usize::from(map.hardware_channels());
+    let logical_channels = usize::from(map.logical_channels());
+    let mut pushed_frames = 0usize;
+    let mut dropped_frames = 0usize;
+    for frame in buf.chunks_exact(hardware_channels) {
+        if prod.vacant_len() < logical_channels {
+            dropped_frames += 1;
+            continue;
+        }
+        let mut routes = map.routes().iter().peekable();
+        for logical_channel in 0..map.logical_channels() {
+            let sample = match routes.peek().copied() {
+                Some(route) if route.logical_channel == logical_channel => {
+                    let route = routes.next().expect("peeked input route exists");
+                    route
+                        .polarity
+                        .apply(convert(frame[usize::from(route.hardware_channel)]))
+                }
+                Some(_) | None => 0.0,
+            };
+            let _ = prod.try_push(sample);
+        }
+        pushed_frames += 1;
+    }
+    if pushed_frames > 0 {
+        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    }
+    if dropped_frames > 0 {
+        dropped.fetch_add(dropped_frames, Ordering::Relaxed);
+    }
+}
+
 /// Consumer end of the audio-input ring buffer.
 pub struct RingConsumer {
     inner: HeapCons<f32>,
@@ -428,6 +591,9 @@ pub struct LoopRecorder {
     consumer: RingConsumer,
     sample_rate: u32,
     samples: Vec<f32>,
+    drain_scratch: Vec<f32>,
+    selected_first_channel: u16,
+    selected_channels: u16,
     recording: AtomicBool,
 }
 
@@ -436,10 +602,14 @@ impl LoopRecorder {
     /// source sample rate.
     #[must_use]
     pub fn new(consumer: RingConsumer, sample_rate: u32) -> Self {
+        let channels = consumer.channels;
         Self {
             consumer,
             sample_rate,
             samples: Vec::new(),
+            drain_scratch: Vec::new(),
+            selected_first_channel: 0,
+            selected_channels: channels,
             recording: AtomicBool::new(false),
         }
     }
@@ -453,7 +623,40 @@ impl LoopRecorder {
     /// drains stale pre-arm audio still sitting in the ring since the
     /// last stop so it does not prepend into the take.
     pub fn start(&mut self) {
+        self.selected_first_channel = 0;
+        self.selected_channels = self.consumer.channels;
+        self.begin_recording();
+    }
+
+    /// Begin recording one contiguous named-bus range from the mapped logical
+    /// input block.
+    ///
+    /// The range is selected at arm time, so one prepared multichannel input
+    /// stream can feed different mono or stereo tracks without reopening the
+    /// device. Frames remain whole and ordered while unrelated logical input
+    /// buses are discarded.
+    pub fn start_channel_range(
+        &mut self,
+        first_channel: u16,
+        channels: u16,
+    ) -> Result<(), AudioInError> {
+        let end = usize::from(first_channel) + usize::from(channels);
+        if !(1..=2).contains(&channels) || end > usize::from(self.consumer.channels) {
+            return Err(AudioInError::InvalidChannelSelection {
+                first: first_channel,
+                end: u16::try_from(end).unwrap_or(u16::MAX),
+                channels: self.consumer.channels,
+            });
+        }
+        self.selected_first_channel = first_channel;
+        self.selected_channels = channels;
+        self.begin_recording();
+        Ok(())
+    }
+
+    fn begin_recording(&mut self) {
         self.samples.clear();
+        self.drain_scratch.clear();
         self.consumer.clear();
         self.recording.store(true, Ordering::SeqCst);
     }
@@ -466,7 +669,18 @@ impl LoopRecorder {
             return 0;
         }
         let available = self.consumer.occupied();
-        self.consumer.drain_into(&mut self.samples, available)
+        if self.selected_first_channel == 0 && self.selected_channels == self.consumer.channels {
+            return self.consumer.drain_into(&mut self.samples, available);
+        }
+        self.drain_scratch.clear();
+        let moved = self.consumer.drain_into(&mut self.drain_scratch, available);
+        let source_channels = usize::from(self.consumer.channels);
+        let first = usize::from(self.selected_first_channel);
+        let end = first + usize::from(self.selected_channels);
+        for frame in self.drain_scratch[..moved].chunks_exact(source_channels) {
+            self.samples.extend_from_slice(&frame[first..end]);
+        }
+        moved
     }
 
     /// Stop recording and finalise into a `ClipSource`. The
@@ -474,14 +688,14 @@ impl LoopRecorder {
     pub fn stop(&mut self) -> Result<ClipSource, AudioInError> {
         self.recording.store(false, Ordering::SeqCst);
         let samples = std::mem::take(&mut self.samples);
-        let channels = self.consumer.channels;
+        let channels = self.selected_channels;
         let source = ClipSource::new(samples, channels, self.sample_rate)?;
         Ok(source)
     }
 
     /// Frames currently buffered in the recorder.
     pub fn buffered_frames(&self) -> usize {
-        self.samples.len() / usize::from(self.consumer.channels.max(1))
+        self.samples.len() / usize::from(self.selected_channels.max(1))
     }
 }
 
@@ -552,6 +766,31 @@ mod tests {
         rec.start();
         // After a second `start` the buffer is reset.
         assert_eq!(rec.buffered_frames(), 0);
+    }
+
+    #[test]
+    fn recorder_selects_a_named_logical_bus_range() {
+        let (mut prod, cons) = fake_ring(4);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        rec.start_channel_range(1, 2).unwrap();
+        for sample in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] {
+            let _ = prod.try_push(sample);
+        }
+
+        assert_eq!(rec.pump(), 8);
+        assert_eq!(rec.buffered_frames(), 2);
+        let source = rec.stop().unwrap();
+        assert_eq!(source.channels(), 2);
+        assert_eq!(source.samples(), &[2.0, 3.0, 6.0, 7.0]);
+    }
+
+    #[test]
+    fn recorder_rejects_non_clip_channel_ranges() {
+        let (_prod, cons) = fake_ring(4);
+        let mut rec = LoopRecorder::new(cons, 48_000);
+        assert!(rec.start_channel_range(0, 0).is_err());
+        assert!(rec.start_channel_range(0, 3).is_err());
+        assert!(rec.start_channel_range(3, 2).is_err());
     }
 
     #[test]
@@ -688,6 +927,54 @@ mod tests {
             cons.occupied_len() / channels
         );
         assert!(dropped.load(Ordering::Relaxed) > 0);
+    }
+
+    #[test]
+    fn mapped_callback_pushes_logical_frames_in_declared_order() {
+        let map = HardwareInputChannelMap::new(
+            8,
+            3,
+            vec![
+                crate::HardwareInputChannelRoute {
+                    hardware_channel: 5,
+                    logical_channel: 0,
+                    polarity: crate::AudioChannelPolarity::Normal,
+                },
+                crate::HardwareInputChannelRoute {
+                    hardware_channel: 2,
+                    logical_channel: 1,
+                    polarity: crate::AudioChannelPolarity::Inverted,
+                },
+                crate::HardwareInputChannelRoute {
+                    hardware_channel: 7,
+                    logical_channel: 2,
+                    polarity: crate::AudioChannelPolarity::Normal,
+                },
+            ],
+        )
+        .unwrap();
+        let ring = HeapRb::<f32>::new(12);
+        let (mut producer, mut consumer) = ring.split();
+        let clock = Arc::new(AtomicUsize::new(0));
+        let dropped = Arc::new(AtomicUsize::new(0));
+        push_mapped_block(
+            &mut producer,
+            &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+            &clock,
+            &dropped,
+            &map,
+        );
+        let samples = (0..3)
+            .map(|_| consumer.try_pop().unwrap())
+            .collect::<Vec<_>>();
+        assert!(
+            samples
+                .iter()
+                .zip([5.0, -2.0, 7.0])
+                .all(|(actual, expected)| (*actual - expected).abs() < f32::EPSILON)
+        );
+        assert_eq!(clock.load(Ordering::Relaxed), 1);
+        assert_eq!(dropped.load(Ordering::Relaxed), 0);
     }
 
     #[test]

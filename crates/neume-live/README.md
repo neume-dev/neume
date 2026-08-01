@@ -23,6 +23,17 @@ logs.
 - Offline and live rendering through built-in or hosted instruments.
 - Sample-aligned offline stem taps from exact mixer stages, captured during
   the existing master traversal.
+- Explicit profile-owned physical maps for named tracks, submix groups, sends,
+  master, and input capture routes, resolved against existing mixer owners.
+
+Performance recording uses the same bounded command word for transport and
+live changes. The runtime records accepted and rejected source revisions,
+sparse or full-reload classification, queue and coalescing decisions, the
+actual audio-boundary commit revision, full-reload transfer reports, and edge
+adapter lifecycle. Sparse evidence retains the prepared cut or crossfade
+steps, while full reload evidence retains the exact prepared session and tempo
+projection. Audio callbacks publish only fixed-size atomic receipts. Session
+serialization and log growth remain on the control side.
 
 ## Use
 
@@ -49,3 +60,6 @@ every capture stage, the manifest, and the nonlinear recombination boundary.
 The [OSC control input reference](../../book/src/reference/osc-control-input.md)
 defines network authorization, type mapping, timetags, fixed limits, and
 overload telemetry.
+The [audio profile reference](../../book/src/reference/audio-profiles.md)
+defines multichannel bus bindings, mono and stereo laws, polarity, and the
+unchanged default output policy.

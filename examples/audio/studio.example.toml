@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 id = "studio"
 
 [output]
@@ -15,9 +15,19 @@ backend_device_id = "AppleUSBAudioEngine:StudioInterface:0001"
 channel = 0
 role = "left"
 
+[output.roles.binding]
+bus = "master"
+bus_channel = "left"
+polarity = "normal"
+
 [[output.roles]]
 channel = 1
 role = "right"
+
+[output.roles.binding]
+bus = "master"
+bus_channel = "right"
+polarity = "normal"
 
 [input]
 sample_rate_hz = 48000
@@ -33,9 +43,19 @@ backend_device_id = "AppleUSBAudioEngine:StudioInterface:0001"
 channel = 0
 role = "microphone_left"
 
+[input.roles.binding]
+bus = "input/microphone"
+bus_channel = "left"
+polarity = "normal"
+
 [[input.roles]]
 channel = 1
 role = "microphone_right"
+
+[input.roles.binding]
+bus = "input/microphone"
+bus_channel = "right"
+polarity = "normal"
 
 [fallback]
 device = "reject"

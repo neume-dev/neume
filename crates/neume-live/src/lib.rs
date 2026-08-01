@@ -39,6 +39,7 @@ pub mod effect;
 pub mod endpoint;
 pub mod endpoint_publication;
 pub mod from_program;
+pub mod hardware_routing;
 pub mod kernel_runtime;
 pub mod launcher;
 pub mod live_plugins;
@@ -68,6 +69,11 @@ pub use endpoint::{
 };
 pub use endpoint_publication::{EndpointPublication, EndpointPublicationError, EndpointRevision};
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
+pub use hardware_routing::{
+    HardwareRoutingError, ResolvedHardwareInputBus, ResolvedHardwareInputMap,
+    ResolvedHardwareOutputMap, ResolvedHardwareOutputRoute, ResolvedHardwareOutputSource,
+    has_explicit_channel_map, resolve_hardware_input_map, resolve_hardware_output_map,
+};
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::LauncherStateTransferReport;
 pub use launcher::{AudioClipEvent, LaunchError, LaunchOutcome, Launcher};
@@ -110,7 +116,7 @@ pub use runtime::{
     SessionRouteError, SynthProgramPrepareError,
 };
 pub use session::{
-    ArrangementSection, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
+    ArrangementSection, AudioCaptureRoute, DeviceBinding, InputRoute, InputSource, LaunchQuantize,
     MidiClockSessionConfig, Scene, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
 pub use state_transfer::{

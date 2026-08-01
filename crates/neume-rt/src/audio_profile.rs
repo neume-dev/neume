@@ -6,9 +6,12 @@
 //! intent requires a field-specific fallback policy recorded in the report.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
+use neume_bus::{PortKind, TypedBus};
 use serde::{Deserialize, Serialize};
+
+use crate::audio_channel_map::{AudioBusChannel, AudioChannelPolarity};
 
 use crate::audio_catalog::{
     AudioAvailability, AudioBufferRange, AudioDefaultStatus, AudioDeviceCatalog,
@@ -16,7 +19,7 @@ use crate::audio_catalog::{
 };
 
 /// Current strict audio-profile schema.
-pub const AUDIO_PROFILE_SCHEMA_VERSION: u32 = 1;
+pub const AUDIO_PROFILE_SCHEMA_VERSION: u32 = 2;
 
 /// A backend-qualified persistent device identity.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -67,6 +70,41 @@ pub struct AudioChannelRole {
     pub channel: u16,
     /// Tradition-neutral semantic role, such as `front_left` or `cue`.
     pub role: String,
+    /// Optional explicit binding between this physical role and a named
+    /// logical audio bus. When any channel in one direction has a binding,
+    /// the explicit map replaces the default stereo policy for that direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<AudioChannelBinding>,
+}
+
+/// Binding from one named logical audio bus channel to one physical role.
+///
+/// The persisted profile keeps the stable bus name and channel coordinate.
+/// [`Self::wiring`] projects it into the existing [`TypedBus`] algebra with an
+/// [`PortKind::Audio`] sink, so type validation and endpoint identity use the
+/// same abstraction as source bus routing.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AudioChannelBinding {
+    /// Stable logical bus name. Live sessions use `track/NAME`, `group/NAME`,
+    /// `send/NAME`, and `master`; input roles use `input/NAME`.
+    pub bus: String,
+    /// Mono fold-down or one side of a stereo bus.
+    pub bus_channel: AudioBusChannel,
+    /// Physical-boundary polarity.
+    #[serde(default)]
+    pub polarity: AudioChannelPolarity,
+}
+
+impl AudioChannelBinding {
+    /// Project this profile binding into the shared typed wiring algebra.
+    #[must_use]
+    pub fn wiring(&self) -> TypedBus {
+        TypedBus::Sink {
+            name: self.bus.clone(),
+            kind: PortKind::Audio,
+        }
+    }
 }
 
 /// Required roles supplied by source intent.
@@ -567,15 +605,57 @@ impl PreparedAudioIo {
         telemetry: crate::AudioTelemetry,
         input_ring_frames: usize,
     ) -> Result<Self, AudioPlanOpenError> {
-        let output =
+        Self::prepare_negotiated_with_channel_maps(
+            plan,
+            transport,
+            block_fn,
+            telemetry,
+            input_ring_frames,
+            false,
+            None,
+        )
+    }
+
+    /// Build negotiated streams with optional explicit physical channel maps.
+    ///
+    /// The live owner resolves named output buses before selecting
+    /// `mapped_output`, and resolves its named input capture route into
+    /// `input_map`. Stream construction and transactional start remain owned by
+    /// this existing duplex abstraction.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_negotiated_with_channel_maps(
+        plan: &AudioOpenPlan,
+        transport: &crate::Transport,
+        block_fn: crate::BlockFn,
+        telemetry: crate::AudioTelemetry,
+        input_ring_frames: usize,
+        mapped_output: bool,
+        input_map: Option<crate::HardwareInputChannelMap>,
+    ) -> Result<Self, AudioPlanOpenError> {
+        let output = if mapped_output {
+            crate::AudioSink::prepare_mapped_from_plan(&plan.output, transport, block_fn, telemetry)
+        } else {
             crate::AudioSink::prepare_from_plan(&plan.output, transport, block_fn, telemetry)
-                .map_err(AudioPlanOpenError::Output)?;
+        }
+        .map_err(AudioPlanOpenError::Output)?;
         let (input, input_consumer) = if let Some(endpoint) = &plan.input {
-            let (input, consumer) =
+            let prepared = if let Some(channel_map) = input_map {
+                crate::AudioInput::prepare_mapped_from_plan(
+                    endpoint,
+                    input_ring_frames,
+                    channel_map,
+                )
+            } else {
                 crate::AudioInput::prepare_from_plan(endpoint, input_ring_frames)
-                    .map_err(AudioPlanOpenError::Input)?;
+            };
+            let (input, consumer) = prepared.map_err(AudioPlanOpenError::Input)?;
             (Some(input), Some(consumer))
         } else {
+            if input_map.is_some() {
+                return Err(AudioPlanOpenError::Input(crate::AudioInError::NoConfig(
+                    "an input channel map requires a negotiated input endpoint".to_owned(),
+                )));
+            }
             (None, None)
         };
         Ok(Self {
@@ -1349,6 +1429,7 @@ fn normalize_stream(field: &str, stream: &mut AudioStreamRequest) -> Result<(), 
     stream.roles.sort();
     let mut channels = HashSet::new();
     let mut roles = HashSet::new();
+    let mut bus_channels: BTreeMap<&str, Vec<AudioBusChannel>> = BTreeMap::new();
     for role in &stream.roles {
         validate_token(&format!("{field}.roles.role"), &role.role)?;
         if role.channel >= stream.channels {
@@ -1359,6 +1440,36 @@ fn normalize_stream(field: &str, stream: &mut AudioStreamRequest) -> Result<(), 
         }
         if !roles.insert(role.role.as_str()) {
             return invalid(field, "a semantic role is assigned more than once");
+        }
+        if let Some(binding) = &role.binding {
+            validate_token(&format!("{field}.roles.binding.bus"), &binding.bus)?;
+            let wiring = binding.wiring();
+            wiring
+                .type_check()
+                .map_err(|error| AudioProfileError::InvalidField {
+                    field: format!("{field}.roles.binding.bus"),
+                    detail: error.to_string(),
+                })?;
+            if wiring.output_kind() != &PortKind::Audio {
+                return invalid(field, "a physical channel binding must terminate in audio");
+            }
+            bus_channels
+                .entry(binding.bus.as_str())
+                .or_default()
+                .push(binding.bus_channel);
+        }
+    }
+    for (bus, mut mapped) in bus_channels {
+        mapped.sort_unstable();
+        let valid = mapped == [AudioBusChannel::Mono]
+            || mapped == [AudioBusChannel::Left, AudioBusChannel::Right];
+        if !valid {
+            return invalid(
+                field,
+                &format!(
+                    "audio bus `{bus}` must map exactly one mono channel or one left/right pair"
+                ),
+            );
         }
     }
     Ok(())
@@ -1444,10 +1555,12 @@ mod tests {
                 AudioChannelRole {
                     channel: 0,
                     role: "left".to_owned(),
+                    binding: None,
                 },
                 AudioChannelRole {
                     channel: 1,
                     role: "right".to_owned(),
+                    binding: None,
                 },
             ],
         }
@@ -1542,7 +1655,7 @@ mod tests {
     fn canonical_round_trip_and_unknown_fields_are_strict() {
         let source = profile().to_canonical_toml().unwrap();
         assert_eq!(AudioProfile::from_toml(&source).unwrap(), profile());
-        let bad = source.replace("schema_version = 1", "schema_version = 1\nunknown = true");
+        let bad = source.replace("schema_version = 2", "schema_version = 2\nunknown = true");
         assert!(matches!(
             AudioProfile::from_toml(&bad),
             Err(AudioProfileError::Toml(_))
@@ -1555,6 +1668,65 @@ mod tests {
         let profile = AudioProfile::from_toml(source).unwrap();
         let canonical = profile.to_canonical_toml().unwrap();
         assert_eq!(AudioProfile::from_toml(&canonical).unwrap(), profile);
+    }
+
+    #[test]
+    fn documented_virtual_eight_by_eight_map_parses_and_round_trips() {
+        let source = include_str!("../../../examples/audio/virtual-8x8.example.toml");
+        let profile = AudioProfile::from_toml(source).unwrap();
+        assert_eq!(profile.output.channels, 8);
+        assert_eq!(
+            profile
+                .output
+                .roles
+                .iter()
+                .filter(|role| role.binding.is_some())
+                .count(),
+            7
+        );
+        let canonical = profile.to_canonical_toml().unwrap();
+        assert_eq!(AudioProfile::from_toml(&canonical).unwrap(), profile);
+    }
+
+    #[test]
+    fn bus_binding_projects_to_the_existing_typed_audio_sink() {
+        let binding = AudioChannelBinding {
+            bus: "group/ensemble".to_owned(),
+            bus_channel: AudioBusChannel::Left,
+            polarity: AudioChannelPolarity::Normal,
+        };
+        let wiring = binding.wiring();
+        assert_eq!(wiring.output_kind(), &PortKind::Audio);
+        assert_eq!(
+            wiring.terminal_sink(),
+            Some(("group/ensemble", &PortKind::Audio))
+        );
+        assert_eq!(wiring.type_check(), Ok(()));
+    }
+
+    #[test]
+    fn incomplete_stereo_binding_is_rejected() {
+        let mut profile = profile();
+        profile.output.roles[0].binding = Some(AudioChannelBinding {
+            bus: "master".to_owned(),
+            bus_channel: AudioBusChannel::Left,
+            polarity: AudioChannelPolarity::Normal,
+        });
+        let error = profile.to_canonical_toml().unwrap_err();
+        assert!(matches!(error, AudioProfileError::InvalidField { .. }));
+    }
+
+    #[test]
+    fn prerelease_schema_one_is_rejected_without_a_compatibility_path() {
+        let source = profile().to_canonical_toml().unwrap();
+        let old = source.replace("schema_version = 2", "schema_version = 1");
+        assert!(matches!(
+            AudioProfile::from_toml(&old),
+            Err(AudioProfileError::Schema {
+                expected: 2,
+                actual: 1
+            })
+        ));
     }
 
     #[test]

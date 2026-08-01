@@ -5,7 +5,7 @@ used by live playback. `neume-rt` owns this schema and its negotiation laws.
 The profile does not contain session, mixer, transport, plugin, MIDI, or device
 profile state.
 
-The schema version is currently `1`. Unknown fields, invalid identifiers,
+The schema version is currently `2`. Unknown fields, invalid identifiers,
 duplicate roles, roles outside the requested channel count, and zero-valued
 configuration fields are errors.
 
@@ -24,7 +24,7 @@ is diagnostic text only. It is never accepted as persistent identity.
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | Exact schema version. Only `1` is accepted. |
+| `schema_version` | Exact schema version. Only `2` is accepted. |
 | `id` | Stable profile identity used in resolution provenance. |
 | `output` | Required output stream request. |
 | `input` | Optional input stream request. Omit it when capture is not part of this profile. |
@@ -34,7 +34,10 @@ is diagnostic text only. It is never accepted as persistent identity.
 | `buffer_frames` | Exact requested fixed callback buffer. |
 | `sample_format` | `f32`, `i16`, or `u16`. |
 | `channels` | Exact requested interleaved channel count. |
-| `roles` | Optional zero-based semantic channel annotations. Roles are tradition neutral tokens. |
+| `roles` | Optional zero-based physical channel roles. Roles are tradition neutral tokens. |
+| `roles.binding.bus` | Optional stable typed audio bus binding. Output accepts `track/NAME`, `group/NAME`, `send/NAME`, and `master`. Input accepts `input/NAME`. |
+| `roles.binding.bus_channel` | `mono`, `left`, or `right`. |
+| `roles.binding.polarity` | `normal` or `inverted`. The default is `normal`. |
 | `fallback` | Complete, field-specific policy. Nothing falls back implicitly. |
 
 ## Resolution precedence
@@ -70,6 +73,64 @@ happens afterward.
 Every applied fallback is retained in `AudioNegotiationReport`. The CLI prints
 each fallback at startup. The TUI shows the fallback count in its status bar
 and the complete negotiated summary through `:audio-profile status`.
+
+## Explicit physical channel maps
+
+A role without a `binding` is an annotation. When every role in one stream is
+unbound, output keeps the established default behavior: a stereo device
+receives stereo, a mono device receives an equal-gain left/right fold-down,
+and devices with more than two channels receive stereo on channels zero and
+one with every later channel silent.
+
+The presence of any binding activates an explicit map for that direction.
+Only bound physical channels receive samples. Unbound and undeclared physical
+channels are silent. This makes an unused stage output safe even when its
+buffer contains data left by a driver or a prior callback.
+
+Bindings are checked as typed `PortKind::Audio` sinks through the same
+`TypedBus` algebra used by source routing. The live resolver then joins the
+stable sink name to its existing owner:
+
+| Binding | Existing owner and signal |
+| --- | --- |
+| `track/NAME` | Named MIDI or audio track after its fader and pan. |
+| `group/NAME` | Named submix group after its group fader and pan. VCA groups have no audio buffer and are rejected. |
+| `send/NAME` | Named send return after its effects, fader, and pan. |
+| `master` | Final limited master, including the click when enabled. |
+| `input/NAME` | Named physical input bus available to an `AudioCaptureRoute`. |
+
+Each bus has exactly one of two valid layouts:
+
+- one `mono` binding, which receives an equal-gain fold-down for output and
+  produces one logical channel for input;
+- one `left` and one `right` binding, which preserve stereo order even when
+  the physical channel numbers appear in the opposite order.
+
+Mixing mono and stereo coordinates, omitting one side, repeating one side, or
+binding the same physical channel twice is an error before transport starts.
+Polarity is applied at the physical boundary after the bus channel is chosen.
+It therefore describes cabling or transducer polarity, not musical phase
+processing inside a track.
+
+For input, the profile owns physical roles and the session owns their musical
+destination. An `AudioCaptureRoute` relates the name after `input/` to a named
+audio track. The resolver produces one canonical logical block ordered by bus
+name and then left/right side. It can also derive the minimal mono or stereo
+map for one armed track, so the existing loop recorder does not capture
+unrelated inputs.
+
+The complete virtual eight-input/eight-output fixture exercises tracks,
+groups, sends, master, named input buses, reversed physical stereo order,
+polarity inversion, and an unmapped silent output:
+
+```toml
+{{#include ../../../examples/audio/virtual-8x8.example.toml}}
+```
+
+Repeated `--audio-role` and `--audio-input-role` invocation overrides replace
+the complete role list with unbound annotations. This intentionally disables
+the persisted explicit map for that direction. Put a stage channel map in the
+profile when it must be reopened exactly.
 
 ## Loading boundaries
 

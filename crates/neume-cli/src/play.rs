@@ -710,6 +710,7 @@ fn parse_audio_roles(
             Ok(neume_rt::AudioChannelRole {
                 channel,
                 role: role.to_owned(),
+                binding: None,
             })
         })
         .collect::<Result<Vec<_>, _>>()

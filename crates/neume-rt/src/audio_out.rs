@@ -152,6 +152,12 @@ pub struct BlockWindow {
 /// reused across blocks.
 pub type BlockFn = Box<dyn FnMut(&mut [f32], BlockWindow) + Send + 'static>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OutputBlockLayout {
+    StereoDefault,
+    Physical,
+}
+
 /// Failure modes for [`AudioSink`].
 #[derive(Debug, thiserror::Error)]
 pub enum AudioError {
@@ -260,6 +266,37 @@ impl AudioSink {
         Self::build_on_device(&device, &config, format, transport, block_fn, telemetry)
     }
 
+    /// Build a mapped output stream whose callback receives the negotiated
+    /// physical interleaved layout instead of a stereo scratch buffer.
+    ///
+    /// This is the explicit multichannel path. The callback must clear every
+    /// unmapped hardware channel and write exactly `endpoint.channels`
+    /// interleaved channels. The ordinary [`Self::prepare_from_plan`] path
+    /// retains the stereo front-pair and mono fold-down policy.
+    pub fn prepare_mapped_from_plan(
+        endpoint: &PreparedAudioEndpoint,
+        transport: &Transport,
+        block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
+        if endpoint.direction != crate::AudioDirection::Output {
+            return Err(AudioError::NoConfig(
+                "prepared endpoint is not an output".to_owned(),
+            ));
+        }
+        let device = find_prepared_device(endpoint)?;
+        let (config, format) = prepared_output_config(&device, endpoint)?;
+        Self::build_on_device_with_layout(
+            &device,
+            &config,
+            format,
+            transport,
+            block_fn,
+            telemetry,
+            OutputBlockLayout::Physical,
+        )
+    }
+
     /// Open a callback on an already-resolved cpal device.
     fn open_on_device(
         device: &cpal::Device,
@@ -284,8 +321,28 @@ impl AudioSink {
         config: &StreamConfig,
         format: SampleFormat,
         transport: &Transport,
+        block_fn: BlockFn,
+        telemetry: AudioTelemetry,
+    ) -> Result<Self, AudioError> {
+        Self::build_on_device_with_layout(
+            device,
+            config,
+            format,
+            transport,
+            block_fn,
+            telemetry,
+            OutputBlockLayout::StereoDefault,
+        )
+    }
+
+    fn build_on_device_with_layout(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+        transport: &Transport,
         mut block_fn: BlockFn,
         telemetry: AudioTelemetry,
+        layout: OutputBlockLayout,
     ) -> Result<Self, AudioError> {
         let sample_rate = config.sample_rate;
         let channels = config.channels;
@@ -329,7 +386,9 @@ impl AudioSink {
                                 count_in_elapsed: adv.count_in_elapsed,
                                 count_in_frames: adv.count_in_frames,
                             };
-                            if channels_usize == SYNTH_CHANNELS {
+                            if layout == OutputBlockLayout::Physical
+                                || channels_usize == SYNTH_CHANNELS
+                            {
                                 block_fn(buf, window);
                                 if muted_cb.load(Ordering::Relaxed) {
                                     for s in &mut *buf {
@@ -372,17 +431,26 @@ impl AudioSink {
                                 count_in_elapsed: adv.count_in_elapsed,
                                 count_in_frames: adv.count_in_frames,
                             };
-                            let need = block_frames as usize * SYNTH_CHANNELS;
+                            let render_channels = if layout == OutputBlockLayout::Physical {
+                                channels_usize
+                            } else {
+                                SYNTH_CHANNELS
+                            };
+                            let need = block_frames as usize * render_channels;
                             if scratch.len() < need {
                                 scratch.resize(need, 0.0);
                             }
                             block_fn(&mut scratch[..need], window);
-                            write_block_into::<i16>(
-                                buf,
-                                &scratch[..need],
-                                channels_usize,
-                                &muted_cb,
-                            );
+                            if layout == OutputBlockLayout::Physical {
+                                write_physical_block_into::<i16>(buf, &scratch[..need], &muted_cb);
+                            } else {
+                                write_block_into::<i16>(
+                                    buf,
+                                    &scratch[..need],
+                                    channels_usize,
+                                    &muted_cb,
+                                );
+                            }
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
                             telemetry_cb.publish_callback_time(
                                 callback_started.elapsed(),
@@ -411,17 +479,26 @@ impl AudioSink {
                                 count_in_elapsed: adv.count_in_elapsed,
                                 count_in_frames: adv.count_in_frames,
                             };
-                            let need = block_frames as usize * SYNTH_CHANNELS;
+                            let render_channels = if layout == OutputBlockLayout::Physical {
+                                channels_usize
+                            } else {
+                                SYNTH_CHANNELS
+                            };
+                            let need = block_frames as usize * render_channels;
                             if scratch.len() < need {
                                 scratch.resize(need, 0.0);
                             }
                             block_fn(&mut scratch[..need], window);
-                            write_block_into::<u16>(
-                                buf,
-                                &scratch[..need],
-                                channels_usize,
-                                &muted_cb,
-                            );
+                            if layout == OutputBlockLayout::Physical {
+                                write_physical_block_into::<u16>(buf, &scratch[..need], &muted_cb);
+                            } else {
+                                write_block_into::<u16>(
+                                    buf,
+                                    &scratch[..need],
+                                    channels_usize,
+                                    &muted_cb,
+                                );
+                            }
                             block_count_cb.fetch_add(1, Ordering::Relaxed);
                             telemetry_cb.publish_callback_time(
                                 callback_started.elapsed(),
@@ -689,6 +766,22 @@ where
     }
 }
 
+fn write_physical_block_into<T>(buf: &mut [T], samples: &[f32], muted: &Arc<AtomicBool>)
+where
+    T: Sample + cpal::FromSample<f32>,
+{
+    if muted.load(Ordering::Relaxed) {
+        buf.fill(T::from_sample(0.0));
+        return;
+    }
+    for (destination, source) in buf.iter_mut().zip(samples) {
+        *destination = T::from_sample(*source);
+    }
+    for destination in buf.iter_mut().skip(samples.len()) {
+        *destination = T::from_sample(0.0);
+    }
+}
+
 /// A `BlockFn` that always renders silence. Used by sessions that
 /// only want to drive MIDI / OSC; the audio thread still ticks the
 /// transport.
@@ -786,6 +879,18 @@ mod tests {
         assert_eq!(out[1], i16::MIN);
         assert_eq!(out[2], 0);
         assert!(out[3] > 0);
+    }
+
+    #[test]
+    fn mapped_integer_output_preserves_every_physical_channel() {
+        let muted = Arc::new(AtomicBool::new(false));
+        let samples = [-1.0, -0.5, 0.0, 0.25, 0.5, 0.75, 1.0, 0.125];
+        let mut out = [0_i16; 8];
+        write_physical_block_into(&mut out, &samples, &muted);
+        for (converted, source) in out.iter().zip(samples) {
+            let round_trip: f32 = converted.to_sample();
+            assert!((round_trip - source).abs() < 0.000_1);
+        }
     }
 
     #[test]

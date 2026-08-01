@@ -21,6 +21,7 @@
 #![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
 
 pub mod audio_catalog;
+pub mod audio_channel_map;
 pub mod audio_in;
 pub mod audio_out;
 pub mod audio_profile;
@@ -53,21 +54,25 @@ pub use audio_catalog::{
     AudioDefaultStatus, AudioDeviceCatalog, AudioDeviceDescriptor, AudioDirection,
     AudioIdentityStability, AudioSupportedConfig, display_name_matches, enumerate_audio_devices,
 };
+pub use audio_channel_map::{
+    AudioBusChannel, AudioChannelMapError, AudioChannelPolarity, HardwareInputChannelMap,
+    HardwareInputChannelRoute,
+};
 pub use audio_in::{AudioInError, AudioInput, LoopRecorder, RingConsumer};
 pub use audio_out::{
     AudioError, AudioSink, AudioTelemetry, AudioTelemetrySnapshot, BlockFn, BlockWindow,
     silent_block_fn,
 };
 pub use audio_profile::{
-    AUDIO_PROFILE_SCHEMA_VERSION, ActiveAudioIo, AudioChannelRole, AudioChannelRoleRequest,
-    AudioDeviceFallback, AudioDeviceIdentity, AudioEndpointOverrides, AudioFallbackAction,
-    AudioFallbackApplied, AudioFallbackPolicy, AudioFieldSource, AudioInputFallback,
-    AudioInvocationOverrides, AudioNegotiationReport, AudioOpenPlan, AudioPlanOpenError,
-    AudioProfile, AudioProfileError, AudioProfileField, AudioSampleFormat, AudioSourceIntent,
-    AudioStreamRequest, BufferSizeFallback, ChannelFallback, NegotiatedAudioConfiguration,
-    NegotiatedAudioEndpoint, PreparedAudioEndpoint, PreparedAudioIo, ResolvedAudioField,
-    ResolvedAudioRequest, ResolvedAudioStreamRequest, SampleFormatFallback, SampleRateFallback,
-    resolve_and_negotiate,
+    AUDIO_PROFILE_SCHEMA_VERSION, ActiveAudioIo, AudioChannelBinding, AudioChannelRole,
+    AudioChannelRoleRequest, AudioDeviceFallback, AudioDeviceIdentity, AudioEndpointOverrides,
+    AudioFallbackAction, AudioFallbackApplied, AudioFallbackPolicy, AudioFieldSource,
+    AudioInputFallback, AudioInvocationOverrides, AudioNegotiationReport, AudioOpenPlan,
+    AudioPlanOpenError, AudioProfile, AudioProfileError, AudioProfileField, AudioSampleFormat,
+    AudioSourceIntent, AudioStreamRequest, BufferSizeFallback, ChannelFallback,
+    NegotiatedAudioConfiguration, NegotiatedAudioEndpoint, PreparedAudioEndpoint, PreparedAudioIo,
+    ResolvedAudioField, ResolvedAudioRequest, ResolvedAudioStreamRequest, SampleFormatFallback,
+    SampleRateFallback, resolve_and_negotiate,
 };
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};
