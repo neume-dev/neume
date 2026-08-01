@@ -1,0 +1,142 @@
+{
+  "schema_version": 2,
+  "specification_sha256": {
+    "value": "c41bcf0960713f2882b0629c851be069cabf03099a6c7d2d09964002e7fabe8f",
+    "provenance": {
+      "source": {
+        "kind": "project_specification"
+      },
+      "field": "canonical_document"
+    }
+  },
+  "module_roots": [
+    {
+      "id": {
+        "value": "supercollider-score",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "module_roots[supercollider-score].id"
+        }
+      },
+      "path": {
+        "value": "score.neu",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "module_roots[supercollider-score].path"
+        }
+      },
+      "content_kind": {
+        "value": "file",
+        "provenance": {
+          "source": {
+            "kind": "local_content",
+            "path": "score.neu"
+          },
+          "field": "filesystem_object_kind"
+        }
+      },
+      "content_sha256": {
+        "value": "dfa0970f17df443c24573e6807735a47f87fbafda383cf145edce515a2f1d0db",
+        "provenance": {
+          "source": {
+            "kind": "local_content",
+            "path": "score.neu"
+          },
+          "field": "bytes"
+        }
+      },
+      "license": {
+        "value": "MIT",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "module_roots[supercollider-score].license"
+        }
+      },
+      "permissions": {
+        "value": [
+          "read_source"
+        ],
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "module_roots[supercollider-score].permissions"
+        }
+      }
+    }
+  ],
+  "components": [],
+  "device_profile_roots": [],
+  "audio_profile_roots": [],
+  "audio_profile": null,
+  "assets": [],
+  "adapters": [
+    {
+      "id": {
+        "value": "supercollider-3.14.1",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "adapters[supercollider-3.14.1].id"
+        }
+      },
+      "path": {
+        "value": "adapter",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "adapters[supercollider-3.14.1].path"
+        }
+      },
+      "content_kind": {
+        "value": "directory",
+        "provenance": {
+          "source": {
+            "kind": "local_content",
+            "path": "adapter"
+          },
+          "field": "filesystem_object_kind"
+        }
+      },
+      "content_sha256": {
+        "value": "0bab7d163394bae1e2e0452b6e801b4929d95d8ff1735c21bc08b09d68699bd9",
+        "provenance": {
+          "source": {
+            "kind": "local_content",
+            "path": "adapter"
+          },
+          "field": "bytes"
+        }
+      },
+      "license": {
+        "value": "MIT",
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "adapters[supercollider-3.14.1].license"
+        }
+      },
+      "permissions": {
+        "value": [
+          "network_loopback"
+        ],
+        "provenance": {
+          "source": {
+            "kind": "project_specification"
+          },
+          "field": "adapters[supercollider-3.14.1].permissions"
+        }
+      }
+    }
+  ],
+  "native_packages": []
+}

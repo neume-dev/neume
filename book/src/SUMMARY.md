@@ -105,6 +105,7 @@
 - [Save and load a runtime project](how-to/save-load-project.md)
 - [Host CLAP and VST3 plugins](how-to/host-plugins.md)
 - [Use Neume with Pure Data vanilla](how-to/use-pure-data.md)
+- [Use Neume with SuperCollider](how-to/use-supercollider.md)
 - [Write an effect chain](how-to/write-effect-chain.md)
 - [Add a recipe to the registry](how-to/add-recipe.md)
 - [Rebuild the tree-sitter grammar](how-to/rebuild-grammar.md)

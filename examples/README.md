@@ -195,6 +195,15 @@ voices the corresponding drum recipe exposes.
   score with exact endpoint identities and explicit loss reporting
 - `integrations/pure-data/mapping.json` - deterministic version, port,
   identity, lifecycle, and unsupported-capability contract
+- `integrations/supercollider/score.neu` - four-voice checked reference with
+  three existing OSC event buses and one built-in Neume synth
+- `integrations/supercollider/adapter/neume-supercollider.scd` - readable
+  SuperCollider `3.14.1` start and attach support with explicit synth and node
+  mappings
+- `integrations/supercollider/adapter/profile.json` - locked release, network,
+  tuning, gesture, latency, lifecycle, and loss contract
+- `integrations/supercollider/project.neume-spec.toml` - existing project-owner
+  configuration for the exact score and adapter directory
 - `integrations/vst3/prophet5-fugue/score.neu` - the fugue material routed
   through three Arturia Prophet-5 V instances
 - `integrations/vst3/prophet5-fugue/parameters.txt` - captured Prophet-5 V
