@@ -67,10 +67,19 @@ pub struct ProjectBundleArgs {
 #[derive(Subcommand, Debug)]
 pub enum ProjectBundleCommand {
     /// Pack exact owner documents and all locked distributable bytes.
+    #[command(
+        after_help = "EXAMPLES:\n  neume project bundle pack piece.neume-spec.toml --lock piece.neume-lock.json --project piece.neume-project --output piece.neume-bundle\n  neume project bundle pack piece.neume-spec.toml --lock piece.neume-lock.json --project piece.neume-project --output piece.neume-bundle --stem mix/stems/drums.wav"
+    )]
     Pack(ProjectBundlePackArgs),
     /// Validate an archive and report external host requirements.
+    #[command(
+        after_help = "EXAMPLES:\n  neume project bundle inspect piece.neume-bundle\n  neume project bundle inspect piece.neume-bundle --available-plugin org.example.synth@1.2.0"
+    )]
     Inspect(ProjectBundleInspectArgs),
     /// Validate, stage, and publish on a compatible host.
+    #[command(
+        after_help = "EXAMPLES:\n  neume project bundle unpack piece.neume-bundle --destination ./piece-copy\n  neume project bundle unpack piece.neume-bundle --destination ./piece-copy --available-device studio-interface@2"
+    )]
     Unpack(ProjectBundleUnpackArgs),
 }
 
