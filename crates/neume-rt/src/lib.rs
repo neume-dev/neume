@@ -26,6 +26,7 @@ pub mod audio_channel_map;
 pub mod audio_in;
 pub mod audio_out;
 pub mod audio_profile;
+pub mod audio_recovery;
 pub mod clap_host;
 pub mod click;
 pub mod clip_player;
@@ -81,6 +82,12 @@ pub use audio_profile::{
     NegotiatedAudioConfiguration, NegotiatedAudioEndpoint, PreparedAudioEndpoint, PreparedAudioIo,
     ResolvedAudioField, ResolvedAudioRequest, ResolvedAudioStreamRequest, SampleFormatFallback,
     SampleRateFallback, resolve_and_negotiate,
+};
+pub use audio_recovery::{
+    AudioFaultIncident, AudioFaultKind, AudioRecoveryApproval, AudioRecoveryCompletion,
+    AudioRecoveryCoordinator, AudioRecoveryError, AudioRecoveryPermit, AudioRecoveryProbe,
+    AudioRecoveryReport, MissingAudioEndpoint, ensure_recovery_processing_compatible,
+    probe_exact_plan,
 };
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};

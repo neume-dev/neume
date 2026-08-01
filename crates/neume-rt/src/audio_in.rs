@@ -98,6 +98,10 @@ pub struct AudioInput {
     dropped_frames: Arc<AtomicUsize>,
     /// Actual callback-buffer and backend capture latency.
     latency_telemetry: CallbackLatencyTelemetry,
+    /// Latched by the input error callback when the stream can no longer be
+    /// trusted. The control side observes this together with the output latch
+    /// and prepares one duplex recovery transaction.
+    stream_failed: Arc<AtomicBool>,
     started: bool,
 }
 
@@ -239,6 +243,8 @@ impl AudioInput {
         let dropped_frames_cb = dropped_frames.clone();
         let latency_telemetry = CallbackLatencyTelemetry::default();
         let latency_telemetry_cb = latency_telemetry.clone();
+        let stream_failed = Arc::new(AtomicBool::new(false));
+        let stream_failed_cb = stream_failed.clone();
         let callback_epoch = Instant::now();
         let requested_buffer_frames = match config.buffer_size {
             BufferSize::Fixed(frames) => Some(frames),
@@ -250,7 +256,7 @@ impl AudioInput {
             latency_telemetry_cb,
         )
         .map_err(|error| AudioInError::NoConfig(error.to_string()))?;
-        let err_fn = |err| eprintln!("neume audio input error: {err}");
+        let err_fn = move |err| note_input_stream_error(&err, &stream_failed_cb);
 
         let stream = match format {
             SampleFormat::F32 => device
@@ -357,6 +363,7 @@ impl AudioInput {
                 frame_clock,
                 dropped_frames,
                 latency_telemetry,
+                stream_failed,
                 started: false,
             },
             RingConsumer {
@@ -387,6 +394,8 @@ impl AudioInput {
         let dropped_frames_cb = dropped_frames.clone();
         let latency_telemetry = CallbackLatencyTelemetry::default();
         let latency_telemetry_cb = latency_telemetry.clone();
+        let stream_failed = Arc::new(AtomicBool::new(false));
+        let stream_failed_cb = stream_failed.clone();
         let callback_epoch = Instant::now();
         let requested_buffer_frames = match config.buffer_size {
             BufferSize::Fixed(frames) => Some(frames),
@@ -398,7 +407,7 @@ impl AudioInput {
             latency_telemetry_cb,
         )
         .map_err(|error| AudioInError::NoConfig(error.to_string()))?;
-        let err_fn = |err| eprintln!("neume audio input error: {err}");
+        let err_fn = move |err| note_input_stream_error(&err, &stream_failed_cb);
 
         let stream = match format {
             SampleFormat::F32 => device
@@ -483,6 +492,7 @@ impl AudioInput {
             frame_clock,
             dropped_frames,
             latency_telemetry,
+            stream_failed,
             started: false,
         })
     }
@@ -550,6 +560,25 @@ impl AudioInput {
     #[must_use]
     pub fn latency_snapshot(&self) -> CallbackLatencySnapshot {
         self.latency_telemetry.snapshot()
+    }
+
+    /// `true` once the input error callback reports a terminal stream fault.
+    #[must_use]
+    pub fn stream_failed(&self) -> bool {
+        self.stream_failed.load(Ordering::SeqCst)
+    }
+
+    /// Shared input-fault latch for control-side recovery observation.
+    #[must_use]
+    pub fn stream_failed_flag(&self) -> Arc<AtomicBool> {
+        self.stream_failed.clone()
+    }
+}
+
+fn note_input_stream_error(err: &cpal::StreamError, stream_failed: &AtomicBool) {
+    eprintln!("neume audio input error: {err}");
+    if !matches!(err, cpal::StreamError::BufferUnderrun) {
+        stream_failed.store(true, Ordering::SeqCst);
     }
 }
 
@@ -901,6 +930,42 @@ impl LoopRecorder {
             selected_channels: channels,
             recording: AtomicBool::new(false),
         })
+    }
+
+    /// Move an in-progress take from a recorder attached to the prior exact
+    /// input stream into this replacement recorder.
+    ///
+    /// The control side pauses the old input before calling this method. Any
+    /// samples already in its ring are drained first, then the accumulated
+    /// take, selected named-channel range, and armed state move without
+    /// copying. Exact reopen guarantees the same rate and logical width; a
+    /// mismatch is rejected rather than truncating or remapping the take.
+    pub fn transfer_recording_state_from(
+        &mut self,
+        previous: &mut Self,
+    ) -> Result<(), AudioInError> {
+        let previous_channels = previous.input.channels();
+        let replacement_channels = self.input.channels();
+        if previous.sample_rate != self.sample_rate
+            || previous_channels != replacement_channels
+            || usize::from(previous.selected_first_channel)
+                + usize::from(previous.selected_channels)
+                > usize::from(replacement_channels)
+        {
+            return Err(AudioInError::NoConfig(format!(
+                "cannot transfer active recorder from {} Hz/{previous_channels} channels to {} Hz/{replacement_channels} channels",
+                previous.sample_rate, self.sample_rate
+            )));
+        }
+        let was_recording = previous.is_recording();
+        let _ = previous.pump();
+        self.samples = std::mem::take(&mut previous.samples);
+        self.drain_scratch.clear();
+        self.selected_first_channel = previous.selected_first_channel;
+        self.selected_channels = previous.selected_channels;
+        self.recording.store(was_recording, Ordering::SeqCst);
+        previous.recording.store(false, Ordering::SeqCst);
+        Ok(())
     }
 
     /// `true` if currently recording.
@@ -1349,6 +1414,59 @@ mod tests {
             Err(AudioInError::MisalignedInputBlock { .. })
         ));
         assert_eq!(recorder.buffered_frames(), 0);
+    }
+
+    #[test]
+    fn exact_reopen_transfers_an_active_take_and_channel_selection() {
+        let (mut old_producer, old_consumer) = fake_ring(4);
+        let (_new_producer, new_consumer) = fake_ring(4);
+        let mut previous = LoopRecorder::new(old_consumer, 48_000);
+        previous.start_channel_range(1, 2).unwrap();
+        for sample in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0] {
+            old_producer.try_push(sample).unwrap();
+        }
+        let mut replacement = LoopRecorder::new(new_consumer, 48_000);
+
+        replacement
+            .transfer_recording_state_from(&mut previous)
+            .unwrap();
+
+        assert!(replacement.is_recording());
+        assert!(!previous.is_recording());
+        assert_eq!(replacement.buffered_frames(), 2);
+        let source = replacement.stop().unwrap();
+        assert_eq!(source.channels(), 2);
+        assert_eq!(source.samples(), &[2.0, 3.0, 6.0, 7.0]);
+    }
+
+    #[test]
+    fn recorder_transfer_rejects_changed_configuration_without_losing_take() {
+        let (mut old_producer, old_consumer) = fake_ring(2);
+        let (_new_producer, new_consumer) = fake_ring(1);
+        let mut previous = LoopRecorder::new(old_consumer, 48_000);
+        previous.start();
+        old_producer.try_push(1.0).unwrap();
+        old_producer.try_push(2.0).unwrap();
+        let mut replacement = LoopRecorder::new(new_consumer, 44_100);
+
+        assert!(
+            replacement
+                .transfer_recording_state_from(&mut previous)
+                .is_err()
+        );
+        assert!(previous.is_recording());
+        assert_eq!(previous.pump(), 2);
+        assert_eq!(previous.buffered_frames(), 1);
+    }
+
+    #[test]
+    fn terminal_input_error_latches_but_underrun_does_not() {
+        let failed = AtomicBool::new(false);
+        note_input_stream_error(&cpal::StreamError::BufferUnderrun, &failed);
+        assert!(!failed.load(Ordering::SeqCst));
+
+        note_input_stream_error(&cpal::StreamError::DeviceNotAvailable, &failed);
+        assert!(failed.load(Ordering::SeqCst));
     }
 
     /// Live integration test: opens the default input device, records

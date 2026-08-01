@@ -48,15 +48,18 @@ use neume_rt::tempo_map::{
 };
 use neume_rt::{
     AsyncBridgeConsumer, AsyncBridgeProducer, AsyncBridgeSnapshot, AsyncBridgeTelemetry,
-    AudioError, AudioInError, AudioInput, AudioInvocationOverrides, AudioNegotiationReport,
-    AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError, AudioSink,
-    AudioSourceIntent, BlockFn, BlockWindow, CallbackLatencySnapshot, ClockAuthority,
-    ClockDriftMeter, ClockDriftSnapshot, ClockOutScheduler, DuplexClockError, DuplexClockMode,
-    DuplexClockPlan, Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError,
-    MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo,
+    AudioError, AudioFaultKind, AudioInError, AudioInput, AudioInvocationOverrides,
+    AudioNegotiationReport, AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError,
+    AudioRecoveryApproval, AudioRecoveryCompletion, AudioRecoveryCoordinator, AudioRecoveryError,
+    AudioRecoveryPermit, AudioRecoveryProbe, AudioRecoveryReport, AudioSink, AudioSourceIntent,
+    BlockFn, BlockWindow, CallbackLatencySnapshot, ClockAuthority, ClockDriftMeter,
+    ClockDriftSnapshot, ClockOutScheduler, DuplexClockError, DuplexClockMode, DuplexClockPlan,
+    Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput,
+    MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo,
     PreparedTempoMap, PulseClock, RoundTripCalibration, Transport, WindowId, WindowManagerHandle,
-    WindowRequest, bounded_async_audio_bridge, clip_player::ClipSource, enumerate_audio_devices,
-    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
+    WindowRequest, bounded_async_audio_bridge, clip_player::ClipSource,
+    ensure_recovery_processing_compatible, enumerate_audio_devices, midi_clock::ClockInSnapshot,
+    resolve_and_negotiate, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -161,6 +164,10 @@ pub enum RuntimeError {
     /// Duplex clock policy or bounded bridge construction failed.
     #[error(transparent)]
     AudioClock(#[from] DuplexClockError),
+    /// Audio fault recovery was attempted before an exact or explicitly
+    /// approved candidate was available.
+    #[error(transparent)]
+    AudioRecovery(#[from] AudioRecoveryError),
     /// An explicit physical channel map did not resolve against session owners.
     #[error(transparent)]
     HardwareRouting(#[from] HardwareRoutingError),
@@ -1246,6 +1253,10 @@ pub struct RuntimeSnapshot {
     pub audio_input_latency: Option<CallbackLatencySnapshot>,
     /// Latest hardware loopback result supplied by a calibration controller.
     pub audio_round_trip: Option<RoundTripCalibration>,
+    /// Whether a fault incident is currently awaiting recovery.
+    pub audio_recovery_active: bool,
+    /// Last completed structured fault and gap report.
+    pub audio_recovery_report: Option<AudioRecoveryReport>,
     /// Prepared schedule-swap steps rejected because the bounded pending
     /// queue was saturated.
     pub schedule_swap_overflow_count: usize,
@@ -1383,6 +1394,8 @@ impl Metrics {
             audio_output_latency: CallbackLatencySnapshot::default(),
             audio_input_latency: None,
             audio_round_trip: None,
+            audio_recovery_active: false,
+            audio_recovery_report: None,
             schedule_swap_overflow_count: self.schedule_swap_overflow_count.load(Ordering::Relaxed),
             recording_input_route_rejections: self
                 .recording_input_route_rejections
@@ -1620,6 +1633,100 @@ fn rollback_audio_reopen(world: &mut AudioWorld, rollback: AudioReopenRollback) 
     }
     world.hardware_output_map = rollback.hardware_output_map;
     world.hardware_input_map = rollback.hardware_input_map;
+}
+
+fn commit_audio_reopen_state(
+    world: &mut AudioWorld,
+    mut new_recorder: Option<LoopRecorder>,
+    rollback: &mut AudioReopenRollback,
+) -> Result<(), AudioInError> {
+    match (&mut new_recorder, rollback.audio_recorder.as_mut()) {
+        (Some(replacement), Some(previous)) => {
+            replacement.transfer_recording_state_from(previous)?;
+        }
+        (None, None) => {}
+        _ => {
+            return Err(AudioInError::NoConfig(
+                "exact reopen changed whether an input recorder exists".to_owned(),
+            ));
+        }
+    }
+    world.audio_recorder = new_recorder;
+    world.active_recording = rollback.active_recording.take();
+    for (track, armed) in world
+        .session
+        .tracks
+        .iter_mut()
+        .zip(rollback.armed_tracks.drain(..))
+    {
+        track.armed = armed;
+    }
+    Ok(())
+}
+
+fn classify_audio_fault(
+    plan: &AudioOpenPlan,
+    catalog: &neume_rt::AudioDeviceCatalog,
+    output_stream_failed: bool,
+    input_stream_failed: bool,
+) -> Option<(AudioFaultKind, AudioRecoveryProbe)> {
+    let probe = neume_rt::probe_exact_plan(plan, catalog);
+    let kind = if output_stream_failed {
+        Some(AudioFaultKind::OutputStreamFailed)
+    } else if input_stream_failed {
+        Some(AudioFaultKind::InputStreamFailed)
+    } else {
+        match &probe {
+            AudioRecoveryProbe::DeviceAbsent { .. } => Some(AudioFaultKind::DeviceDisappeared),
+            AudioRecoveryProbe::ConfigurationChanged { .. } => {
+                Some(AudioFaultKind::ConfigurationChanged)
+            }
+            AudioRecoveryProbe::ExactReopenReady => None,
+        }
+    };
+    kind.map(|kind| (kind, probe))
+}
+
+fn silence_audio_fault_boundary(
+    world: &mut AudioWorld,
+    transport: &Transport,
+    pulse: &PulseClock,
+    engine: &Engine,
+) -> LiveAudioFaultContext {
+    let context = LiveAudioFaultContext {
+        transport_was_playing: transport.is_playing(),
+        transport_tick: transport.tick(),
+        runtime_revision: world.session_revision,
+        stale_commands_discarded: 0,
+        stale_input_events_discarded: 0,
+        notes_silenced: true,
+    };
+    transport.stop();
+    pulse.stop_active();
+    if let Some(synth) = world.synth_opt.as_mut() {
+        synth.all_notes_off();
+    }
+    // The replacement callback consumes this before it renders plugin audio.
+    // No plugin call is attempted from the fault-observing control thread.
+    world.pending_plugin_silence = true;
+    engine.flush_external_notes_off();
+    context
+}
+
+fn discard_stale_commands(receiver: &Receiver<Command>) -> usize {
+    receiver.try_iter().count()
+}
+
+fn discard_stale_midi_input_events(inputs: &MidiInputs) -> usize {
+    let bundles = match inputs.bundles.lock() {
+        Ok(bundles) => bundles,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    bundles
+        .iter()
+        .filter_map(|bundle| bundle.input.as_ref())
+        .map(|input| input.pump().len())
+        .sum()
 }
 
 /// Single-owner audio state exchanged through a bounded non-blocking token.
@@ -2170,6 +2277,16 @@ fn apply_manual_click_state(
     click
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LiveAudioFaultContext {
+    transport_was_playing: bool,
+    transport_tick: Ticks,
+    runtime_revision: u64,
+    stale_commands_discarded: usize,
+    stale_input_events_discarded: usize,
+    notes_silenced: bool,
+}
+
 /// Live performance runtime.
 pub struct LiveRuntime {
     audio_sink: AudioSink,
@@ -2182,6 +2299,13 @@ pub struct LiveRuntime {
     audio_plan: AudioOpenPlan,
     /// Retained requested, negotiated, and fallback evidence.
     audio_report: AudioNegotiationReport,
+    /// Pure incident, approval, and structured gap-report owner for the
+    /// current exact plan.
+    audio_recovery: AudioRecoveryCoordinator,
+    /// Monotonic origin used for runtime-relative recovery timestamps.
+    audio_recovery_epoch: Instant,
+    /// Live state evidence captured exactly once when a fault is observed.
+    audio_fault_context: Option<LiveAudioFaultContext>,
     audio_clock_plan: DuplexClockPlan,
     audio_bridge_telemetry: Option<AsyncBridgeTelemetry>,
     audio_clock_drift: Mutex<Option<ClockDriftMeter>>,
@@ -3077,6 +3201,9 @@ impl LiveRuntime {
         Ok(Self {
             audio_sink,
             audio_input,
+            audio_recovery: AudioRecoveryCoordinator::new(audio_plan.clone()),
+            audio_recovery_epoch: Instant::now(),
+            audio_fault_context: None,
             audio_plan,
             audio_report,
             audio_clock_plan: audio_clock_plan.clone(),
@@ -4464,6 +4591,76 @@ impl LiveRuntime {
         &self.audio_report
     }
 
+    /// Active audio fault incident, if streams are stopped awaiting an exact
+    /// reappearance or an explicitly approved changed candidate.
+    #[must_use]
+    pub fn audio_fault_incident(&self) -> Option<&neume_rt::AudioFaultIncident> {
+        self.audio_recovery.active_incident()
+    }
+
+    /// Last completed structured device-fault gap report.
+    #[must_use]
+    pub fn audio_recovery_report(&self) -> Option<&AudioRecoveryReport> {
+        self.audio_recovery.last_report()
+    }
+
+    /// Poll stream latches and a fresh factual catalog on the control side.
+    ///
+    /// The first fault observation pauses both streams, stops transport,
+    /// silences internal, plugin, and external notes without sending a
+    /// command to the dead callback, and discards commands and MIDI input
+    /// events queued in the gap. Later polls retain the same incident while
+    /// reporting absent, changed, or exact-reopen-ready hardware.
+    pub fn poll_audio_fault(&mut self) -> Option<AudioRecoveryProbe> {
+        let catalog = enumerate_audio_devices();
+        self.poll_audio_fault_with_catalog(&catalog)
+    }
+
+    fn poll_audio_fault_with_catalog(
+        &mut self,
+        catalog: &neume_rt::AudioDeviceCatalog,
+    ) -> Option<AudioRecoveryProbe> {
+        let output_failed = self.audio_sink.stream_failed();
+        let input_failed = self
+            .audio_input
+            .as_ref()
+            .is_some_and(AudioInput::stream_failed);
+        let probe = self.audio_recovery.probe(catalog);
+        let kind = if let Some(incident) = self.audio_recovery.active_incident() {
+            Some(incident.kind)
+        } else {
+            classify_audio_fault(&self.audio_plan, catalog, output_failed, input_failed)
+                .map(|(kind, _)| kind)
+        }?;
+
+        if self.audio_recovery.active_incident().is_none() {
+            let detected_at_ns =
+                u64::try_from(self.audio_recovery_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+            if let Some(input) = self.audio_input.as_mut() {
+                let _ = input.pause();
+            }
+            let _ = self.audio_sink.pause();
+            let mut world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            let mut context = silence_audio_fault_boundary(
+                &mut world,
+                &self.transport,
+                self.pulse.as_ref(),
+                self.deps.engine.as_ref(),
+            );
+            drop(world);
+            context.stale_commands_discarded = discard_stale_commands(&self.deps.cmd_rx);
+            context.stale_input_events_discarded =
+                discard_stale_midi_input_events(self.midi_inputs.as_ref());
+            self.audio_recovery
+                .begin_fault(kind, detected_at_ns, context.transport_was_playing);
+            self.audio_fault_context = Some(context);
+        }
+        Some(probe)
+    }
+
     /// Lock-free snapshot of the runtime state.
     #[must_use]
     pub fn snapshot(&self) -> RuntimeSnapshot {
@@ -4486,6 +4683,8 @@ impl LiveRuntime {
             })
         });
         snapshot.audio_round_trip = self.audio_round_trip.lock().ok().and_then(|value| *value);
+        snapshot.audio_recovery_active = self.audio_recovery.active_incident().is_some();
+        snapshot.audio_recovery_report = self.audio_recovery.last_report().cloned();
         snapshot
     }
 
@@ -4882,12 +5081,20 @@ impl LiveRuntime {
         diagnostics
     }
 
-    /// `true` once the audio output stream has faulted. A dead stream
-    /// no longer runs the block callback, so it no longer drains the
-    /// command channel; must-deliver paths refuse to enqueue into it.
+    /// `true` once either half of the active duplex pair has faulted. The
+    /// control side treats the pair as one transaction and refuses new
+    /// commands until recovery replaces it.
     #[must_use]
     pub fn audio_stream_failed(&self) -> bool {
         self.audio_sink.stream_failed()
+            || self
+                .audio_input
+                .as_ref()
+                .is_some_and(AudioInput::stream_failed)
+    }
+
+    fn audio_command_path_unavailable(&self) -> bool {
+        self.audio_stream_failed() || self.audio_recovery.active_incident().is_some()
     }
 
     /// Hand a droppable interactive gesture to the audio thread.
@@ -4900,6 +5107,9 @@ impl LiveRuntime {
     /// bursts and undo inverses use [`Self::send`] / [`Self::deliver`]
     /// instead, which block briefly and surface a typed error.
     fn nudge(&self, cmd: Command) -> bool {
+        if self.audio_command_path_unavailable() {
+            return false;
+        }
         let logged = LoggedCommand::from_command(&cmd);
         // Droppable by design: single interactive gesture, user repeats
         // if the channel is transiently full.
@@ -4920,7 +5130,7 @@ impl LiveRuntime {
         let logged = LoggedCommand::from_command(&cmd);
         let result = deliver_command(
             &self.cmd_tx,
-            self.audio_stream_failed(),
+            self.audio_command_path_unavailable(),
             MUST_DELIVER_TIMEOUT,
             cmd,
         );
@@ -5022,7 +5232,7 @@ impl LiveRuntime {
     /// failed inverse never leaves the manager pointing past a change
     /// the audio thread never reversed.
     pub fn undo(&self) -> bool {
-        if self.audio_stream_failed() {
+        if self.audio_command_path_unavailable() {
             return false;
         }
         let Some(inverse) = self.undo_manager.lock().ok().and_then(|mut m| m.undo()) else {
@@ -5035,7 +5245,7 @@ impl LiveRuntime {
     /// something was redone. As with [`Self::undo`], a dead stream is
     /// checked before the manager advances.
     pub fn redo(&self) -> bool {
-        if self.audio_stream_failed() {
+        if self.audio_command_path_unavailable() {
             return false;
         }
         let Some(forward) = self.undo_manager.lock().ok().and_then(|mut m| m.redo()) else {
@@ -5161,34 +5371,156 @@ impl LiveRuntime {
         profile: &AudioProfile,
         overrides: &AudioInvocationOverrides,
     ) -> Result<(), RuntimeError> {
+        if self.audio_recovery.active_incident().is_some() || self.audio_stream_failed() {
+            self.recover_audio_exact(profile, overrides).map(|_| ())
+        } else {
+            self.reopen_audio_transaction(profile, overrides, false)
+        }
+    }
+
+    /// Recover a previously observed fault onto the exact original device and
+    /// configuration.
+    ///
+    /// Call [`Self::poll_audio_fault`] from the application control loop. This
+    /// method refuses absent or changed hardware, prepares the replacement off
+    /// the callback, discards commands and MIDI events accumulated during the
+    /// gap, commits through the existing duplex transaction, and resumes only
+    /// if transport had been playing when the incident began.
+    pub fn recover_audio_exact(
+        &mut self,
+        profile: &AudioProfile,
+        overrides: &AudioInvocationOverrides,
+    ) -> Result<AudioRecoveryReport, RuntimeError> {
+        if self.audio_recovery.active_incident().is_none() && self.poll_audio_fault().is_none() {
+            return Err(AudioRecoveryError::NoActiveIncident.into());
+        }
         let catalog = enumerate_audio_devices();
-        self.audio_plan.revalidate(&catalog)?;
-        let (intent, hardware_output_map, hardware_input_map) = {
+        let permit = self
+            .audio_recovery
+            .authorize(&self.audio_plan, &catalog, None)?;
+        self.reopen_audio_transaction(profile, overrides, true)?;
+        self.complete_audio_recovery(permit)
+    }
+
+    /// Recover onto one explicitly approved fallback device while preserving
+    /// the active processing configuration.
+    ///
+    /// `candidate` must be a complete plan already resolved by the ordinary
+    /// profile negotiator and displayed to the operator. `approval` must have
+    /// been created for the active incident and this exact candidate. In-place
+    /// recovery permits device identity changes, but rejects sample-rate,
+    /// buffer, format, channel, role, input-presence, and clock-policy changes
+    /// because those require a deliberate runtime rebuild rather than a hidden
+    /// state reset.
+    pub fn recover_audio_with_approval(
+        &mut self,
+        candidate: &AudioOpenPlan,
+        approval: &AudioRecoveryApproval,
+    ) -> Result<AudioRecoveryReport, RuntimeError> {
+        if self.audio_recovery.active_incident().is_none() && self.poll_audio_fault().is_none() {
+            return Err(AudioRecoveryError::NoActiveIncident.into());
+        }
+        let catalog = enumerate_audio_devices();
+        let permit = self
+            .audio_recovery
+            .authorize(candidate, &catalog, Some(approval))?;
+        ensure_recovery_processing_compatible(&self.audio_plan, candidate)?;
+        self.reopen_audio_plan_transaction(candidate, true)?;
+        self.complete_audio_recovery(permit)
+    }
+
+    fn complete_audio_recovery(
+        &mut self,
+        permit: AudioRecoveryPermit,
+    ) -> Result<AudioRecoveryReport, RuntimeError> {
+        let context = self
+            .audio_fault_context
+            .ok_or(AudioRecoveryError::NoActiveIncident)?;
+        let runtime_revision_after = {
             let world = match self.world.lock() {
                 Ok(world) => world,
                 Err(error) => error.into_inner(),
             };
-            let output = resolve_hardware_output_map(&world.session, &self.audio_plan.output)?;
-            let input = self
-                .audio_plan
+            world.session_revision
+        };
+        let recovered_at_ns =
+            u64::try_from(self.audio_recovery_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let report = self
+            .audio_recovery
+            .complete(
+                permit,
+                AudioRecoveryCompletion {
+                    recovered_at_ns,
+                    transport_tick_before: context.transport_tick,
+                    transport_tick_after: self.transport.tick(),
+                    runtime_revision_before: context.runtime_revision,
+                    runtime_revision_after,
+                    stale_commands_discarded: context.stale_commands_discarded,
+                    stale_input_events_discarded: context.stale_input_events_discarded,
+                    notes_silenced: context.notes_silenced,
+                    transport_resumed: context.transport_was_playing,
+                },
+            )?
+            .clone();
+        self.audio_fault_context = None;
+        if context.transport_was_playing {
+            self.pulse.start_active();
+            self.transport.play();
+        }
+        Ok(report)
+    }
+
+    fn reopen_audio_transaction(
+        &mut self,
+        profile: &AudioProfile,
+        overrides: &AudioInvocationOverrides,
+        discard_gap_events: bool,
+    ) -> Result<(), RuntimeError> {
+        let catalog = enumerate_audio_devices();
+        self.audio_plan.revalidate(&catalog)?;
+        let intent = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            derive_audio_source_intent(&world.session)
+        };
+        let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
+        ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
+        let plan = self.audio_plan.clone();
+        self.reopen_audio_plan_transaction(&plan, discard_gap_events)
+    }
+
+    fn reopen_audio_plan_transaction(
+        &mut self,
+        plan: &AudioOpenPlan,
+        discard_gap_events: bool,
+    ) -> Result<(), RuntimeError> {
+        let catalog = enumerate_audio_devices();
+        plan.revalidate(&catalog)?;
+        let (hardware_output_map, hardware_input_map) = {
+            let world = match self.world.lock() {
+                Ok(world) => world,
+                Err(error) => error.into_inner(),
+            };
+            let output = resolve_hardware_output_map(&world.session, &plan.output)?;
+            let input = plan
                 .input
                 .as_ref()
                 .map(|endpoint| resolve_hardware_input_map(&world.session, endpoint))
                 .transpose()?
                 .flatten();
-            (derive_audio_source_intent(&world.session), output, input)
+            (output, input)
         };
-        let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
-        ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
-        let clock_plan = self.audio_plan.clock_plan()?;
-        let logical_input_channels = self.audio_plan.input.as_ref().map(|endpoint| {
+        let clock_plan = plan.clock_plan()?;
+        let logical_input_channels = plan.input.as_ref().map(|endpoint| {
             hardware_input_map
                 .as_ref()
                 .map_or(endpoint.channels, |map| {
                     map.channel_map().logical_channels()
                 })
         });
-        let maximum_output_frames = self.audio_plan.output.buffer_frames.unwrap_or(4096) as usize;
+        let maximum_output_frames = plan.output.buffer_frames.unwrap_or(4096) as usize;
         let PreparedInputClockBridge {
             producer: input_bridge_producer,
             consumer: input_clock_bridge,
@@ -5197,7 +5529,7 @@ impl LiveRuntime {
         } = prepare_input_clock_bridge(&clock_plan, logical_input_channels, maximum_output_frames)?;
         let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
         let prepared = PreparedAudioIo::prepare_negotiated_with_channel_maps(
-            &self.audio_plan,
+            plan,
             &self.transport,
             block_fn,
             self.audio_sink.telemetry(),
@@ -5221,14 +5553,24 @@ impl LiveRuntime {
         if let Some(synth) = world.synth_opt.as_mut() {
             synth.all_notes_off();
         }
-        let rollback = stage_audio_reopen(
+        let mut rollback = stage_audio_reopen(
             &mut world,
             input_clock_bridge,
             hardware_output_map,
             hardware_input_map,
         );
         drop(world);
-        let active = match prepared.start() {
+        if discard_gap_events {
+            let commands = discard_stale_commands(&self.deps.cmd_rx);
+            let inputs = discard_stale_midi_input_events(self.midi_inputs.as_ref());
+            if let Some(context) = self.audio_fault_context.as_mut() {
+                context.stale_commands_discarded =
+                    context.stale_commands_discarded.saturating_add(commands);
+                context.stale_input_events_discarded =
+                    context.stale_input_events_discarded.saturating_add(inputs);
+            }
+        }
+        let mut active = match prepared.start() {
             Ok(active) => active,
             Err(error) => {
                 let mut world = match self.world.lock() {
@@ -5244,7 +5586,7 @@ impl LiveRuntime {
                 return Err(error.into());
             }
         };
-        let new_recorder = if let Some(consumer) = active.input_consumer {
+        let new_recorder = if let Some(consumer) = active.input_consumer.take() {
             let sample_rate = active
                 .input
                 .as_ref()
@@ -5263,12 +5605,22 @@ impl LiveRuntime {
             Ok(world) => world,
             Err(error) => error.into_inner(),
         };
-        world.audio_recorder = new_recorder;
+        if let Err(error) = commit_audio_reopen_state(&mut world, new_recorder, &mut rollback) {
+            rollback_audio_reopen(&mut world, rollback);
+            drop(world);
+            drop(active);
+            if let Some(input) = self.audio_input.as_mut() {
+                let _ = input.start();
+            }
+            let _ = self.audio_sink.start();
+            return Err(error.into());
+        }
         drop(world);
         self.audio_sink = active.output;
         self.audio_input = active.input;
         self.audio_report = active.report;
         self.audio_clock_plan = active.clock_plan;
+        self.audio_plan = plan.clone();
         self.audio_bridge_telemetry = audio_bridge_telemetry;
         self.audio_clock_drift = Mutex::new(
             self.audio_clock_plan
@@ -12283,6 +12635,88 @@ mod tests {
     }
 
     #[test]
+    fn fault_boundary_stops_transport_silences_notes_and_preserves_world_state() {
+        let transport = Transport::new();
+        transport.set_tick(1_920);
+        transport.play();
+        let pulse = PulseClock::new(transport.clone());
+        let (sink, captured) = MidiSink::capturing();
+        let engine = Engine::new(transport.clone()).with_midi(sink);
+        let mut world = empty_world();
+        world.session_revision = 17;
+        world.state_epoch = 23;
+        world.synth_opt = Some(synth());
+        world
+            .synth_opt
+            .as_mut()
+            .expect("test synth")
+            .note_on(0, 60, 100, 0);
+        let session_before = world.session.clone();
+
+        let context = silence_audio_fault_boundary(&mut world, &transport, &pulse, &engine);
+
+        assert!(context.transport_was_playing);
+        assert_eq!(context.transport_tick, 1_920);
+        assert_eq!(context.runtime_revision, 17);
+        assert!(context.notes_silenced);
+        assert!(!transport.is_playing());
+        assert_eq!(transport.tick(), 1_920);
+        assert!(world.pending_plugin_silence);
+        assert_eq!(world.session, session_before);
+        assert_eq!(world.session_revision, 17);
+        assert_eq!(world.state_epoch, 23);
+        assert_eq!(collect_flush(&captured, 48).len(), 48);
+    }
+
+    #[test]
+    fn fault_boundary_discards_commands_instead_of_replaying_them() {
+        let (sender, receiver) = bounded(4);
+        sender.send(Command::Play).unwrap();
+        sender.send(Command::Stop).unwrap();
+        assert_eq!(discard_stale_commands(&receiver), 2);
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn fault_boundary_discards_gap_era_midi_notes() {
+        let Ok(input) = MidiInput::open(&[]) else {
+            // Some CI hosts expose no MIDI subsystem. The pure recovery tests
+            // still cover authorization and gap accounting on those hosts.
+            return;
+        };
+        input.inject(MidiInputEvent {
+            port: "keys".to_owned(),
+            timestamp_ns: 1,
+            message: MidiInputMessage::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+            },
+        });
+        input.inject(MidiInputEvent {
+            port: "keys".to_owned(),
+            timestamp_ns: 2,
+            message: MidiInputMessage::NoteOff {
+                channel: 0,
+                key: 60,
+                velocity: 0,
+            },
+        });
+        let inputs = MidiInputs::new();
+        inputs.bundles.lock().unwrap().push(MidiInputBundle {
+            name: "keys".to_owned(),
+            requested_port: "none".to_owned(),
+            input: Some(input),
+            channel_filter: None,
+            activity: AtomicU64::new(0),
+        });
+
+        assert_eq!(discard_stale_midi_input_events(&inputs), 2);
+        let bundles = inputs.bundles.lock().unwrap();
+        assert!(bundles[0].input.as_ref().unwrap().pump().is_empty());
+    }
+
+    #[test]
     fn failed_audio_reopen_restores_active_recording_and_all_armed_tracks() {
         let mut world = empty_world();
         world.session.add_track(Track::midi("second", 1));
@@ -12310,6 +12744,39 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![true, true]
         );
+    }
+
+    #[test]
+    fn successful_exact_reopen_preserves_active_take_and_armed_tracks() {
+        let mut world = empty_world();
+        world.audio_recorder = Some(LoopRecorder::new_push(2, 48_000).unwrap());
+        world
+            .audio_recorder
+            .as_mut()
+            .unwrap()
+            .start_channel_range(0, 1)
+            .unwrap();
+        world
+            .audio_recorder
+            .as_mut()
+            .unwrap()
+            .push_interleaved(&[0.25, 0.5, 0.75, 1.0])
+            .unwrap();
+        world.active_recording = Some(0);
+        world.session.tracks[0].armed = true;
+
+        let mut rollback = stage_audio_reopen(&mut world, None, None, None);
+        let replacement = LoopRecorder::new_push(2, 48_000).unwrap();
+        commit_audio_reopen_state(&mut world, Some(replacement), &mut rollback).unwrap();
+
+        assert_eq!(world.active_recording, Some(0));
+        assert!(world.session.tracks[0].armed);
+        let recorder = world.audio_recorder.as_mut().unwrap();
+        assert!(recorder.is_recording());
+        assert_eq!(recorder.buffered_frames(), 2);
+        let source = recorder.stop().unwrap();
+        assert_eq!(source.channels(), 1);
+        assert_eq!(source.samples(), &[0.25, 0.75]);
     }
 
     #[test]
