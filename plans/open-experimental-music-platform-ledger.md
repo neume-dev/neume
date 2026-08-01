@@ -3,22 +3,24 @@
 Status: active implementation ledger.
 Architecture: [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
 Backlog: [`open-experimental-music-platform-backlog.md`](./open-experimental-music-platform-backlog.md).
-Reconciled against: `7c9f523` on 2026-07-31.
+Reconciled through: `ad0846d` plus the current ledger on 2026-07-31.
 
 This file records implementation status and evidence. It does not own
 architecture, semantic values, project state, or runtime state.
 
 ## Repository state at reconciliation
 
-- Active branch: `backlog-drive` at `7c9f523`.
+- Active branch: `backlog-drive` at `ad0846d` before final ledger
+  reconciliation.
 - Worktrees: one, at the repository root.
 - Other local branch: `main` at `783b462`.
-- Uncommitted governing work: the two open-platform plans and their
-  `CONTRIBUTING.md` links.
-- Most recent completed slice: native executable foreign patterns and honest
-  rejection boundaries in `neume-foreign`.
-- Panproto: v0.69.0.
-- Audit agents made no edits, commits, or branch changes.
+- Uncommitted governing work: final backlog and ledger reconciliation.
+- Most recent completed slice: exact recovery cutoffs, typed bounded runtime
+  and window diagnostics, one CLI formatter, and application-edge dependency
+  cleanup.
+- Panproto: v0.69.0, confirmed as the latest upstream tag on 2026-07-31.
+- Implementation agents made no commits or branch changes. The root
+  orchestrator inspected, staged, and committed every integrated slice.
 
 ## Current implementation matrix
 
@@ -41,17 +43,17 @@ its remaining acceptance conditions until the named dependency lands.
 | AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
 | AUDIO-003 | Complete | Profile schema v2 binds existing typed buses to resolved session owners, mapped callbacks, named input capture, and virtual eight-channel acceptance without changing the stereo default. |
 | AUDIO-004 | Complete | Schema v3, exact shared or bounded independent clocks, callback latency, drift correction, output-domain recording, calibration evidence, and atomic reopen are integrated without reusing the fixed-asset resampler. |
-| AUDIO-005 | Ready | AUDIO-002 and LIVE-003 are complete; recovery can build on exact retained plans and atomic runtime replacement. |
+| AUDIO-005 | Complete | One runtime-owned coordinator classifies faults, stops and silences affected paths, preserves live state, and reopens only the exact plan unless an incident-bound operator approval authorizes a changed device. Independent audit corrections give commands and MIDI one producer-receipt cutoff law and narrow report evidence to what is proved before publication. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Complete | One in-process application port owns revisioned high-level commands, owner-backed queries, bounded subscriptions, local authentication, and shared finite JSON framing without a daemon. |
 | CTRL-005 | Complete | A separately locked GPL-2.0-or-later provider implements the existing port; build, install, boundary, clean-host, and real two-process tempo/phase smoke paths are automated while the root MIT graph remains free of `rusty_link`. |
 | ABL-001 | Externally blocked | Local Live 12 Suite is 12.3.8 build `2026-04-20_2bb671540a`; public evidence lists stable 12.4.3 and beta 12.4.5b9, while Extensions require Suite Beta 12.4.5 or later. No compatible beta or SDK package is installed, and local Node 24.10.0 is below the published 24.16.0 minimum. Exact calls, permissions, transactions, limits, and redistribution terms remain unaudited. |
-| ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
+| ABL-002 | Complete | `neume-ableton-set` owns one bounded SDK-neutral Set DTO and atomic revision-checked patch boundary with explicit unknown SDK support, requirements, and losses. |
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
-| ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
+| ABL-005 | Repository prepared, externally blocked | The existing separate provider owns bounded Link Audio identities, buffers, mapping, telemetry, and simulation while reusing AUDIO-004 timing configuration. Native persistent identity and shared-handle access is absent from the pinned safe wrapper, so real localhost and two-host evidence cannot yet run. |
 | HOST-002 | Repository complete, externally blocked | The checked SuperCollider 3.14.1 edge, support code, locked example, tests, and documentation are complete; executable and audible evidence still needs installed `sclang` and `scsynth`. |
 | HOST-003 | Complete | A checked Pure Data vanilla 0.56-5 patch and edge compose the existing OSC, endpoint, discovery, and live-runtime abstractions with explicit semantic limits. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
@@ -62,13 +64,13 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-004 | Complete | Project persistence now captures and restores bounded opaque CLAP and VST3 state through one existing-host API with exact plugin identity, checksums, visible incompatibility diagnostics, and cooperative round-trip tests. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
 | BRIDGE-002 | Repository complete, execution pending | Exact optional runners, generated semantic fixtures, golden checks, and scheduled CI are complete. The pinned tools are absent locally, so the built-in and local evidence correctly remain not run until a scheduled or manual job executes. |
-| BRIDGE-003 | Active | Capability-indexed score routes now cover LilyPond, ABC, MusicXML, SMF, bounded Neume, canonical Csound, and finite SuperCollider; separate pattern, transform, and tuning routes plus old-hub removal remain. |
-| OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
-| REL-007 | Repository complete, dependency-blocked | Exact installed-artifact rehearsal now gates publication across four hosts and exercises every available artifact family. Ableton Extension acceptance remains explicitly blocked by ABL-003 with no release signoff. |
+| BRIDGE-003 | Complete | Seven capability-indexed semantic route families reuse their existing owners, the old program hub is deleted without a facade, and CLI/TUI selection exposes only valid routes. |
+| OPS-001 | Repository prepared, dependency-blocked and external | One manual bounded eight-hour harness, topology, evidence collector, integrity checks, and local redactor are checked. Real Link Audio, SuperCollider, stage hardware, plugins, peers, and the supervised run remain absent. |
+| REL-007 | Repository complete, dependency-blocked | Exact installed-artifact rehearsal covers four hosts. One fail-closed readiness job now blocks every publisher unless exact clean-host and reviewed external evidence is accepted. Ableton Extension acceptance remains blocked and checked reports have no release signoff. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
 | GOV-001 | Repository policy complete, externally blocked | Four linked policies exist; monitored-contact verification and both dated tabletop exercises require maintainer participation. |
 | GOV-002 | Complete | Every bundled package has a deterministic scoped review record, and standard assembly rejects incomplete records without inventing consultation claims. |
-| ACC-001 | Dependency-blocked | Waits for PROJ-002, ABL-003, and REL-007. |
+| ACC-001 | Repository fixes complete, externally blocked | Nonvisual CLI/TUI status, typed bounded runtime and window facts, authoritative JSON diagnostics, LSP help, static VS Code status, reduced-motion rendering, documentation, and automated tests are present. Real screen-reader, physical-terminal, clean-host, Ableton Extension, and human perception evidence remains required. |
 
 Open items remain dependency-ready, dependency-blocked, or externally blocked
 as recorded above. Completed rows retain their evidence in the normative
@@ -162,7 +164,10 @@ backlog.
 - Ableton Extensions: compatible Live beta and licensed SDK absent.
 - Downstream bridge tools: `csound`, `sclang`, `lilypond`, Haskell/Tidal,
   ABC, and Pure Data executables absent.
-- Link and Link Audio: separately licensed provider and two peers absent.
+- Link Audio: the separately licensed provider contract exists, but the
+  pinned public wrapper does not expose the persistent identity and shared
+  handle required for a safe native adapter; localhost and two-host audio
+  evidence is absent.
 - Stage evidence: multichannel interface, controllers, plugins, network peers,
   and an eight-hour supervised run are not available as repository-only work.
 - Release publication: requires protected environments and maintainer
@@ -780,18 +785,143 @@ Extension evidence remains `blocked_by: ABL-003`, every report keeps
 `release_signoff` false, and exact Csound execution remains assigned to the
 Linux workflow, so REL-007 remains open.
 
-## Current dependency-ready wave
+### AUDIO-005 repository evidence
 
-| Owner | Backlog item | Collision boundary |
-| --- | --- | --- |
-| `live3_scheduler_generation` | BRIDGE-003 routes and consumers | Grammar-helper deletion plus direct CLI and TUI route selection; no evidence, downstream, docs, Cargo, routing, or automation files |
-| `audio003_channel_map` | BRIDGE-003 typed owners | New routing and automation route modules and tests; no grammar, CLI, TUI, evidence, downstream, docs, or plans |
-| `ctrl004_application_port` | BRIDGE-003 evidence and docs | Evidence revision, fixtures, downstream alignment, and user documentation; no route, grammar, CLI, TUI, Cargo, or plan files |
-| root orchestrator | integration | Reviews, isolated commits, ledger reconciliation, cross-route registration coordination, and full validation |
+`neume-rt::AudioRecoveryCoordinator` remains the single fault-state owner.
+The live runtime detects disappearance and reappearance, stops and silences
+synth, plugin, and external MIDI paths, flushes bounded command and MIDI work,
+and prepares a control-side reopen. Automatic recovery can reopen only the
+exact device identities and configuration. A changed device needs an explicit
+approval bound to the current incident and processing shape, so no UI can
+silently choose a fallback.
 
-BRIDGE-003 is the active P0 wave. Its three remaining ownership areas are
-disjoint. AUDIO-005 is next on the runtime lane after the typed semantic-owner
-work hands off. REL-007 repository work is complete but its Ableton dependency
-remains explicit. HOST-002, BRIDGE-002, governance exercises, stage soak,
-Ableton work, and publication still require external tools, hardware, access,
-authority, or scheduled evidence.
+The independent follow-up audit found and corrected callback interleavings
+that could admit gap-era MIDI or commands after the last control-side drain.
+Every producer now reserves a receipt sequence before fault inspection or
+queue contention, and the first replacement callback owns both cutoffs.
+Delayed nudge, must-deliver command, and MIDI insertions remain rejected on a
+later block. Failed recovery attempts fold observed discards into the incident
+instead of erasing them on retry. Immutable reports name both discard horizons
+as `before_report` because still-delayed work remains safely filtered later.
+
+The same audit removed a second mutable audio-plan truth, reused one fault
+probe, and narrowed report evidence to
+`transport_and_session_revision_preserved`. An assembled test separately
+proves the wider live state that survives recovery. Core, CLI, and TUI tests,
+strict Clippy, formatting, and the book checks pass.
+
+### ABL-002 repository evidence
+
+`neume-ableton-set` owns the one Live-specific, SDK-neutral selection and
+patch value. Its stable source identities, exact rational and fixed-point
+values, twelve capability gates, canonical ordering, Set revision, scope
+digest, requirements, and losses are bounded independently of any transport.
+`SetPatch` checks the exact revision and digest, clones and validates a
+complete candidate, and cannot partially mutate its input.
+
+Sixteen integration tests and two doctests cover complete fixture round trips,
+canonical digests, strict parsing, aggregate limits, unsupported accounting,
+stale patches, blocker previews, conflicts, and atomic validation. The crate
+has no SDK, runtime, project, provider, UI, JSON-RPC, or transport dependency.
+Current fixtures explicitly record SDK support as unverified, so ABL-001,
+ABL-003, and actual Live application remain open. The implementation is commit
+`f341292`.
+
+### ABL-005 repository preparation
+
+The separate GPL provider now defines an orthogonal Link Audio contract with
+persistent peer, channel, and session identities, bounded buffer queues,
+captured beat mappings, reconnect and dropout telemetry, explicit native
+availability, and a deterministic simulator. It reuses AUDIO-004's
+asynchronous bridge configuration and the existing provider identity and
+license boundary. Twelve library tests, four binary tests, and strict Clippy
+pass.
+
+The pinned public `rusty_link` wrapper does not expose the persistent local
+sink identity and shared Link handle required by the official native API.
+Guessing FFI, selecting by a mutable display name, or creating a second Link
+session would violate the architecture. Real localhost and two-host audio
+evidence therefore remains externally blocked. The repository preparation is
+commit `d29fd3f`.
+
+### OPS-001 repository preparation
+
+One manual stage-soak workflow and `ops/stage-soak` harness define the exact
+nine-phase, contiguous 28,800-second topology. Collection consumes thirteen
+existing evidence owners, checks resources and every anomaly disposition,
+hashes the result, and applies a fail-closed local redactor without a network
+or telemetry path. Twelve adversarial tests pass. The checked record remains
+honestly not run. Native Link Audio, SuperCollider, stage hardware, plugins,
+peers, and one supervised eight-hour run are still required. The preparation
+is commit `c9fbb0d`.
+
+### ACC-001 repository preparation
+
+The CLI, LSP, VS Code extension, TUI, and book now expose nonvisual status,
+machine-readable diagnostics, remediation, static status descriptions,
+explicit playing and stopped state, reduced-motion rendering, and a documented
+nonvisual workflow. A follow-up audit routed representative project, plugin,
+source, clap, and command failures through one CLI diagnostic authority and
+made missing audio endpoint identities visible in CLI and TUI projections.
+
+A final runtime audit removed the remaining stderr and callback-I/O bypasses.
+`neume-live` owns one bounded typed diagnostic authority for startup,
+plugin-callback, and plugin attach or detach facts. `neume-rt` separately owns
+bounded native window outcomes and actual lifecycle success. The CLI carries
+the selected JSON format across its GUI worker, projects every destructive
+drain record without treating correlation identity as order, exposes
+same-drain overflow and coalescing evidence, and serializes complete recovery
+probes and reports. Automated interface, book, formatting, and strict Clippy
+tests pass.
+
+Screen-reader, physical-terminal, clean-host, reduced-motion, non-audio
+perception, and Ableton Extension review still require people and systems not
+available in this repository. ACC-001 remains open. The initial repository
+slice is commit `4fb37be`.
+
+### Fail-closed publication evidence
+
+Commit `a445f36` adds one tag-only `release-readiness` job consumed by all five
+publication jobs. Four clean-host reports must match the exact version,
+complete commit, checksum-manifest digest, artifact hashes, required checks,
+release signoff, and empty blocker set. Versioned REL-007, OPS-001, GOV-001,
+and ACC-001 records must also be accepted, approved, and byte-bound to reviewed
+evidence. Fifteen adversarial gate tests and five existing release contracts
+pass.
+
+The checked records intentionally remain `not_ready`. Artifact construction
+can continue, but a tag cannot publish until the external evidence is real and
+reviewed. This fixes publication safety without marking REL-007 or REL-008
+complete.
+
+## Completed final repository wave
+
+The final collision-partitioned wave assigned runtime diagnostic and recovery
+facts to `neume-live`, native window outcomes to `neume-rt`, and pure text or
+JSON projection to the CLI. Root retained TUI, book, plan, integration, and
+commit ownership. The independent audit then drove three corrections through
+those same owners: producer-order command cutoffs, destructive diagnostic
+drain projection without sequence suppression, and non-droppable window-worker
+completion. No agent staged, committed, changed branches, or introduced a
+parallel authority.
+
+The resulting callback diagnostic paths are bounded, nonblocking, and free of
+formatting or I/O. Plugin lifecycle facts use attached or detached semantics;
+only the native window manager reports actual native success. Runtime sequence
+values are correlation identities, while the bounded queue owns admission
+order and explicit overflow or coalescing evidence.
+
+The full dependency-direction suite exposed one older SuperCollider example
+that selected `neume-project` content from the `neume-live` package through a
+development dependency. The executable example and its application acceptance
+test now live at the CLI application edge, their user commands name that
+owner, and `neume-live` no longer depends on `neume-project` in any manifest
+section. The live crate continues to orchestrate already parsed values.
+
+After this wave, no dependency-ready repository-only backlog item remains.
+ABL-001/003/004 require the compatible beta and licensed SDK. ABL-005 requires
+a safe native Link Audio identity/handle API and real peers. HOST-002 and
+BRIDGE-002 require external executables or scheduled evidence. OPS-001,
+REL-007/008, GOV-001, and ACC-001 require hardware, clean hosts, reviewed
+human evidence, protected publication authority, or other external action.
+The implementation is commit `ad0846d`.

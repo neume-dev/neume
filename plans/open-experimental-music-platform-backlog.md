@@ -1,6 +1,6 @@
 # Backlog: Strengthening Neume as an open experimental music platform
 
-Status: proposed.
+Status: active.
 Last revised: 2026-07-31.
 Architecture:
 [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
@@ -16,9 +16,9 @@ silently introduce a second scheduler, live-swap mechanism, mapping language,
 project format, bridge registry, inspector model, or release pipeline.
 
 After implementation, abstraction-conformance, and independent redundancy
-audits, this backlog contains 41 open deltas. Seven speculative, forced, or
-duplicative items from the first draft were folded into their owning work or
-deferred; the architecture's redundancy audit records the exact disposition.
+audits, this backlog was organized into 41 deltas. Seven speculative, forced,
+or duplicative items from the first draft were folded into their owning work
+or deferred; the architecture's redundancy audit records the exact disposition.
 
 Priorities:
 
@@ -578,7 +578,7 @@ The dependency order is:
 
 ### AUDIO-005: Recover from device faults without silent rerouting
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** AUDIO-002, LIVE-003.
 - **Extends:** `LiveRuntime::switch_audio_device`, stream-failed latch,
   telemetry, full-reload/state-transfer reporting.
@@ -589,6 +589,28 @@ The dependency order is:
 - **Acceptance:** simulated disconnect/reconnect preserves project/runtime
   state, never sends stale notes, reports any gap/config change, and does not
   redirect audio to a different device automatically.
+- **Evidence:** one `AudioRecoveryCoordinator` owns incident state, the active
+  plan, exact revalidation, approvals, and structured reports. The live runtime
+  stops transport, silences synth, plugin, and external MIDI notes, discards
+  stale commands and queued input, and reopens only the retained exact plan.
+  Changed devices require an approval bound to the current incident and an
+  identical processing shape. Every command and MIDI producer reserves one
+  runtime-owned receipt sequence before fault inspection or queue contention.
+  The replacement callback owns both cutoffs as its first action, so even a
+  pre-cutoff producer that inserts after the first drain remains rejected.
+  The command envelope is private to the existing bounded runtime queue and is
+  not a public application protocol. The callback acknowledges its first
+  filtered drain without blocking; control waits for a bounded 500 ms and
+  rolls back on timeout. Failed attempts retain their observed discard counts
+  for the eventual report. Reports prove transport tick and session revision
+  continuity and explicitly bound both stale-work counts to observations made
+  before report publication. A separate assembled test proves session and
+  state epochs, transport, active recorder samples, armed tracks, pending
+  launcher state, mixer state, and plugin parameter/cache identity across the
+  recovery sequence. Deterministic delayed-insertion, acknowledgement,
+  rollback, coordinator, assembled-state, strict Clippy, formatting, CLI/TUI
+  projection, and book tests pass. No fallback selector or duplicate
+  plan/report authority remains.
 
 ## Bidirectional control
 
@@ -726,7 +748,7 @@ The dependency order is:
 
 ### ABL-001: Audit and pin the Extensions SDK capability surface
 
-- [x] **Priority:** P0
+- [ ] **Priority:** P0
 - **Extends:** bridge evidence conventions, dependency/license policy,
   external-adapter capability reports.
 - **Covers:** D08, D11, D14.
@@ -754,8 +776,9 @@ The dependency order is:
 
 ### ABL-002: Define a Live-specific, transport-neutral Set boundary
 
-- [ ] **Priority:** P1
-- **Depends on:** ABL-001, PROJ-001.
+- [x] **Priority:** P1
+- **Depends on:** PROJ-001. ABL-001 gates any SDK adapter that constructs or
+  applies this value, but does not gate the SDK-neutral boundary itself.
 - **Extends:** canonical structure/schedule/provenance records and
   target-scoped requirement/loss conventions.
 - **Covers:** D06, D07, D08, D14.
@@ -770,11 +793,26 @@ The dependency order is:
   are rejected; the schema contains no Ableton SDK object handles, Neume UI
   formatting, JSON-RPC assumptions, generic DAW abstractions, or other
   handoff-specific fields.
+- **Evidence:** `neume-ableton-set` owns a bounded Live-specific DTO with
+  stable source identities, exact rational and fixed-point values, canonical
+  ordering, a Set revision digest, a selected-scope digest, and explicit
+  requirements and losses. `SetPatch` checks both revision preconditions and
+  validates a complete cloned candidate before returning it, so stale or
+  blocked proposals cannot partially mutate the source value. Strict parsing
+  rejects unknown fields and enforces document, string, collection, and
+  aggregate limits. Sixteen integration tests and two doctests cover complete
+  fixture round trips, all twelve capability gates, deterministic digests,
+  unsupported accounting, stale revisions, blocker previews, conflicts, and
+  atomic validation. The DTO has no runtime, project, provider, SDK, UI,
+  JSON-RPC, or transport dependency. Its fixtures explicitly use
+  `UnknownUnverified` SDK support, so completing this transport-neutral
+  boundary does not complete ABL-001 or assert that a current SDK can
+  construct or apply it.
 
 ### ABL-003: Ship a thin open-source Ableton Extension
 
 - [ ] **Priority:** P1
-- **Depends on:** ABL-002.
+- **Depends on:** ABL-001, ABL-002.
 - **Extends:** the live application port and Ableton Extensions SDK packaging;
   adds a separate TypeScript integration artifact.
 - **Covers:** D10, D12, D14.
@@ -826,6 +864,21 @@ The dependency order is:
   while stopped, then performs through Link/Link Audio without polling the
   Extensions SDK, and capability output rejects sample-accurate Extension
   requests.
+- **Repository preparation:** the existing separately licensed
+  `providers/ableton-link` workspace now defines one orthogonal Link Audio
+  provider contract with persistent peer, channel, and session identities,
+  bounded incoming and outgoing audio queues, captured Link beat mappings,
+  reconnect and dropout telemetry, explicit capability rejection, and a
+  deterministic simulator. It reuses AUDIO-004's asynchronous bridge
+  configuration rather than defining another rate-adaptation policy, and it
+  keeps Link and Link Audio under one provider identity and license boundary.
+  Native availability remains explicitly blocked because the pinned public
+  `rusty_link` 0.4.9 wrapper does not expose the persistent local sink and
+  shared Link handle required by the official Link Audio API. Guessing FFI,
+  selecting peers by display name, or creating a second Link session would
+  violate the acceptance laws. Localhost and two-host native evidence must
+  therefore wait for a safe upstream API or an audited provider binding, and
+  ABL-005 remains open.
 
 ## Open live-engine integrations
 
@@ -1104,7 +1157,7 @@ The dependency order is:
 
 ### BRIDGE-003: Replace the narrow program hub with semantic translation routes
 
-- [ ] **Priority:** P0
+- [x] **Priority:** P0
 - **Depends on:** TRUTH-001, BRIDGE-001.
 - **Extends:** Panproto grammar optics, `neume-core` compositions and annotated
   events, typed buses, tonal values, transformation terms, parameter
@@ -1207,6 +1260,16 @@ The dependency order is:
   include versions, topology, existing logs/replay data, and disposition of
   every anomaly. Published artifacts are reviewed/redacted and contain no
   source, audio, credentials, or absolute user paths; no telemetry is sent.
+- **Repository preparation:** `.github/workflows/stage-soak.yml` and
+  `ops/stage-soak/` define one manual, bounded evidence harness over a
+  contiguous 28,800-second run. The exact nine-phase matrix names the required
+  audio, MIDI, plugin, OSC, Link Audio, open-engine, editing, reconnect, and
+  save/reload topology. Collection reuses thirteen existing evidence owners,
+  verifies resource and anomaly dispositions, hashes the result, and applies
+  a fail-closed local redactor with no network or telemetry path. Twelve
+  adversarial Python tests pass. The checked record says the run has not been
+  performed. A real supervised hardware run, including native ABL-005 and
+  HOST-002 evidence, is still required, so OPS-001 remains open.
 
 ### REL-007: Rehearse exact release artifacts on clean hosts
 
@@ -1242,6 +1305,18 @@ The dependency order is:
   Extension acceptance remains explicitly `blocked_by: ABL-003`, and every
   report keeps `release_signoff` false, so REL-007 remains open rather than
   claiming a complete rehearsal.
+- **Publication gate evidence:** the tag workflow has one additional
+  `release-readiness` job shared by every publication job. It binds each of
+  the four clean-host reports to the exact version, complete commit, and
+  checksum-manifest digest, then requires accepted reports, release signoff,
+  no blockers, complete required checks, and reviewed REL-007, OPS-001,
+  GOV-001, and ACC-001 records for that version. Missing, stale, duplicate,
+  malformed, placeholder, unknown, or tampered evidence fails closed. The
+  checked records intentionally remain `not_ready`, which permits artifact
+  construction while preventing a tag from publishing. Fifteen adversarial
+  gate tests and the five existing rehearsal contracts pass. This closes a
+  repository safety gap but does not supply the external evidence required to
+  complete REL-007 or REL-008.
 
 ### REL-008: Publish the first public alpha
 
@@ -1311,12 +1386,35 @@ The dependency order is:
 - **Acceptance:** publish findings and severity-ranked fixes; P0/P1 barriers
   to install, edit, inspect errors, play/stop, and save are fixed or block the
   alpha; no release claim exceeds tested evidence.
+- **Repository preparation:** the CLI provides text or JSON Lines diagnostics
+  and exact machine-readable checking; the LSP includes remediation help; the
+  VS Code extension exposes static textual status and a describe-status
+  command; and the TUI exposes explicit playing/stopped state plus a
+  reduced-motion mode that lowers rendering frequency without slowing the
+  control loop. CLI and TUI audio recovery status is nonvisual and does not
+  silently hide a stopped device fault. Runtime startup, callback, plugin GUI,
+  and native window outcomes now remain typed and bounded in their semantic
+  owners, while the CLI is the sole text or JSON Lines formatter. JSON mode
+  crosses the GUI worker thread without reverting to text. Every destructive
+  diagnostic drain record is projected, queue overflow and coalescing remain
+  explicit, and recovery probes and reports retain structured exact identities
+  and before-report evidence horizons. CPAL and plugin callbacks perform no
+  diagnostic formatting or I/O. The book contains a reference audit, record
+  inventory, and a nonvisual workflow how-to. Automated CLI, LSP, TUI,
+  extension, book, formatting, and strict Clippy checks pass. Actual
+  screen-reader, clean-host, physical-terminal, reduced-motion, non-audio
+  perception, and Ableton Extension review remains external, so ACC-001
+  remains open.
 
 ## Milestones
 
 ### M0: Repository truth
 
-Complete: TRUTH-001, APP-001, LIVE-001, AUDIO-001, ABL-001.
+Complete: TRUTH-001, APP-001, LIVE-001, AUDIO-001.
+
+Externally blocked: ABL-001. Repository preflight records the exact missing
+Live beta, SDK, Node baseline, and licensed audit rather than treating absence
+as acceptance.
 
 Exit evidence: public documentation matches tests, the generic composition
 kernel and standard application assembly no longer belong to the CLI layer,
@@ -1336,20 +1434,24 @@ network service.
 
 ### M2: Open ecosystem
 
-Complete: CTRL-002 through CTRL-005, ABL-002 through ABL-005, HOST-002/003,
-and BRIDGE-001/002.
+Repository complete: CTRL-002 through CTRL-005, ABL-002, HOST-003,
+BRIDGE-001, and BRIDGE-003.
 
-Exit evidence: discoverable bidirectional control and executable Pd,
+Required before exit: ABL-001 and ABL-003 through ABL-005, HOST-002, and
+BRIDGE-002 must receive their named external or execution evidence. The exit
+evidence will show that discoverable bidirectional control and executable Pd,
 SuperCollider, Csound, Ableton Set-edit, Link Audio, and bridge workflows use
 the same application state and make losses visible.
 
 ### M3: Public alpha
 
-Complete: remaining P1/P2 items chosen for the alpha, OPS-001, REL-007/008,
-GOV-001/002, and ACC-001.
+Repository complete: GOV-002. Repository preparation is complete for OPS-001,
+REL-007, GOV-001, and ACC-001.
 
-Exit evidence: exact release artifacts pass clean-host and stage soaks and are
-published with governance, security, accessibility, compatibility, and known
+Required before exit: the external evidence for OPS-001, REL-007, GOV-001,
+and ACC-001, plus REL-008 publication authority. The exit evidence will show
+that exact release artifacts pass clean-host and stage soaks and are published
+with governance, security, accessibility, compatibility, and known
 limitations.
 
 ## Backlog maintenance rule
