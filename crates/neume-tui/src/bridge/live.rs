@@ -142,8 +142,9 @@ pub enum Command {
         /// `true` to engage; `false` to bypass.
         enabled: bool,
     },
-    /// Replace the loaded program; the audio thread rebuilds its
-    /// session view from this on its next safe boundary.
+    /// Replace the loaded program through a prepared full-session load. The
+    /// TUI publishes its candidate projection only after the correlated
+    /// audio-boundary receipt commits.
     LoadProgram {
         /// Arc-shared program AST.
         program: Arc<Program>,
@@ -302,7 +303,7 @@ pub fn session_and_plugins_from_program(
 /// of three buckets: undoable (record with inverse), visibility-only
 /// (record in the edit log without an inverse), or "fire and forget"
 /// (no log entry at all, covering `LoadProgram`
-/// / `Quit`).
+/// and `Quit`).
 #[derive(Debug)]
 pub enum CommandClass {
     /// Paired with an inverse through

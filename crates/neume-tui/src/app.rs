@@ -120,6 +120,50 @@ struct PendingSourceReparse {
     trigger: SourceReparseTrigger,
 }
 
+enum SessionLoadReceiptHandle {
+    Runtime(neume_live::SessionLoadReceipt),
+    #[cfg(test)]
+    Fixed(neume_live::SessionLoadStatus),
+}
+
+impl SessionLoadReceiptHandle {
+    fn status(&self) -> neume_live::SessionLoadStatus {
+        match self {
+            Self::Runtime(receipt) => receipt.status(),
+            #[cfg(test)]
+            Self::Fixed(status) => *status,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SessionLoadFollowUp {
+    LaunchClip { track: String, scene: String },
+}
+
+enum StagedProgramUi {
+    Loaded(Box<LoadedProgram>),
+    Program {
+        program: Arc<neume_dsl::Program>,
+        schedule: Option<Arc<neume_dsl::Schedule>>,
+    },
+}
+
+struct StagedSessionUi {
+    session: Arc<neume_live::Session>,
+    track_states: Vec<TrackPlayState>,
+    program: Option<StagedProgramUi>,
+    success_message: String,
+    checkpoint_label: Option<String>,
+    follow_up: Option<SessionLoadFollowUp>,
+    consumes_recording: bool,
+}
+
+struct PendingSessionLoad {
+    receipt: SessionLoadReceiptHandle,
+    staged: StagedSessionUi,
+}
+
 fn launch_quantize_label(quantize: neume_live::LaunchQuantize) -> &'static str {
     match quantize {
         neume_live::LaunchQuantize::None => "none",
@@ -255,6 +299,12 @@ pub struct App {
     /// Live runtime hosting the audio output, built-in synth, and any
     /// external MIDI sinks. `None` until the user opens a program.
     pub runtime: Option<LiveRuntime>,
+    /// Correlated full-session load awaiting its audio-boundary receipt.
+    /// The candidate UI projection remains private until this reports a
+    /// complete commit.
+    pending_session_load: Option<PendingSessionLoad>,
+    /// Finalised takes retained until their candidate session commits.
+    finished_recordings: VecDeque<neume_live::FinishedRecording>,
     /// Application-selected explicit audio profile. The TUI reloads and
     /// parses this path before every runtime start or restart, then passes the
     /// semantic value into `neume-live`.
@@ -468,6 +518,8 @@ impl App {
             commands: tx,
             command_rx: rx,
             runtime: None,
+            pending_session_load: None,
+            finished_recordings: VecDeque::new(),
             audio_profile_path: None,
             audio_overrides: neume_rt::AudioInvocationOverrides::default(),
             last_live_revision_timing: None,
@@ -512,9 +564,11 @@ impl App {
     /// Install an evaluated music value as a reusable live clip.
     ///
     /// The dedicated `__eval__` track and scene are reused across
-    /// commands. When a runtime is attached, session replacement and
-    /// clip launch are queued in order; without a runtime the updated
-    /// snapshot remains directly inspectable by tests and the UI.
+    /// commands. When a runtime is attached, the candidate session stays
+    /// private until its correlated audio-boundary receipt commits, then the
+    /// clip is launched against the committed track and scene identities.
+    /// Without a runtime the updated snapshot remains directly inspectable by
+    /// tests and the UI.
     pub fn schedule_eval_music(&mut self, music: EvalMusic) {
         const EVAL_NAME: &str = "__eval__";
 
@@ -549,12 +603,199 @@ impl App {
             },
         );
 
-        self.snapshot.track_states = track_states_from_session(&session);
-        self.snapshot.session = Some(Arc::new(session.clone()));
-        if let Some(runtime) = self.runtime.as_ref() {
-            runtime.load_session(session);
-            runtime.launch_clip(track, scene);
+        let plugins = self.plugins_for_candidate_session(&mut session);
+        let staged = self.stage_session_ui(
+            session,
+            None,
+            "evaluated music installed",
+            None,
+            Some(SessionLoadFollowUp::LaunchClip {
+                track: EVAL_NAME.to_owned(),
+                scene: EVAL_NAME.to_owned(),
+            }),
+        );
+        self.admit_session_load(plugins, None, staged);
+    }
+
+    fn plugins_for_candidate_session(
+        &self,
+        session: &mut neume_live::Session,
+    ) -> neume_live::LivePlugins {
+        self.loaded
+            .as_ref()
+            .map_or_else(neume_live::LivePlugins::default, |loaded| {
+                neume_live::live_plugins::from_program(loaded.program.as_ref(), session)
+            })
+    }
+
+    fn stage_session_ui(
+        &self,
+        session: neume_live::Session,
+        loaded: Option<LoadedProgram>,
+        success_message: impl Into<String>,
+        checkpoint_label: Option<String>,
+        follow_up: Option<SessionLoadFollowUp>,
+    ) -> StagedSessionUi {
+        let track_states = remap_track_states(
+            self.snapshot.session.as_deref(),
+            &self.snapshot.track_states,
+            &session,
+        );
+        StagedSessionUi {
+            session: Arc::new(session),
+            track_states,
+            program: loaded.map(|loaded| StagedProgramUi::Loaded(Box::new(loaded))),
+            success_message: success_message.into(),
+            checkpoint_label,
+            follow_up,
+            consumes_recording: false,
         }
+    }
+
+    fn admit_session_load(
+        &mut self,
+        plugins: neume_live::LivePlugins,
+        timing: Option<neume_live::LiveRevisionTiming>,
+        staged: StagedSessionUi,
+    ) -> bool {
+        if self.pending_session_load.is_some() {
+            if let Some(timing) = timing {
+                timing.record_rejected_now();
+            }
+            self.snapshot
+                .push_message("runtime reload: another full load is pending", true);
+            return false;
+        }
+        let Some(runtime) = self.runtime.as_ref() else {
+            if let Some(timing) = timing {
+                timing.record_delta_prepared_now();
+                timing.record_sparse_noop_now();
+            }
+            self.publish_staged_session(staged, false);
+            return true;
+        };
+        let session = (*staged.session).clone();
+        let prepared = match runtime.prepare_session_load(session, plugins, timing.clone()) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                if let Some(timing) = timing {
+                    timing.record_rejected_now();
+                }
+                self.snapshot
+                    .push_message(format!("runtime reload preparation failed: {error}"), true);
+                return false;
+            }
+        };
+        if let Some(timing) = &timing {
+            timing.record_delta_prepared_now();
+        }
+        let receipt = match runtime.commit_session_load(prepared) {
+            Ok(receipt) => receipt,
+            Err(error) => error.into_receipt(),
+        };
+        self.pending_session_load = Some(PendingSessionLoad {
+            receipt: SessionLoadReceiptHandle::Runtime(receipt),
+            staged,
+        });
+        true
+    }
+
+    fn poll_session_load(&mut self) {
+        let Some(status) = self
+            .pending_session_load
+            .as_ref()
+            .map(|pending| pending.receipt.status())
+        else {
+            return;
+        };
+        self.resolve_session_load(status);
+    }
+
+    fn resolve_session_load(&mut self, status: neume_live::SessionLoadStatus) {
+        if status == neume_live::SessionLoadStatus::Pending {
+            return;
+        }
+        let Some(pending) = self.pending_session_load.take() else {
+            return;
+        };
+        if status == neume_live::SessionLoadStatus::Committed {
+            self.publish_staged_session(pending.staged, true);
+        } else {
+            self.snapshot.push_message(
+                format!(
+                    "runtime reload did not commit: {}",
+                    session_load_status_label(status)
+                ),
+                true,
+            );
+        }
+    }
+
+    fn publish_staged_session(&mut self, staged: StagedSessionUi, committed: bool) {
+        self.snapshot.session = Some(Arc::clone(&staged.session));
+        self.snapshot.track_states = staged.track_states;
+        if let Some(program) = staged.program {
+            let (program, schedule) = match program {
+                StagedProgramUi::Loaded(loaded) => {
+                    let loaded = *loaded;
+                    self.source_diagnostic = None;
+                    self.snapshot.loaded = Some(loaded.clone());
+                    self.show_diagnostic =
+                        loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
+                    self.refresh_source_spans(&loaded.source);
+                    self.loaded = Some(loaded.clone());
+                    (loaded.program, loaded.schedule)
+                }
+                StagedProgramUi::Program { program, schedule } => {
+                    self.source_diagnostic = None;
+                    self.snapshot.loaded = None;
+                    self.loaded = None;
+                    self.show_diagnostic = false;
+                    (program, schedule)
+                }
+            };
+            if let Err(error) = self.eval_session.load_program((*program).clone()) {
+                self.snapshot
+                    .push_message(format!("eval context: {error}"), true);
+            }
+            self.snapshot.program = Some(Arc::clone(&program));
+            self.snapshot.schedule = schedule.as_ref().map(Arc::clone);
+            self.structure_view
+                .refresh_from_schedule(schedule.as_deref());
+        }
+        if committed {
+            if let Some(runtime) = self.runtime.as_ref() {
+                runtime.clear_undo();
+            }
+            self.undo_list = None;
+        }
+        if staged.consumes_recording {
+            self.finished_recordings.pop_front();
+        }
+        if let Some(label) = staged.checkpoint_label {
+            self.checkpoint_source(label);
+        }
+        if let Some(SessionLoadFollowUp::LaunchClip { track, scene }) = staged.follow_up {
+            let track_index = staged
+                .session
+                .tracks
+                .iter()
+                .position(|candidate| candidate.name == track);
+            let scene_index = staged
+                .session
+                .scenes
+                .iter()
+                .position(|candidate| candidate.name == scene);
+            if let (Some(runtime), Some(track_index), Some(scene_index)) =
+                (self.runtime.as_ref(), track_index, scene_index)
+            {
+                runtime.launch_clip(track_index, scene_index);
+                if let Some(state) = self.snapshot.track_states.get_mut(track_index) {
+                    state.pending = Some(scene_index);
+                }
+            }
+        }
+        self.snapshot.push_message(staged.success_message, false);
     }
 
     /// Commit the evaluator's current program state to its on-disk
@@ -839,21 +1080,50 @@ impl App {
     /// Drain queued [`Command`]s from the UI thread, forwarding each
     /// one into the live runtime. Called once per UI tick.
     pub fn pump_runtime_commands(&mut self) {
-        if self.runtime.is_none() {
-            // Drop pending commands when no runtime is attached so the
-            // channel doesn't back-pressure the UI thread.
-            while self.command_rx.try_recv().is_ok() {}
-            return;
-        }
         let mut pending: Vec<Command> = Vec::new();
         while let Ok(cmd) = self.command_rx.try_recv() {
             pending.push(cmd);
         }
         for cmd in pending {
-            if let Some(rt) = self.runtime.as_mut() {
-                forward_command(rt, cmd, &mut self.snapshot);
+            match cmd {
+                Command::LoadProgram { program, name } => {
+                    self.stage_program_command(program, &name);
+                }
+                command => {
+                    if let Some(runtime) = self.runtime.as_mut() {
+                        forward_command(runtime, command, &mut self.snapshot);
+                    }
+                }
             }
         }
+    }
+
+    fn stage_program_command(&mut self, program: Arc<neume_dsl::Program>, name: &str) {
+        let (session, plugins) = match session_and_plugins_from_program(program.as_ref(), name) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                self.snapshot
+                    .push_message(format!("runtime reload preparation failed: {error}"), true);
+                return;
+            }
+        };
+        let loaded = self
+            .loaded
+            .as_ref()
+            .filter(|loaded| Arc::ptr_eq(&loaded.program, &program))
+            .cloned();
+        let projects_loaded_program = loaded.is_some();
+        let mut staged =
+            self.stage_session_ui(session, loaded, format!("loaded {name}"), None, None);
+        if !projects_loaded_program {
+            staged.program = Some(StagedProgramUi::Program {
+                schedule: neume_standard::schedule(program.as_ref())
+                    .ok()
+                    .map(Arc::new),
+                program,
+            });
+        }
+        self.admit_session_load(plugins, None, staged);
     }
 
     /// Drain finished `:rec` takes from the runtime. Each take is
@@ -861,57 +1131,68 @@ impl App {
     /// track's first empty slot, with a status message naming the
     /// take. No-op when the runtime is detached.
     pub fn collect_finished_recordings(&mut self) {
-        let Some(runtime) = self.runtime.as_ref() else {
+        if self.pending_session_load.is_some() {
+            return;
+        }
+        if self.finished_recordings.is_empty()
+            && let Some(take) = self
+                .runtime
+                .as_ref()
+                .and_then(neume_live::LiveRuntime::try_recv_recording)
+        {
+            self.finished_recordings.push_back(take);
+        }
+        let Some(take) = self.finished_recordings.front() else {
             return;
         };
-        while let Some(take) = runtime.try_recv_recording() {
-            let mut clip = neume_live::Clip::from_audio_source(&take.name, &take.source);
-            // Persist the take to a WAV asset beside the source so a
-            // later project save references the file rather than
-            // embedding raw samples, and a reload restores it. When no
-            // source path is known yet the take stays in RAM (path
-            // `None`); the next save still writes it once a path exists.
-            if let Some(wav_path) = self.take_asset_path(&take) {
-                match clip.persist_take(&wav_path) {
-                    Ok(()) => self
-                        .snapshot
-                        .push_message(format!("wrote take asset {}", wav_path.display()), false),
-                    Err(err) => self
-                        .snapshot
-                        .push_message(format!("take asset write failed: {err}"), true),
-                }
+        let take_track = take.track;
+        let take_name = take.name.clone();
+        let mut clip = neume_live::Clip::from_audio_source(&take.name, &take.source);
+        // Persist the take to a WAV asset beside the source so a
+        // later project save references the file rather than
+        // embedding raw samples, and a reload restores it. When no
+        // source path is known yet the take stays in RAM (path
+        // `None`); the next save still writes it once a path exists.
+        if let Some(wav_path) = self.take_asset_path(take) {
+            match clip.persist_take(&wav_path) {
+                Ok(()) => self
+                    .snapshot
+                    .push_message(format!("wrote take asset {}", wav_path.display()), false),
+                Err(err) => self
+                    .snapshot
+                    .push_message(format!("take asset write failed: {err}"), true),
             }
-            // Place into the session via a Track::set_clip on the
-            // local snapshot's session. We rebuild the session from
-            // the snapshot's Arc so we own the modification, then
-            // ship it back to the runtime via LoadSession so the
-            // audio thread picks it up too.
-            let mut session = match self.snapshot.session.as_ref() {
-                Some(s) => (**s).clone(),
-                None => continue,
-            };
-            if let Some(t) = session.tracks.get_mut(take.track) {
-                let slot = t
-                    .clip_slots
-                    .iter()
-                    .position(Option::is_none)
-                    .unwrap_or_else(|| {
-                        t.clip_slots.push(None);
-                        t.clip_slots.len() - 1
-                    });
-                t.clip_slots[slot] = Some(clip);
-                self.snapshot.push_message(
-                    format!(
-                        "recorded {} into track {} slot {slot}",
-                        take.name, take.track
-                    ),
-                    false,
-                );
-            }
-            let arc = std::sync::Arc::new(session.clone());
-            self.snapshot.session = Some(arc);
-            runtime.load_session(session);
         }
+        let mut session = match self.snapshot.session.as_ref() {
+            Some(session) => (**session).clone(),
+            None => return,
+        };
+        let Some(track) = session.tracks.get_mut(take_track) else {
+            self.snapshot.push_message(
+                format!("recorded take {take_name} targets missing track {take_track}"),
+                true,
+            );
+            return;
+        };
+        let slot = track
+            .clip_slots
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or_else(|| {
+                track.clip_slots.push(None);
+                track.clip_slots.len() - 1
+            });
+        track.clip_slots[slot] = Some(clip);
+        let plugins = self.plugins_for_candidate_session(&mut session);
+        let mut staged = self.stage_session_ui(
+            session,
+            None,
+            format!("recorded {take_name} into track {take_track} slot {slot}"),
+            None,
+            None,
+        );
+        staged.consumes_recording = true;
+        self.admit_session_load(plugins, None, staged);
     }
 
     /// Resolve the WAV asset path for a finished take: an `.assets`
@@ -1188,10 +1469,6 @@ impl App {
     fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
         self.install_source_buffer(path, &loaded.source);
         self.source_diagnostic = None;
-        if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
-            self.snapshot
-                .push_message(format!("eval context: {error}"), true);
-        }
         self.session_history = None;
         if let Some(source_path) = self.path.as_ref() {
             let store_path = history_path_for_source(source_path);
@@ -1210,6 +1487,39 @@ impl App {
             }
         }
         self.modified = false;
+        if self.runtime.is_some() {
+            if let Some(error) = &loaded.schedule_error {
+                self.source_diagnostic.clone_from(&loaded.diagnostic);
+                self.show_diagnostic = self.source_diagnostic.is_some();
+                self.snapshot.push_message(error.clone(), true);
+                return;
+            }
+            let label = self.label_for_status();
+            let (session, plugins) =
+                match session_and_plugins_from_program(loaded.program.as_ref(), &label) {
+                    Ok(candidate) => candidate,
+                    Err(error) => {
+                        self.snapshot.push_message(
+                            format!("runtime reload preparation failed: {error}"),
+                            true,
+                        );
+                        return;
+                    }
+                };
+            let staged = self.stage_session_ui(
+                session,
+                Some(loaded),
+                format!("loaded {label}"),
+                Some("load".to_owned()),
+                None,
+            );
+            self.admit_session_load(plugins, None, staged);
+            return;
+        }
+        if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
+            self.snapshot
+                .push_message(format!("eval context: {error}"), true);
+        }
         self.snapshot.program = Some(Arc::clone(&loaded.program));
         self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
         self.structure_view
@@ -1691,25 +2001,6 @@ impl App {
         self.last_live_revision_timing = Some(revision_timing.clone());
         let previous_schedule = self.snapshot.schedule.clone();
         let previous_session = self.snapshot.session.clone();
-        // Refresh the playback-highlight span tables. Both helpers
-        // walk `neume_grammar::LANGUAGE` directly via tree-sitter;
-        // neither touches the panproto registry, so this is cheap
-        // (sub-millisecond on microhouse-scale fixtures) and runs
-        // every reparse without any background-load concern.
-        //
-        // Voice spans: the byte ranges of each voice in the displayed
-        // source, used by the source-pane "now playing" overlay. The
-        // displayed source is whichever language the active view is
-        // rendering, so we dispatch on `active_language_view`. Native
-        // neume uses the tree-sitter `voice_decl`-walker; SC, Csound,
-        // and ABC walk their respective marker-carrier vertices.
-        // Per-event fine-grained spans: Neume + Tidal both produce
-        // them (Tidal via the mini-notation tokens inside
-        // each binding's `s "..."` argument). Other foreign views
-        // return an empty map and the overlay falls back to the
-        // voice-level coarse highlight.
-        // Views without voice markers return empty span tables.
-        self.refresh_source_spans(&source);
         let loaded = match load_source_with_timing(&label, &source, &revision_timing) {
             Ok(loaded) => loaded,
             Err(error) => {
@@ -1718,91 +2009,92 @@ impl App {
                 return Err(AppError::Bridge(error));
             }
         };
-        self.source_diagnostic = None;
-        self.loaded = Some(loaded.clone());
-        self.snapshot.program = Some(Arc::clone(&loaded.program));
-        self.snapshot.schedule = loaded.schedule.as_ref().map(Arc::clone);
-        self.structure_view
-            .refresh_from_schedule(loaded.schedule.as_deref());
-        self.snapshot.loaded = Some(loaded.clone());
-        self.show_diagnostic =
-            loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
-        let mut runtime_update = None;
-        let mut session_failed = false;
-        match session_from_program(loaded.program.as_ref(), &label) {
-            Ok(session) => {
-                if loaded.schedule_error.is_none() {
-                    let policy = self
-                        .live_swap_policy
-                        .unwrap_or(neume_live::SwapPolicy::Boundary(session.launch_quantize));
-                    runtime_update = plan_reparse_runtime_update(
-                        previous_schedule.as_deref(),
-                        loaded.schedule.as_deref(),
-                        previous_session.as_deref(),
-                        &session,
-                        &loaded.program,
-                        &label,
-                        policy,
-                    );
-                }
-                let session = Arc::new(session);
-                let count = session.track_count();
-                if self.snapshot.track_states.len() != count {
-                    self.snapshot.track_states = track_states_from_session(&session);
-                }
-                self.snapshot.session = Some(session);
-            }
-            Err(err) => {
-                session_failed = true;
-                self.snapshot.push_message(err.to_string(), true);
-            }
-        }
         if let Some(err) = &loaded.schedule_error {
             revision_timing.record_rejected_now();
+            self.source_diagnostic.clone_from(&loaded.diagnostic);
+            self.show_diagnostic = self.source_diagnostic.is_some();
             self.snapshot.push_message(err.clone(), true);
-        } else if session_failed {
-            revision_timing.record_rejected_now();
-        } else {
-            if let (Some(runtime), Some(update)) = (self.runtime.as_ref(), runtime_update) {
-                match update {
-                    ReparseRuntimeUpdate::Delta { delta, policy } => {
+            return Ok(());
+        }
+        let session = match session_from_program(loaded.program.as_ref(), &label) {
+            Ok(session) => session,
+            Err(error) => {
+                revision_timing.record_rejected_now();
+                self.snapshot.push_message(error.to_string(), true);
+                return Ok(());
+            }
+        };
+        let policy = self
+            .live_swap_policy
+            .unwrap_or(neume_live::SwapPolicy::Boundary(session.launch_quantize));
+        let runtime_update = plan_reparse_runtime_update(
+            previous_schedule.as_deref(),
+            loaded.schedule.as_deref(),
+            previous_session.as_deref(),
+            &session,
+            &loaded.program,
+            &label,
+            policy,
+        );
+        match runtime_update {
+            Some(ReparseRuntimeUpdate::Delta { delta, policy }) => {
+                let admitted = self.runtime.as_ref().is_none_or(|runtime| {
+                    revision_timing.record_delta_prepared_now();
+                    runtime.apply_delta_with_timing(&delta, policy, revision_timing.clone())
+                });
+                if admitted {
+                    if self.runtime.is_none() {
                         revision_timing.record_delta_prepared_now();
-                        if !runtime.apply_delta_with_timing(&delta, policy, revision_timing.clone())
-                        {
+                        revision_timing.record_sparse_noop_now();
+                    }
+                    let staged = self.stage_session_ui(
+                        session,
+                        Some(loaded),
+                        "reparsed",
+                        Some("reparse".to_owned()),
+                        None,
+                    );
+                    self.publish_staged_session(staged, false);
+                } else {
+                    self.snapshot
+                        .push_message("runtime reload: sparse swap admission rejected", true);
+                }
+            }
+            Some(ReparseRuntimeUpdate::Full { program, name }) => {
+                let (session, plugins) =
+                    match session_and_plugins_from_program(program.as_ref(), &name) {
+                        Ok(candidate) => candidate,
+                        Err(error) => {
+                            revision_timing.record_rejected_now();
                             self.snapshot.push_message(
-                                "runtime reload: sparse swap admission rejected",
+                                format!("runtime reload preparation failed: {error}"),
                                 true,
                             );
+                            return Ok(());
                         }
-                    }
-                    ReparseRuntimeUpdate::Full { program, name } => {
-                        match session_and_plugins_from_program(program.as_ref(), &name) {
-                            Ok((session, plugins)) => {
-                                revision_timing.record_delta_prepared_now();
-                                if let Err(error) = runtime.load_session_with_plugins_timed(
-                                    session,
-                                    plugins,
-                                    revision_timing.clone(),
-                                ) {
-                                    self.snapshot
-                                        .push_message(format!("runtime reload: {error}"), true);
-                                }
-                            }
-                            Err(error) => {
-                                revision_timing.record_rejected_now();
-                                self.snapshot
-                                    .push_message(format!("runtime reload: {error}"), true);
-                            }
-                        }
-                    }
-                }
-            } else {
+                    };
+                let staged = self.stage_session_ui(
+                    session,
+                    Some(loaded),
+                    "reparsed",
+                    Some("reparse".to_owned()),
+                    None,
+                );
+                self.admit_session_load(plugins, Some(revision_timing), staged);
+            }
+            None => {
                 revision_timing.record_delta_prepared_now();
                 revision_timing.record_sparse_noop_now();
+                let staged = self.stage_session_ui(
+                    session,
+                    Some(loaded),
+                    "reparsed",
+                    Some("reparse".to_owned()),
+                    None,
+                );
+                self.publish_staged_session(staged, false);
             }
-            self.snapshot.push_message("reparsed", false);
         }
-        self.checkpoint_source("reparse");
         Ok(())
     }
 
@@ -3611,6 +3903,7 @@ impl App {
     pub fn run_tick(&mut self) {
         self.pump_source_automation_at(Instant::now());
         self.pump_runtime_commands();
+        self.poll_session_load();
         self.refresh_runtime_snapshot();
         self.collect_finished_recordings();
         self.pump_plugin_discovery();
@@ -3708,18 +4001,8 @@ fn forward_command(runtime: &mut LiveRuntime, cmd: Command, snapshot: &mut Snaps
                 snapshot.push_message(format!("solver retract failed: {error}"), true);
             }
         }
-        Command::LoadProgram { program, name } => {
-            // Build a session + plugin sidecar on the UI thread, then
-            // ship them to the audio thread as a single combined
-            // LoadSessionWithPlugins command so plugin instruments
-            // and `param ...` mappings flow over with the session.
-            // Failures are already surfaced as status messages where
-            // the program was loaded; here we only forward successes.
-            if let Ok((session, plugins)) =
-                session_and_plugins_from_program(program.as_ref(), &name)
-            {
-                runtime.load_session_with_plugins(session, plugins);
-            }
+        Command::LoadProgram { .. } => {
+            unreachable!("program loads are staged by App before runtime dispatch")
         }
         Command::OpenPluginGui { track } => {
             runtime.open_plugin_gui(track);
@@ -3784,16 +4067,76 @@ fn track_states_from_session(session: &neume_live::Session) -> Vec<TrackPlayStat
     session
         .tracks
         .iter()
-        .map(|t| TrackPlayState {
-            playing: None,
-            pending: None,
-            volume_db: t.volume_db,
-            pan: t.pan,
-            mute: t.mute,
-            solo: t.solo,
-            armed: t.armed,
+        .map(track_state_from_session_track)
+        .collect()
+}
+
+fn track_state_from_session_track(track: &neume_live::Track) -> TrackPlayState {
+    TrackPlayState {
+        playing: None,
+        pending: None,
+        volume_db: track.volume_db,
+        pan: track.pan,
+        mute: track.mute,
+        solo: track.solo,
+        armed: track.armed,
+    }
+}
+
+fn remap_track_states(
+    previous_session: Option<&neume_live::Session>,
+    previous_states: &[TrackPlayState],
+    candidate: &neume_live::Session,
+) -> Vec<TrackPlayState> {
+    let Some(previous_session) = previous_session else {
+        return track_states_from_session(candidate);
+    };
+    candidate
+        .tracks
+        .iter()
+        .map(|candidate_track| {
+            let Some(previous_index) = previous_session
+                .tracks
+                .iter()
+                .position(|track| track.name == candidate_track.name)
+            else {
+                return track_state_from_session_track(candidate_track);
+            };
+            let Some(previous) = previous_states.get(previous_index) else {
+                return track_state_from_session_track(candidate_track);
+            };
+            let mut mapped = previous.clone();
+            mapped.playing = remap_scene_index(previous.playing, previous_session, candidate);
+            mapped.pending = remap_scene_index(previous.pending, previous_session, candidate);
+            mapped
         })
         .collect()
+}
+
+fn remap_scene_index(
+    previous_index: Option<usize>,
+    previous_session: &neume_live::Session,
+    candidate: &neume_live::Session,
+) -> Option<usize> {
+    let scene_name = &previous_session.scenes.get(previous_index?)?.name;
+    candidate
+        .scenes
+        .iter()
+        .position(|scene| &scene.name == scene_name)
+}
+
+fn session_load_status_label(status: neume_live::SessionLoadStatus) -> &'static str {
+    match status {
+        neume_live::SessionLoadStatus::Pending => "pending",
+        neume_live::SessionLoadStatus::Committed => "committed",
+        neume_live::SessionLoadStatus::Stale => "candidate became stale",
+        neume_live::SessionLoadStatus::ScheduleGenerationExhausted => {
+            "schedule generation exhausted"
+        }
+        neume_live::SessionLoadStatus::AdmissionChannelFull => "admission channel was full",
+        neume_live::SessionLoadStatus::AdmissionStreamDead => "audio stream is unavailable",
+        neume_live::SessionLoadStatus::Cancelled => "load was cancelled",
+    }
 }
 
 /// Toggle the expanded / collapsed flag for a vendor or subcategory
@@ -3964,6 +4307,159 @@ mod tests {
             ),
             Some(ReparseRuntimeUpdate::Full { .. })
         ));
+    }
+
+    fn named_session(name: &str, tracks: &[&str], scenes: &[&str]) -> neume_live::Session {
+        let mut session = neume_live::Session::new(name);
+        for scene in scenes {
+            session.add_scene(scene);
+        }
+        for track in tracks {
+            session.add_track(neume_live::Track::midi(track, scenes.len()));
+        }
+        session
+    }
+
+    fn install_pending_for_test(
+        app: &mut App,
+        status: neume_live::SessionLoadStatus,
+        candidate: neume_live::Session,
+        loaded: Option<LoadedProgram>,
+    ) -> Arc<neume_live::Session> {
+        let staged = app.stage_session_ui(candidate, loaded, "committed candidate", None, None);
+        let candidate = Arc::clone(&staged.session);
+        app.pending_session_load = Some(PendingSessionLoad {
+            receipt: SessionLoadReceiptHandle::Fixed(status),
+            staged,
+        });
+        candidate
+    }
+
+    #[test]
+    fn pending_receipt_gates_ui_publication_and_commit_clears_undo_projection() {
+        let mut app = App::new();
+        let previous_loaded = load_source("previous.neu", "voice bass on keys = \"48\"").unwrap();
+        let previous_program = Arc::clone(&previous_loaded.program);
+        app.loaded = Some(previous_loaded.clone());
+        app.snapshot.loaded = Some(previous_loaded.clone());
+        app.snapshot.program = Some(Arc::clone(&previous_loaded.program));
+        app.snapshot.schedule = previous_loaded.schedule;
+        let previous = Arc::new(named_session("previous", &["bass"], &["a"]));
+        app.snapshot.session = Some(Arc::clone(&previous));
+        app.snapshot.track_states = track_states_from_session(&previous);
+        app.undo_list = Some(crate::widgets::undo_list::UndoListState::new(Vec::new()));
+        let candidate_loaded = load_source("candidate.neu", "voice lead on keys = \"72\"").unwrap();
+        let candidate_program = Arc::clone(&candidate_loaded.program);
+        let candidate = install_pending_for_test(
+            &mut app,
+            neume_live::SessionLoadStatus::Pending,
+            named_session("candidate", &["lead"], &["b"]),
+            Some(candidate_loaded),
+        );
+
+        app.poll_session_load();
+        assert!(Arc::ptr_eq(
+            app.snapshot.session.as_ref().expect("previous session"),
+            &previous
+        ));
+        assert!(Arc::ptr_eq(
+            app.snapshot.program.as_ref().expect("previous program"),
+            &previous_program
+        ));
+        assert!(app.undo_list.is_some());
+
+        app.pending_session_load
+            .as_mut()
+            .expect("pending candidate")
+            .receipt = SessionLoadReceiptHandle::Fixed(neume_live::SessionLoadStatus::Committed);
+        app.poll_session_load();
+
+        assert!(Arc::ptr_eq(
+            app.snapshot.session.as_ref().expect("candidate session"),
+            &candidate
+        ));
+        assert!(Arc::ptr_eq(
+            app.snapshot.program.as_ref().expect("candidate program"),
+            &candidate_program
+        ));
+        assert!(app.pending_session_load.is_none());
+        assert!(app.undo_list.is_none());
+    }
+
+    #[test]
+    fn terminal_reload_failures_retain_last_known_good_ui() {
+        let failures = [
+            neume_live::SessionLoadStatus::Stale,
+            neume_live::SessionLoadStatus::ScheduleGenerationExhausted,
+            neume_live::SessionLoadStatus::AdmissionChannelFull,
+            neume_live::SessionLoadStatus::AdmissionStreamDead,
+            neume_live::SessionLoadStatus::Cancelled,
+        ];
+        for failure in failures {
+            let mut app = App::new();
+            let previous = Arc::new(named_session("previous", &["bass"], &["a"]));
+            app.snapshot.session = Some(Arc::clone(&previous));
+            app.snapshot.track_states = track_states_from_session(&previous);
+            install_pending_for_test(
+                &mut app,
+                failure,
+                named_session("candidate", &["lead"], &["b"]),
+                None,
+            );
+
+            app.poll_session_load();
+
+            assert!(Arc::ptr_eq(
+                app.snapshot.session.as_ref().expect("previous session"),
+                &previous
+            ));
+            assert!(app.pending_session_load.is_none());
+            assert!(
+                app.snapshot
+                    .last_message()
+                    .is_some_and(|message| message.error)
+            );
+        }
+    }
+
+    #[test]
+    fn track_ui_state_follows_stable_names_across_equal_length_reorder() {
+        let previous = named_session("previous", &["bass", "lead"], &["a", "b"]);
+        let candidate = named_session("candidate", &["lead", "bass"], &["b", "a"]);
+        let states = vec![
+            TrackPlayState {
+                playing: Some(0),
+                pending: Some(1),
+                volume_db: -9.0,
+                pan: -0.75,
+                mute: true,
+                solo: false,
+                armed: true,
+            },
+            TrackPlayState {
+                playing: Some(1),
+                pending: Some(0),
+                volume_db: -3.0,
+                pan: 0.5,
+                mute: false,
+                solo: true,
+                armed: false,
+            },
+        ];
+
+        let mapped = remap_track_states(Some(&previous), &states, &candidate);
+
+        assert!((mapped[0].volume_db + 3.0).abs() < f32::EPSILON);
+        assert!((mapped[0].pan - 0.5).abs() < f32::EPSILON);
+        assert!(mapped[0].solo);
+        assert_eq!(mapped[0].playing, Some(0));
+        assert_eq!(mapped[0].pending, Some(1));
+        assert!((mapped[1].volume_db + 9.0).abs() < f32::EPSILON);
+        assert!((mapped[1].pan + 0.75).abs() < f32::EPSILON);
+        assert!(mapped[1].mute);
+        assert!(mapped[1].armed);
+        assert_eq!(mapped[1].playing, Some(1));
+        assert_eq!(mapped[1].pending, Some(0));
     }
 
     fn replace_editor_source_at(app: &mut App, source: &str, now: Instant) {
