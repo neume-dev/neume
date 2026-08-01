@@ -1673,6 +1673,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "neume-ableton-set"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "neume-analysis"
 version = "0.1.0"
 dependencies = [

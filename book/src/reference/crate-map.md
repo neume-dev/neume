@@ -92,6 +92,7 @@ editor, and runtime hosts.
 | [`neume-project`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-project) | Metadata-only project specification, deterministic local lock, content digests, resolution diagnostics, and per-field provenance. |
 | [`neume-bundle`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-bundle) | Checked deterministic transport envelope over exact project specifications, locks, live snapshots, source, distributable content, and explicit external host requirements. |
 | [`neume-control`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-control) | The single revisioned live application command, query, and bounded subscription port, plus its locally authenticated JSON-RPC edge. |
+| [`neume-ableton-set`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-ableton-set) | Bounded, SDK-decoupled Ableton Live Set selection and optimistic patch values with explicit capabilities, requirements, losses, and revision checks. It is not a universal DAW model or a `neume-live` project variant. |
 | [`neume-jsonrpc`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-jsonrpc) | Finite Content-Length JSON framing shared by the LSP and live application protocol adapters. |
 
 ## Foreign and output
@@ -100,7 +101,7 @@ Cross-language bridges and file-format writers.
 
 | Crate | One-line role |
 | --- | --- |
-| [`neume-foreign`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign) | Foreign-DSL AST bridges: Lilypond, ABC, SuperCollider, Csound, Tidal Cycles (full + mini). Each is a `panproto_lens::Lens<NeumeAst, ForeignAst>`. Plus the per-language `view` (the source-text projection the TUI uses for language-view switching) and the per-voice byte-span extractor for playback highlighting. |
+| [`neume-foreign`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign) | Language codecs plus capability-indexed score, pattern, transform, tuning, harmony, routing, and automation routes over their existing semantic owners. Complements, normalization, loss, ambiguity, binary carriers, and downstream evidence remain explicit. |
 | [`neume-output`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) | File-format writers: Standard MIDI File (Type 0 and Type 1), MusicXML 4.0 partwise, Reaper RPP project, plus control-pattern emission for downstream tooling. Lilypond emission lives in `neume-foreign` because it goes through the panproto-parse pretty driver, not a string writer. |
 | [`neume-corpus`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-corpus) | Validated repertoire ingestion and pooled feature distributions. |
 | [`neume-steer`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-steer) | Deterministic objective-guided exploration of transform chains. |
@@ -142,6 +143,7 @@ The principal semantic boundaries follow this direction:
 | `neume-ext-contract` | Metadata-only component manifest and exact ABI identity shared by hosts and project tooling. |
 | `neume-project` | Declarative project references, deterministic locks, local content evidence, and field provenance. |
 | `neume-bundle` | Safe archive paths, streaming checksums, transport limits, external requirement reports, and staged publication over documents owned by `neume-project` and `neume-live`. |
+| `neume-ableton-set` | The bounded Live-specific selection DTO, capability accounting, source revision digest, and atomic optimistic patch. SDK and transport types terminate in a future edge adapter. |
 | `neume-panproto` | The generalized structural bridge into Panproto for identities, contexts, diagrams, regions, analyses, typed transforms, realization evidence, and package contracts. Purpose-specific core schemas, denotation, history, foreign-language, effect, and olog integrations remain in their owning crates. |
 | Package-owned view modules plus `neume-foreign` | Bidirectional structural and notation views with explicit complements. |
 | `neume-output` | One-way concrete file exports. |

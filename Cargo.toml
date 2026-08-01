@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/neume-ableton-set",
     "crates/neume-analysis",
     "crates/neume-app",
     "crates/neume-cat",

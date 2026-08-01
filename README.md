@@ -110,7 +110,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 50 workspace crates:
+Development is organized across 51 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -185,6 +185,8 @@ Development is organized across 50 workspace crates:
 - `crates/neume-live`: tracks, scenes, clips, mixer, and launch runtime.
 - `crates/neume-control`: revisioned high-level live application commands,
   owner-backed queries, and bounded subscriptions.
+- `crates/neume-ableton-set`: bounded, SDK-decoupled Ableton Live Set
+  selection and optimistic patch values.
 - `crates/neume-jsonrpc`: bounded Content-Length JSON framing shared by
   protocol edges.
 - `crates/neume-devices`: external-device profiles and capability projection.
