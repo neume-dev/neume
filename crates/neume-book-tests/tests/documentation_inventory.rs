@@ -45,9 +45,10 @@ const MIDI_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/midi.rs");
 const MPE_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/mpe.rs");
 const MUSICXML_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/musicxml.rs");
 const RPP_OUTPUT_SOURCE: &str = include_str!("../../neume-output/src/rpp.rs");
-const LILYPOND_VIEW_SOURCE: &str = include_str!("../../neume-foreign/src/views/lilypond_view.rs");
-const FOREIGN_TRANSLATION_TESTS: &str =
-    include_str!("../../neume-foreign/tests/e2e_translation.rs");
+const LILYPOND_SCORE_ROUTE_SOURCE: &str =
+    include_str!("../../neume-foreign/src/routes/lilypond_score.rs");
+const FOREIGN_SCORE_ROUTE_TESTS: &str =
+    include_str!("../../neume-foreign/tests/score_route_lilypond_abc.rs");
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -419,12 +420,12 @@ fn export_capability_inventory_links_documentation_to_executable_owners() {
             tests: CLI_EXPORT_SOURCE,
         },
         Capability {
-            claim: "The separate Lilypond language view supports multiple voice blocks",
-            command: "neume convert --to lilypond",
-            api: "lilypond_view::emit",
-            test: "multi_voice_program_round_trips_through_every_lossless_view",
-            implementation: LILYPOND_VIEW_SOURCE,
-            tests: FOREIGN_TRANSLATION_TESTS,
+            claim: "The semantic LilyPond score route preserves multiple voice blocks",
+            command: "neume convert --from lilypond --to musicxml --capability score",
+            api: "LilypondScoreCodec",
+            test: "lilypond_parallel_music_preserves_real_polyphony",
+            implementation: LILYPOND_SCORE_ROUTE_SOURCE,
+            tests: FOREIGN_SCORE_ROUTE_TESTS,
         },
     ];
 
@@ -924,7 +925,7 @@ fn release_documentation_matches_distribution_metadata_and_workflow() {
         );
     }
     assert!(
-        RELEASE_WORKFLOW.contains("sha256sum * > SHA256SUMS")
+        RELEASE_WORKFLOW.contains("xargs -0 sha256sum > SHA256SUMS")
             && INSTALL_GUIDE.contains("SHA256SUMS")
             && UPGRADE_GUIDE.contains("SHA256SUMS"),
         "release workflow and user guides must share the checksum contract"

@@ -180,7 +180,7 @@ public API, or executable test that owns them.
 | Multi-voice MusicXML has one part per voice | `neume export -f musicxml`; `write_multi_voice_musicxml` | `export_neu_multi_voice_musicxml_writes_part_per_voice` |
 | Reaper export has one track per voice | `neume export -f rpp`; `write_rpp` | `export_neu_multi_voice_rpp_writes_track_per_voice` |
 | CLI Lilypond needs a selected voice for multi-voice input | `neume export -f lilypond --track-name VOICE`; `pattern_to_lilypond` | `export_neu_multi_voice_lilypond_requires_track_name` |
-| The separate Lilypond language view supports multiple voice blocks | `neume convert --to lilypond`; `lilypond_view::emit` | `multi_voice_program_round_trips_through_every_lossless_view` |
+| The semantic LilyPond score route preserves multiple voice blocks | `neume convert --from lilypond --to musicxml --capability score`; `LilypondScoreCodec` | `lilypond_parallel_music_preserves_real_polyphony` |
 | A supported export report accounts for every requested voice | `ExportReport::supported`; every `neume export` target mapping | `common_envelope_laws_hold_for_every_target`; `successful_cli_reports_account_for_every_voice` |
 | Export report JSON is deterministic for all five target mappings | stdout from `neume export` | `report_json_is_deterministic_for_all_five_target_mappings` |
 
