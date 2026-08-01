@@ -1070,6 +1070,20 @@ The dependency order is:
   and publishes evidence without upgrading a view-only bridge claim; the
   Csound runner renders a golden example whose duration, pitch/tuning,
   controls, losses, failures, and exact executable version are checked.
+- **Repository evidence:** one optional monthly and manually dispatched
+  workflow owns exact profiles for Tidal `1.10.1` with GHC `9.8.2`,
+  SuperCollider `3.14.1`, Ubuntu Csound
+  `1:6.18.1+dfsg-1ubuntu4`, and LilyPond `2.24.4`. The runners regenerate
+  representative sources through the semantic score and pattern routes,
+  reject checked invalid fixtures, probe exact executable versions, and
+  publish supplemental artifacts without changing the revision 7 built-in
+  evidence claims. The Csound contract checks duration, pitch and tuning,
+  amplitude controls, loss classes, failure behavior, and the rendered WAV.
+  Static validation, four Python tests, five Rust contract tests, strict
+  Clippy, installer syntax, YAML parsing, fixture drift, and cleanup checks
+  pass. None of the four external tools is installed locally, so the checked
+  local result remains honestly `not_run` and this item remains open until a
+  scheduled or manual external run publishes successful evidence.
 
 ### BRIDGE-003: Replace the narrow program hub with semantic translation routes
 

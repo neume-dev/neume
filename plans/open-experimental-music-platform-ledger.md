@@ -61,7 +61,7 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-003 | Complete | One deterministic bounded streaming envelope preserves exact owner documents and distributable bytes, reports omitted host requirements, and renders sample-identically after a moved-host unpack. |
 | XCH-004 | Complete | Project persistence now captures and restores bounded opaque CLAP and VST3 state through one existing-host API with exact plugin identity, checksums, visible incompatibility diagnostics, and cooperative round-trip tests. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
-| BRIDGE-002 | Externally blocked | Its schema and export prerequisites are complete, but pinned downstream executables are not installed. |
+| BRIDGE-002 | Repository complete, execution pending | Exact optional runners, generated semantic fixtures, golden checks, and scheduled CI are complete. The pinned tools are absent locally, so the built-in and local evidence correctly remain not run until a scheduled or manual job executes. |
 | BRIDGE-003 | Active | Capability-indexed score routes now cover LilyPond, ABC, MusicXML, SMF, bounded Neume, canonical Csound, and finite SuperCollider; separate pattern, transform, and tuning routes plus old-hub removal remain. |
 | OPS-001 | Dependency-blocked and external | Waits for live, audio, control, Ableton, and engine work plus real stage hardware. |
 | REL-007 | Dependency-blocked | Waits for APP-002, EXT-002, AUDIO-003, ABL-003, and XCH-003. |
@@ -593,6 +593,30 @@ native edits, constructor laws, GetPut, PutGet, PutPut, temporal identity,
 cross-engine commutation, all-rest scores, and false-acceptance boundaries.
 All 219 library tests, every integration target, strict Clippy, formatting,
 and diff checks pass. This phase is commit `012500c`.
+
+### BRIDGE-002 repository evidence
+
+One optional workflow runs only on a monthly schedule or explicit manual
+dispatch. Independent jobs pin Tidal `1.10.1` with GHC `9.8.2`,
+SuperCollider `3.14.1`, Ubuntu Csound `1:6.18.1+dfsg-1ubuntu4`, and LilyPond
+`2.24.4`. Exact install scripts and version probes keep these programs out of
+normal Rust and audio builds.
+
+Representative fixtures are regenerated from the semantic pattern and score
+routes before execution. Each runner accepts the representative source,
+rejects a known-invalid fixture, and publishes its invocation logs, current
+revision 7 manifest, and supplemental evidence without upgrading built-in
+claims. The Csound runner also renders and inspects a golden WAV against its
+declared tempo, extent, pitches, equal-temperament frequencies, velocities,
+controls, loss profile, and known failure contract.
+
+The static contract validator, four Python tests, five Rust tests, focused
+strict Clippy, exact Rust formatting, all installer syntax checks, workflow
+YAML parsing, fixture digests, clean-break scans, and generated-artifact
+cleanup pass. The implementation is commit `5068c2e`. Tidal, SuperCollider,
+Csound, and LilyPond are not installed on this machine, so checked local
+evidence remains `not_run`. Successful scheduled or manual external evidence
+is still required before BRIDGE-002 can close.
 
 BRIDGE-003 remains active. The narrow program hub still serves old CLI and TUI
 language views, and pattern, transform, and tuning route families do not yet
