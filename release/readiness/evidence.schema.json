@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neume.dev/schemas/release-readiness-evidence-v1.json",
+  "title": "Neume release readiness evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "item",
+    "status",
+    "candidate",
+    "evidence",
+    "review",
+    "notes"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "kind": { "const": "neume_release_readiness_evidence" },
+    "item": { "enum": ["REL-007", "OPS-001", "GOV-001", "ACC-001"] },
+    "status": { "enum": ["not_ready", "accepted"] },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "type": ["string", "null"], "maxLength": 256 },
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reviewers", "reviewed_at", "decision_ref"],
+      "properties": {
+        "status": { "enum": ["not_reviewed", "approved"] },
+        "reviewers": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "reviewed_at": { "type": ["string", "null"], "format": "date-time" },
+        "decision_ref": { "type": ["string", "null"], "maxLength": 256 }
+      }
+    },
+    "notes": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    }
+  }
+}

@@ -55,7 +55,8 @@ The release workflow also packages a documentation archive. The checksum job
 collects every artifact and creates one manifest over every release asset.
 Publication jobs reuse that gate and wait for the clean-host rehearsal. They
 are also guarded by `github.ref_type == 'tag'`, so pull requests and
-branch-based manual runs cannot publish.
+branch-based manual runs cannot publish. Tag publication has one additional
+fail-closed readiness gate described below.
 
 ## Clean-host rehearsal
 
@@ -79,6 +80,30 @@ repository-ready rehearsal is not Ableton acceptance and is not release
 signoff. Maintainers must not mark REL-007 complete until ABL-003 supplies the
 licensed, distributable Extension and real acceptance evidence.
 
+## Fail-closed release readiness
+
+Every clean-host job binds its report to the exact release version, complete
+workflow commit, and SHA-256 digest of the candidate `SHA256SUMS`. Binding does
+not convert a repository-ready result into acceptance.
+
+On a tag, the `release-readiness` job downloads all four bound reports and the
+same checksum manifest. It also consumes the versioned records under
+`release/readiness/evidence`. Publication requires:
+
+- accepted reports from all four supported targets;
+- `release_signoff: true` and no blocker in every report;
+- exact artifact digests from the candidate checksum manifest; and
+- approved, reviewed REL-007, OPS-001, GOV-001, and ACC-001 records for that
+  exact version, uploaded from the workflow commit and byte-bound by the gate
+  result to the commit and checksum-manifest digest.
+
+The checked records intentionally say `not_ready`. This means artifact
+construction and branch-based rehearsal remain available, while a tag cannot
+publish. Follow [the release readiness contract](release/readiness/README.md)
+before changing any record to `accepted`. Every publication job depends on the
+single readiness job. Missing, malformed, stale, unknown, placeholder, or
+tampered evidence fails closed.
+
 ## Prepare a tag
 
 1. Make the tree clean and update all workspace, Python, and extension versions
@@ -101,8 +126,11 @@ licensed, distributable Extension and real acceptance evidence.
    ```
 
 6. Open a pull request and wait for the release dry run and normal CI to pass.
-7. Merge the exact commit that was tested.
-8. Create and push the matching annotated tag:
+7. Complete and review the four release-readiness records for the release
+   version. Confirm each record hashes the reviewed external evidence and
+   contains no placeholder or unresolved state.
+8. Merge the exact commit that was tested.
+9. Create and push the matching annotated tag:
 
    ```console
    git tag -a v0.1.0 -m "Neume v0.1.0"

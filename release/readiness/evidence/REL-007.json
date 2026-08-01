@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "neume_release_readiness_evidence",
+  "item": "REL-007",
+  "status": "not_ready",
+  "candidate": {
+    "version": null
+  },
+  "evidence": {
+    "path": null,
+    "sha256": null
+  },
+  "review": {
+    "status": "not_reviewed",
+    "reviewers": [],
+    "reviewed_at": null,
+    "decision_ref": null
+  },
+  "notes": [
+    "Clean-host construction is prepared, but real Ableton Extension acceptance and a reviewed release signoff do not exist."
+  ]
+}

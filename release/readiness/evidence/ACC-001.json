@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "neume_release_readiness_evidence",
+  "item": "ACC-001",
+  "status": "not_ready",
+  "candidate": {
+    "version": null
+  },
+  "evidence": {
+    "path": null,
+    "sha256": null
+  },
+  "review": {
+    "status": "not_reviewed",
+    "reviewers": [],
+    "reviewed_at": null,
+    "decision_ref": null
+  },
+  "notes": [
+    "Clean-host, assistive-technology, physical-terminal, and Ableton Extension accessibility evidence remains incomplete."
+  ]
+}

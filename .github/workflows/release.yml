@@ -51,6 +51,14 @@ jobs:
           path: release-notes.md
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-readiness-inputs
+          path: |
+            scripts/verify-release-readiness.py
+            release/readiness
+          if-no-files-found: error
+          retention-days: 14
 
   binaries:
     name: Binary ${{ matrix.target }}
@@ -473,6 +481,10 @@ jobs:
           name: neume-checksums
           path: candidate
       - uses: actions/download-artifact@v4
+        with:
+          name: release-readiness-inputs
+          path: readiness-inputs
+      - uses: actions/download-artifact@v4
         if: matrix.extended
         with:
           name: neume-rust-packages
@@ -521,19 +533,66 @@ jobs:
             $arguments += @("--extended", "--csound", "csound")
           }
           python @arguments
+      - name: Bind rehearsal to the exact candidate
+        shell: pwsh
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP "neume-rehearsal-results"
+          python readiness-inputs/scripts/verify-release-readiness.py bind-rehearsal `
+            --source-report (Join-Path $results "rehearsal-report.json") `
+            --output (Join-Path $results "readiness-rehearsal-report.json") `
+            --version "${{ needs.validate.outputs.version }}" `
+            --commit "$env:GITHUB_SHA" `
+            --checksums candidate/SHA256SUMS `
+            --target "${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: release-rehearsal-${{ matrix.target }}
-          path: ${{ runner.temp }}/neume-rehearsal-results/rehearsal-report.json
+          path: ${{ runner.temp }}/neume-rehearsal-results/readiness-rehearsal-report.json
           if-no-files-found: warn
           retention-days: 14
+
+  release-readiness:
+    name: Fail-closed release readiness
+    if: github.ref_type == 'tag'
+    needs: [validate, checksums, clean-host-rehearsal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-readiness-inputs
+          path: readiness-inputs
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-rehearsal-*
+          path: readiness-reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-checksums
+          path: candidate
+      - name: Require exact accepted evidence
+        run: >-
+          python3 readiness-inputs/scripts/verify-release-readiness.py verify
+          --reports-root readiness-reports
+          --records-root readiness-inputs/release/readiness/evidence
+          --evidence-root readiness-inputs/release/readiness
+          --checksums candidate/SHA256SUMS
+          --version "${{ needs.validate.outputs.version }}"
+          --commit "$GITHUB_SHA"
+          --output release-readiness-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-readiness-result
+          path: release-readiness-result.json
+          if-no-files-found: error
+          retention-days: 30
 
   publish-release:
     name: Publish GitHub prerelease
     if: github.ref_type == 'tag'
     needs:
-      [validate, checksums, clean-host-rehearsal]
+      [validate, checksums, clean-host-rehearsal, release-readiness]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -561,7 +620,7 @@ jobs:
   publish-python:
     name: Publish Python package
     if: github.ref_type == 'tag'
-    needs: [wheels, wheel-tests, clean-host-rehearsal]
+    needs: [wheels, wheel-tests, clean-host-rehearsal, release-readiness]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -577,7 +636,7 @@ jobs:
   publish-rust:
     name: Publish foundational Rust crates
     if: github.ref_type == 'tag'
-    needs: [rust-packages, clean-host-rehearsal]
+    needs: [rust-packages, clean-host-rehearsal, release-readiness]
     runs-on: ubuntu-latest
     environment: crates-io
     steps:
@@ -591,7 +650,7 @@ jobs:
   publish-extension:
     name: Publish VS Code extension
     if: github.ref_type == 'tag'
-    needs: [extension, clean-host-rehearsal]
+    needs: [extension, clean-host-rehearsal, release-readiness]
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     steps:
@@ -611,7 +670,7 @@ jobs:
   publish-pages:
     name: Publish documentation
     if: github.ref_type == 'tag'
-    needs: [documentation, clean-host-rehearsal]
+    needs: [documentation, clean-host-rehearsal, release-readiness]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

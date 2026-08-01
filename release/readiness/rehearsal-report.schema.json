@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neume.dev/schemas/clean-host-rehearsal-v1.json",
+  "title": "Candidate-bound clean-host rehearsal report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "kind",
+    "candidate",
+    "target",
+    "source_report_sha256",
+    "report"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "kind": { "const": "neume_clean_host_rehearsal" },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "commit", "checksum_manifest_sha256"],
+      "properties": {
+        "version": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "checksum_manifest_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "target": {
+      "enum": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-apple-darwin",
+        "aarch64-apple-darwin",
+        "x86_64-pc-windows-msvc"
+      ]
+    },
+    "source_report_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "version",
+        "target",
+        "status",
+        "release_signoff",
+        "artifacts",
+        "checks",
+        "blocked"
+      ],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "status": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "release_signoff": { "type": "boolean" },
+        "artifacts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "sha256"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+            }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "blocked": { "type": "array", "maxItems": 64 }
+      }
+    }
+  }
+}
