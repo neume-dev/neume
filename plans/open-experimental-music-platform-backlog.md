@@ -684,6 +684,17 @@ The dependency order is:
   to verified SDK calls and marks absent/unstable capabilities; licensing
   review identifies what Extension source, generated types, fixtures, and
   documentation may be distributed under Neume's open-source policy.
+- **Current blocker evidence, checked 2026-07-31:** the only local Ableton
+  application is Live 12 Suite `12.3.8`, build
+  `2026-04-20_2bb671540a`. No compatible beta or Extensions SDK package is
+  installed. Ableton's public requirements name Live 12 Suite Beta `12.4.5`
+  or later and Node `24.16.0` or later; the local Node is `24.10.0`. Public
+  material establishes the one-shot context-menu workflow and excludes
+  realtime processing, but it does not establish exact SDK calls,
+  permissions, transaction and undo behavior, limits, or redistribution
+  terms. A maintainer must obtain the matching access-gated SDK and compatible
+  beta before this item can produce the required call-level and licensing
+  matrix. Restricted SDK material must remain outside the repository.
 
 ### ABL-002: Define a Live-specific, transport-neutral Set boundary
 

@@ -47,7 +47,7 @@ its remaining acceptance conditions until the named dependency lands.
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
 | CTRL-005 | Locally ready, externally blocked | EXT-001 is complete; documentation/build automation can proceed, but two-peer evidence needs a separately licensed Link provider. |
-| ABL-001 | Externally blocked | Installed Live is 12.3.8; Extensions require Live 12.4.5 beta or later, and no licensed SDK is installed. |
+| ABL-001 | Externally blocked | Local Live 12 Suite is 12.3.8 build `2026-04-20_2bb671540a`; public evidence lists stable 12.4.3 and beta 12.4.5b9, while Extensions require Suite Beta 12.4.5 or later. No compatible beta or SDK package is installed, and local Node 24.10.0 is below the published 24.16.0 minimum. Exact calls, permissions, transactions, limits, and redistribution terms remain unaudited. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
