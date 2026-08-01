@@ -314,7 +314,7 @@ The dependency order is:
 
 ### LIVE-003: Define full-reload state transfer
 
-- [ ] **Priority:** P1
+- [x] **Priority:** P1
 - **Depends on:** APP-001, LIVE-001.
 - **Extends:** `neume_live::Project` apply/matching logic,
   `LiveRuntime::load_session_with_plugins`, TUI reparse orchestration.
@@ -326,6 +326,15 @@ The dependency order is:
 - **Acceptance:** a topology-changing fixture proves the documented state
   matrix, removal never leaks notes/resources, failure is atomic, and callback
   allocation/bounded-work invariants remain green.
+- **Evidence:** full reloads use one prepared candidate and one correlated
+  callback transaction. Stable identities transfer mixer, send, effect,
+  plugin-parameter, synth, scene, mapping, transport, and UI state while the
+  transfer report names every preserved, reset, and dropped field. Generation
+  cuts prevent removed schedules from resurfacing. Activation, teardown, and
+  restart failures roll back without publishing a partial world. The TUI
+  keeps candidate program, schedule, session, track state, recordings, and UI
+  projections private until the matching receipt commits. Runtime, scheduler,
+  topology, rollback, TUI, strict Clippy, formatting, and prose checks pass.
 
 ### LIVE-004: Extend replay with live-revision evidence
 
@@ -767,6 +776,16 @@ The dependency order is:
 - **Acceptance:** a documented example starts or attaches to a named supported
   SC version, plays a multi-voice composition, maps a live control, reports
   losses/latency, and recovers or fails visibly after server restart.
+- **Repository evidence:** the checked SuperCollider `3.14.1` edge composes
+  the existing live runtime, OSC event worker, OSC input, endpoint
+  publication, OSCQuery server, and project lock. Readable support code owns
+  explicit start and attach modes, three SynthDefs, fixed group and node
+  identities, canonical controls, latency policy, restart behavior, and an
+  explicit loss matrix. Seven focused tests verify the exact release pin,
+  locked artifacts, score lowering, tuning, routes, owner-derived endpoints,
+  discovery metadata, lifecycle policy, and real loopback OSC packets. The
+  repository checks pass, but final external acceptance remains blocked
+  because `sclang` and `scsynth` are not installed on this machine.
 
 ### HOST-003: Ship a vanilla Pure Data patch
 

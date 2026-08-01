@@ -32,8 +32,8 @@ its remaining acceptance conditions until the named dependency lands.
 | APP-002 | Complete | Python uses the single frozen standard traced path and returns matching event and provenance identities for a bundled serial fixture. |
 | LIVE-001 | Complete | One fixed-size evidence handle follows the existing reparse, sparse/full admission, and actual callback commit paths with deterministic p50/p95 summaries. |
 | LIVE-002 | Complete | One TUI-owned generation and pending trigger coalesce opt-in buffer and watched-file changes through the existing reparse and swap paths. |
-| LIVE-003 | Active, partial | The scheduler cut, state planner, transfer seams, and one atomic callback transaction are committed; only receipt-gated TUI publication and final acceptance remain. |
-| LIVE-004 | Dependency-blocked | LIVE-002 is complete; waits for LIVE-003 before existing replay can gain live-revision events. |
+| LIVE-003 | Complete | One prepared candidate, atomic callback commit, correlated receipt, generation cut, identity transfer report, and receipt-gated TUI publication cover full reloads without partial state. |
+| LIVE-004 | Ready | LIVE-002 and LIVE-003 are complete; existing replay can now gain live-revision events. |
 | EXT-001 | Complete | One local specification and deterministic lock owner now composes the extracted metadata-only component contract without absorbing profiles or live state. |
 | EXT-002 | Complete | Verified locked components activate through the bounded Wasm host into staged transform and generator registries before one atomic application publication. |
 | EXT-003 | Complete | Maintained source, native-package, and WIT guest scaffolds use public APIs; the LSP derives unopened import and locked extension metadata without another resolver, registry, or activation host. |
@@ -41,7 +41,7 @@ its remaining acceptance conditions until the named dependency lands.
 | AUDIO-002 | Complete | Explicit or lock-verified profiles resolve once with per-field provenance, prepare duplex streams transactionally, and reopen the retained exact plan without silent fallback. |
 | AUDIO-003 | Ready | AUDIO-002 and CTRL-001 are complete; typed buses can now map to explicit physical channels. |
 | AUDIO-004 | Dependency-blocked | Waits for AUDIO-002/003; no duplex clock or drift model. |
-| AUDIO-005 | Dependency-blocked | Waits for AUDIO-002 and LIVE-003. |
+| AUDIO-005 | Ready | AUDIO-002 and LIVE-003 are complete; recovery can build on exact retained plans and atomic runtime replacement. |
 | CTRL-001 | Complete | One immutable endpoint algebra and pure live projection cover all required owner families; writes use existing typed runtime methods. |
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
@@ -52,7 +52,7 @@ its remaining acceptance conditions until the named dependency lands.
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
 | ABL-005 | Dependency-blocked | Waits for CTRL-001/005 and AUDIO-003/004; real Link Audio provider evidence is external. |
-| HOST-002 | Locally ready, externally blocked | EXT-001 and CTRL-001/002 are complete; SuperCollider integration artifacts can proceed, but executable evidence needs an installed `sclang`/`scsynth`. |
+| HOST-002 | Repository complete, externally blocked | The checked SuperCollider 3.14.1 edge, support code, locked example, tests, and documentation are complete; executable and audible evidence still needs installed `sclang` and `scsynth`. |
 | HOST-003 | Complete | A checked Pure Data vanilla 0.56-5 patch and edge compose the existing OSC, endpoint, discovery, and live-runtime abstractions with explicit semantic limits. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
 | PROJ-002 | Complete | CLI and TUI retain owner projections directly, including one complete `neume_live::RuntimeSnapshot` for TUI runtime health. |
@@ -527,6 +527,26 @@ writes all three through the existing bounded runtime edge, replaces the
 publication, then observes both HTTP 404 and OSC rejection for the removed
 endpoint. The focused implementation is commit `8ff754d`.
 
+### Completed LIVE-003 evidence
+
+One prepared full-session candidate now carries the replacement world,
+identity-based transfer report, schedule generation, mapping evaluator state,
+restart decision, and rollback resources into one callback-boundary commit.
+The audio callback publishes the new world, generation, transport, mappings,
+status, and receipt as one transaction. Removed generations cannot reappear,
+activation and teardown failures roll back, and failure never publishes a
+partial topology.
+
+The TUI admits that same prepared candidate and polls its correlated receipt
+without blocking. Candidate program, schedule, session, track state,
+recordings, eval context, structure view, and history remain private until the
+receipt reports a complete commit. Stable track and scene names preserve UI
+state across reordering. Rejection, cancellation, restart failure, stale
+receipts, and terminal failures retain the last known good model. Runtime,
+scheduler, transfer, topology, rollback, TUI, strict Clippy, formatting, and
+prose checks pass. The atomic runtime commit is `c20ff02`; receipt-gated TUI
+publication is `fa3278c`.
+
 ### BRIDGE-003 Phase 1 evidence
 
 `neume-foreign::routes` introduces capability-specific score lenses and target
@@ -572,6 +592,26 @@ same runtime path when physical audio is available. Focused tests, strict
 Clippy, score checking, 14 book-snippet tests, four clean-break tests, two
 mdBook builds, formatting, and prose checks pass. The implementation is commit
 `a3aa4cf`.
+
+### HOST-002 repository evidence
+
+The SuperCollider reference targets release `3.14.1`, tag
+`Version-3.14.1`, and exact upstream commit
+`426edf6d8742e1cc3bd85b51ca0c4e595d37a903`. Its project lock covers a
+four-voice score, a closed adapter profile, and readable `sclang` support
+code. The edge composes the existing live runtime, OSC event output, OSC
+control input, endpoint publication, OSCQuery server, and project owner. It
+does not add a host trait, endpoint registry, transport, or session model.
+
+The profile and tests bind explicit SynthDefs, group and node identities,
+fixed tuning, start and attach ownership, canonical live controls, scheduling
+latency, reconnect behavior, and unsupported pitch, timetag, tuning, MPE, and
+live-value dimensions. Seven focused tests verify project locking, exact
+release identity, score lowering, owner-derived discovery, lifecycle and loss
+policy, and real loopback OSC packets. Example checks, strict Clippy, book
+tests, score validation, formatting, and prose checks pass. The implementation
+is commit `6246816`. External execution and audible acceptance remain blocked
+because `sclang` and `scsynth` are not installed locally.
 
 ## Current dependency-ready wave
 
