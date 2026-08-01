@@ -1,0 +1,29 @@
+schema_version = 2
+
+[[module_roots]]
+id = "first-sound"
+path = "first-sound.neu"
+license = "MIT"
+permissions = ["read_source"]
+
+[[components]]
+id = "rehearsal-generator"
+component = "extensions/generator.wat"
+manifest = "extensions/generator-manifest.toml"
+license = "MIT"
+
+[[audio_profile_roots]]
+id = "rehearsal-audio"
+path = "audio"
+license = "MIT"
+permissions = ["read_profile"]
+
+[audio_profile]
+root = "rehearsal-audio"
+profile = "studio.example.toml"
+
+[[adapters]]
+id = "pure-data-vanilla"
+path = "open-engine/pure-data"
+license = "MIT"
+permissions = ["network_loopback"]

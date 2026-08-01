@@ -46,12 +46,38 @@ publishing. Confirm that it produces:
 - four inspected, target-specific VSIX files;
 - the Rust book with Python API documentation;
 - generated release notes;
-- the public Rust package verification job.
+- the public Rust package verification job;
+- one exact `SHA256SUMS` manifest reused by publication; and
+- four clean-host reports produced from downloaded artifacts and installed
+  paths.
 
-The release workflow also packages a documentation archive. The tagged
-GitHub Release job collects every artifact and creates one checksum manifest
-over every release asset. Publication jobs are guarded by `github.ref_type ==
-'tag'`, so pull requests and branch-based manual runs cannot publish.
+The release workflow also packages a documentation archive. The checksum job
+collects every artifact and creates one manifest over every release asset.
+Publication jobs reuse that gate and wait for the clean-host rehearsal. They
+are also guarded by `github.ref_type == 'tag'`, so pull requests and
+branch-based manual runs cannot publish.
+
+## Clean-host rehearsal
+
+The release workflow waits for every construction and wheel-test job, creates
+one checksum manifest over those exact files, and then runs an installed
+rehearsal on Linux x86-64, macOS Intel, macOS Apple silicon, and Windows
+x86-64. Each runner extracts the downloaded native archive into a temporary
+prefix. It does not run an application from `target/` or use a workspace
+example as a fallback.
+
+Every host checks the native archive, installed wheel, target-specific VSIX,
+first-sound source, TUI version, nonzero offline render, exact project lock,
+audio-profile ownership, and sandboxed Wasm component activation. Linux also
+rebuilds the downloaded public `.crate` files as local path dependencies,
+opens the extracted book and installed Python API, and runs a score emitted by
+the installed CLI through the pinned Csound executable.
+
+Each report retains exact artifact digests and an explicit blocked record for
+the Ableton Extension. That acceptance remains blocked by ABL-003. A green
+repository-ready rehearsal is not Ableton acceptance and is not release
+signoff. Maintainers must not mark REL-007 complete until ABL-003 supplies the
+licensed, distributable Extension and real acceptance evidence.
 
 ## Prepare a tag
 

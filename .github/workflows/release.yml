@@ -112,6 +112,8 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" (Join-Path $root "bin")
           Copy-Item "LICENSE" $root
           Copy-Item "README.md" $root
+          $rehearsal = Join-Path $root "share/neume/rehearsal"
+          python scripts/package-release-rehearsal.py --output $rehearsal
           $archive = "$name.${{ matrix.archive_suffix }}"
           Push-Location "dist"
           if ("${{ matrix.archive_suffix }}" -eq "zip") {
@@ -387,11 +389,151 @@ jobs:
         with:
           path: book/book
 
+  checksums:
+    name: Exact candidate checksum manifest
+    needs: [binaries, rust-packages, wheels, wheel-tests, extension, documentation]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neume-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify adjacent checksums
+        working-directory: release-assets
+        run: |
+          for checksum in *.sha256; do
+            sha256sum --check "$checksum"
+          done
+      - name: Create exact candidate checksum manifest
+        working-directory: release-assets
+        run: find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neume-checksums
+          path: release-assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  clean-host-rehearsal:
+    name: Installed rehearsal ${{ matrix.target }}
+    needs: [validate, checksums]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive_suffix: tar.gz
+            wheel_artifact: linux-x86_64
+            vsix_target: linux-x64
+            extended: true
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive_suffix: tar.gz
+            wheel_artifact: macos-universal2
+            vsix_target: darwin-x64
+            extended: false
+          - os: macos-14
+            target: aarch64-apple-darwin
+            archive_suffix: tar.gz
+            wheel_artifact: macos-universal2
+            vsix_target: darwin-arm64
+            extended: false
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_suffix: zip
+            wheel_artifact: windows-x86_64
+            vsix_target: win32-x64
+            extended: false
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: dtolnay/rust-toolchain@1.94.0
+        if: matrix.extended
+      - name: Install wheel runtime dependency
+        run: python -m pip install "numpy>=1.23"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-binary-${{ matrix.target }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-wheel-${{ matrix.wheel_artifact }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-vscode-${{ matrix.vsix_target }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: neume-checksums
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.extended
+        with:
+          name: neume-rust-packages
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.extended
+        with:
+          name: neume-documentation
+          path: candidate
+      - name: Install pinned Csound open-engine runner
+        if: matrix.extended
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 'csound=1:6.18.1+dfsg-1ubuntu4'
+      - name: Extract exact native archive
+        id: install
+        shell: pwsh
+        run: |
+          $version = "${{ needs.validate.outputs.version }}"
+          $name = "neume-$version-${{ matrix.target }}"
+          $destination = Join-Path $env:RUNNER_TEMP "neume-installed"
+          New-Item -ItemType Directory -Force -Path $destination
+          $archive = Join-Path "candidate" "$name.${{ matrix.archive_suffix }}"
+          if ("${{ matrix.archive_suffix }}" -eq "zip") {
+            Expand-Archive -Path $archive -DestinationPath $destination
+          } else {
+            tar -xzf $archive -C $destination
+          }
+          $root = Join-Path $destination $name
+          "root=$root" >> $env:GITHUB_OUTPUT
+      - name: Rehearse downloaded artifacts through installed paths
+        shell: pwsh
+        run: |
+          $root = "${{ steps.install.outputs.root }}"
+          $driver = Join-Path $root "share/neume/rehearsal/rehearse-release.py"
+          $arguments = @(
+            $driver,
+            "--installation-root", $root,
+            "--assets", (Resolve-Path "candidate"),
+            "--results", (Join-Path $env:RUNNER_TEMP "neume-rehearsal-results"),
+            "--version", "${{ needs.validate.outputs.version }}",
+            "--target", "${{ matrix.target }}",
+            "--vsix-target", "${{ matrix.vsix_target }}"
+          )
+          if ("${{ matrix.extended }}" -eq "true") {
+            $arguments += @("--extended", "--csound", "csound")
+          }
+          python @arguments
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-rehearsal-${{ matrix.target }}
+          path: ${{ runner.temp }}/neume-rehearsal-results/rehearsal-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
   publish-release:
     name: Publish GitHub prerelease
     if: github.ref_type == 'tag'
     needs:
-      [validate, binaries, rust-packages, wheels, wheel-tests, extension, documentation]
+      [validate, checksums, clean-host-rehearsal]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -405,9 +547,6 @@ jobs:
         with:
           name: release-metadata
           path: release-metadata
-      - name: Create complete checksum manifest
-        working-directory: release-assets
-        run: sha256sum * > SHA256SUMS
       - name: Publish release and checksummed artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -422,7 +561,7 @@ jobs:
   publish-python:
     name: Publish Python package
     if: github.ref_type == 'tag'
-    needs: [wheels, wheel-tests]
+    needs: [wheels, wheel-tests, clean-host-rehearsal]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -438,7 +577,7 @@ jobs:
   publish-rust:
     name: Publish foundational Rust crates
     if: github.ref_type == 'tag'
-    needs: rust-packages
+    needs: [rust-packages, clean-host-rehearsal]
     runs-on: ubuntu-latest
     environment: crates-io
     steps:
@@ -452,7 +591,7 @@ jobs:
   publish-extension:
     name: Publish VS Code extension
     if: github.ref_type == 'tag'
-    needs: extension
+    needs: [extension, clean-host-rehearsal]
     runs-on: ubuntu-latest
     environment: vscode-marketplace
     steps:
@@ -472,7 +611,7 @@ jobs:
   publish-pages:
     name: Publish documentation
     if: github.ref_type == 'tag'
-    needs: documentation
+    needs: [documentation, clean-host-rehearsal]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

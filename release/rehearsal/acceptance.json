@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "release_signoff": false,
+  "blocked": [
+    {
+      "surface": "ableton_extension",
+      "status": "blocked",
+      "blocked_by": "ABL-003",
+      "reason": "No distributable Ableton Extension or licensed SDK acceptance artifact exists yet."
+    }
+  ]
+}

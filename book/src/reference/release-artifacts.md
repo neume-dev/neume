@@ -60,6 +60,13 @@ neume-VERSION-TARGET/
 ├── bin/
 │   ├── neume
 │   └── neume-tui
+├── share/neume/rehearsal/
+│   ├── project.neume-spec.toml
+│   ├── first-sound.neu
+│   ├── extensions/
+│   ├── audio/
+│   ├── open-engine/
+│   └── provenance.json
 ├── LICENSE
 └── README.md
 ```
@@ -73,6 +80,10 @@ bundle, Rust package archive, and adjacent checksum file.
 The workflow runs both applications' version probes on Linux x86-64, macOS
 Intel, and Windows x86-64. The macOS Apple silicon archive is built on the
 dedicated target runner and checked by the same locked build path.
+
+The rehearsal directory contains maintained inputs, not another project or
+extension schema. Its generated provenance records the repository source,
+installed path, MIT license, purpose, and SHA-256 digest for every file.
 
 ## Python wheel matrix
 
@@ -172,13 +183,26 @@ Pull requests to `main` run the release construction workflow without
 publication. The resulting GitHub Actions artifacts are temporary validation
 evidence, not releases.
 
+After construction, the workflow creates one exact checksum manifest and
+rehearses downloaded artifacts from temporary installation prefixes on all
+four supported native hosts. The matrix tests the archive, wheel, VSIX,
+first sound, TUI, offline rendering, audio-profile inspection, and sandboxed
+Wasm activation. The Linux row additionally rebuilds the public crate
+archives, inspects the documentation archive, and executes installed CLI
+output with the pinned Csound runner. No rehearsal command uses `cargo run` or
+an application from the checkout.
+
+The report deliberately sets `release_signoff` to false and records Ableton
+Extension acceptance as blocked by ABL-003. The repository-ready checks do not
+claim that the unavailable licensed integration ran.
+
 A matching `vMAJOR.MINOR.PATCH` tag enables publication. The workflow validates
 one version across the Rust workspace, Python metadata, and VS Code metadata.
 It builds the native archives, package archives, wheels, VSIX files, and
 documentation before creating the GitHub prerelease. Registry publication
-jobs use their own tested artifact prerequisites. This means a registry job
-and the GitHub Release job can execute concurrently after their respective
-gates pass.
+jobs retain their artifact-specific test prerequisites and also wait for the
+complete clean-host matrix. Registry, editor, documentation, and GitHub
+Release publication can proceed only after that shared gate passes.
 
 ## Release status
 

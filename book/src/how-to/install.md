@@ -118,6 +118,21 @@ neume --version
 neume-tui --version
 ```
 
+The archive also installs maintained rehearsal inputs under
+`share/neume/rehearsal` inside its top-level directory. They let you verify the
+same installed binary without locating a source checkout. For example:
+
+```text
+neume parse /path/to/neume-0.1.0-TARGET/share/neume/rehearsal/first-sound.neu
+neume play /path/to/neume-0.1.0-TARGET/share/neume/rehearsal/first-sound.neu \
+  --output /tmp/neume-first-sound.wav --seconds 1
+```
+
+The release workflow additionally locks the installed project specification,
+parses its installed audio profile, and activates its exact sandboxed Wasm
+component. `provenance.json` records the source, license, purpose, and digest
+of every rehearsal file.
+
 The release also provides `SHA256SUMS` for users who mirror every asset. An
 adjacent checksum is simpler when downloading one archive. Do not run
 `sha256sum --check SHA256SUMS` against a partial download directory because

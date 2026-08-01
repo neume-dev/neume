@@ -33,6 +33,12 @@ pub enum ProjectCommand {
         after_help = "EXAMPLES:\n  neume project audio-profile piece.neume-spec.toml --lock piece.neume-lock.json"
     )]
     AudioProfile(ProjectAudioProfileArgs),
+    /// Verify and activate the project's exact sandboxed WebAssembly components.
+    #[command(
+        name = "extensions",
+        after_help = "EXAMPLES:\n  neume project extensions piece.neume-spec.toml --lock piece.neume-lock.json"
+    )]
+    Extensions(ProjectExtensionsArgs),
     /// Capture a `.neu` file's default project state.
     #[command(
         after_help = "EXAMPLES:\n  neume project save song.neu\n  neume project save song.neu --output song.neume-project"
@@ -176,6 +182,16 @@ pub struct ProjectAudioProfileArgs {
     pub lock: PathBuf,
 }
 
+/// Arguments for exact locked WebAssembly extension activation.
+#[derive(Args, Debug)]
+pub struct ProjectExtensionsArgs {
+    /// Declarative `.neume-spec.toml` file.
+    pub specification: PathBuf,
+    /// Required `.neume-lock.json` file proving the component and manifest bytes.
+    #[arg(long)]
+    pub lock: PathBuf,
+}
+
 /// Dispatch a grouped project action.
 pub fn run(args: &ProjectArgs) -> Result<(), CliError> {
     match &args.action {
@@ -220,6 +236,50 @@ pub fn run(args: &ProjectArgs) -> Result<(), CliError> {
                     "byte_length": verified.bytes.len(),
                     "profile_id": profile.id,
                     "schema_version": profile.schema_version,
+                }))?
+            );
+            Ok(())
+        }
+        ProjectCommand::Extensions(args) => {
+            let activation = neume_ext::ExtensionHost::new(1_000_000)
+                .activate_locked_project(
+                    &args.specification,
+                    &args.lock,
+                    neume_pattern_transform::default_registry(),
+                )
+                .map_err(|error| {
+                    CliError::Runtime(format!("project extension activation failed: {error}"))
+                })?;
+            let metadata = activation
+                .metadata()
+                .iter()
+                .map(|extension| {
+                    serde_json::json!({
+                        "identity": extension.identity,
+                        "kind": "webassembly_component",
+                        "origin": {
+                            "component_path": extension.origin.component_path,
+                            "component_sha256": extension.origin.component_sha256,
+                            "manifest_path": extension.origin.manifest_path,
+                            "manifest_sha256": extension.origin.manifest_sha256,
+                        },
+                        "version": {
+                            "abi": extension.version.abi,
+                            "manifest_schema": extension.version.manifest_schema,
+                        },
+                        "license": extension.license,
+                        "permissions": extension.permissions,
+                        "capabilities": extension.capabilities,
+                        "trust": "sandboxed_portable",
+                    })
+                })
+                .collect::<Vec<_>>();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "components": metadata,
+                    "transform_names": activation.transforms().names(),
+                    "generator_names": activation.generators().names().collect::<Vec<_>>(),
                 }))?
             );
             Ok(())
@@ -420,5 +480,26 @@ mod tests {
         };
         assert_eq!(args.bundle, PathBuf::from("piece.neume-bundle"));
         assert_eq!(args.available_plugins, ["com.example.synth@4.0"]);
+    }
+
+    #[test]
+    fn extension_activation_parses_through_the_existing_project_command() {
+        let cli = crate::Cli::try_parse_from([
+            "neume",
+            "project",
+            "extensions",
+            "piece.neume-spec.toml",
+            "--lock",
+            "piece.neume-lock.json",
+        ])
+        .unwrap();
+        let Some(crate::Command::Project(ProjectArgs {
+            action: ProjectCommand::Extensions(args),
+        })) = cli.command
+        else {
+            panic!("extension command did not parse through project dispatch");
+        };
+        assert_eq!(args.specification, PathBuf::from("piece.neume-spec.toml"));
+        assert_eq!(args.lock, PathBuf::from("piece.neume-lock.json"));
     }
 }

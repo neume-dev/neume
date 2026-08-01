@@ -26,6 +26,7 @@ neume-cyclic  = { path = "../neume-cyclic" }
 neume-dsl     = { path = "../neume-dsl" }
 neume-foreign = { path = "../neume-foreign" }
 neume-dsp     = { path = "../neume-dsp" }
+neume-ext     = { path = "../neume-ext" }
 neume-genres  = { path = "../neume-genres" }
 neume-history = { path = "../neume-history" }
 neume-pattern-transform    = { path = "../neume-pattern-transform" }
