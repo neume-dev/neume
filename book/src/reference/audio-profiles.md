@@ -5,7 +5,7 @@ used by live playback. `neume-rt` owns this schema and its negotiation laws.
 The profile does not contain session, mixer, transport, plugin, MIDI, or device
 profile state.
 
-The schema version is currently `2`. Unknown fields, invalid identifiers,
+The schema version is currently `3`. Unknown fields, invalid identifiers,
 duplicate roles, roles outside the requested channel count, and zero-valued
 configuration fields are errors.
 
@@ -24,10 +24,11 @@ is diagnostic text only. It is never accepted as persistent identity.
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | Exact schema version. Only `2` is accepted. |
+| `schema_version` | Exact schema version. Only `3` is accepted. |
 | `id` | Stable profile identity used in resolution provenance. |
 | `output` | Required output stream request. |
 | `input` | Optional input stream request. Omit it when capture is not part of this profile. |
+| `clock` | Required for full duplex and forbidden for output only. Declares `shared_device` or `independent_bounded`. |
 | `device.backend` | CPAL backend identity. |
 | `device.backend_device_id` | Backend-reported persistent identity. Enumeration-scoped identities are rejected. |
 | `sample_rate_hz` | Exact requested hardware rate. |
@@ -73,6 +74,82 @@ happens afterward.
 Every applied fallback is retained in `AudioNegotiationReport`. The CLI prints
 each fallback at startup. The TUI shows the fallback count in its status bar
 and the complete negotiated summary through `:audio-profile status`.
+
+## Duplex clock policy
+
+The output stream is Neume's transport clock. A profile with an input must say
+whether input shares that physical clock or crosses from an independent
+device. Matching nominal rates do not prove that two devices are synchronous.
+Two independent 48 kHz crystal clocks can differ by tens or hundreds of parts
+per million and eventually overflow or empty any fixed queue.
+
+Use `shared_device` only when the input and output requests carry the same
+backend-qualified device identity and the same rate:
+
+```toml
+[clock]
+mode = "shared_device"
+```
+
+Use `independent_bounded` for distinct physical identities. The complete
+example is intentionally explicit:
+
+```toml
+{{#include ../../../examples/audio/split-clock.example.toml}}
+```
+
+The independent bridge is a bounded streaming sample-rate adapter. The input
+callback writes complete logical frames into a fixed-capacity queue. Each
+output callback renders exactly the frames required by the transport, using
+linear interpolation and a proportional fill controller. The controller
+adjusts its source step within `max_correction_ppm`; it never grows a queue,
+blocks a callback, or hides a grossly incorrect device plan.
+
+| Clock field | Meaning |
+| --- | --- |
+| `capacity_frames` | Fixed whole-frame queue capacity. Must be at least four. |
+| `target_fill_frames` | Fill point maintained by adaptation. It must leave at least two frames on either side. |
+| `max_correction_ppm` | Absolute source-rate correction limit. The default is 2,000 ppm. |
+| `proportional_gain_ppm` | Correction produced by a fill error equal to the target depth. |
+
+The default values retain about 42.7 ms on either side of the 2,048-frame
+target at 48 kHz. This is resilience capacity, not a promise of musical
+latency. Set the target only as deep as the hardware and callback jitter
+require. A sustained bridge overrun, underrun, or correction pinned at the
+limit indicates a bad route, insufficient capacity, or device clocks outside
+the declared operating envelope.
+
+Recorded input always enters the loop recorder after independent-clock
+adaptation. Takes therefore use output-domain frames and do not slowly change
+length relative to the transport. Named physical input maps remain in force
+before the bridge, so channel order and polarity are preserved.
+
+## Runtime measurements
+
+`RuntimeSnapshot` publishes the exact `DuplexClockMode`, cumulative input drift
+relative to output transport, bridge fill and correction, overrun and underrun
+counts, and separate callback and backend latency estimates for input and
+output. `neume play` prints the clock mode at startup and includes live bridge
+fill and correction under `--verbose`.
+
+Callback size is measured from the buffers CPAL actually supplies. When the
+backend timestamp is usable, Neume also publishes the device capture or
+playback distance. Otherwise the observed callback buffer is retained as a
+conservative one-way estimate. These are measured facts, not values copied
+from the requested profile.
+
+Physical round-trip calibration is separate. It requires routing a real output
+back to a real input, emitting a probe, and detecting that probe over several
+trials. A hardware controller can publish the resulting median through
+`LiveRuntime::publish_round_trip_calibration`. Runtime snapshots and active
+performance logs then retain the minimum, median, maximum, and sample-rate
+normalized result. Neume does not claim a physical round trip when no cable or
+loopback route was measured.
+
+Performance logs retain clock evidence when recording starts and stops, after
+an exact reopen, and after a loopback calibration. This lets a later diagnosis
+distinguish musical commands from the device timing conditions under which
+they ran.
 
 ## Explicit physical channel maps
 

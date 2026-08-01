@@ -94,11 +94,12 @@ pub use oscquery::{
 };
 pub use param_runtime::{Evaluator as ParamEvaluator, LfoShape, ParamMapping, ParamRuntimeError};
 pub use perf_log::{
-    AdapterLifecyclePhase, BoundedLog, DEFAULT_PERFORMANCE_LOG_BYTE_LIMIT,
-    DEFAULT_PERFORMANCE_LOG_ENTRY_LIMIT, EvidenceEntry, LiveEvidenceEvent, LogEntry, LogHeader,
-    LoggedCommand, PerfLogError, PerformanceLog, ReplayResult, ReplayedAdapterState,
-    ReplayedRevision, ReplayedRevisionStatus, RevisionClassification, RevisionId,
-    RevisionQueueAction, TransferDecisionEvidence, TransferReportEvidence,
+    AdapterLifecyclePhase, AudioClockEvidence, AudioClockEvidencePhase, BoundedLog,
+    DEFAULT_PERFORMANCE_LOG_BYTE_LIMIT, DEFAULT_PERFORMANCE_LOG_ENTRY_LIMIT, EvidenceEntry,
+    LiveEvidenceEvent, LogEntry, LogHeader, LoggedCommand, PerfLogError, PerformanceLog,
+    ReplayResult, ReplayedAdapterState, ReplayedRevision, ReplayedRevisionStatus,
+    RevisionClassification, RevisionId, RevisionQueueAction, TransferDecisionEvidence,
+    TransferReportEvidence,
 };
 pub use project::{
     ApplyDiagnostic as ProjectApplyDiagnostic, AudioTakeState, ClickState, GroupState,

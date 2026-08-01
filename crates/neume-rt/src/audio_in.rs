@@ -25,12 +25,14 @@
 //! phase never slips. Dropped frames are counted in an overflow
 //! counter ([`AudioInput::dropped_frames`]) so callers can surface
 //! take truncation instead of losing it silently. The frame clock
-//! advances only by the frames actually pushed. [`LoopRecorder::start`]
+//! advances for every complete frame delivered by the callback, including
+//! frames dropped by a full ring. [`LoopRecorder::start`]
 //! drains any pre-arm audio still in the ring before arming so stale
 //! samples buffered since the previous stop do not leak into the take.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, Sample, SampleFormat, Stream, StreamConfig};
@@ -39,8 +41,9 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 
 use crate::clip_player::{ClipError, ClipSource};
 use crate::{
-    AudioChannelMapError, AudioDirection, AudioSampleFormat, HardwareInputChannelMap,
-    PreparedAudioEndpoint,
+    AsyncBridgeProducer, AudioChannelMapError, AudioDirection, AudioSampleFormat,
+    CallbackLatencyMeter, CallbackLatencySnapshot, CallbackLatencyTelemetry,
+    HardwareInputChannelMap, PreparedAudioEndpoint,
 };
 
 /// Errors raised by audio input setup.
@@ -71,6 +74,14 @@ pub enum AudioInError {
         /// Available logical channel count.
         channels: u16,
     },
+    /// A push-fed recorder received a partial interleaved frame.
+    #[error("input block has {samples} samples, which is not aligned to {channels} channels")]
+    MisalignedInputBlock {
+        /// Supplied interleaved sample count.
+        samples: usize,
+        /// Required source channel count.
+        channels: u16,
+    },
 }
 
 /// Open audio input stream + write side of the ring buffer.
@@ -85,6 +96,8 @@ pub struct AudioInput {
     /// Whole frames dropped because the ring was full when they
     /// arrived. Read by callers to detect take truncation.
     dropped_frames: Arc<AtomicUsize>,
+    /// Actual callback-buffer and backend capture latency.
+    latency_telemetry: CallbackLatencyTelemetry,
     started: bool,
 }
 
@@ -159,6 +172,41 @@ impl AudioInput {
         Self::build_on_device_with_map(&device, &config, format, buffer_frames, Some(channel_map))
     }
 
+    /// Build an input stream whose mapped logical frames feed a bounded
+    /// independent-clock bridge instead of the recorder ring.
+    pub fn prepare_clock_bridged_from_plan(
+        endpoint: &PreparedAudioEndpoint,
+        channel_map: Option<HardwareInputChannelMap>,
+        producer: AsyncBridgeProducer,
+    ) -> Result<Self, AudioInError> {
+        if endpoint.direction != AudioDirection::Input {
+            return Err(AudioInError::NoConfig(
+                "prepared endpoint is not an input".to_owned(),
+            ));
+        }
+        if let Some(map) = &channel_map
+            && map.hardware_channels() != endpoint.channels
+        {
+            return Err(AudioChannelMapError::HardwareChannelCountMismatch {
+                expected: endpoint.channels,
+                actual: map.hardware_channels(),
+            }
+            .into());
+        }
+        let logical_channels = channel_map
+            .as_ref()
+            .map_or(endpoint.channels, HardwareInputChannelMap::logical_channels);
+        if producer.channels() != logical_channels {
+            return Err(AudioInError::NoConfig(format!(
+                "input bridge has {} logical channels, expected {logical_channels}",
+                producer.channels()
+            )));
+        }
+        let device = find_prepared_device(endpoint)?;
+        let (config, format) = prepared_input_config(&device, endpoint)?;
+        Self::build_on_device_with_bridge(&device, &config, format, channel_map, producer)
+    }
+
     fn build_on_device(
         device: &cpal::Device,
         config: &StreamConfig,
@@ -189,13 +237,26 @@ impl AudioInput {
         let frame_clock_cb = frame_clock.clone();
         let dropped_frames = Arc::new(AtomicUsize::new(0));
         let dropped_frames_cb = dropped_frames.clone();
+        let latency_telemetry = CallbackLatencyTelemetry::default();
+        let latency_telemetry_cb = latency_telemetry.clone();
+        let callback_epoch = Instant::now();
+        let requested_buffer_frames = match config.buffer_size {
+            BufferSize::Fixed(frames) => Some(frames),
+            BufferSize::Default => None,
+        };
+        let mut latency_meter = CallbackLatencyMeter::with_telemetry(
+            sample_rate,
+            requested_buffer_frames,
+            latency_telemetry_cb,
+        )
+        .map_err(|error| AudioInError::NoConfig(error.to_string()))?;
         let err_fn = |err| eprintln!("neume audio input error: {err}");
 
         let stream = match format {
             SampleFormat::F32 => device
                 .build_input_stream(
                     config,
-                    move |buf: &[f32], _| {
+                    move |buf: &[f32], info| {
                         if let Some(map) = &channel_map {
                             push_mapped_block(
                                 &mut prod,
@@ -213,6 +274,11 @@ impl AudioInput {
                                 hardware_channels_usize,
                             );
                         }
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
                     },
                     err_fn,
                     None,
@@ -221,7 +287,7 @@ impl AudioInput {
             SampleFormat::I16 => device
                 .build_input_stream(
                     config,
-                    move |buf: &[i16], _| {
+                    move |buf: &[i16], info| {
                         if let Some(map) = &channel_map {
                             push_mapped_block_from::<i16>(
                                 &mut prod,
@@ -239,6 +305,11 @@ impl AudioInput {
                                 hardware_channels_usize,
                             );
                         }
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
                     },
                     err_fn,
                     None,
@@ -247,7 +318,7 @@ impl AudioInput {
             SampleFormat::U16 => device
                 .build_input_stream(
                     config,
-                    move |buf: &[u16], _| {
+                    move |buf: &[u16], info| {
                         if let Some(map) = &channel_map {
                             push_mapped_block_from::<u16>(
                                 &mut prod,
@@ -265,6 +336,11 @@ impl AudioInput {
                                 hardware_channels_usize,
                             );
                         }
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
                     },
                     err_fn,
                     None,
@@ -280,6 +356,7 @@ impl AudioInput {
                 sample_rate,
                 frame_clock,
                 dropped_frames,
+                latency_telemetry,
                 started: false,
             },
             RingConsumer {
@@ -287,6 +364,127 @@ impl AudioInput {
                 channels,
             },
         ))
+    }
+
+    fn build_on_device_with_bridge(
+        device: &cpal::Device,
+        config: &StreamConfig,
+        format: SampleFormat,
+        channel_map: Option<HardwareInputChannelMap>,
+        mut producer: AsyncBridgeProducer,
+    ) -> Result<Self, AudioInError> {
+        let sample_rate = config.sample_rate;
+        let hardware_channels = config.channels;
+        let channels = channel_map
+            .as_ref()
+            .map_or(hardware_channels, HardwareInputChannelMap::logical_channels);
+        let hardware_channels_usize = usize::from(hardware_channels);
+        let logical_channels_usize = usize::from(channels);
+        let mut logical_frame = vec![0.0; logical_channels_usize];
+        let frame_clock = Arc::new(AtomicUsize::new(0));
+        let frame_clock_cb = frame_clock.clone();
+        let dropped_frames = Arc::new(AtomicUsize::new(0));
+        let dropped_frames_cb = dropped_frames.clone();
+        let latency_telemetry = CallbackLatencyTelemetry::default();
+        let latency_telemetry_cb = latency_telemetry.clone();
+        let callback_epoch = Instant::now();
+        let requested_buffer_frames = match config.buffer_size {
+            BufferSize::Fixed(frames) => Some(frames),
+            BufferSize::Default => None,
+        };
+        let mut latency_meter = CallbackLatencyMeter::with_telemetry(
+            sample_rate,
+            requested_buffer_frames,
+            latency_telemetry_cb,
+        )
+        .map_err(|error| AudioInError::NoConfig(error.to_string()))?;
+        let err_fn = |err| eprintln!("neume audio input error: {err}");
+
+        let stream = match format {
+            SampleFormat::F32 => device
+                .build_input_stream(
+                    config,
+                    move |buf: &[f32], info| {
+                        push_bridge_frames(
+                            &mut producer,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            hardware_channels_usize,
+                            channel_map.as_ref(),
+                            &mut logical_frame,
+                            |sample| sample,
+                        );
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|error| AudioInError::Cpal(error.to_string()))?,
+            SampleFormat::I16 => device
+                .build_input_stream(
+                    config,
+                    move |buf: &[i16], info| {
+                        push_bridge_frames(
+                            &mut producer,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            hardware_channels_usize,
+                            channel_map.as_ref(),
+                            &mut logical_frame,
+                            Sample::to_sample,
+                        );
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|error| AudioInError::Cpal(error.to_string()))?,
+            SampleFormat::U16 => device
+                .build_input_stream(
+                    config,
+                    move |buf: &[u16], info| {
+                        push_bridge_frames(
+                            &mut producer,
+                            buf,
+                            &frame_clock_cb,
+                            &dropped_frames_cb,
+                            hardware_channels_usize,
+                            channel_map.as_ref(),
+                            &mut logical_frame,
+                            Sample::to_sample,
+                        );
+                        let callback_ns =
+                            u64::try_from(callback_epoch.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        let frames =
+                            u32::try_from(buf.len() / hardware_channels_usize).unwrap_or(u32::MAX);
+                        let _ = latency_meter.observe_cpal_input(callback_ns, frames, info);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|error| AudioInError::Cpal(error.to_string()))?,
+            other => return Err(AudioInError::NoConfig(format!("unsupported {other:?}"))),
+        };
+        Ok(Self {
+            stream,
+            hardware_channels,
+            channels,
+            sample_rate,
+            frame_clock,
+            dropped_frames,
+            latency_telemetry,
+            started: false,
+        })
     }
 
     /// Start a successfully prepared input stream.
@@ -340,6 +538,18 @@ impl AudioInput {
     #[must_use]
     pub fn dropped_frames(&self) -> usize {
         self.dropped_frames.load(Ordering::Relaxed)
+    }
+
+    /// Lock-free callback and backend capture latency telemetry.
+    #[must_use]
+    pub fn latency_telemetry(&self) -> CallbackLatencyTelemetry {
+        self.latency_telemetry.clone()
+    }
+
+    /// Latest callback and backend capture latency measurement.
+    #[must_use]
+    pub fn latency_snapshot(&self) -> CallbackLatencySnapshot {
+        self.latency_telemetry.snapshot()
     }
 }
 
@@ -423,20 +633,19 @@ fn push_block(
     if channels == 0 {
         return;
     }
-    let mut pushed_frames = 0usize;
+    let callback_frames = buf.len() / channels;
     let mut dropped_frames = 0usize;
     for frame in buf.chunks_exact(channels) {
         if prod.vacant_len() >= channels {
             for &s in frame {
                 let _ = prod.try_push(s);
             }
-            pushed_frames += 1;
         } else {
             dropped_frames += 1;
         }
     }
-    if pushed_frames > 0 {
-        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    if callback_frames > 0 {
+        clock.fetch_add(callback_frames, Ordering::Relaxed);
     }
     if dropped_frames > 0 {
         dropped.fetch_add(dropped_frames, Ordering::Relaxed);
@@ -455,7 +664,7 @@ fn push_block_from<T: Sample + cpal::FromSample<f32>>(
     if channels == 0 {
         return;
     }
-    let mut pushed_frames = 0usize;
+    let callback_frames = buf.len() / channels;
     let mut dropped_frames = 0usize;
     for frame in buf.chunks_exact(channels) {
         if prod.vacant_len() >= channels {
@@ -463,13 +672,12 @@ fn push_block_from<T: Sample + cpal::FromSample<f32>>(
                 let f: f32 = s.to_sample();
                 let _ = prod.try_push(f);
             }
-            pushed_frames += 1;
         } else {
             dropped_frames += 1;
         }
     }
-    if pushed_frames > 0 {
-        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    if callback_frames > 0 {
+        clock.fetch_add(callback_frames, Ordering::Relaxed);
     }
     if dropped_frames > 0 {
         dropped.fetch_add(dropped_frames, Ordering::Relaxed);
@@ -512,7 +720,7 @@ fn push_mapped_frames<T, F>(
 {
     let hardware_channels = usize::from(map.hardware_channels());
     let logical_channels = usize::from(map.logical_channels());
-    let mut pushed_frames = 0usize;
+    let callback_frames = buf.len() / hardware_channels;
     let mut dropped_frames = 0usize;
     for frame in buf.chunks_exact(hardware_channels) {
         if prod.vacant_len() < logical_channels {
@@ -532,10 +740,52 @@ fn push_mapped_frames<T, F>(
             };
             let _ = prod.try_push(sample);
         }
-        pushed_frames += 1;
     }
-    if pushed_frames > 0 {
-        clock.fetch_add(pushed_frames, Ordering::Relaxed);
+    if callback_frames > 0 {
+        clock.fetch_add(callback_frames, Ordering::Relaxed);
+    }
+    if dropped_frames > 0 {
+        dropped.fetch_add(dropped_frames, Ordering::Relaxed);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_bridge_frames<T, F>(
+    producer: &mut AsyncBridgeProducer,
+    buf: &[T],
+    clock: &Arc<AtomicUsize>,
+    dropped: &Arc<AtomicUsize>,
+    hardware_channels: usize,
+    map: Option<&HardwareInputChannelMap>,
+    logical_frame: &mut [f32],
+    convert: F,
+) where
+    T: Copy,
+    F: Fn(T) -> f32,
+{
+    let mut callback_frames = 0usize;
+    let mut dropped_frames = 0usize;
+    for frame in buf.chunks_exact(hardware_channels) {
+        logical_frame.fill(0.0);
+        if let Some(map) = map {
+            for route in map.routes() {
+                logical_frame[usize::from(route.logical_channel)] = route
+                    .polarity
+                    .apply(convert(frame[usize::from(route.hardware_channel)]));
+            }
+        } else {
+            for (destination, source) in logical_frame.iter_mut().zip(frame) {
+                *destination = convert(*source);
+            }
+        }
+        let result = producer
+            .push_interleaved(logical_frame)
+            .expect("validated bridge frame is always aligned");
+        dropped_frames += result.dropped_frames;
+        callback_frames += 1;
+    }
+    if callback_frames > 0 {
+        clock.fetch_add(callback_frames, Ordering::Relaxed);
     }
     if dropped_frames > 0 {
         dropped.fetch_add(dropped_frames, Ordering::Relaxed);
@@ -584,11 +834,26 @@ impl RingConsumer {
     }
 }
 
-/// Loop recorder. Pulls samples from a `RingConsumer` while
-/// recording is enabled, accumulates them into an internal Vec, and
-/// finalises into a `ClipSource` on `stop`.
+/// Input delivery used by a loop recorder.
+enum RecorderInput {
+    Ring(RingConsumer),
+    Push { channels: u16 },
+}
+
+impl RecorderInput {
+    const fn channels(&self) -> u16 {
+        match self {
+            Self::Ring(consumer) => consumer.channels,
+            Self::Push { channels } => *channels,
+        }
+    }
+}
+
+/// Loop recorder. Pulls samples from a `RingConsumer` or accepts samples
+/// adapted into the output clock domain, accumulates them into an internal
+/// Vec, and finalises into a `ClipSource` on `stop`.
 pub struct LoopRecorder {
-    consumer: RingConsumer,
+    input: RecorderInput,
     sample_rate: u32,
     samples: Vec<f32>,
     drain_scratch: Vec<f32>,
@@ -604,7 +869,7 @@ impl LoopRecorder {
     pub fn new(consumer: RingConsumer, sample_rate: u32) -> Self {
         let channels = consumer.channels;
         Self {
-            consumer,
+            input: RecorderInput::Ring(consumer),
             sample_rate,
             samples: Vec::new(),
             drain_scratch: Vec::new(),
@@ -612,6 +877,30 @@ impl LoopRecorder {
             selected_channels: channels,
             recording: AtomicBool::new(false),
         }
+    }
+
+    /// Construct a recorder fed directly with complete output-domain blocks.
+    ///
+    /// This is the recorder side of an independent-device clock bridge. The
+    /// live owner renders the bounded bridge once per output callback and
+    /// passes that block to [`push_interleaved`](Self::push_interleaved).
+    pub fn new_push(channels: u16, sample_rate: u32) -> Result<Self, AudioInError> {
+        if channels == 0 {
+            return Err(AudioInError::InvalidChannelSelection {
+                first: 0,
+                end: 0,
+                channels,
+            });
+        }
+        Ok(Self {
+            input: RecorderInput::Push { channels },
+            sample_rate,
+            samples: Vec::new(),
+            drain_scratch: Vec::new(),
+            selected_first_channel: 0,
+            selected_channels: channels,
+            recording: AtomicBool::new(false),
+        })
     }
 
     /// `true` if currently recording.
@@ -624,7 +913,7 @@ impl LoopRecorder {
     /// last stop so it does not prepend into the take.
     pub fn start(&mut self) {
         self.selected_first_channel = 0;
-        self.selected_channels = self.consumer.channels;
+        self.selected_channels = self.input.channels();
         self.begin_recording();
     }
 
@@ -641,11 +930,12 @@ impl LoopRecorder {
         channels: u16,
     ) -> Result<(), AudioInError> {
         let end = usize::from(first_channel) + usize::from(channels);
-        if !(1..=2).contains(&channels) || end > usize::from(self.consumer.channels) {
+        let source_channels = self.input.channels();
+        if !(1..=2).contains(&channels) || end > usize::from(source_channels) {
             return Err(AudioInError::InvalidChannelSelection {
                 first: first_channel,
                 end: u16::try_from(end).unwrap_or(u16::MAX),
-                channels: self.consumer.channels,
+                channels: source_channels,
             });
         }
         self.selected_first_channel = first_channel;
@@ -657,7 +947,9 @@ impl LoopRecorder {
     fn begin_recording(&mut self) {
         self.samples.clear();
         self.drain_scratch.clear();
-        self.consumer.clear();
+        if let RecorderInput::Ring(consumer) = &mut self.input {
+            consumer.clear();
+        }
         self.recording.store(true, Ordering::SeqCst);
     }
 
@@ -668,19 +960,56 @@ impl LoopRecorder {
         if !self.is_recording() {
             return 0;
         }
-        let available = self.consumer.occupied();
-        if self.selected_first_channel == 0 && self.selected_channels == self.consumer.channels {
-            return self.consumer.drain_into(&mut self.samples, available);
+        let RecorderInput::Ring(consumer) = &mut self.input else {
+            return 0;
+        };
+        let available = consumer.occupied();
+        if self.selected_first_channel == 0 && self.selected_channels == consumer.channels {
+            return consumer.drain_into(&mut self.samples, available);
         }
         self.drain_scratch.clear();
-        let moved = self.consumer.drain_into(&mut self.drain_scratch, available);
-        let source_channels = usize::from(self.consumer.channels);
+        let moved = consumer.drain_into(&mut self.drain_scratch, available);
+        let source_channels = usize::from(consumer.channels);
         let first = usize::from(self.selected_first_channel);
         let end = first + usize::from(self.selected_channels);
         for frame in self.drain_scratch[..moved].chunks_exact(source_channels) {
             self.samples.extend_from_slice(&frame[first..end]);
         }
         moved
+    }
+
+    /// Record one complete interleaved output-domain block.
+    ///
+    /// Ring-fed recorders reject this operation. Push-fed recorders ignore
+    /// input while disarmed and otherwise apply the same named channel-range
+    /// selection as [`pump`](Self::pump).
+    pub fn push_interleaved(&mut self, samples: &[f32]) -> Result<usize, AudioInError> {
+        let RecorderInput::Push { channels } = self.input else {
+            return Err(AudioInError::NoConfig(
+                "cannot push samples into a ring-fed loop recorder".to_owned(),
+            ));
+        };
+        let source_channels = usize::from(channels);
+        if !samples.len().is_multiple_of(source_channels) {
+            return Err(AudioInError::MisalignedInputBlock {
+                samples: samples.len(),
+                channels,
+            });
+        }
+        if !self.is_recording() {
+            return Ok(0);
+        }
+        let frames = samples.len() / source_channels;
+        if self.selected_first_channel == 0 && self.selected_channels == channels {
+            self.samples.extend_from_slice(samples);
+            return Ok(frames);
+        }
+        let first = usize::from(self.selected_first_channel);
+        let end = first + usize::from(self.selected_channels);
+        for frame in samples.chunks_exact(source_channels) {
+            self.samples.extend_from_slice(&frame[first..end]);
+        }
+        Ok(frames)
     }
 
     /// Stop recording and finalise into a `ClipSource`. The
@@ -891,15 +1220,15 @@ mod tests {
         // Occupied length is a whole number of frames: no phase slip.
         assert_eq!(cons.occupied_len() % channels, 0);
         assert_eq!(cons.occupied_len(), 8);
-        // Clock advanced by frames actually pushed (4), not by the
-        // full block (6).
-        assert_eq!(clock.load(Ordering::Relaxed), 4);
+        // The callback clock advances through every delivered frame,
+        // including the two frames dropped by the bounded ring.
+        assert_eq!(clock.load(Ordering::Relaxed), 6);
         // The two frames that did not fit are counted as dropped.
         assert_eq!(dropped.load(Ordering::Relaxed), 2);
     }
 
     #[test]
-    fn push_block_clock_does_not_over_count_on_overflow() {
+    fn push_block_clock_tracks_device_progress_across_overflow() {
         let channels = 1;
         let ring = HeapRb::<f32>::new(4);
         let (mut prod, _cons) = ring.split();
@@ -907,8 +1236,8 @@ mod tests {
         let dropped = Arc::new(AtomicUsize::new(0));
         let buf: Vec<f32> = (0..10).map(|i| i as f32).collect();
         push_block(&mut prod, &buf, &clock, &dropped, channels);
-        // Only four frames fit; the clock reflects only those.
-        assert_eq!(clock.load(Ordering::Relaxed), 4);
+        // Only four frames fit, but the device callback delivered ten.
+        assert_eq!(clock.load(Ordering::Relaxed), 10);
         assert_eq!(dropped.load(Ordering::Relaxed), 6);
     }
 
@@ -922,10 +1251,7 @@ mod tests {
         let buf: Vec<i16> = (0..12).map(|i| (i * 1000) as i16).collect();
         push_block_from::<i16>(&mut prod, &buf, &clock, &dropped, channels);
         assert_eq!(cons.occupied_len() % channels, 0);
-        assert_eq!(
-            clock.load(Ordering::Relaxed),
-            cons.occupied_len() / channels
-        );
+        assert_eq!(clock.load(Ordering::Relaxed), buf.len() / channels);
         assert!(dropped.load(Ordering::Relaxed) > 0);
     }
 
@@ -995,6 +1321,34 @@ mod tests {
         // The 10 stale pre-arm samples were drained; only the 5
         // post-arm samples land in the take.
         assert_eq!(src.frame_count(), 5);
+    }
+
+    #[test]
+    fn push_recorder_selects_named_channels_after_clock_adaptation() {
+        let mut recorder = LoopRecorder::new_push(4, 48_000).unwrap();
+        recorder.start_channel_range(1, 2).unwrap();
+        assert_eq!(
+            recorder
+                .push_interleaved(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+                .unwrap(),
+            2
+        );
+        let source = recorder.stop().unwrap();
+        assert_eq!(source.channels(), 2);
+        assert_eq!(source.frame_count(), 2);
+        assert_eq!(source.samples(), &[2.0, 3.0, 6.0, 7.0]);
+    }
+
+    #[test]
+    fn push_recorder_rejects_partial_frames_and_ignores_disarmed_audio() {
+        let mut recorder = LoopRecorder::new_push(2, 48_000).unwrap();
+        assert_eq!(recorder.push_interleaved(&[1.0, 2.0]).unwrap(), 0);
+        recorder.start();
+        assert!(matches!(
+            recorder.push_interleaved(&[1.0, 2.0, 3.0]),
+            Err(AudioInError::MisalignedInputBlock { .. })
+        ));
+        assert_eq!(recorder.buffered_frames(), 0);
     }
 
     /// Live integration test: opens the default input device, records

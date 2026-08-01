@@ -195,7 +195,11 @@ direction. Author persistent `track/NAME`, `group/NAME`, `send/NAME`,
 option. It does not select physical audio. `--output PATH` is offline and
 requires no profile. `--list-devices --json` prints the factual catalog used to
 author profiles. The CLI reports exact negotiated input and output facts and
-every fallback applied. Audition mode is detected from the file.
+every fallback applied. It also reports `output_only`, `shared_device`, or
+`independent_devices` clock mode. With independent devices, startup prints the
+bounded bridge capacity, target fill, and correction limit. `--verbose` adds
+current correction in parts per million and queue fill to the live status.
+Audition mode is detected from the file.
 
 The `--output` (`-o`) flag writes a 16-bit stereo 48 kHz WAV instead of
 opening a device. With `--seconds`, this is the offline-render path used by

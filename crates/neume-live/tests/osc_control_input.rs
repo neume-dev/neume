@@ -84,6 +84,7 @@ fn available_output_profile() -> Option<AudioProfile> {
             roles: Vec::new(),
         },
         input: None,
+        clock: None,
         fallback: AudioFallbackPolicy {
             device: AudioDeviceFallback::Reject,
             sample_rate: SampleRateFallback::NearestSupported,

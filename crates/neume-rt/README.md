@@ -16,6 +16,8 @@ audio blocks with bounded callback work.
 - Atomic transport with tempo, meter, tick, and frame clocks.
 - Tick-sorted scheduling with sub-block frame offsets.
 - Audio, MIDI, Link, click-track, and clip-player support.
+- Explicit shared or independent duplex clock plans, bounded input adaptation,
+  measured drift, callback latency telemetry, and physical loopback primitives.
 - Authorized, rate-limited OSC input and bounded OSC output workers.
 - CLAP and VST3 discovery, hosting, parameters, bounded opaque native state,
   MIDI input, and native windows.
@@ -38,7 +40,9 @@ and file I/O stay off the audio callback.
 ## Documentation
 
 See [Scheduling and real-time safety](../../book/src/explanation/scheduling-and-rt-safety.md)
-and the [OSC control input](../../book/src/reference/osc-control-input.md) and
+and [audio clock domains](../../book/src/explanation/audio-clock-domains.md),
+plus the [audio profile](../../book/src/reference/audio-profiles.md),
+[OSC control input](../../book/src/reference/osc-control-input.md), and
 [crate map](../../book/src/reference/crate-map.md) references. To supply the
 optional GPL-2.0-or-later Link implementation, follow the
 [separate provider workflow](../../book/src/how-to/sync-ableton-link.md).

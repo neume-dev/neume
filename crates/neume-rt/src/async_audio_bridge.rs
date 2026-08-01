@@ -207,7 +207,7 @@ impl AsyncBridgeTelemetry {
 /// Input-callback half of a bounded asynchronous bridge.
 pub struct AsyncBridgeProducer {
     inner: HeapProd<f32>,
-    channels: usize,
+    channels: u16,
     telemetry: AsyncBridgeTelemetry,
 }
 
@@ -217,15 +217,16 @@ impl AsyncBridgeProducer {
         &mut self,
         input: &[f32],
     ) -> Result<BridgePushResult, AsyncBridgeError> {
-        if !input.len().is_multiple_of(self.channels) {
+        let channels = usize::from(self.channels);
+        if !input.len().is_multiple_of(channels) {
             return Err(AsyncBridgeError::UnalignedBlock {
                 samples: input.len(),
-                channels: self.channels as u16,
+                channels: self.channels,
             });
         }
         let mut result = BridgePushResult::default();
-        for frame in input.chunks_exact(self.channels) {
-            if self.inner.vacant_len() < self.channels {
+        for frame in input.chunks_exact(channels) {
+            if self.inner.vacant_len() < channels {
                 result.dropped_frames += 1;
                 continue;
             }
@@ -245,6 +246,12 @@ impl AsyncBridgeProducer {
             .fetch_add(result.dropped_frames as u64, Ordering::Relaxed);
         Ok(result)
     }
+
+    /// Logical interleaved channel count accepted by this producer.
+    #[must_use]
+    pub const fn channels(&self) -> u16 {
+        self.channels
+    }
 }
 
 /// Output-callback half of a bounded asynchronous bridge.
@@ -259,6 +266,12 @@ pub struct AsyncBridgeConsumer {
 }
 
 impl AsyncBridgeConsumer {
+    /// Logical interleaved channel count rendered by this consumer.
+    #[must_use]
+    pub const fn channels(&self) -> u16 {
+        self.config.channels
+    }
+
     /// Render destination-clock frames without blocking or allocating.
     ///
     /// Before the target prefill is reached, output is silent and is not
@@ -384,7 +397,7 @@ pub fn bounded_async_audio_bridge(
     Ok((
         AsyncBridgeProducer {
             inner: producer,
-            channels,
+            channels: config.channels,
             telemetry: telemetry.clone(),
         },
         AsyncBridgeConsumer {

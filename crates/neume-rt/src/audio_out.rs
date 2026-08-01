@@ -26,6 +26,7 @@ use neume_core::ticks::Ticks;
 use crate::audio_catalog::display_name_matches;
 use crate::audio_profile::{AudioSampleFormat, PreparedAudioEndpoint};
 use crate::transport::Transport;
+use crate::{CallbackLatencyMeter, CallbackLatencySnapshot, CallbackLatencyTelemetry};
 
 /// Active audio output stream.
 ///
@@ -45,6 +46,8 @@ pub struct AudioSink {
     block_count: Arc<AtomicUsize>,
     /// Lock-free callback deadline and CPU telemetry.
     telemetry: AudioTelemetry,
+    /// Actual callback-buffer and backend playback latency.
+    latency_telemetry: CallbackLatencyTelemetry,
     /// Set to `true` by the cpal error callback when the output stream
     /// faults. Once set it stays set: the callback that drains the
     /// control-command channel is no longer running, so the control
@@ -355,6 +358,19 @@ impl AudioSink {
         let telemetry_cb = telemetry.clone();
         let transport_cb = transport.clone();
         let channels_usize = usize::from(channels);
+        let requested_buffer_frames = match config.buffer_size {
+            BufferSize::Fixed(frames) => Some(frames),
+            BufferSize::Default => None,
+        };
+        let latency_telemetry = CallbackLatencyTelemetry::default();
+        let latency_telemetry_cb = latency_telemetry.clone();
+        let callback_epoch = Instant::now();
+        let mut latency_meter = CallbackLatencyMeter::with_telemetry(
+            sample_rate,
+            requested_buffer_frames,
+            latency_telemetry_cb,
+        )
+        .map_err(|error| AudioError::NoConfig(error.to_string()))?;
 
         // The error callback flags the stream as dead so the control
         // side stops enqueueing commands nothing will drain. It is a
@@ -375,9 +391,13 @@ impl AudioSink {
                 device
                     .build_output_stream(
                         config,
-                        move |buf: &mut [f32], _info| {
+                        move |buf: &mut [f32], info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let callback_ns = u64::try_from(callback_epoch.elapsed().as_nanos())
+                                .unwrap_or(u64::MAX);
+                            let _ =
+                                latency_meter.observe_cpal_output(callback_ns, block_frames, info);
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
                                 start_tick: adv.start,
@@ -420,9 +440,13 @@ impl AudioSink {
                 device
                     .build_output_stream(
                         config,
-                        move |buf: &mut [i16], _info| {
+                        move |buf: &mut [i16], info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let callback_ns = u64::try_from(callback_epoch.elapsed().as_nanos())
+                                .unwrap_or(u64::MAX);
+                            let _ =
+                                latency_meter.observe_cpal_output(callback_ns, block_frames, info);
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
                                 start_tick: adv.start,
@@ -468,9 +492,13 @@ impl AudioSink {
                 device
                     .build_output_stream(
                         config,
-                        move |buf: &mut [u16], _info| {
+                        move |buf: &mut [u16], info| {
                             let callback_started = Instant::now();
                             let block_frames = (buf.len() / channels_usize) as u32;
+                            let callback_ns = u64::try_from(callback_epoch.elapsed().as_nanos())
+                                .unwrap_or(u64::MAX);
+                            let _ =
+                                latency_meter.observe_cpal_output(callback_ns, block_frames, info);
                             let adv = transport_cb.advance_block(block_frames);
                             let window = BlockWindow {
                                 start_tick: adv.start,
@@ -525,6 +553,7 @@ impl AudioSink {
             muted,
             block_count,
             telemetry,
+            latency_telemetry,
             stream_failed,
             transport: transport.clone(),
             started: false,
@@ -592,6 +621,18 @@ impl AudioSink {
     #[must_use]
     pub fn telemetry_snapshot(&self) -> AudioTelemetrySnapshot {
         self.telemetry.snapshot()
+    }
+
+    /// Lock-free callback and backend playback latency telemetry.
+    #[must_use]
+    pub fn latency_telemetry(&self) -> CallbackLatencyTelemetry {
+        self.latency_telemetry.clone()
+    }
+
+    /// Latest callback and backend playback latency measurement.
+    #[must_use]
+    pub fn latency_snapshot(&self) -> CallbackLatencySnapshot {
+        self.latency_telemetry.snapshot()
     }
 
     /// `true` once the cpal error callback has fired for this stream.

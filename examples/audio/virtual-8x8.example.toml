@@ -1,5 +1,8 @@
-schema_version = 2
+schema_version = 3
 id = "virtual_eight_by_eight"
+
+[clock]
+mode = "shared_device"
 
 [output]
 sample_rate_hz = 48000

@@ -8,7 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use neume_core::ticks::Ticks;
 use neume_core::{MidiEvent, Pattern};
-use neume_rt::{DEFAULT_PPQ, Engine, SchedEvent, TempoMap, Transport};
+use neume_rt::{
+    AsyncBridgeSnapshot, CallbackLatencySnapshot, ClockDriftSnapshot, DEFAULT_PPQ, DuplexClockMode,
+    Engine, RoundTripCalibration, SchedEvent, TempoMap, Transport,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::launcher::Launcher;
@@ -205,6 +208,38 @@ pub enum AdapterLifecyclePhase {
     Failed,
 }
 
+/// Point at which audio clock evidence was sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioClockEvidencePhase {
+    /// Performance recording began.
+    Started,
+    /// Exact audio streams reopened.
+    Reopened,
+    /// A physical loopback calibration completed.
+    Calibrated,
+    /// Performance recording stopped.
+    Final,
+}
+
+/// Measured audio clock, bridge, and latency facts retained in a performance
+/// word.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioClockEvidence {
+    /// Active physical clock relationship.
+    pub mode: DuplexClockMode,
+    /// Input progress relative to output transport.
+    pub drift: Option<ClockDriftSnapshot>,
+    /// Independent-device bridge state.
+    pub bridge: Option<AsyncBridgeSnapshot>,
+    /// Output callback and backend playback latency.
+    pub output_latency: CallbackLatencySnapshot,
+    /// Input callback and backend capture latency.
+    pub input_latency: Option<CallbackLatencySnapshot>,
+    /// Physical output-to-input loopback result when calibrated.
+    pub round_trip: Option<RoundTripCalibration>,
+}
+
 /// Non-command evidence recorded in the existing performance log.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "type")]
@@ -252,6 +287,13 @@ pub enum LiveEvidenceEvent {
         /// Optional diagnostic detail.
         detail: Option<String>,
     },
+    /// Runtime sampled the active audio clock and latency instrumentation.
+    AudioClockMeasured {
+        /// Measurement boundary.
+        phase: AudioClockEvidencePhase,
+        /// Complete measured facts available at that boundary.
+        evidence: AudioClockEvidence,
+    },
 }
 
 impl LiveEvidenceEvent {
@@ -276,6 +318,9 @@ impl LiveEvidenceEvent {
             Self::AdapterLifecycle {
                 adapter_id, phase, ..
             } => format!("adapter {adapter_id} {phase:?}"),
+            Self::AudioClockMeasured { phase, evidence } => {
+                format!("audio clock {phase:?} {}", evidence.mode.as_str())
+            }
         }
     }
 }
@@ -1564,6 +1609,7 @@ pub fn replay(log: &PerformanceLog, source: &str) -> Result<ReplayResult, PerfLo
                                 },
                             );
                         }
+                        LiveEvidenceEvent::AudioClockMeasured { .. } => {}
                     }
                     transcript.push(format!(
                         "{:>10}  +{:>10}ns  {}",

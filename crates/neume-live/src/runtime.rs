@@ -47,14 +47,16 @@ use neume_rt::tempo_map::{
     RampSegment as RtRampSegment, TempoMap as RtTempoMap, TempoPoint as RtTempoPoint,
 };
 use neume_rt::{
+    AsyncBridgeConsumer, AsyncBridgeProducer, AsyncBridgeSnapshot, AsyncBridgeTelemetry,
     AudioError, AudioInError, AudioInput, AudioInvocationOverrides, AudioNegotiationReport,
     AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError, AudioSink,
-    AudioSourceIntent, BlockFn, BlockWindow, ClockAuthority, ClockOutScheduler, Engine,
-    LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput, MidiInputEvent,
-    MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo, PreparedTempoMap,
-    PulseClock, Transport, WindowId, WindowManagerHandle, WindowRequest, clip_player::ClipSource,
-    enumerate_audio_devices, midi_clock::ClockInSnapshot, resolve_and_negotiate,
-    scheduler::SchedEvent,
+    AudioSourceIntent, BlockFn, BlockWindow, CallbackLatencySnapshot, ClockAuthority,
+    ClockDriftMeter, ClockDriftSnapshot, ClockOutScheduler, DuplexClockError, DuplexClockMode,
+    DuplexClockPlan, Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError,
+    MidiInput, MidiInputEvent, MidiInputMessage, MidiSink, OscSink, PluginEvent, PreparedAudioIo,
+    PreparedTempoMap, PulseClock, RoundTripCalibration, Transport, WindowId, WindowManagerHandle,
+    WindowRequest, bounded_async_audio_bridge, clip_player::ClipSource, enumerate_audio_devices,
+    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -72,10 +74,10 @@ use crate::live_plugins::{
 use crate::monitors::{MonitorEvent, MonitorTaps, resolve_event_source};
 use crate::param_runtime::{Evaluator, ParamMapping};
 use crate::perf_log::{
-    AdapterLifecyclePhase, EvidenceEntry, LiveEvidenceEvent, LogEntry, LogHeader, LoggedCommand,
-    PerformanceLog, RevisionClassification, RevisionCommitEvidence, RevisionId,
-    RevisionQueueAction, SparseCommitStepEvidence, SparseTrackCommitEvidence,
-    TransferReportEvidence,
+    AdapterLifecyclePhase, AudioClockEvidence, AudioClockEvidencePhase, EvidenceEntry,
+    LiveEvidenceEvent, LogEntry, LogHeader, LoggedCommand, PerformanceLog, RevisionClassification,
+    RevisionCommitEvidence, RevisionId, RevisionQueueAction, SparseCommitStepEvidence,
+    SparseTrackCommitEvidence, TransferReportEvidence,
 };
 use crate::routing::{
     MixDown, MixDownRuntimeStateProjection, MixDownStateTransfer, MixDownStateTransferReport,
@@ -156,6 +158,9 @@ pub enum RuntimeError {
     /// cpal failed to open the default input device.
     #[error(transparent)]
     AudioInput(#[from] AudioInError),
+    /// Duplex clock policy or bounded bridge construction failed.
+    #[error(transparent)]
+    AudioClock(#[from] DuplexClockError),
     /// An explicit physical channel map did not resolve against session owners.
     #[error(transparent)]
     HardwareRouting(#[from] HardwareRoutingError),
@@ -742,6 +747,7 @@ struct SessionLoadSourceSnapshot {
     preconditions: SessionLoadPreconditions,
     midi_topology: MidiTopology,
     audio_intent: AudioSourceIntent,
+    audio_input_channels: Option<u16>,
     osc_topology: OscTopology,
     plugin_available: Vec<bool>,
     plugin_gui_windows: HashMap<usize, WindowId>,
@@ -1228,6 +1234,18 @@ pub struct RuntimeSnapshot {
     pub audio_dropouts: u64,
     /// Smoothed audio-callback CPU load as a fraction in `[0.0, 1.0]`.
     pub audio_cpu_load: f32,
+    /// Physical relationship between the active input and output clocks.
+    pub audio_clock_mode: DuplexClockMode,
+    /// Baseline-relative input clock drift measured against output transport.
+    pub audio_clock_drift: Option<ClockDriftSnapshot>,
+    /// Bounded bridge state for independent input and output devices.
+    pub audio_clock_bridge: Option<AsyncBridgeSnapshot>,
+    /// Measured output callback and backend playback latency.
+    pub audio_output_latency: CallbackLatencySnapshot,
+    /// Measured input callback and backend capture latency when input is open.
+    pub audio_input_latency: Option<CallbackLatencySnapshot>,
+    /// Latest hardware loopback result supplied by a calibration controller.
+    pub audio_round_trip: Option<RoundTripCalibration>,
     /// Prepared schedule-swap steps rejected because the bounded pending
     /// queue was saturated.
     pub schedule_swap_overflow_count: usize,
@@ -1359,6 +1377,12 @@ impl Metrics {
             // `LiveRuntime::snapshot`, which owns the active sink.
             audio_dropouts: 0,
             audio_cpu_load: 0.0,
+            audio_clock_mode: DuplexClockMode::OutputOnly,
+            audio_clock_drift: None,
+            audio_clock_bridge: None,
+            audio_output_latency: CallbackLatencySnapshot::default(),
+            audio_input_latency: None,
+            audio_round_trip: None,
             schedule_swap_overflow_count: self.schedule_swap_overflow_count.load(Ordering::Relaxed),
             recording_input_route_rejections: self
                 .recording_input_route_rejections
@@ -1388,6 +1412,52 @@ impl Metrics {
     }
 }
 
+struct InputClockBridge {
+    consumer: AsyncBridgeConsumer,
+    scratch: Vec<f32>,
+}
+
+struct PreparedInputClockBridge {
+    producer: Option<AsyncBridgeProducer>,
+    consumer: Option<InputClockBridge>,
+    telemetry: Option<AsyncBridgeTelemetry>,
+    logical_channels: Option<u16>,
+}
+
+fn prepare_input_clock_bridge(
+    clock_plan: &DuplexClockPlan,
+    logical_channels: Option<u16>,
+    maximum_output_frames: usize,
+) -> Result<PreparedInputClockBridge, DuplexClockError> {
+    let Some(channels) = logical_channels else {
+        return Ok(PreparedInputClockBridge {
+            producer: None,
+            consumer: None,
+            telemetry: None,
+            logical_channels: None,
+        });
+    };
+    let Some(config) = clock_plan.bridge_config(channels)? else {
+        return Ok(PreparedInputClockBridge {
+            producer: None,
+            consumer: None,
+            telemetry: None,
+            logical_channels: Some(channels),
+        });
+    };
+    let (producer, consumer, telemetry) =
+        bounded_async_audio_bridge(config).map_err(DuplexClockError::from)?;
+    Ok(PreparedInputClockBridge {
+        producer: Some(producer),
+        consumer: Some(InputClockBridge {
+            consumer,
+            scratch: vec![0.0; maximum_output_frames.saturating_mul(usize::from(channels))],
+        }),
+        telemetry: Some(telemetry),
+        logical_channels: Some(channels),
+    })
+}
+
 /// All mutable per-block state owned by the audio thread.
 ///
 /// Bundled into one struct so it can move through a capacity-one ownership
@@ -1413,6 +1483,8 @@ struct AudioWorld {
     hardware_output_map: Option<ResolvedHardwareOutputMap>,
     /// Control-side-resolved named input buses over the mapped input ring.
     hardware_input_map: Option<ResolvedHardwareInputMap>,
+    /// Independent-device input adapted into the output callback domain.
+    input_clock_bridge: Option<InputClockBridge>,
     launcher: Launcher,
     /// Fully materialized clip-slot replacements waiting for their
     /// policy-resolved musical boundary.
@@ -1503,6 +1575,51 @@ struct AudioWorld {
     /// / COM release and large sample-buffer frees never run in the cpal
     /// callback.
     deferred_teardown: Vec<TeardownItem>,
+}
+
+struct AudioReopenRollback {
+    input_clock_bridge: Option<InputClockBridge>,
+    audio_recorder: Option<LoopRecorder>,
+    active_recording: Option<usize>,
+    armed_tracks: Vec<bool>,
+    hardware_output_map: Option<ResolvedHardwareOutputMap>,
+    hardware_input_map: Option<ResolvedHardwareInputMap>,
+}
+
+fn stage_audio_reopen(
+    world: &mut AudioWorld,
+    input_clock_bridge: Option<InputClockBridge>,
+    hardware_output_map: Option<ResolvedHardwareOutputMap>,
+    hardware_input_map: Option<ResolvedHardwareInputMap>,
+) -> AudioReopenRollback {
+    let rollback = AudioReopenRollback {
+        input_clock_bridge: std::mem::replace(&mut world.input_clock_bridge, input_clock_bridge),
+        audio_recorder: world.audio_recorder.take(),
+        active_recording: world.active_recording.take(),
+        armed_tracks: world
+            .session
+            .tracks
+            .iter()
+            .map(|track| track.armed)
+            .collect(),
+        hardware_output_map: std::mem::replace(&mut world.hardware_output_map, hardware_output_map),
+        hardware_input_map: std::mem::replace(&mut world.hardware_input_map, hardware_input_map),
+    };
+    for track in &mut world.session.tracks {
+        track.armed = false;
+    }
+    rollback
+}
+
+fn rollback_audio_reopen(world: &mut AudioWorld, rollback: AudioReopenRollback) {
+    world.input_clock_bridge = rollback.input_clock_bridge;
+    world.audio_recorder = rollback.audio_recorder;
+    world.active_recording = rollback.active_recording;
+    for (track, armed) in world.session.tracks.iter_mut().zip(rollback.armed_tracks) {
+        track.armed = armed;
+    }
+    world.hardware_output_map = rollback.hardware_output_map;
+    world.hardware_input_map = rollback.hardware_input_map;
 }
 
 /// Single-owner audio state exchanged through a bounded non-blocking token.
@@ -2065,6 +2182,10 @@ pub struct LiveRuntime {
     audio_plan: AudioOpenPlan,
     /// Retained requested, negotiated, and fallback evidence.
     audio_report: AudioNegotiationReport,
+    audio_clock_plan: DuplexClockPlan,
+    audio_bridge_telemetry: Option<AsyncBridgeTelemetry>,
+    audio_clock_drift: Mutex<Option<ClockDriftMeter>>,
+    audio_round_trip: Mutex<Option<RoundTripCalibration>>,
     audio_input_buffer_frames: usize,
     device_profile_dir: PathBuf,
     metrics: Arc<Metrics>,
@@ -2584,6 +2705,20 @@ impl LiveRuntime {
             .map(|map| map.channel_map().clone());
         let device_sample_rate = audio_plan.output.sample_rate_hz as f32;
         let device_max_frames = audio_plan.output.buffer_frames.unwrap_or(4096) as usize;
+        let clock_plan = audio_plan.clock_plan()?;
+        let logical_input_channels = audio_plan.input.as_ref().map(|endpoint| {
+            hardware_input_map
+                .as_ref()
+                .map_or(endpoint.channels, |map| {
+                    map.channel_map().logical_channels()
+                })
+        });
+        let PreparedInputClockBridge {
+            producer: input_bridge_producer,
+            consumer: input_clock_bridge,
+            telemetry: audio_bridge_telemetry,
+            logical_channels: bridged_input_channels,
+        } = prepare_input_clock_bridge(&clock_plan, logical_input_channels, device_max_frames)?;
         plugins.prepare_for_device(session.tracks.len(), device_sample_rate, device_max_frames)?;
         let initial_mapping_states = plugins.parameter_mapping_states(&session)?;
         let authored = AuthoredState::capture(
@@ -2684,9 +2819,13 @@ impl LiveRuntime {
         let mut launcher = Launcher::with_pulse(pulse.clone());
         let session_for_audio = session;
 
-        // The recorder is installed only after the complete input/output plan
-        // has prepared and started transactionally near the end of setup.
-        let audio_recorder: Option<LoopRecorder> = None;
+        // A split-clock recorder accepts blocks only after the bridge renders
+        // them in the authoritative output domain. A shared-device recorder
+        // is installed from the ring consumer after transactional start.
+        let audio_recorder = bridged_input_channels
+            .filter(|_| input_clock_bridge.is_some())
+            .map(|channels| LoopRecorder::new_push(channels, audio_plan.output.sample_rate_hz))
+            .transpose()?;
         let (rec_tx, rec_rx) = crossbeam_channel::bounded::<FinishedRecording>(32);
         // Track the currently-recording (track index, take counter)
         // so disarm can finalise and send the result through rec_tx.
@@ -2811,6 +2950,7 @@ impl LiveRuntime {
             mixdown_sample_rate: device_sample_rate,
             hardware_output_map,
             hardware_input_map,
+            input_clock_bridge,
             launcher,
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
             deferred_session_load: None,
@@ -2902,8 +3042,10 @@ impl LiveRuntime {
             options.audio_input_buffer_frames,
             mapped_output,
             input_channel_map,
+            input_bridge_producer,
         )?;
         let active_audio = prepared_audio.start()?;
+        let audio_clock_plan = active_audio.clock_plan.clone();
         let audio_report = active_audio.report;
         let audio_sink = active_audio.output;
         let audio_input = active_audio.input;
@@ -2937,6 +3079,17 @@ impl LiveRuntime {
             audio_input,
             audio_plan,
             audio_report,
+            audio_clock_plan: audio_clock_plan.clone(),
+            audio_bridge_telemetry,
+            audio_clock_drift: Mutex::new(
+                audio_clock_plan
+                    .input_rate_hz
+                    .map(|input_rate| {
+                        ClockDriftMeter::new(input_rate, audio_clock_plan.output_rate_hz)
+                    })
+                    .transpose()?,
+            ),
+            audio_round_trip: Mutex::new(None),
             audio_input_buffer_frames: options.audio_input_buffer_frames,
             device_profile_dir: options.device_profile_dir.clone(),
             metrics,
@@ -2981,6 +3134,7 @@ impl LiveRuntime {
     /// Starting again replaces the prior in-memory recording. Call
     /// [`Self::stop_recording`] first when the current word must be kept.
     pub fn start_recording(&self, header: LogHeader) {
+        let mut started = false;
         if let Ok(mut recorder) = self.performance_recorder.lock() {
             *recorder = Some(ActivePerformanceRecorder {
                 log: PerformanceLog::new(header),
@@ -2991,12 +3145,17 @@ impl LiveRuntime {
                 pending_revisions: VecDeque::with_capacity(MAX_PENDING_REVISION_EVIDENCE),
                 pending_revision_bytes: 0,
             });
+            started = true;
+        }
+        if started {
+            self.record_audio_clock_evidence(AudioClockEvidencePhase::Started);
         }
     }
 
     /// Stop recording and return the completed command word.
     #[must_use]
     pub fn stop_recording(&self) -> Option<PerformanceLog> {
+        self.record_audio_clock_evidence(AudioClockEvidencePhase::Final);
         self.performance_recorder
             .lock()
             .ok()
@@ -3852,6 +4011,14 @@ impl LiveRuntime {
                 },
                 midi_topology: MidiTopology::capture(&world.session),
                 audio_intent: derive_audio_source_intent(&world.session),
+                audio_input_channels: self.audio_plan.input.as_ref().map(|endpoint| {
+                    world
+                        .hardware_input_map
+                        .as_ref()
+                        .map_or(endpoint.channels, |map| {
+                            map.channel_map().logical_channels()
+                        })
+                }),
                 osc_topology: OscTopology::capture(&world.session),
                 plugin_available: world
                     .plugins
@@ -4067,6 +4234,18 @@ impl LiveRuntime {
             .map(|input| resolve_hardware_input_map(&session, input))
             .transpose()?
             .flatten();
+        let candidate_input_channels = self.audio_plan.input.as_ref().map(|endpoint| {
+            hardware_input_map
+                .as_ref()
+                .map_or(endpoint.channels, |map| {
+                    map.channel_map().logical_channels()
+                })
+        });
+        if candidate_input_channels != source.audio_input_channels {
+            return Err(SessionLoadPrepareError::RestartRequired(
+                SessionLoadRestartReason::AudioTopology,
+            ));
+        }
 
         let mut mixdown = MixDown::new(sample_rate, max_frames);
         mixdown.rebuild(&session);
@@ -4292,7 +4471,49 @@ impl LiveRuntime {
         let audio = self.audio_sink.telemetry_snapshot();
         snapshot.audio_dropouts = audio.dropout_count;
         snapshot.audio_cpu_load = audio.cpu_load;
+        snapshot.audio_clock_mode = self.audio_clock_plan.mode;
+        snapshot.audio_clock_bridge = self
+            .audio_bridge_telemetry
+            .as_ref()
+            .map(AsyncBridgeTelemetry::snapshot);
+        snapshot.audio_output_latency = self.audio_sink.latency_snapshot();
+        snapshot.audio_input_latency = self.audio_input.as_ref().map(AudioInput::latency_snapshot);
+        snapshot.audio_clock_drift = self.audio_input.as_ref().and_then(|input| {
+            self.audio_clock_drift.lock().ok().and_then(|mut meter| {
+                meter.as_mut().and_then(|meter| {
+                    meter.observe(input.frame_clock() as u64, self.transport.frame())
+                })
+            })
+        });
+        snapshot.audio_round_trip = self.audio_round_trip.lock().ok().and_then(|value| *value);
         snapshot
+    }
+
+    fn record_audio_clock_evidence(&self, phase: AudioClockEvidencePhase) -> bool {
+        let snapshot = self.snapshot();
+        self.record_live_evidence(LiveEvidenceEvent::AudioClockMeasured {
+            phase,
+            evidence: AudioClockEvidence {
+                mode: snapshot.audio_clock_mode,
+                drift: snapshot.audio_clock_drift,
+                bridge: snapshot.audio_clock_bridge,
+                output_latency: snapshot.audio_output_latency,
+                input_latency: snapshot.audio_input_latency,
+                round_trip: snapshot.audio_round_trip,
+            },
+        })
+    }
+
+    /// Publish a completed physical output-to-input loopback calibration.
+    ///
+    /// Probe emission and detection belong to the hardware controller because
+    /// they require the user to route an output back to an input. The runtime
+    /// retains the measured result for snapshots and performance evidence.
+    pub fn publish_round_trip_calibration(&self, calibration: RoundTripCalibration) {
+        if let Ok(mut current) = self.audio_round_trip.lock() {
+            *current = Some(calibration);
+        }
+        self.record_audio_clock_evidence(AudioClockEvidencePhase::Calibrated);
     }
 
     /// Control-side read of the transport time signature as
@@ -4959,6 +5180,21 @@ impl LiveRuntime {
         };
         let refreshed = resolve_and_negotiate(&intent, profile, overrides, &catalog)?;
         ensure_same_reopen_request(&self.audio_plan.requested, &refreshed.requested)?;
+        let clock_plan = self.audio_plan.clock_plan()?;
+        let logical_input_channels = self.audio_plan.input.as_ref().map(|endpoint| {
+            hardware_input_map
+                .as_ref()
+                .map_or(endpoint.channels, |map| {
+                    map.channel_map().logical_channels()
+                })
+        });
+        let maximum_output_frames = self.audio_plan.output.buffer_frames.unwrap_or(4096) as usize;
+        let PreparedInputClockBridge {
+            producer: input_bridge_producer,
+            consumer: input_clock_bridge,
+            telemetry: audio_bridge_telemetry,
+            logical_channels: bridged_input_channels,
+        } = prepare_input_clock_bridge(&clock_plan, logical_input_channels, maximum_output_frames)?;
         let block_fn = make_block_fn(self.world.clone(), self.deps.clone());
         let prepared = PreparedAudioIo::prepare_negotiated_with_channel_maps(
             &self.audio_plan,
@@ -4970,29 +5206,80 @@ impl LiveRuntime {
             hardware_input_map
                 .as_ref()
                 .map(|map| map.channel_map().clone()),
+            input_bridge_producer,
         )?;
 
         self.transport.stop();
-        if let Ok(mut world) = self.world.lock()
-            && let Some(synth) = world.synth_opt.as_mut()
-        {
+        if let Some(input) = self.audio_input.as_mut() {
+            input.pause()?;
+        }
+        self.audio_sink.pause()?;
+        let mut world = match self.world.lock() {
+            Ok(world) => world,
+            Err(error) => error.into_inner(),
+        };
+        if let Some(synth) = world.synth_opt.as_mut() {
             synth.all_notes_off();
         }
-        let active = prepared.start()?;
-        let new_recorder = active.input_consumer.map(|consumer| {
+        let rollback = stage_audio_reopen(
+            &mut world,
+            input_clock_bridge,
+            hardware_output_map,
+            hardware_input_map,
+        );
+        drop(world);
+        let active = match prepared.start() {
+            Ok(active) => active,
+            Err(error) => {
+                let mut world = match self.world.lock() {
+                    Ok(world) => world,
+                    Err(error) => error.into_inner(),
+                };
+                rollback_audio_reopen(&mut world, rollback);
+                drop(world);
+                if let Some(input) = self.audio_input.as_mut() {
+                    let _ = input.start();
+                }
+                let _ = self.audio_sink.start();
+                return Err(error.into());
+            }
+        };
+        let new_recorder = if let Some(consumer) = active.input_consumer {
             let sample_rate = active
                 .input
                 .as_ref()
                 .expect("input consumer is paired with an input stream")
                 .sample_rate();
-            LoopRecorder::new(consumer, sample_rate)
-        });
-        if let Ok(mut world) = self.world.lock() {
-            world.audio_recorder = new_recorder;
-        }
+            Some(LoopRecorder::new(consumer, sample_rate))
+        } else if let Some(channels) = bridged_input_channels {
+            Some(LoopRecorder::new_push(
+                channels,
+                active.clock_plan.output_rate_hz,
+            )?)
+        } else {
+            None
+        };
+        let mut world = match self.world.lock() {
+            Ok(world) => world,
+            Err(error) => error.into_inner(),
+        };
+        world.audio_recorder = new_recorder;
+        drop(world);
         self.audio_sink = active.output;
         self.audio_input = active.input;
         self.audio_report = active.report;
+        self.audio_clock_plan = active.clock_plan;
+        self.audio_bridge_telemetry = audio_bridge_telemetry;
+        self.audio_clock_drift = Mutex::new(
+            self.audio_clock_plan
+                .input_rate_hz
+                .map(|input_rate| {
+                    ClockDriftMeter::new(input_rate, self.audio_clock_plan.output_rate_hz)
+                })
+                .transpose()?,
+        );
+        self.audio_round_trip = Mutex::new(None);
+        self.record_audio_clock_evidence(AudioClockEvidencePhase::Reopened);
         Ok(())
     }
 }
@@ -5013,6 +5300,12 @@ fn ensure_same_reopen_request(
                 detail: "application-loaded profile changed whether input is enabled".to_owned(),
             });
         }
+    }
+    if previous.clock != refreshed.clock {
+        return Err(AudioProfileError::InvalidField {
+            field: "reopen.clock".to_owned(),
+            detail: "application-loaded duplex clock policy changed".to_owned(),
+        });
     }
     if previous.fallback != refreshed.fallback {
         return Err(AudioProfileError::InvalidField {
@@ -5442,6 +5735,7 @@ fn render_offline_inner(
         mixdown_sample_rate: sample_rate as f32,
         hardware_output_map: None,
         hardware_input_map: None,
+        input_clock_bridge: None,
         launcher,
         pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
         deferred_session_load: None,
@@ -6415,12 +6709,32 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     let external_midi_open = deps.external_midi_open;
 
     let stereo_len = (frames as usize).saturating_mul(2);
+    let bridge_len = world.input_clock_bridge.as_ref().map_or(0, |bridge| {
+        (frames as usize).saturating_mul(usize::from(bridge.consumer.channels()))
+    });
     if stereo_len > world.out_buf.len()
         || stereo_len > world.plugin_silent_input.len()
         || stereo_len > world.send_effect_scratch.len()
+        || world
+            .input_clock_bridge
+            .as_ref()
+            .is_some_and(|bridge| bridge_len > bridge.scratch.len())
     {
         out.fill(0.0);
         return;
+    }
+
+    // Cross independent input clocks at the output callback boundary. This
+    // runs even while disarmed so fill control stays stable and every recorded
+    // sample belongs to the authoritative output frame domain.
+    if let Some(bridge) = world.input_clock_bridge.as_mut() {
+        let input_block = &mut bridge.scratch[..bridge_len];
+        let _ = bridge.consumer.render_interleaved(input_block);
+        if world.active_recording.is_some()
+            && let Some(recorder) = world.audio_recorder.as_mut()
+        {
+            let _ = recorder.push_interleaved(input_block);
+        }
     }
 
     // Drain control-thread commands. The recorder + active track id
@@ -10811,6 +11125,7 @@ mod tests {
         let previous = neume_rt::ResolvedAudioRequest {
             output: stream,
             input: None,
+            clock: resolved(None, "clock"),
             fallback: resolved(fallback, "fallback"),
         };
         let mut refreshed = previous.clone();
@@ -11938,6 +12253,7 @@ mod tests {
             mixdown_sample_rate: 48_000.0,
             hardware_output_map: None,
             hardware_input_map: None,
+            input_clock_bridge: None,
             launcher: Launcher::new(),
             pending_swaps: Vec::with_capacity(MAX_PENDING_SCHEDULE_SWAPS),
             deferred_session_load: None,
@@ -11964,6 +12280,87 @@ mod tests {
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }
+    }
+
+    #[test]
+    fn failed_audio_reopen_restores_active_recording_and_all_armed_tracks() {
+        let mut world = empty_world();
+        world.session.add_track(Track::midi("second", 1));
+        world.audio_recorder = Some(LoopRecorder::new_push(2, 48_000).unwrap());
+        world.active_recording = Some(1);
+        world.session.tracks[0].armed = true;
+        world.session.tracks[1].armed = true;
+
+        let rollback = stage_audio_reopen(&mut world, None, None, None);
+        assert!(world.audio_recorder.is_none());
+        assert_eq!(world.active_recording, None);
+        assert!(world.session.tracks.iter().all(|track| !track.armed));
+
+        // This is the exact control path taken after `PreparedAudioIo::start`
+        // reports an output-start failure and has paused its new input peer.
+        rollback_audio_reopen(&mut world, rollback);
+        assert!(world.audio_recorder.is_some());
+        assert_eq!(world.active_recording, Some(1));
+        assert_eq!(
+            world
+                .session
+                .tracks
+                .iter()
+                .map(|track| track.armed)
+                .collect::<Vec<_>>(),
+            vec![true, true]
+        );
+    }
+
+    #[test]
+    fn audio_tick_records_independent_input_in_the_output_clock_domain() {
+        let mut world = empty_world();
+        let config = neume_rt::AsyncBridgeConfig {
+            channels: 2,
+            input_rate_hz: 48_000,
+            output_rate_hz: 48_000,
+            tuning: neume_rt::AsyncBridgeTuning {
+                capacity_frames: 512,
+                target_fill_frames: 256,
+                max_correction_ppm: 2_000,
+                proportional_gain_ppm: 4_000,
+            },
+        };
+        let (mut producer, consumer, telemetry) = bounded_async_audio_bridge(config).unwrap();
+        let input = vec![0.25; 600];
+        assert_eq!(
+            producer.push_interleaved(&input).unwrap().accepted_frames,
+            300
+        );
+        world.input_clock_bridge = Some(InputClockBridge {
+            consumer,
+            scratch: vec![0.0; 512],
+        });
+        let mut recorder = LoopRecorder::new_push(2, 48_000).unwrap();
+        recorder.start();
+        world.audio_recorder = Some(recorder);
+        world.active_recording = Some(0);
+
+        let deps = deps_with_window_handle(None, None);
+        let mut output = vec![0.0; 512];
+        audio_tick(
+            &mut world,
+            &deps,
+            &mut output,
+            BlockWindow {
+                start_tick: 0,
+                end_tick: 0,
+                frames: 256,
+                count_in_elapsed: 0,
+                count_in_frames: 0,
+            },
+        );
+
+        assert_eq!(
+            world.audio_recorder.as_ref().unwrap().buffered_frames(),
+            256
+        );
+        assert_eq!(telemetry.snapshot().output_frames, 256);
     }
 
     fn prepared_load_with_lifecycle_host() -> (

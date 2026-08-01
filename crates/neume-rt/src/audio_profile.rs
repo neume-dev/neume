@@ -19,7 +19,7 @@ use crate::audio_catalog::{
 };
 
 /// Current strict audio-profile schema.
-pub const AUDIO_PROFILE_SCHEMA_VERSION: u32 = 2;
+pub const AUDIO_PROFILE_SCHEMA_VERSION: u32 = 3;
 
 /// A backend-qualified persistent device identity.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -216,6 +216,43 @@ pub struct AudioFallbackPolicy {
     pub input: AudioInputFallback,
 }
 
+/// Declared relationship between the input and output hardware clocks.
+///
+/// Full-duplex profiles must choose one variant. Equal nominal sample rates
+/// never imply a shared clock. Output-only profiles omit this field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum AudioDuplexClockPolicy {
+    /// Input and output are two directions of one exact device at one rate.
+    SharedDevice,
+    /// Input crosses an explicitly bounded adapter into the output clock.
+    IndependentBounded {
+        /// Fixed queue and correction limits.
+        #[serde(flatten)]
+        tuning: crate::AsyncBridgeTuning,
+    },
+}
+
+impl AudioDuplexClockPolicy {
+    /// Stable profile and diagnostic label.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SharedDevice => "shared_device",
+            Self::IndependentBounded { .. } => "independent_bounded",
+        }
+    }
+
+    fn split_policy(self) -> crate::SplitClockPolicy {
+        match self {
+            Self::SharedDevice => crate::SplitClockPolicy::Reject,
+            Self::IndependentBounded { tuning } => {
+                crate::SplitClockPolicy::BoundedAdaptation(tuning)
+            }
+        }
+    }
+}
+
 /// A canonical, versioned audio profile.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,6 +265,8 @@ pub struct AudioProfile {
     pub output: AudioStreamRequest,
     /// Optional input stream.
     pub input: Option<AudioStreamRequest>,
+    /// Required clock declaration when `input` is present.
+    pub clock: Option<AudioDuplexClockPolicy>,
     /// Explicit fallback policy.
     pub fallback: AudioFallbackPolicy,
 }
@@ -262,6 +301,42 @@ impl AudioProfile {
         normalize_stream("output", &mut self.output)?;
         if let Some(input) = &mut self.input {
             normalize_stream("input", input)?;
+        }
+        match (&self.input, self.clock) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                return invalid(
+                    "clock",
+                    "output-only profiles must omit a duplex clock policy",
+                );
+            }
+            (Some(_), None) => {
+                return invalid("clock", "full-duplex profiles must declare a clock policy");
+            }
+            (Some(input), Some(AudioDuplexClockPolicy::SharedDevice)) => {
+                if self.output.device != input.device
+                    || self.output.sample_rate_hz != input.sample_rate_hz
+                {
+                    return invalid(
+                        "clock",
+                        "shared_device requires one exact device identity and sample rate",
+                    );
+                }
+            }
+            (Some(input), Some(AudioDuplexClockPolicy::IndependentBounded { tuning })) => {
+                tuning
+                    .validate()
+                    .map_err(|error| AudioProfileError::InvalidField {
+                        field: "clock".to_owned(),
+                        detail: error.to_string(),
+                    })?;
+                if self.output.device == input.device {
+                    return invalid(
+                        "clock",
+                        "independent_bounded requires distinct device identities",
+                    );
+                }
+            }
         }
         Ok(self)
     }
@@ -313,6 +388,8 @@ pub struct AudioInvocationOverrides {
     pub input: AudioEndpointOverrides,
     /// Explicitly enable or disable input.
     pub input_enabled: Option<bool>,
+    /// Complete duplex clock-policy override.
+    pub clock: Option<AudioDuplexClockPolicy>,
     /// Complete fallback-policy override.
     pub fallback: Option<AudioFallbackPolicy>,
 }
@@ -379,6 +456,8 @@ pub struct ResolvedAudioRequest {
     pub output: ResolvedAudioStreamRequest,
     /// Optional input request.
     pub input: Option<ResolvedAudioStreamRequest>,
+    /// Effective duplex clock policy and provenance.
+    pub clock: ResolvedAudioField<Option<AudioDuplexClockPolicy>>,
     /// Effective fallback policy and provenance.
     pub fallback: ResolvedAudioField<AudioFallbackPolicy>,
 }
@@ -514,6 +593,33 @@ pub struct AudioOpenPlan {
 }
 
 impl AudioOpenPlan {
+    /// Resolve the declared clock relationship against negotiated endpoint
+    /// identities and rates.
+    pub fn clock_plan(&self) -> Result<crate::DuplexClockPlan, crate::DuplexClockError> {
+        let policy = self.requested.clock.value.map_or(
+            crate::SplitClockPolicy::Reject,
+            AudioDuplexClockPolicy::split_policy,
+        );
+        let plan = crate::DuplexClockPlan::resolve(&self.output, self.input.as_ref(), policy)?;
+        match (self.input.as_ref(), self.requested.clock.value, plan.mode) {
+            (None, _, crate::DuplexClockMode::OutputOnly)
+            | (
+                Some(_),
+                Some(AudioDuplexClockPolicy::SharedDevice),
+                crate::DuplexClockMode::SharedDevice,
+            )
+            | (
+                Some(_),
+                Some(AudioDuplexClockPolicy::IndependentBounded { .. }),
+                crate::DuplexClockMode::IndependentDevices,
+            ) => Ok(plan),
+            (_, declared, actual) => Err(crate::DuplexClockError::DeclaredModeMismatch {
+                declared: declared.map_or("none", AudioDuplexClockPolicy::as_str),
+                actual,
+            }),
+        }
+    }
+
     /// Revalidate every endpoint against a fresh catalog before opening any
     /// stream. Any drift rejects the whole plan.
     pub fn revalidate(&self, catalog: &AudioDeviceCatalog) -> Result<(), AudioProfileError> {
@@ -562,6 +668,9 @@ pub enum AudioPlanOpenError {
     /// Input preparation or start failed.
     #[error("audio input: {0}")]
     Input(#[source] crate::AudioInError),
+    /// The resolved input and output clocks contradicted the authored policy.
+    #[error("audio clock: {0}")]
+    Clock(#[from] crate::DuplexClockError),
 }
 
 /// Input and output streams built from one plan but not yet playing.
@@ -574,6 +683,7 @@ pub struct PreparedAudioIo {
     output: crate::AudioSink,
     input: Option<crate::AudioInput>,
     input_consumer: Option<crate::RingConsumer>,
+    clock_plan: crate::DuplexClockPlan,
     report: AudioNegotiationReport,
 }
 
@@ -613,6 +723,7 @@ impl PreparedAudioIo {
             input_ring_frames,
             false,
             None,
+            None,
         )
     }
 
@@ -620,8 +731,9 @@ impl PreparedAudioIo {
     ///
     /// The live owner resolves named output buses before selecting
     /// `mapped_output`, and resolves its named input capture route into
-    /// `input_map`. Stream construction and transactional start remain owned by
-    /// this existing duplex abstraction.
+    /// `input_map`. An independent-clock plan also supplies the producer half
+    /// of its bounded bridge. Stream construction and transactional start
+    /// remain owned by this existing duplex abstraction.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_negotiated_with_channel_maps(
         plan: &AudioOpenPlan,
@@ -631,7 +743,9 @@ impl PreparedAudioIo {
         input_ring_frames: usize,
         mapped_output: bool,
         input_map: Option<crate::HardwareInputChannelMap>,
+        input_bridge: Option<crate::AsyncBridgeProducer>,
     ) -> Result<Self, AudioPlanOpenError> {
+        let clock_plan = plan.clock_plan()?;
         let output = if mapped_output {
             crate::AudioSink::prepare_mapped_from_plan(&plan.output, transport, block_fn, telemetry)
         } else {
@@ -639,29 +753,48 @@ impl PreparedAudioIo {
         }
         .map_err(AudioPlanOpenError::Output)?;
         let (input, input_consumer) = if let Some(endpoint) = &plan.input {
-            let prepared = if let Some(channel_map) = input_map {
-                crate::AudioInput::prepare_mapped_from_plan(
-                    endpoint,
-                    input_ring_frames,
-                    channel_map,
+            if let Some(producer) = input_bridge {
+                let input = crate::AudioInput::prepare_clock_bridged_from_plan(
+                    endpoint, input_map, producer,
                 )
+                .map_err(AudioPlanOpenError::Input)?;
+                (Some(input), None)
             } else {
-                crate::AudioInput::prepare_from_plan(endpoint, input_ring_frames)
-            };
-            let (input, consumer) = prepared.map_err(AudioPlanOpenError::Input)?;
-            (Some(input), Some(consumer))
+                let prepared = if let Some(channel_map) = input_map {
+                    crate::AudioInput::prepare_mapped_from_plan(
+                        endpoint,
+                        input_ring_frames,
+                        channel_map,
+                    )
+                } else {
+                    crate::AudioInput::prepare_from_plan(endpoint, input_ring_frames)
+                };
+                let (input, consumer) = prepared.map_err(AudioPlanOpenError::Input)?;
+                (Some(input), Some(consumer))
+            }
         } else {
             if input_map.is_some() {
                 return Err(AudioPlanOpenError::Input(crate::AudioInError::NoConfig(
                     "an input channel map requires a negotiated input endpoint".to_owned(),
                 )));
             }
+            if input_bridge.is_some() {
+                return Err(AudioPlanOpenError::Input(crate::AudioInError::NoConfig(
+                    "an input clock bridge requires a negotiated input endpoint".to_owned(),
+                )));
+            }
             (None, None)
         };
+        if clock_plan.bridge_tuning.is_some() != input_consumer.is_none() && plan.input.is_some() {
+            return Err(AudioPlanOpenError::Input(crate::AudioInError::NoConfig(
+                "independent audio clocks require exactly one bounded input bridge".to_owned(),
+            )));
+        }
         Ok(Self {
             output,
             input,
             input_consumer,
+            clock_plan,
             report: plan.report(),
         })
     }
@@ -673,6 +806,7 @@ impl PreparedAudioIo {
             output: self.output,
             input: self.input,
             input_consumer: self.input_consumer,
+            clock_plan: self.clock_plan,
             report: self.report,
         })
     }
@@ -686,6 +820,8 @@ pub struct ActiveAudioIo {
     pub input: Option<crate::AudioInput>,
     /// Input ring consumer paired with `input`.
     pub input_consumer: Option<crate::RingConsumer>,
+    /// Validated physical clock relationship used by these streams.
+    pub clock_plan: crate::DuplexClockPlan,
     /// Requested-versus-negotiated facts used to open these streams.
     pub report: AudioNegotiationReport,
 }
@@ -844,9 +980,33 @@ pub fn resolve_and_negotiate(
     } else {
         profile_field(profile.fallback.clone(), &profile.id, "fallback")
     };
+    let clock = if input.is_none() {
+        if overrides.clock.is_some() {
+            return invalid(
+                "clock",
+                "disabled input cannot have a duplex clock override",
+            );
+        }
+        if overrides.input_enabled == Some(false) {
+            invocation(None, "input_enabled")
+        } else {
+            profile_field(None, &profile.id, "clock")
+        }
+    } else if let Some(value) = overrides.clock {
+        invocation(Some(value), "clock")
+    } else {
+        profile_field(profile.clock, &profile.id, "clock")
+    };
+    if let (true, None) = (input.is_some(), clock.value) {
+        return invalid(
+            "clock",
+            "enabled input requires an explicit duplex clock policy",
+        );
+    }
     let requested = ResolvedAudioRequest {
         output,
         input,
+        clock,
         fallback,
     };
     let mut fallbacks = Vec::new();
@@ -1572,6 +1732,7 @@ mod tests {
             id: "studio".to_owned(),
             output: request("main"),
             input: None,
+            clock: None,
             fallback: strict_policy(),
         }
     }
@@ -1655,7 +1816,7 @@ mod tests {
     fn canonical_round_trip_and_unknown_fields_are_strict() {
         let source = profile().to_canonical_toml().unwrap();
         assert_eq!(AudioProfile::from_toml(&source).unwrap(), profile());
-        let bad = source.replace("schema_version = 2", "schema_version = 2\nunknown = true");
+        let bad = source.replace("schema_version = 3", "schema_version = 3\nunknown = true");
         assert!(matches!(
             AudioProfile::from_toml(&bad),
             Err(AudioProfileError::Toml(_))
@@ -1684,6 +1845,18 @@ mod tests {
                 .count(),
             7
         );
+        let canonical = profile.to_canonical_toml().unwrap();
+        assert_eq!(AudioProfile::from_toml(&canonical).unwrap(), profile);
+    }
+
+    #[test]
+    fn documented_split_clock_profile_parses_and_round_trips() {
+        let source = include_str!("../../../examples/audio/split-clock.example.toml");
+        let profile = AudioProfile::from_toml(source).unwrap();
+        assert!(matches!(
+            profile.clock,
+            Some(AudioDuplexClockPolicy::IndependentBounded { .. })
+        ));
         let canonical = profile.to_canonical_toml().unwrap();
         assert_eq!(AudioProfile::from_toml(&canonical).unwrap(), profile);
     }
@@ -1719,12 +1892,12 @@ mod tests {
     #[test]
     fn prerelease_schema_one_is_rejected_without_a_compatibility_path() {
         let source = profile().to_canonical_toml().unwrap();
-        let old = source.replace("schema_version = 2", "schema_version = 1");
+        let old = source.replace("schema_version = 3", "schema_version = 2");
         assert!(matches!(
             AudioProfile::from_toml(&old),
             Err(AudioProfileError::Schema {
-                expected: 2,
-                actual: 1
+                expected: 3,
+                actual: 2
             })
         ));
     }
@@ -1874,6 +2047,9 @@ mod tests {
     fn input_channel_fallback_preserves_source_minimum_without_roles() {
         let mut profile = profile();
         profile.input = Some(request("capture"));
+        profile.clock = Some(AudioDuplexClockPolicy::IndependentBounded {
+            tuning: crate::AsyncBridgeTuning::default(),
+        });
         let input_request = profile.input.as_mut().unwrap();
         input_request.channels = 8;
         input_request.roles.clear();
@@ -1942,6 +2118,9 @@ mod tests {
     fn optional_input_disable_is_explicit_but_required_input_rejects() {
         let mut profile = profile();
         profile.input = Some(request("missing-input"));
+        profile.clock = Some(AudioDuplexClockPolicy::IndependentBounded {
+            tuning: crate::AsyncBridgeTuning::default(),
+        });
         profile.fallback.input = AudioInputFallback::DisableInput;
         let c = catalog(vec![device(
             "main",
@@ -1973,6 +2152,29 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn output_only_request_rejects_a_duplex_clock_override() {
+        let overrides = AudioInvocationOverrides {
+            clock: Some(AudioDuplexClockPolicy::SharedDevice),
+            ..AudioInvocationOverrides::default()
+        };
+        let error = resolve_and_negotiate(
+            &AudioSourceIntent::default(),
+            &profile(),
+            &overrides,
+            &catalog(vec![device(
+                "main",
+                false,
+                vec![config("f32", 2, 48_000, 48_000)],
+            )]),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            AudioProfileError::InvalidField { ref field, .. } if field == "clock"
+        ));
     }
 
     #[test]
@@ -2022,6 +2224,9 @@ mod tests {
         input.configurations[0].direction = AudioDirection::Input;
         let mut duplex_profile = profile();
         duplex_profile.input = Some(request("capture"));
+        duplex_profile.clock = Some(AudioDuplexClockPolicy::IndependentBounded {
+            tuning: crate::AsyncBridgeTuning::default(),
+        });
         let initial_catalog = catalog(vec![output.clone(), input.clone()]);
         let plan = resolve_and_negotiate(
             &AudioSourceIntent::default(),

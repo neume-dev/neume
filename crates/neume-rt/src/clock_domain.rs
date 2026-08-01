@@ -13,10 +13,11 @@ use crate::{
 };
 
 /// Relationship between the physical input and output clocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DuplexClockMode {
     /// No input stream participates in the active plan.
+    #[default]
     OutputOnly,
     /// Input and output use one backend-qualified device and one rate.
     SharedDevice,
@@ -203,6 +204,14 @@ pub enum DuplexClockError {
         expected: u32,
         /// Current transport rate.
         actual: u32,
+    },
+    /// Negotiated identities contradicted the profile's explicit intent.
+    #[error("declared clock mode {declared} resolved as {actual:?}")]
+    DeclaredModeMismatch {
+        /// Stable authored policy label.
+        declared: &'static str,
+        /// Resolved physical relationship.
+        actual: DuplexClockMode,
     },
     /// Bounded bridge configuration was invalid.
     #[error(transparent)]

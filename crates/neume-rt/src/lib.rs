@@ -73,11 +73,11 @@ pub use audio_out::{
 };
 pub use audio_profile::{
     AUDIO_PROFILE_SCHEMA_VERSION, ActiveAudioIo, AudioChannelBinding, AudioChannelRole,
-    AudioChannelRoleRequest, AudioDeviceFallback, AudioDeviceIdentity, AudioEndpointOverrides,
-    AudioFallbackAction, AudioFallbackApplied, AudioFallbackPolicy, AudioFieldSource,
-    AudioInputFallback, AudioInvocationOverrides, AudioNegotiationReport, AudioOpenPlan,
-    AudioPlanOpenError, AudioProfile, AudioProfileError, AudioProfileField, AudioSampleFormat,
-    AudioSourceIntent, AudioStreamRequest, BufferSizeFallback, ChannelFallback,
+    AudioChannelRoleRequest, AudioDeviceFallback, AudioDeviceIdentity, AudioDuplexClockPolicy,
+    AudioEndpointOverrides, AudioFallbackAction, AudioFallbackApplied, AudioFallbackPolicy,
+    AudioFieldSource, AudioInputFallback, AudioInvocationOverrides, AudioNegotiationReport,
+    AudioOpenPlan, AudioPlanOpenError, AudioProfile, AudioProfileError, AudioProfileField,
+    AudioSampleFormat, AudioSourceIntent, AudioStreamRequest, BufferSizeFallback, ChannelFallback,
     NegotiatedAudioConfiguration, NegotiatedAudioEndpoint, PreparedAudioEndpoint, PreparedAudioIo,
     ResolvedAudioField, ResolvedAudioRequest, ResolvedAudioStreamRequest, SampleFormatFallback,
     SampleRateFallback, resolve_and_negotiate,

@@ -444,6 +444,19 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             input.buffer_frames
         );
     }
+    let clock_snapshot = runtime.snapshot();
+    eprintln!(
+        "neume play: audio clock {}",
+        clock_snapshot.audio_clock_mode.as_str()
+    );
+    if let Some(neume_rt::AudioDuplexClockPolicy::IndependentBounded { tuning }) =
+        audio_report.requested.clock.value
+    {
+        eprintln!(
+            "neume play: input bridge capacity {} frames, target {}, correction limit {} ppm",
+            tuning.capacity_frames, tuning.target_fill_frames, tuning.max_correction_ppm
+        );
+    }
     for fallback in &audio_report.fallbacks {
         eprintln!(
             "neume play: audio fallback {:?}.{:?}: {} -> {} ({:?})",
@@ -530,9 +543,25 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         if snap.block_count != last_block_count {
             last_block_count = snap.block_count;
             if verbose {
+                let clock = snap.audio_clock_bridge.map_or_else(
+                    || snap.audio_clock_mode.as_str().to_owned(),
+                    |bridge| {
+                        format!(
+                            "{} {} ppm fill {}",
+                            snap.audio_clock_mode.as_str(),
+                            bridge.correction_ppm,
+                            bridge.fill_frames
+                        )
+                    },
+                );
                 eprintln!(
-                    "tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2}",
-                    snap.transport_tick, snap.bpm, snap.voice_count, snap.peak_l, snap.peak_r,
+                    "tick {:>8} | bpm {:>6.2} | voices {:>2} | peak L {:.2} R {:.2} | clock {}",
+                    snap.transport_tick,
+                    snap.bpm,
+                    snap.voice_count,
+                    snap.peak_l,
+                    snap.peak_r,
+                    clock,
                 );
             } else if stderr_is_tty && !quiet {
                 eprint!(
@@ -649,6 +678,7 @@ fn parse_audio_overrides(args: &PlayArgs) -> Result<neume_rt::AudioInvocationOve
         } else {
             None
         },
+        clock: None,
         fallback: None,
     })
 }
