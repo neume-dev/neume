@@ -5,7 +5,7 @@ use neume_core::ticks::{Meter, WHOLE};
 use neume_core::{AnnotatedMidiEvent, Event, MidiEvent, Pattern, SampleBankRef, SectionMetadata};
 use neume_foreign::routes::{
     AbcScoreCodec, Fidelity, FieldDisposition, LilypondScoreCodec, Projection, ScoreComplement,
-    ScoreDocument, ScoreRouteError, ScoreSemanticLens, ScoreTarget, TranslationPolicy,
+    ScoreDocument, ScoreRouteError, ScoreSemanticLens, ScoreSource, ScoreTarget, TranslationPolicy,
     translate_abc_to_lilypond, translate_lilypond_to_abc, translate_projection_to_abc,
 };
 use neume_foreign::{Language, Registry};
@@ -120,8 +120,8 @@ fn lilypond_parallel_music_preserves_real_polyphony() {
             TranslationPolicy::default(),
         )
         .unwrap();
-    assert!(constructed.source.contains("<<"));
-    assert!(constructed.source.contains("\\\\"));
+    assert!(constructed.text_source().unwrap().contains("<<"));
+    assert!(constructed.text_source().unwrap().contains("\\\\"));
     assert_eq!(
         LilypondScoreCodec.project(&constructed).unwrap().focus,
         projection.focus
@@ -143,10 +143,12 @@ fn abc_native_title_edits_override_retained_title_state() {
     )
     .unwrap()
     .document;
-    let edited_source = translated
-        .source
-        .replacen("T:Neume score", "T:Edited title", 1);
-    assert_ne!(edited_source, translated.source);
+    let edited_source =
+        translated
+            .text_source()
+            .unwrap()
+            .replacen("T:Neume score", "T:Edited title", 1);
+    assert_ne!(edited_source, translated.text_source().unwrap());
     let edited = ScoreDocument::new(Language::Abc, edited_source, translated.complement);
     let projection = AbcScoreCodec.project(&edited).unwrap();
     assert_eq!(projection.focus.title, "Edited title");
@@ -168,11 +170,12 @@ fn lilypond_to_abc_is_bona_fide_native_translation_with_structural_bars() {
         translated.plan.fidelity,
         Fidelity::NormalizedSemanticWithRetainedComplement
     );
-    assert!(translated.document.source.contains("I:abc-creator Neume"));
-    assert!(translated.document.source.contains("V:lead"));
-    assert!(translated.document.source.contains("!accent!"));
-    assert!(translated.document.source.matches('|').count() >= 2);
-    assert!(!translated.document.source.contains("@neume voice"));
+    let source = translated.document.text_source().unwrap();
+    assert!(source.contains("I:abc-creator Neume"));
+    assert!(source.contains("V:lead"));
+    assert!(source.contains("!accent!"));
+    assert!(source.matches('|').count() >= 2);
+    assert!(!source.contains("@neume voice"));
     let native_ast = Registry::global()
         .parse(
             Language::Abc,
@@ -220,10 +223,11 @@ fn abc_to_lilypond_is_bona_fide_native_translation() {
         TranslationPolicy::default(),
     )
     .unwrap();
-    assert!(translated.document.source.contains("<<"));
-    assert!(translated.document.source.contains('<'));
-    assert!(translated.document.source.contains("\\time"));
-    assert!(translated.document.source.contains('~'));
+    let source = translated.document.text_source().unwrap();
+    assert!(source.contains("<<"));
+    assert!(source.contains('<'));
+    assert!(source.contains("\\time"));
+    assert!(source.contains('~'));
     assert_witness_focus(&LilypondScoreCodec.project(&translated.document).unwrap());
 }
 
@@ -329,10 +333,10 @@ fn per_language_layouts_survive_lilypond_abc_lilypond_composition() {
     )
     .unwrap()
     .document;
-    assert_eq!(lilypond.source, LILYPOND_WITNESS);
+    assert_eq!(lilypond.source, ScoreSource::text(LILYPOND_WITNESS));
     assert_eq!(
         lilypond.complement.layouts.get(&Language::Lilypond),
-        Some(&LILYPOND_WITNESS.to_owned())
+        Some(&ScoreSource::text(LILYPOND_WITNESS))
     );
     assert_eq!(
         lilypond.complement.layouts.get(&Language::Abc),
@@ -536,7 +540,7 @@ fn enharmonic_spelling_is_declared_normalized_while_height_round_trips() {
         TranslationPolicy::default(),
     )
     .unwrap();
-    assert!(translated.document.source.contains("^c"));
+    assert!(translated.document.text_source().unwrap().contains("^c"));
     let recovered = AbcScoreCodec.project(&translated.document).unwrap();
     assert_eq!(
         recovered.focus.sections[0].voices[0].pattern.events()[0]

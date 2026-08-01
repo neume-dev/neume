@@ -595,15 +595,31 @@ pub fn write_multi_voice_midi(
     meta: &MidiMetadata<'_>,
     min_end_tick: Option<Ticks>,
 ) -> Result<(), MidiWriteError> {
-    if ppq == 0 || ppq > 0x7FFF {
-        return Err(MidiWriteError::PpqOutOfRange { ppq });
-    }
-
     let path_ref = path.as_ref();
     if let Some(parent) = path_ref.parent()
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent)?;
+    }
+    let bytes = encode_multi_voice_midi(voices, bpm, ppq, controls_per_voice, meta, min_end_tick)?;
+    std::fs::write(path_ref, bytes)?;
+    Ok(())
+}
+
+/// Encode a Type 1 Standard MIDI File into deterministic bytes.
+///
+/// This is the binary framing owner used by the path writer and by semantic
+/// translation routes.
+pub fn encode_multi_voice_midi(
+    voices: &[(&str, &Pattern<MidiEvent>)],
+    bpm: f64,
+    ppq: u32,
+    controls_per_voice: &[&[ControlPattern]],
+    meta: &MidiMetadata<'_>,
+    min_end_tick: Option<Ticks>,
+) -> Result<Vec<u8>, MidiWriteError> {
+    if ppq == 0 || ppq > 0x7FFF {
+        return Err(MidiWriteError::PpqOutOfRange { ppq });
     }
 
     let header = Header::new(Format::Parallel, Timing::Metrical(u15::from(ppq as u16)));
@@ -683,8 +699,9 @@ pub fn write_multi_voice_midi(
     }
 
     let smf = Smf { header, tracks };
-    smf.save(path_ref)?;
-    Ok(())
+    let mut bytes = Vec::new();
+    smf.write_std(&mut bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -702,6 +719,22 @@ mod tests {
         let path = dir.path().join("out.mid");
         let err = write_midi(&p, &path, 120.0, 0, "", &[], None).unwrap_err();
         assert!(matches!(err, MidiWriteError::PpqOutOfRange { .. }));
+    }
+
+    #[test]
+    fn in_memory_multi_voice_encoder_matches_path_writer() {
+        let pattern = Pattern::from_events([MidiEvent::new(0, 480, 60, 93, 2).unwrap()], "voice");
+        let voices = [("voice", &pattern)];
+        let metadata = MidiMetadata {
+            title: "Memory witness",
+            ..MidiMetadata::default()
+        };
+        let encoded =
+            encode_multi_voice_midi(&voices, 120.0, 480, &[], &metadata, Some(960)).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        write_multi_voice_midi(&voices, file.path(), 120.0, 480, &[], &metadata, Some(960))
+            .unwrap();
+        assert_eq!(encoded, std::fs::read(file.path()).unwrap());
     }
 
     #[test]

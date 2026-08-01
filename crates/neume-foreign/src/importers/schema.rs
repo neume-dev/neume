@@ -1,14 +1,14 @@
 use panproto_gat::Name;
 use panproto_schema::{Schema, SchemaBuilder};
 
-use super::{BendData, ImportError, NoteData, VoiceData};
+use super::{BendData, ImportError, NoteData, ScoreData};
 
 pub(crate) const SCORE_ROOT: &str = "import.score";
 pub(crate) const SCL_ROOT: &str = "import.scl";
 
 pub(crate) fn score_schema(
     format: &'static str,
-    voices: &[VoiceData],
+    score: &ScoreData,
     source: &[u8],
 ) -> Result<Schema, ImportError> {
     let protocol = neume_core::schema::neume_core_protocol();
@@ -17,9 +17,39 @@ pub(crate) fn score_schema(
         .entry(SCORE_ROOT)
         .constraint(SCORE_ROOT, "format", format)
         .constraint(SCORE_ROOT, "ppq", "480")
+        .constraint(SCORE_ROOT, "title", &score.title)
+        .constraint(SCORE_ROOT, "bpm", &score.bpm.to_string())
+        .constraint(
+            SCORE_ROOT,
+            "meter_beats",
+            &score.meter.beats_per_bar.to_string(),
+        )
+        .constraint(SCORE_ROOT, "meter_unit", &score.meter.beat_unit.to_string())
+        .constraint(SCORE_ROOT, "extent", &score.extent.to_string())
         .constraint(SCORE_ROOT, "source_hex", &hex_encode(source));
 
-    for (voice_index, voice) in voices.iter().enumerate() {
+    for (segment_index, segment) in score.timeline.iter().enumerate() {
+        let segment_id = format!("import.timeline.{segment_index}");
+        builder = builder.vertex(&segment_id, "timeline_segment", None)?;
+        builder = builder.edge(
+            SCORE_ROOT,
+            &segment_id,
+            "timeline_segment",
+            Some("timeline_segment"),
+        )?;
+        for (key, value) in [
+            ("index", segment_index.to_string()),
+            ("start_tick", segment.start.to_string()),
+            ("end_tick", segment.end.to_string()),
+            ("bpm", segment.bpm.to_string()),
+            ("meter_beats", segment.meter.beats_per_bar.to_string()),
+            ("meter_unit", segment.meter.beat_unit.to_string()),
+        ] {
+            builder = builder.constraint(&segment_id, key, &value);
+        }
+    }
+
+    for (voice_index, voice) in score.voices.iter().enumerate() {
         let voice_id = format!("import.voice.{voice_index}");
         builder = builder.vertex(&voice_id, "voice", None)?;
         builder = builder.edge(SCORE_ROOT, &voice_id, "voice", Some("voice"))?;

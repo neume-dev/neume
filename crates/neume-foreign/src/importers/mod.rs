@@ -17,6 +17,28 @@ pub use smf::parse_smf;
 
 use thiserror::Error;
 
+use neume_core::{Meter, Ticks};
+
+/// One decoded meter and tempo segment before schema construction.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TimelineData {
+    pub(crate) start: Ticks,
+    pub(crate) end: Ticks,
+    pub(crate) meter: Meter,
+    pub(crate) bpm: f64,
+}
+
+/// Decoded score facts shared by the MusicXML and SMF importers.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ScoreData {
+    pub(crate) title: String,
+    pub(crate) bpm: f64,
+    pub(crate) meter: Meter,
+    pub(crate) extent: Ticks,
+    pub(crate) timeline: Vec<TimelineData>,
+    pub(crate) voices: Vec<VoiceData>,
+}
+
 /// A decoded score voice before it is lifted into a panproto schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VoiceData {

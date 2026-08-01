@@ -26,8 +26,9 @@ impl ScoreSemanticLens for AbcScoreCodec {
         document: &ScoreDocument,
     ) -> Result<Projection<Composition<AnnotatedMidiEvent>, ScoreComplement>, ScoreRouteError> {
         ensure_language(document, Language::Abc)?;
+        let source = document.text_source()?;
         let schema = Registry::global()
-            .parse(Language::Abc, document.source.as_bytes(), "score-route.abc")
+            .parse(Language::Abc, source.as_bytes(), "score-route.abc")
             .map_err(|error| syntax(error.to_string()))?;
         let mut focus = decode_score(&schema)?;
         let mut complement = document.complement.clone();
@@ -53,11 +54,11 @@ impl ScoreSemanticLens for AbcScoreCodec {
             complement
                 .layouts
                 .insert(Language::Abc, original.source.clone());
-            return Ok(ScoreDocument::new(
-                Language::Abc,
-                original.source.clone(),
+            return Ok(ScoreDocument {
+                language: Language::Abc,
+                source: original.source.clone(),
                 complement,
-            ));
+            });
         }
         self.create(&replacement.focus, replacement.complement.clone(), policy)
     }
@@ -77,7 +78,11 @@ impl ScoreTarget for AbcScoreCodec {
         let _ = common_field_reports(Language::Abc, Language::Abc, focus, policy)?;
         complement.capture_focus(focus);
         if let Some(source) = complement.layouts.get(&Language::Abc).cloned() {
-            let retained = ScoreDocument::new(Language::Abc, source, complement.clone());
+            let retained = ScoreDocument {
+                language: Language::Abc,
+                source,
+                complement: complement.clone(),
+            };
             if self
                 .project(&retained)
                 .is_ok_and(|projection| &projection.focus == focus)
@@ -86,7 +91,9 @@ impl ScoreTarget for AbcScoreCodec {
             }
         }
         let source = encode_score(focus, policy)?;
-        complement.layouts.insert(Language::Abc, source.clone());
+        complement
+            .layouts
+            .insert(Language::Abc, super::ScoreSource::text(source.clone()));
         Ok(ScoreDocument::new(Language::Abc, source, complement))
     }
 }

@@ -17,8 +17,8 @@ pub mod rpp;
 
 pub use crate::control::{ControlEvent, ControlPattern};
 pub use crate::midi::{
-    MidiMetadata, MidiPitchGestureOptions, MidiWriteError, TempoChange, write_midi,
-    write_midi_with_metadata, write_midi_with_metadata_and_bends,
+    MidiMetadata, MidiPitchGestureOptions, MidiWriteError, TempoChange, encode_multi_voice_midi,
+    write_midi, write_midi_with_metadata, write_midi_with_metadata_and_bends,
     write_midi_with_metadata_and_gestures, write_multi_voice_midi,
 };
 #[cfg(feature = "mpe")]
@@ -27,7 +27,8 @@ pub use crate::mpe::{
     realize_mpe_gestures_with_options, write_mpe, write_mpe_with_metadata,
 };
 pub use crate::musicxml::{
-    MusicXmlError, MusicXmlOptions, write_multi_voice_musicxml, write_musicxml,
+    MusicXmlError, MusicXmlOptions, encode_multi_voice_musicxml,
+    encode_multi_voice_musicxml_with_extent, write_multi_voice_musicxml, write_musicxml,
     write_musicxml_with_composer,
 };
 pub use crate::report::{

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 
 use panproto_schema::Schema;
@@ -6,7 +6,8 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event as XmlEvent};
 
 use super::schema::score_schema;
-use super::{BendData, ImportError, NoteData, VoiceData};
+use super::{BendData, ImportError, NoteData, ScoreData, TimelineData, VoiceData};
+use neume_core::Meter;
 
 const TARGET_PPQ: i64 = 480;
 
@@ -20,6 +21,36 @@ struct NoteBuilder {
     duration: i64,
     voice: String,
     bend_semitones: Option<f32>,
+}
+
+fn insert_tempo(changes: &mut BTreeMap<i64, f64>, tick: i64, bpm: f64) -> Result<(), ImportError> {
+    if let Some(existing) = changes.get(&tick)
+        && (*existing - bpm).abs() > f64::EPSILON
+    {
+        return Err(ImportError::invalid(
+            "MusicXML",
+            format!("parts declare conflicting tempos at canonical tick {tick}"),
+        ));
+    }
+    changes.insert(tick, bpm);
+    Ok(())
+}
+
+fn insert_meter(
+    changes: &mut BTreeMap<i64, Meter>,
+    tick: i64,
+    meter: Meter,
+) -> Result<(), ImportError> {
+    if let Some(existing) = changes.get(&tick)
+        && *existing != meter
+    {
+        return Err(ImportError::invalid(
+            "MusicXML",
+            format!("parts declare conflicting time signatures at canonical tick {tick}"),
+        ));
+    }
+    changes.insert(tick, meter);
+    Ok(())
 }
 
 fn local_name(name: &[u8]) -> &[u8] {
@@ -211,6 +242,12 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
     let mut last_onsets = HashMap::new();
     let mut voices = BTreeMap::<(String, String), VoiceData>::new();
     let mut seen_score_partwise = false;
+    let mut title = String::new();
+    let mut extent = 0_i64;
+    let mut tempo_changes = BTreeMap::<i64, f64>::new();
+    let mut meter_changes = BTreeMap::<i64, Meter>::new();
+    let mut time_beats: Option<u32> = None;
+    let mut time_unit: Option<u32> = None;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -235,6 +272,27 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
                     b"note" => current_note = Some(NoteBuilder::default()),
                     b"backup" => current_move = Some(("backup", 0)),
                     b"forward" => current_move = Some(("forward", 0)),
+                    b"time" => {
+                        time_beats = None;
+                        time_unit = None;
+                    }
+                    b"sound" => {
+                        if let Some(value) = attr(&start, b"tempo", reader.decoder())? {
+                            let bpm = value.parse::<f64>().map_err(|error| {
+                                ImportError::invalid(
+                                    "MusicXML",
+                                    format!("invalid sound tempo `{value}`: {error}"),
+                                )
+                            })?;
+                            if !bpm.is_finite() || bpm <= 0.0 {
+                                return Err(ImportError::invalid(
+                                    "MusicXML",
+                                    "sound tempo must be positive",
+                                ));
+                            }
+                            insert_tempo(&mut tempo_changes, cursor, bpm)?;
+                        }
+                    }
                     _ => {}
                 }
                 stack.push(name);
@@ -252,6 +310,23 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
                         }
                         _ => {}
                     }
+                }
+                if name == b"sound"
+                    && let Some(value) = attr(&empty, b"tempo", reader.decoder())?
+                {
+                    let bpm = value.parse::<f64>().map_err(|error| {
+                        ImportError::invalid(
+                            "MusicXML",
+                            format!("invalid sound tempo `{value}`: {error}"),
+                        )
+                    })?;
+                    if !bpm.is_finite() || bpm <= 0.0 {
+                        return Err(ImportError::invalid(
+                            "MusicXML",
+                            "sound tempo must be positive",
+                        ));
+                    }
+                    insert_tempo(&mut tempo_changes, cursor, bpm)?;
                 }
             }
             Ok(XmlEvent::Text(value)) => {
@@ -313,6 +388,7 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
                     }
                 }
                 match name {
+                    b"work-title" => value.clone_into(&mut title),
                     b"part-name" => {
                         if let Some(id) = score_part_id.as_ref() {
                             score_parts.insert(id.clone(), value.to_owned());
@@ -326,6 +402,35 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
                                 "MusicXML",
                                 "<divisions> must be positive",
                             ));
+                        }
+                    }
+                    b"beats" if current_note.is_none() => {
+                        time_beats =
+                            Some(u32::try_from(text_i64(value, "beats")?).map_err(|_| {
+                                ImportError::invalid(
+                                    "MusicXML",
+                                    "time-signature beats are outside the u32 range",
+                                )
+                            })?);
+                    }
+                    b"beat-type" if current_note.is_none() => {
+                        time_unit =
+                            Some(u32::try_from(text_i64(value, "beat-type")?).map_err(|_| {
+                                ImportError::invalid(
+                                    "MusicXML",
+                                    "time-signature beat type is outside the u32 range",
+                                )
+                            })?);
+                    }
+                    b"time" if current_note.is_none() => {
+                        if let (Some(beats), Some(unit)) = (time_beats.take(), time_unit.take()) {
+                            if beats == 0 || unit == 0 {
+                                return Err(ImportError::invalid(
+                                    "MusicXML",
+                                    "time-signature components must be positive",
+                                ));
+                            }
+                            insert_meter(&mut meter_changes, cursor, Meter::new(beats, unit))?;
                         }
                     }
                     b"duration" if current_move.is_some() && current_note.is_none() => {
@@ -377,7 +482,10 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
                             &mut voices,
                         )?;
                     }
-                    b"part" => current_part = None,
+                    b"part" => {
+                        extent = extent.max(cursor);
+                        current_part = None;
+                    }
                     _ => {}
                 }
                 stack.pop();
@@ -426,7 +534,45 @@ pub fn parse_musicxml(bytes: &[u8]) -> Result<Schema, ImportError> {
             "score contains no pitched notes",
         ));
     }
-    score_schema("musicxml", &voices, bytes)
+    let bpm = tempo_changes.remove(&0).unwrap_or(120.0);
+    let meter = meter_changes.remove(&0).unwrap_or_else(Meter::standard);
+    let mut change_ticks = BTreeSet::new();
+    change_ticks.extend(tempo_changes.keys().copied());
+    change_ticks.extend(meter_changes.keys().copied());
+    let change_ticks = change_ticks
+        .into_iter()
+        .filter(|tick| *tick >= 0 && *tick < extent)
+        .collect::<Vec<_>>();
+    let mut current_bpm = bpm;
+    let mut current_meter = meter;
+    let mut timeline = Vec::with_capacity(change_ticks.len());
+    for (index, start) in change_ticks.iter().copied().enumerate() {
+        if let Some(changed) = tempo_changes.get(&start) {
+            current_bpm = *changed;
+        }
+        if let Some(changed) = meter_changes.get(&start) {
+            current_meter = *changed;
+        }
+        let end = change_ticks.get(index + 1).copied().unwrap_or(extent);
+        timeline.push(TimelineData {
+            start,
+            end,
+            meter: current_meter,
+            bpm: current_bpm,
+        });
+    }
+    score_schema(
+        "musicxml",
+        &ScoreData {
+            title,
+            bpm,
+            meter,
+            extent,
+            timeline,
+            voices,
+        },
+        bytes,
+    )
 }
 
 #[cfg(test)]

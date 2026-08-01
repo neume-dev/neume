@@ -30,12 +30,9 @@ impl ScoreSemanticLens for LilypondScoreCodec {
         document: &ScoreDocument,
     ) -> Result<Projection<Composition<AnnotatedMidiEvent>, ScoreComplement>, ScoreRouteError> {
         ensure_language(document, Language::Lilypond)?;
+        let source = document.text_source()?;
         let schema = Registry::global()
-            .parse(
-                Language::Lilypond,
-                document.source.as_bytes(),
-                "score-route.ly",
-            )
+            .parse(Language::Lilypond, source.as_bytes(), "score-route.ly")
             .map_err(|error| syntax(error.to_string()))?;
         let mut focus = decode_score(&schema)?;
         let mut complement = document.complement.clone();
@@ -59,11 +56,11 @@ impl ScoreSemanticLens for LilypondScoreCodec {
             complement
                 .layouts
                 .insert(Language::Lilypond, original.source.clone());
-            return Ok(ScoreDocument::new(
-                Language::Lilypond,
-                original.source.clone(),
+            return Ok(ScoreDocument {
+                language: Language::Lilypond,
+                source: original.source.clone(),
                 complement,
-            ));
+            });
         }
         self.create(&replacement.focus, replacement.complement.clone(), policy)
     }
@@ -83,7 +80,11 @@ impl ScoreTarget for LilypondScoreCodec {
         let _ = common_field_reports(Language::Lilypond, Language::Lilypond, focus, policy)?;
         complement.capture_focus(focus);
         if let Some(source) = complement.layouts.get(&Language::Lilypond).cloned() {
-            let retained = ScoreDocument::new(Language::Lilypond, source, complement.clone());
+            let retained = ScoreDocument {
+                language: Language::Lilypond,
+                source,
+                complement: complement.clone(),
+            };
             if self
                 .project(&retained)
                 .is_ok_and(|projection| &projection.focus == focus)
@@ -94,7 +95,7 @@ impl ScoreTarget for LilypondScoreCodec {
         let source = encode_score(focus, policy)?;
         complement
             .layouts
-            .insert(Language::Lilypond, source.clone());
+            .insert(Language::Lilypond, super::ScoreSource::text(source.clone()));
         Ok(ScoreDocument::new(Language::Lilypond, source, complement))
     }
 }

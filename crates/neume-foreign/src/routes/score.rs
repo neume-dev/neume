@@ -123,11 +123,52 @@ impl TranslationPlan {
     }
 }
 
-/// Typed state deliberately kept outside LilyPond or ABC notation.
+/// Native score source with an explicit text or binary carrier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScoreSource {
+    /// UTF-8 source for notation and XML formats.
+    Text(String),
+    /// Opaque binary source for formats such as Standard MIDI File.
+    Binary(Vec<u8>),
+}
+
+impl ScoreSource {
+    /// Construct a text carrier.
+    #[must_use]
+    pub fn text(source: impl Into<String>) -> Self {
+        Self::Text(source.into())
+    }
+
+    /// Construct a binary carrier.
+    #[must_use]
+    pub fn binary(source: impl Into<Vec<u8>>) -> Self {
+        Self::Binary(source.into())
+    }
+
+    /// Borrow text when this is a text carrier.
+    #[must_use]
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(source) => Some(source),
+            Self::Binary(_) => None,
+        }
+    }
+
+    /// Borrow bytes without erasing whether the carrier is text or binary.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Text(source) => source.as_bytes(),
+            Self::Binary(source) => source,
+        }
+    }
+}
+
+/// Typed state deliberately kept outside native score syntax.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ScoreComplement {
     /// Exact source bytes retained independently for every visited language.
-    pub layouts: BTreeMap<Language, String>,
+    pub layouts: BTreeMap<Language, ScoreSource>,
     /// Per-voice Neume routing identity, inert in notation targets.
     pub voice_buses: BTreeMap<String, String>,
     /// Per-voice MIDI channels, inert in notation targets.
@@ -200,20 +241,55 @@ impl ScoreComplement {
 pub struct ScoreDocument {
     /// Concrete language of `source`.
     pub language: Language,
-    /// Native source text.
-    pub source: String,
+    /// Native source with its text or binary carrier preserved in the type.
+    pub source: ScoreSource,
     /// State not owned by native notation syntax.
     pub complement: ScoreComplement,
 }
 
 impl ScoreDocument {
-    /// Construct a source document with an explicit complement.
+    /// Construct a text source document with an explicit complement.
     #[must_use]
     pub fn new(language: Language, source: impl Into<String>, complement: ScoreComplement) -> Self {
         Self {
             language,
-            source: source.into(),
+            source: ScoreSource::text(source),
             complement,
+        }
+    }
+
+    /// Construct a binary source document with an explicit complement.
+    #[must_use]
+    pub fn binary(
+        language: Language,
+        source: impl Into<Vec<u8>>,
+        complement: ScoreComplement,
+    ) -> Self {
+        Self {
+            language,
+            source: ScoreSource::binary(source),
+            complement,
+        }
+    }
+
+    /// Borrow the native text source or report a carrier mismatch.
+    pub fn text_source(&self) -> Result<&str, ScoreRouteError> {
+        self.source.as_text().ok_or(ScoreRouteError::WrongCarrier {
+            language: self.language,
+            expected: "text",
+            actual: "binary",
+        })
+    }
+
+    /// Borrow the native binary source or report a carrier mismatch.
+    pub fn binary_source(&self) -> Result<&[u8], ScoreRouteError> {
+        match &self.source {
+            ScoreSource::Binary(source) => Ok(source),
+            ScoreSource::Text(_) => Err(ScoreRouteError::WrongCarrier {
+                language: self.language,
+                expected: "binary",
+                actual: "text",
+            }),
         }
     }
 }
@@ -235,6 +311,16 @@ pub enum ScoreRouteError {
         expected: Language,
         /// Document language.
         actual: Language,
+    },
+    /// The language codec received text where binary was required, or the reverse.
+    #[error("{language:?} requires a {expected} source carrier, got {actual}")]
+    WrongCarrier {
+        /// Language whose codec rejected the carrier.
+        language: Language,
+        /// Required carrier kind.
+        expected: &'static str,
+        /// Supplied carrier kind.
+        actual: &'static str,
     },
     /// Panproto parsing or pretty emission failed.
     #[error("{language:?} syntax codec: {detail}")]

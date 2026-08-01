@@ -1,10 +1,11 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use midly::{MetaMessage, MidiMessage, Smf, Timing, TrackEventKind};
 use panproto_schema::Schema;
 
 use super::schema::score_schema;
-use super::{BendData, ImportError, NoteData, VoiceData};
+use super::{BendData, ImportError, NoteData, ScoreData, TimelineData, VoiceData};
+use neume_core::Meter;
 
 const TARGET_PPQ: i64 = 480;
 
@@ -12,6 +13,36 @@ const TARGET_PPQ: i64 = 480;
 struct OpenNote {
     start: i64,
     velocity: u8,
+}
+
+fn insert_tempo(changes: &mut BTreeMap<i64, f64>, tick: i64, bpm: f64) -> Result<(), ImportError> {
+    if let Some(existing) = changes.get(&tick)
+        && (*existing - bpm).abs() > f64::EPSILON
+    {
+        return Err(ImportError::invalid(
+            "SMF",
+            format!("conflicting tempo metas at canonical tick {tick}"),
+        ));
+    }
+    changes.insert(tick, bpm);
+    Ok(())
+}
+
+fn insert_meter(
+    changes: &mut BTreeMap<i64, Meter>,
+    tick: i64,
+    meter: Meter,
+) -> Result<(), ImportError> {
+    if let Some(existing) = changes.get(&tick)
+        && *existing != meter
+    {
+        return Err(ImportError::invalid(
+            "SMF",
+            format!("conflicting time-signature metas at canonical tick {tick}"),
+        ));
+    }
+    changes.insert(tick, meter);
+    Ok(())
 }
 
 fn remap_tick(tick: u64, source_ppq: u16) -> Result<i64, ImportError> {
@@ -43,6 +74,10 @@ pub fn parse_smf(bytes: &[u8]) -> Result<Schema, ImportError> {
     }
 
     let mut voices = Vec::with_capacity(smf.tracks.len());
+    let mut title = String::new();
+    let mut extent = 0_i64;
+    let mut tempo_changes = BTreeMap::<i64, f64>::new();
+    let mut meter_changes = BTreeMap::<i64, Meter>::new();
     for (track_index, track) in smf.tracks.iter().enumerate() {
         let mut absolute = 0_u64;
         let mut name = format!("track {}", track_index + 1);
@@ -57,6 +92,44 @@ pub fn parse_smf(bytes: &[u8]) -> Result<Schema, ImportError> {
             match event.kind {
                 TrackEventKind::Meta(MetaMessage::TrackName(raw)) => {
                     name = String::from_utf8_lossy(raw).into_owned();
+                    if track_index == 0 && title.is_empty() {
+                        title.clone_from(&name);
+                    }
+                }
+                TrackEventKind::Meta(MetaMessage::Tempo(micros)) => {
+                    let tick = remap_tick(absolute, source_ppq)?;
+                    let micros = micros.as_int();
+                    if micros == 0 {
+                        return Err(ImportError::invalid(
+                            "SMF",
+                            "tempo meta has zero microseconds per quarter",
+                        ));
+                    }
+                    insert_tempo(&mut tempo_changes, tick, 60_000_000.0 / f64::from(micros))?;
+                }
+                TrackEventKind::Meta(MetaMessage::TimeSignature(
+                    numerator,
+                    denominator_power,
+                    _,
+                    _,
+                )) => {
+                    let denominator =
+                        1_u32
+                            .checked_shl(u32::from(denominator_power))
+                            .ok_or_else(|| {
+                                ImportError::invalid("SMF", "time-signature denominator overflowed")
+                            })?;
+                    if numerator == 0 || denominator == 0 {
+                        return Err(ImportError::invalid(
+                            "SMF",
+                            "time-signature components must be positive",
+                        ));
+                    }
+                    insert_meter(
+                        &mut meter_changes,
+                        remap_tick(absolute, source_ppq)?,
+                        Meter::new(u32::from(numerator), denominator),
+                    )?;
                 }
                 TrackEventKind::Midi { channel, message } => {
                     let channel = channel.as_int();
@@ -99,6 +172,8 @@ pub fn parse_smf(bytes: &[u8]) -> Result<Schema, ImportError> {
             }
         }
 
+        extent = extent.max(remap_tick(absolute, source_ppq)?);
+
         if !open.values().all(VecDeque::is_empty) {
             return Err(ImportError::invalid(
                 "SMF",
@@ -118,5 +193,43 @@ pub fn parse_smf(bytes: &[u8]) -> Result<Schema, ImportError> {
             bends: Vec::new(),
         });
     }
-    score_schema("smf", &voices, bytes)
+    let bpm = tempo_changes.remove(&0).unwrap_or(120.0);
+    let meter = meter_changes.remove(&0).unwrap_or_else(Meter::standard);
+    let mut change_ticks = BTreeSet::new();
+    change_ticks.extend(tempo_changes.keys().copied());
+    change_ticks.extend(meter_changes.keys().copied());
+    let change_ticks = change_ticks
+        .into_iter()
+        .filter(|tick| *tick >= 0 && *tick < extent)
+        .collect::<Vec<_>>();
+    let mut current_bpm = bpm;
+    let mut current_meter = meter;
+    let mut timeline = Vec::with_capacity(change_ticks.len());
+    for (index, start) in change_ticks.iter().copied().enumerate() {
+        if let Some(changed) = tempo_changes.get(&start) {
+            current_bpm = *changed;
+        }
+        if let Some(changed) = meter_changes.get(&start) {
+            current_meter = *changed;
+        }
+        let end = change_ticks.get(index + 1).copied().unwrap_or(extent);
+        timeline.push(TimelineData {
+            start,
+            end,
+            meter: current_meter,
+            bpm: current_bpm,
+        });
+    }
+    score_schema(
+        "smf",
+        &ScoreData {
+            title,
+            bpm,
+            meter,
+            extent,
+            timeline,
+            voices,
+        },
+        bytes,
+    )
 }

@@ -347,6 +347,31 @@ pub fn write_multi_voice_musicxml(
     {
         std::fs::create_dir_all(parent)?;
     }
+    let buf = encode_multi_voice_musicxml(voices, opts)?;
+    std::fs::write(path_ref, buf)?;
+    Ok(())
+}
+
+/// Encode `voices` as one deterministic MusicXML score in memory.
+///
+/// This is the byte-producing owner used by the path writer and by semantic
+/// translation routes that must not duplicate XML framing.
+pub fn encode_multi_voice_musicxml(
+    voices: &[(&str, &Pattern<MidiEvent>)],
+    opts: &MusicXmlOptions<'_>,
+) -> Result<Vec<u8>, MusicXmlError> {
+    encode_multi_voice_musicxml_with_extent(voices, opts, None)
+}
+
+/// Encode a deterministic MusicXML score with an explicit minimum extent.
+///
+/// `min_end_tick` is materialized as trailing rests, preserving silent score
+/// duration without changing the file writer's established options type.
+pub fn encode_multi_voice_musicxml_with_extent(
+    voices: &[(&str, &Pattern<MidiEvent>)],
+    opts: &MusicXmlOptions<'_>,
+    min_end_tick: Option<Ticks>,
+) -> Result<Vec<u8>, MusicXmlError> {
     let mut buf: Vec<u8> = Vec::new();
     {
         let mut w = Writer::new_with_indent(Cursor::new(&mut buf), b' ', 2);
@@ -373,7 +398,8 @@ pub fn write_multi_voice_musicxml(
             .iter()
             .map(|(_, p)| pattern_end(p, opts.bar_ticks))
             .max()
-            .unwrap_or(opts.bar_ticks);
+            .unwrap_or(opts.bar_ticks)
+            .max(min_end_tick.unwrap_or(0));
         let bar_count = ceil_div(overall_end, opts.bar_ticks).max(1) as usize;
 
         for (i, (_name, pat)) in voices.iter().enumerate() {
@@ -383,8 +409,7 @@ pub fn write_multi_voice_musicxml(
 
         w.write_event(XmlEvent::End(BytesEnd::new("score-partwise")))?;
     }
-    std::fs::write(path_ref, buf)?;
-    Ok(())
+    Ok(buf)
 }
 
 /// Errors from the MusicXML writer.
@@ -408,6 +433,17 @@ mod tests {
         assert_eq!(step, "C");
         assert_eq!(alter, 0);
         assert_eq!(octave, 4);
+    }
+
+    #[test]
+    fn in_memory_multi_voice_encoder_matches_path_writer() {
+        let pattern = Pattern::from_events([MidiEvent::new(0, 480, 60, 100, 0).unwrap()], "voice");
+        let voices = [("voice", &pattern)];
+        let options = MusicXmlOptions::default();
+        let encoded = encode_multi_voice_musicxml(&voices, &options).unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        write_multi_voice_musicxml(&voices, file.path(), &options).unwrap();
+        assert_eq!(encoded, std::fs::read(file.path()).unwrap());
     }
 
     #[test]
