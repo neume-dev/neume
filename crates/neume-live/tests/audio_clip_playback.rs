@@ -92,7 +92,8 @@ fn audio_clip_renders_non_silent_wav() {
         ..RuntimeOptions::default()
     };
     // Two seconds at 48 kHz.
-    let buf = render_offline(session, LivePlugins::empty(), &options, 48_000, 512, 96_000).unwrap();
+    let plugins = LivePlugins::empty_for(session.tracks.len());
+    let buf = render_offline(session, plugins, &options, 48_000, 512, 96_000).unwrap();
     let (peak, rms) = peak_rms(&buf);
     eprintln!("audio-clip render: peak {peak:.6}, rms {rms:.6}");
     assert!(
@@ -138,9 +139,11 @@ fn one_shot_audio_clip_is_quieter_over_a_long_render() {
         enable_builtin_synth: false,
         ..RuntimeOptions::default()
     };
+    let one_shot_plugins = LivePlugins::empty_for(one_shot.tracks.len());
+    let looping_plugins = LivePlugins::empty_for(looping.tracks.len());
     let a = render_offline(
         one_shot,
-        LivePlugins::empty(),
+        one_shot_plugins,
         &options,
         48_000,
         512,
@@ -149,7 +152,7 @@ fn one_shot_audio_clip_is_quieter_over_a_long_render() {
     .unwrap();
     let b = render_offline(
         looping,
-        LivePlugins::empty(),
+        looping_plugins,
         &options,
         48_000,
         512,
@@ -255,7 +258,8 @@ fn recorded_take_persists_to_wav_and_reloads_matching_metadata() {
         enable_builtin_synth: false,
         ..RuntimeOptions::default()
     };
-    let buf = render_offline(fresh, LivePlugins::empty(), &options, 48_000, 512, 48_000).unwrap();
+    let plugins = LivePlugins::empty_for(fresh.tracks.len());
+    let buf = render_offline(fresh, plugins, &options, 48_000, 512, 48_000).unwrap();
     let (peak, _) = peak_rms(&buf);
     assert!(peak > 0.001, "reloaded take rendered silent: {peak}");
     let _ = std::fs::remove_dir_all(&dir);
