@@ -25,6 +25,9 @@ logs.
   the existing master traversal.
 - Explicit profile-owned physical maps for named tracks, submix groups, sends,
   master, and input capture routes, resolved against existing mixer owners.
+- Application-polled audio-fault coordination that stops and silences on
+  failure, classifies exact reappearance or changed configuration, and returns
+  a complete state-preservation and gap report after recovery.
 
 Performance recording uses the same bounded command word for transport and
 live changes. The runtime records accepted and rejected source revisions,
@@ -51,6 +54,12 @@ cargo test -p neume-live
 This crate owns mutable session state, not source parsing or abstract musical
 models. It receives validated programs and materialized plans.
 
+The runtime exposes recovery decisions but does not choose application policy.
+The CLI and TUI automatically reopen only the same persistent device identity
+with the exact retained configuration. Explicit same-shape approval remains a
+separate application action. Device discovery and stream rebuilding stay on
+the control thread.
+
 ## Documentation
 
 See [Arrangement versus session](../../book/src/explanation/arrangement-vs-session.md)
@@ -62,4 +71,4 @@ defines network authorization, type mapping, timetags, fixed limits, and
 overload telemetry.
 The [audio profile reference](../../book/src/reference/audio-profiles.md)
 defines multichannel bus bindings, mono and stereo laws, polarity, and the
-unchanged default output policy.
+unchanged default output policy, plus the fault-recovery transaction.

@@ -242,3 +242,41 @@ A profile change or hardware drift fails before transport is stopped.
 
 Use `:audio-profile PATH` when you intentionally want a full runtime restart
 with a different profile.
+
+## Recovery after a stream fault
+
+The runtime coordinator treats a stream fault as a transaction boundary. It
+stops transport, silences retained notes, records the fault, and moves device
+probing to the application control thread. No device enumeration, allocation,
+or stream construction occurs in the audio callback.
+
+The CLI and TUI poll that coordinator. Their automatic policy is exact-only:
+
+1. If the persistent device identity is absent, playback remains stopped and
+   the status names the missing identity and observed replacements.
+2. If the identity exists but any retained stream fact changed, playback
+   remains stopped. Automatic recovery does not use profile fallbacks.
+3. If the identity and complete configuration reappear exactly, the
+   application reloads the same explicit profile and attempts one exact
+   reopen transaction.
+4. A successful transaction drains stale commands and stale input, preserves
+   the live session state, restarts the exact stream plan, and reports the
+   silent gap.
+
+An intentionally changed configuration requires the explicit same-shape
+approval path owned by the runtime API or a full profile restart. Same-shape
+means the new plan preserves the channel and clock topology required by the
+prepared graph. Applications must present the proposed change before calling
+that path. Neither control loop selects it automatically.
+
+Recovery reports carry `gap_ns`, `configuration`, `transport_resumed`,
+`state_preserved`, `stale_commands_discarded`, `stale_input_events_discarded`,
+and `notes_silenced`. The TUI renders the same evidence in the status bar. The
+CLI emits a single-line `key=value` record suitable for logs or assistive
+tools. Repeated probe and failure statuses are suppressed until the state
+changes.
+
+Pure coordinator and formatting tests cover transaction decisions without
+claiming physical hardware results. Fault detection, persistent identity
+reappearance, host restart behavior, and audible gap measurements still need
+representative device tests before release signoff.

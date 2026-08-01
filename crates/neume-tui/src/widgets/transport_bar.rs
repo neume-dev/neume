@@ -15,17 +15,17 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let grid = &app.snapshot.transport;
     let label = app.label_for_status();
     let (bar, beat, sub) = grid.bars_beats_ticks(app.snapshot.effective_transport_tick());
-    let play_glyph = if app.snapshot.effective_playing() {
-        "▶"
+    let transport_state = if app.snapshot.effective_playing() {
+        "PLAYING"
     } else {
-        "■"
+        "STOPPED"
     };
     let mut spans = vec![
         Span::styled(" neume improv ", theme.style(Role::Voice)),
         Span::styled("│ ", theme.style(Role::ForegroundDim)),
         Span::styled(label, theme.style(Role::Section)),
         Span::raw("  "),
-        Span::styled(play_glyph.to_owned(), theme.style(Role::Clock)),
+        Span::styled(transport_state.to_owned(), theme.style(Role::Clock)),
         Span::raw(" "),
         Span::styled(
             format!("{:.2} BPM", app.snapshot.effective_bpm()),
@@ -142,13 +142,13 @@ mod tests {
     }
 
     #[test]
-    fn play_glyph_flips_with_transport() {
+    fn transport_state_is_not_glyph_or_color_dependent() {
         let mut app = App::new();
         let stopped = rendered(&app, 120, 1);
-        assert!(stopped.contains("\u{25A0}"));
+        assert!(stopped.contains("STOPPED"));
         app.snapshot.request_playing(true);
         let playing = rendered(&app, 120, 1);
-        assert!(playing.contains("\u{25B6}"));
+        assert!(playing.contains("PLAYING"));
     }
 
     #[test]

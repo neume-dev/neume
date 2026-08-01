@@ -88,6 +88,11 @@ guide](book/src/how-to/upgrade-prerelease.md) before moving between versions.
 
 ## Documentation
 
+The [accessibility status](book/src/reference/accessibility.md) records tested
+keyboard, color-independent, diagnostic, reduced-motion, and non-audio routes,
+along with the physical screen reader, terminal, clean-host, and extension
+evidence that remains open.
+
 The [Neume book](book/src/index.md) follows the Diátaxis structure:
 
 - [Tutorials](book/src/tutorials/index.md) build complete pieces and studies

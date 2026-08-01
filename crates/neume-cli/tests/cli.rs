@@ -4,6 +4,47 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[test]
+fn parse_failure_can_be_consumed_as_json_lines() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("broken.neu");
+    std::fs::write(&source, "voice lead on synth = \"60\" |>\n").unwrap();
+    let output = Command::cargo_bin("neume")
+        .unwrap()
+        .args([
+            "--diagnostic-format",
+            "json",
+            "parse",
+            source.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(5));
+    let records = String::from_utf8(output.stderr)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["record"], "diagnostic");
+    assert_eq!(records[0]["code"], "E_PARSE");
+    assert_eq!(records[1]["record"], "error");
+    assert_eq!(records[1]["exit_code"], 5);
+}
+
+#[test]
+fn clap_failure_can_be_consumed_as_json() {
+    let output = Command::cargo_bin("neume")
+        .unwrap()
+        .args(["--diagnostic-format=json", "not-a-command"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let value: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(value["record"], "argument_error");
+    assert_eq!(value["exit_code"], 2);
+}
+
+#[test]
 fn play_lists_shared_audio_catalog_as_json() {
     let output = Command::cargo_bin("neume")
         .unwrap()

@@ -87,17 +87,28 @@ workflow uses native runners to construct all four targets.
 
 Open a `.neu` file and check the following:
 
-1. The status bar shows `Neume` with a check icon.
+1. The status bar shows textual state such as `Neume: Ready`. No state depends
+   on interpreting an animated icon.
 2. Invalid source produces an inline compiler diagnostic.
 3. Hover over a local definition to see its inferred type and stable identity.
 4. Invoke completion to see local names and installed package components.
 5. Run `Format Document` on valid source.
 6. Run `Neume: Show Package Help`, enter
    `org.neume.tonal.western`, and inspect the registry-backed response.
+7. Run `Neume: Describe Language Server Status` and confirm that an editor
+   notification says starting, ready, stopped, or failed.
+
+Open the Problems view for invalid source and confirm the standard diagnostic
+message contains a `Help:` line with parser hints or typed remediation. This
+does not require a client to understand Neume-specific diagnostic data.
 
 Run `Neume: Show Language Server Output` when startup or protocol behavior needs
 inspection. `Neume: Restart Language Server` stops the current process and
 starts a new one without reloading the editor.
+
+These repository-level checks do not replace a physical screen reader or
+clean-host installation run. The [accessibility status](../reference/accessibility.md)
+lists the assistive-technology evidence required before a public claim.
 
 ## Configure a development server
 
@@ -147,5 +158,6 @@ standard input and standard output and use the capabilities described in the
 ## See also
 
 - [Language server reference](../reference/language-server.md)
+- [Accessibility status](../reference/accessibility.md)
 - [Release artifact reference](../reference/release-artifacts.md)
 - [Rebuild the tree-sitter grammar](./rebuild-grammar.md)

@@ -18,6 +18,9 @@ audio blocks with bounded callback work.
 - Audio, MIDI, Link, click-track, and clip-player support.
 - Explicit shared or independent duplex clock plans, bounded input adaptation,
   measured drift, callback latency telemetry, and physical loopback primitives.
+- Control-thread audio recovery coordination with explicit fault, probe,
+  exact-reopen, approved same-shape change, stale-data drain, and gap-report
+  states.
 - Authorized, rate-limited OSC input and bounded OSC output workers.
 - CLAP and VST3 discovery, hosting, parameters, bounded opaque native state,
   MIDI input, and native windows.
@@ -36,6 +39,11 @@ cargo test -p neume-rt
 
 Parsing, package resolution, realization search, schema work, plugin loading,
 and file I/O stay off the audio callback.
+
+The recovery coordinator records callback faults through bounded state and
+moves device enumeration, configuration comparison, stream preparation, and
+restart to an application control thread. It does not silently choose a new
+device or approve changed stream facts.
 
 ## Documentation
 

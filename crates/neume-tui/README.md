@@ -25,19 +25,29 @@ language views.
 - Instrument, effect, preset, plugin, language-view, scope, spectrum, LUFS,
   and MIDI-monitor panels.
 - Project save/load and live runtime control.
+- Textual transport and audio-fault state, plus exact-only automatic audio
+  recovery through the shared runtime coordinator.
+- Optional reduced-motion rendering that disables playback tint and lowers
+  visual redraw frequency without slowing control input.
 
 ## Use
 
 ```sh
 cargo run -p neume-tui -- \
   examples/compositions/microhouse_d_dorian.neu \
-  --audio-profile /path/to/studio.toml
+  --audio-profile /path/to/studio.toml \
+  --reduced-motion
 cargo test -p neume-tui --all-features
 ```
 
 The application loads and validates the explicit profile before handing its
 semantic value to the live runtime. Use `:audio-profile status`, `list`,
 `reopen`, or `PATH` to inspect and control this boundary.
+
+`--reduced-motion` disables source playback tint and caps visual redraws at
+four frames per second. The input and control loop remains at 30 Hz. The
+transport prints `PLAYING` or `STOPPED`, and the status line names the focused
+pane and audio recovery state.
 
 ## Boundaries
 
@@ -50,4 +60,6 @@ tick and does not add a watcher thread or reload service.
 ## Documentation
 
 See the [TUI tour](../../book/src/tutorials/05-tui-tour.md), the
-[TUI reference](../../book/src/reference/tui.md), and [KEYBINDINGS.md](KEYBINDINGS.md).
+[TUI reference](../../book/src/reference/tui.md),
+[accessibility status](../../book/src/reference/accessibility.md), and
+[KEYBINDINGS.md](KEYBINDINGS.md).

@@ -19,7 +19,7 @@ use std::io::{IsTerminal, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use neume_live::{
@@ -408,7 +408,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         )
     })?);
 
-    let runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
+    let mut runtime = LiveRuntime::start_with_plugins(session, plugins, &options)
         .map_err(|e| map_runtime_err(&e))?;
     if let Some(project) = project_loaded.as_ref() {
         for diagnostic in runtime.restore_project_plugin_states(project) {
@@ -535,10 +535,61 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     .map_err(|e| CliError::Io(std::io::Error::other(format!("ctrl-c handler: {e}"))))?;
 
     let mut last_block_count = 0_usize;
+    let mut last_recovery_probe: Option<neume_rt::AudioRecoveryProbe> = None;
+    let mut last_exact_attempt: Option<Instant> = None;
+    let mut last_recovery_error: Option<String> = None;
     let stderr_is_tty = std::io::stderr().is_terminal();
     let mut status_line_open = false;
     while !stop_flag.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(250));
+        let recovery_probe = runtime.poll_audio_fault();
+        if recovery_probe != last_recovery_probe {
+            if let Some(probe) = recovery_probe.as_ref() {
+                if status_line_open {
+                    eprintln!();
+                    status_line_open = false;
+                }
+                eprintln!("{}", audio_recovery_probe_status(probe));
+            }
+            last_recovery_probe.clone_from(&recovery_probe);
+            last_recovery_error = None;
+        }
+        if should_attempt_exact_recovery(
+            recovery_probe.as_ref(),
+            last_exact_attempt,
+            Instant::now(),
+        ) {
+            last_exact_attempt = Some(Instant::now());
+            let profile = options
+                .audio_profile
+                .as_ref()
+                .expect("live playback requires a loaded audio profile");
+            match runtime.recover_audio_exact(profile, &options.audio_overrides) {
+                Ok(report) => {
+                    if status_line_open {
+                        eprintln!();
+                        status_line_open = false;
+                    }
+                    eprintln!("{}", audio_recovery_report_status(&report));
+                    last_recovery_probe = None;
+                    last_recovery_error = None;
+                }
+                Err(error) => {
+                    let message = format!(
+                        "neume play: audio_recovery status=recovery_failed action=wait error={}",
+                        json_string(&error.to_string())
+                    );
+                    if last_recovery_error.as_deref() != Some(&message) {
+                        if status_line_open {
+                            eprintln!();
+                            status_line_open = false;
+                        }
+                        eprintln!("{message}");
+                        last_recovery_error = Some(message);
+                    }
+                }
+            }
+        }
         let snap = runtime.snapshot();
         if snap.block_count != last_block_count {
             last_block_count = snap.block_count;
@@ -582,6 +633,69 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
     std::thread::sleep(Duration::from_millis(150));
     runtime.shutdown();
     Ok(())
+}
+
+fn should_attempt_exact_recovery(
+    probe: Option<&neume_rt::AudioRecoveryProbe>,
+    last_attempt: Option<Instant>,
+    now: Instant,
+) -> bool {
+    matches!(probe, Some(neume_rt::AudioRecoveryProbe::ExactReopenReady))
+        && last_attempt.is_none_or(|attempt| now.duration_since(attempt) >= Duration::from_secs(1))
+}
+
+fn audio_recovery_probe_status(probe: &neume_rt::AudioRecoveryProbe) -> String {
+    match probe {
+        neume_rt::AudioRecoveryProbe::ExactReopenReady => {
+            "neume play: audio_recovery status=exact_reopen_ready action=recover_exact".to_owned()
+        }
+        neume_rt::AudioRecoveryProbe::DeviceAbsent {
+            endpoints,
+            available_replacements,
+        } => format!(
+            "neume play: audio_recovery status=device_absent missing={} available_replacements={available_replacements} action=wait",
+            endpoints.len()
+        ),
+        neume_rt::AudioRecoveryProbe::ConfigurationChanged { diagnostic } => format!(
+            "neume play: audio_recovery status=configuration_changed action=blocked diagnostic={}",
+            json_string(diagnostic)
+        ),
+    }
+}
+
+fn audio_recovery_report_status(report: &neume_rt::AudioRecoveryReport) -> String {
+    audio_recovery_report_fields_status(
+        report.gap_ns,
+        report.operator_approved_change,
+        report.transport_resumed,
+        report.state_preserved,
+        report.stale_commands_discarded,
+        report.stale_input_events_discarded,
+        report.notes_silenced,
+    )
+}
+
+fn audio_recovery_report_fields_status(
+    gap_ns: u64,
+    operator_approved_change: bool,
+    transport_resumed: bool,
+    state_preserved: bool,
+    stale_commands_discarded: usize,
+    stale_input_events_discarded: usize,
+    notes_silenced: bool,
+) -> String {
+    format!(
+        "neume play: audio_recovery status=recovered gap_ns={gap_ns} configuration={} transport_resumed={transport_resumed} state_preserved={state_preserved} stale_commands_discarded={stale_commands_discarded} stale_input_events_discarded={stale_input_events_discarded} notes_silenced={notes_silenced}",
+        if operator_approved_change {
+            "approved_change"
+        } else {
+            "exact"
+        }
+    )
+}
+
+fn json_string(value: &str) -> String {
+    serde_json::to_string(value).expect("strings always serialize as JSON")
 }
 
 fn parse_midi_input_spec(spec: &str) -> Result<(String, String, Option<u8>), CliError> {
@@ -1510,6 +1624,49 @@ mod tests {
         let json = render_audio_catalog_json(&catalog).unwrap();
         let decoded: neume_rt::AudioDeviceCatalog = serde_json::from_str(&json).unwrap();
         assert_eq!(decoded, catalog);
+    }
+
+    #[test]
+    fn recovery_probe_statuses_are_textual_stable_and_exact_only() {
+        let absent = neume_rt::AudioRecoveryProbe::DeviceAbsent {
+            endpoints: vec![neume_rt::MissingAudioEndpoint {
+                direction: neume_rt::AudioDirection::Output,
+                backend: "fixture".to_owned(),
+                backend_device_id: "main".to_owned(),
+            }],
+            available_replacements: 2,
+        };
+        let changed = neume_rt::AudioRecoveryProbe::ConfigurationChanged {
+            diagnostic: "sample rate changed".to_owned(),
+        };
+        let exact = neume_rt::AudioRecoveryProbe::ExactReopenReady;
+        assert!(audio_recovery_probe_status(&absent).contains("action=wait"));
+        assert!(audio_recovery_probe_status(&changed).contains("action=blocked"));
+        assert!(
+            audio_recovery_probe_status(&changed).contains("diagnostic=\"sample rate changed\"")
+        );
+        assert!(audio_recovery_probe_status(&exact).contains("action=recover_exact"));
+        let now = Instant::now();
+        assert!(!should_attempt_exact_recovery(Some(&absent), None, now));
+        assert!(!should_attempt_exact_recovery(Some(&changed), None, now));
+        assert!(should_attempt_exact_recovery(Some(&exact), None, now));
+    }
+
+    #[test]
+    fn recovery_report_status_retains_gap_and_discard_evidence() {
+        let status = audio_recovery_report_fields_status(2_500_000, false, true, true, 3, 4, true);
+        for expected in [
+            "status=recovered",
+            "gap_ns=2500000",
+            "configuration=exact",
+            "transport_resumed=true",
+            "state_preserved=true",
+            "stale_commands_discarded=3",
+            "stale_input_events_discarded=4",
+            "notes_silenced=true",
+        ] {
+            assert!(status.contains(expected), "missing {expected} in {status}");
+        }
     }
 
     #[test]

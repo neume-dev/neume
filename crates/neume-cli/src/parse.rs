@@ -53,7 +53,7 @@ pub fn run(args: &ParseArgs) -> Result<(), CliError> {
             &source,
             &path_str,
         );
-        eprintln!("{}", diag.render());
+        crate::source::emit_diagnostic(&diag);
         return Err(CliError::Schedule(e));
     }
     Ok(())

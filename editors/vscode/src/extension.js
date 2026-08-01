@@ -12,12 +12,14 @@ const {
   ensureBundledServerExecutable,
   resolveServerCommand,
 } = require("./server-path");
+const { statusPresentation } = require("./accessibility");
 
 let client;
 let outputChannel;
 let statusItem;
 let stateSubscription;
 let restartPromise = Promise.resolve();
+let currentStatus = statusPresentation("stopped");
 
 function currentWorkspaceFolder() {
   const editorUri = vscode.window.activeTextEditor?.document.uri;
@@ -49,9 +51,11 @@ function serverConfiguration(context) {
   };
 }
 
-function setStatus(text, tooltip) {
-  statusItem.text = text;
-  statusItem.tooltip = tooltip;
+function setStatus(state, detail) {
+  currentStatus = statusPresentation(state, detail);
+  statusItem.text = currentStatus.text;
+  statusItem.tooltip = currentStatus.tooltip;
+  statusItem.accessibilityInformation = currentStatus.accessibilityInformation;
   statusItem.show();
 }
 
@@ -84,14 +88,14 @@ async function startClient(context) {
   );
   stateSubscription = client.onDidChangeState(({ newState }) => {
     if (newState === State.Running) {
-      setStatus("$(check) Neume", `Language server: ${server.command}`);
+      setStatus("running", `Executable: ${server.command}`);
     } else if (newState === State.Starting) {
-      setStatus("$(sync~spin) Neume", "Language server is starting");
+      setStatus("starting");
     } else {
-      setStatus("$(warning) Neume", "Language server is stopped");
+      setStatus("stopped");
     }
   });
-  setStatus("$(sync~spin) Neume", "Language server is starting");
+  setStatus("starting");
   await client.start();
 }
 
@@ -112,7 +116,7 @@ function restartClient(context) {
       await startClient(context);
     })
     .catch((error) => {
-      setStatus("$(error) Neume", "Language server failed to start");
+      setStatus("failed");
       outputChannel.appendLine(String(error?.stack || error));
       vscode.window.showErrorMessage(
         `Neume language server could not start: ${error.message || error}`,
@@ -163,12 +167,17 @@ async function showPackageHelp() {
   }
 }
 
+function describeLanguageServerStatus() {
+  return vscode.window.showInformationMessage(currentStatus.tooltip);
+}
+
 async function activate(context) {
   outputChannel = vscode.window.createOutputChannel("Neume", { log: true });
   statusItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     50,
   );
+  statusItem.name = "Neume language server status";
   statusItem.command = "neume.showServerOutput";
   context.subscriptions.push(outputChannel, statusItem);
   context.subscriptions.push(
@@ -179,6 +188,10 @@ async function activate(context) {
       outputChannel.show(true),
     ),
     vscode.commands.registerCommand("neume.packageHelp", showPackageHelp),
+    vscode.commands.registerCommand(
+      "neume.describeLanguageServerStatus",
+      describeLanguageServerStatus,
+    ),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (
         event.affectsConfiguration("neume.server") ||

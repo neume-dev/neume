@@ -143,6 +143,22 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
             dropout_style,
         ));
     }
+    if app.snapshot.runtime.audio_recovery_active {
+        spans.push(Span::styled(
+            " AUDIO FAULT: stopped; recovery required ".to_owned(),
+            theme.style(Role::Error),
+        ));
+    }
+    if let Some(report) = app.snapshot.runtime.audio_recovery_report.as_ref() {
+        spans.push(Span::styled(
+            audio_recovery_report_label(report),
+            if report.state_preserved {
+                theme.style(Role::StatusOk)
+            } else {
+                theme.style(Role::Error)
+            },
+        ));
+    }
     // Project drift marker: a `[*]` badge shows when the live state
     // has diverged from the last saved / loaded `.neume-project`.
     // Mirrors editor "modified since save" semantics; absent when no
@@ -196,6 +212,41 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         spans.push(Span::styled(format!(" • {} ", m.text), style));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn audio_recovery_report_label(report: &neume_rt::AudioRecoveryReport) -> String {
+    recovery_report_label(
+        report.gap_ns,
+        report.operator_approved_change,
+        report.state_preserved,
+        report.stale_commands_discarded,
+        report.stale_input_events_discarded,
+    )
+}
+
+fn recovery_report_label(
+    gap_ns: u64,
+    operator_approved_change: bool,
+    state_preserved: bool,
+    stale_commands_discarded: usize,
+    stale_input_events_discarded: usize,
+) -> String {
+    let configuration = if operator_approved_change {
+        "approved-change"
+    } else {
+        "exact"
+    };
+    let state = if state_preserved {
+        "preserved"
+    } else {
+        "changed"
+    };
+    format!(
+        " audio last-gap={:.3}ms config={configuration} state={state} stale={}cmd/{}input ",
+        gap_ns as f64 / 1_000_000.0,
+        stale_commands_discarded,
+        stale_input_events_discarded,
+    )
 }
 
 #[cfg(test)]
@@ -254,5 +305,23 @@ mod tests {
         let s = rendered(&app, 240, 1);
         assert!(s.contains("cpu 37.5%"));
         assert!(s.contains("dropouts 4"));
+    }
+
+    #[test]
+    fn active_audio_fault_is_visible_without_color() {
+        let mut app = App::new();
+        app.snapshot.runtime.audio_recovery_active = true;
+        let s = rendered(&app, 240, 1);
+        assert!(s.contains("AUDIO FAULT"));
+        assert!(s.contains("recovery required"));
+    }
+
+    #[test]
+    fn recovery_report_label_names_gap_configuration_state_and_drained_input() {
+        let label = recovery_report_label(2_500_000, true, true, 3, 4);
+        assert!(label.contains("last-gap=2.500ms"));
+        assert!(label.contains("config=approved-change"));
+        assert!(label.contains("state=preserved"));
+        assert!(label.contains("stale=3cmd/4input"));
     }
 }

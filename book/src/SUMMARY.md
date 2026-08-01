@@ -115,6 +115,7 @@
 - [Generate an olog of a registry](how-to/generate-olog.md)
 - [Render to MIDI / MusicXML / Reaper RPP / Lilypond](how-to/render-to-files.md)
 - [Install the VS Code extension](how-to/install-vscode-extension.md)
+- [Use Neume without relying on audio or the TUI](how-to/use-neume-nonvisually.md)
 - [Verify the book's executable examples](how-to/verify-book-examples.md)
 
 # Reference
@@ -123,6 +124,7 @@
 - [CLI](reference/cli.md)
 - [TUI](reference/tui.md)
 - [Language server](reference/language-server.md)
+- [Accessibility status](reference/accessibility.md)
 - [Grammar](reference/grammar.md)
 - [Directives](reference/directives.md)
 - [Declarations](reference/declarations.md)

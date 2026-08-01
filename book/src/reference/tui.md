@@ -8,6 +8,10 @@ installed build. With no `FILE` argument it opens an empty buffer. Editing and
 inspection work without a profile, but live playback does not start until an
 explicit profile is selected.
 
+Add `--reduced-motion` to disable animated source playback tinting and limit
+visual redraws to four frames per second. Input and the 30 Hz control loop stay
+responsive.
+
 The authoritative source is [`crates/neume-tui/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui); this page enumerates the keybinds, the ex-command surface, and the two modes.
 
 ## Layout
@@ -16,7 +20,8 @@ Three regions:
 
 - **Source pane (left)**: the parsed source with syntax highlighting.
 - **Inspector panel (right)**: per-area widgets toggled with function keys.
-- **Status bar (bottom)**: BPM, current bar, active section, last message, mode indicator.
+- **Status bar (bottom)**: BPM, current bar, active section, focused pane,
+  textual transport state, last message, and mode indicator.
 
 A help overlay (F1) covers the screen with a cheat-sheet of every keybind grouped by category. An ex-command bar opens at the bottom on `:` or `Alt-x`.
 
@@ -212,10 +217,34 @@ not implement a separate swap engine.
 
 ## Playback highlighting
 
-As the transport advances, the source pane lights up the currently-playing voices and tokens. The mechanism is documented at [Explanation: playback highlighting](../explanation/playback-highlighting.md). When the active language view is non-native (Lilypond, ABC, SuperCollider, Csound, Tidal, TidalMini), the highlighting follows whichever foreign tokens correspond to firing events; see [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
+As the transport advances, the source pane lights up the currently-playing
+voices and tokens. The mechanism is documented at [Explanation: playback
+highlighting](../explanation/playback-highlighting.md). When the active
+language view is non-native (Lilypond, ABC, SuperCollider, Csound, Tidal,
+TidalMini), the highlighting follows whichever foreign tokens correspond to
+firing events; see [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
+
+With `--reduced-motion`, the tint is disabled and redraw frequency is capped.
+Transport remains explicit text as `PLAYING` or `STOPPED`, and state changes
+caused by input still redraw immediately.
+
+## Accessibility boundary
+
+The complete advertised keymap is keyboard reachable through function keys,
+Alt chords, or the command bar. Essential state has a text or shape
+equivalent: the status line names focus, transport is text, diagnostics name
+severity and code, session states use distinct shapes, and mute, solo, and
+record use letters. Audio faults say that transport stopped and notes were
+silenced. Exact recovery reports include the gap and retained-state evidence.
+
+No repository test proves alternate-screen TUI behavior with a screen reader.
+For a nonvisual workflow, use an LSP editor and the CLI as described in [Use
+Neume without relying on audio or the TUI](../how-to/use-neume-nonvisually.md).
+The [accessibility status](./accessibility.md) records the complete audit.
 
 ## See also
 
 - [Reference: CLI](./cli.md)
 - [Tutorial: a live-coding tour of the TUI](../tutorials/05-tui-tour.md)
 - [How-to: switch language views](../how-to/switch-language-views.md)
+- [Reference: accessibility status](./accessibility.md)

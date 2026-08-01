@@ -12,6 +12,8 @@ This section is the canonical specification of every public surface neume expose
 | --- | --- |
 | [CLI](./cli.md) | The `neume` binary's subcommands and flags |
 | [TUI](./tui.md) | The `neume-tui` binary's keybinds, modes, and ex-commands |
+| [Language server](./language-server.md) | Compiler-backed diagnostics, completion, navigation, formatting, and protocol extensions |
+| [Accessibility status](./accessibility.md) | Severity-ranked repository findings, fixed barriers, evidence gaps, and external acceptance |
 | [Grammar](./grammar.md) | Top-level grammar rules, the parser's external scanner, and the lexical conventions |
 | [Directives](./directives.md) | The `@bpm`, `@meter`, `@key`, etc. composition-level directives |
 | [Declarations](./declarations.md) | The fifteen statement forms (`voice`, `bus`, `section`, `transform`, `let`, `theory`, ...) |
@@ -32,6 +34,7 @@ This section is the canonical specification of every public surface neume expose
 | [Project file (`.neume-project`)](./project-format.md) | The runtime-state serialisation format |
 | [Release artifacts](./release-artifacts.md) | Canonical channels, platform matrices, names, checksums, and prerelease status |
 | [Device profiles](./device-profiles.md) | TOML profile schema for external MIDI / CV / DSP devices |
+| [Audio profiles](./audio-profiles.md) | Persistent physical stream identities, exact configuration, channel maps, and recovery |
 | [Crate map](./crate-map.md) | The current 50 workspace crates, target boundaries, and where to find each implementation |
 | [Generative music surfaces](./generative-surfaces.md) | Cycle punctuation, onset sets, roles, density, modal frames, ornament, walks, and search |
 | [Generalized structural system](./structural-system.md) | Contexts, diagrams, package contracts, typed transforms, realization, materialization, and provenance |

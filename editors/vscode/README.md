@@ -52,6 +52,8 @@ before installation. Use `sha256sum` on Linux, `shasum -a 256` on macOS, or
 
 Alternatively, run `Extensions: Install from VSIX...` from the Command Palette.
 Reload VS Code, open a `.neu` file, and check for the `Neume` status item.
+The item always includes text such as `Neume: Ready` or `Neume: Failed`; no
+status depends on an animated icon.
 
 After Marketplace publication begins, install the target-specific extension
 with:
@@ -93,11 +95,20 @@ Open the Command Palette and run:
 
 - `Neume: Restart Language Server` after investigating a server failure;
 - `Neume: Show Language Server Output` for startup and protocol logs; or
+- `Neume: Describe Language Server Status` to present the current starting,
+  ready, stopped, or failed state in an editor notification; or
 - `Neume: Show Package Help` to inspect validated package contracts from the
   server's application registry.
 
 The package-help view is server data rendered as JSON. The extension does not
 carry a second package list.
+
+The status item has button accessibility information, and standard LSP
+diagnostic messages contain `Help:` remediation. These are repository-tested
+integration properties, not evidence from a VoiceOver, NVDA, JAWS, Orca, or
+Narrator session. See the [workspace accessibility
+status](../../book/src/reference/accessibility.md) before making an
+accessibility or release-readiness claim.
 
 ## Settings
 

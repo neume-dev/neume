@@ -42,6 +42,9 @@ struct Cli {
     /// Start the interactive tutorial overlay at step 0.
     #[arg(long)]
     tutorial: bool,
+    /// Reduce continuously changing visual updates and disable source playback tinting.
+    #[arg(long)]
+    reduced_motion: bool,
 }
 
 fn main() -> Result<()> {
@@ -106,6 +109,7 @@ fn worker_main(cli: Cli, window_handle: WindowManagerHandle) -> Result<()> {
 
     let mut app = App::new_with_window_manager(window_handle);
     app.load_theme_from_env();
+    app.set_reduced_motion(cli.reduced_motion);
     if let Some(path) = cli.audio_profile {
         app.set_audio_profile_path(path);
     }

@@ -5,10 +5,38 @@
 //! a non-zero exit code.
 
 use clap::Parser;
-use neume_cli::{Cli, CliError, run};
+use neume_cli::{Cli, CliError, DiagnosticFormat, run};
 
 fn main() {
-    let cli = Cli::parse();
+    let arguments = std::env::args_os().collect::<Vec<_>>();
+    let requested_format = requested_diagnostic_format(&arguments);
+    let cli = match Cli::try_parse_from(&arguments) {
+        Ok(cli) => cli,
+        Err(error) => {
+            if matches!(
+                error.kind(),
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+            ) {
+                error.exit();
+            }
+            let exit_code = error.exit_code();
+            if requested_format == DiagnosticFormat::Json {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({
+                        "schema_version": 1,
+                        "record": "argument_error",
+                        "kind": format!("{:?}", error.kind()).to_ascii_lowercase(),
+                        "exit_code": exit_code,
+                        "message": error.to_string(),
+                    })
+                );
+            } else if let Err(print_error) = error.print() {
+                eprintln!("error: {print_error}");
+            }
+            std::process::exit(exit_code);
+        }
+    };
     if let Err(err) = run(&cli) {
         // A `SilentExit` is a shell predicate result (for example
         // `history is-ancestor` reporting false): exit with the carried
@@ -16,9 +44,38 @@ fn main() {
         if let CliError::SilentExit(code) = err {
             std::process::exit(code);
         }
-        eprintln!("error: {err}");
-        std::process::exit(exit_code_for(&err));
+        let exit_code = exit_code_for(&err);
+        if cli.diagnostic_format == DiagnosticFormat::Json {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": 1,
+                    "record": "error",
+                    "kind": err.kind(),
+                    "exit_code": exit_code,
+                    "message": err.to_string(),
+                })
+            );
+        } else {
+            eprintln!("error: {err}");
+        }
+        std::process::exit(exit_code);
     }
+}
+
+fn requested_diagnostic_format(arguments: &[std::ffi::OsString]) -> DiagnosticFormat {
+    arguments
+        .windows(2)
+        .find_map(|pair| {
+            (pair[0] == "--diagnostic-format" && pair[1] == "json")
+                .then_some(DiagnosticFormat::Json)
+        })
+        .or_else(|| {
+            arguments.iter().find_map(|argument| {
+                (argument == "--diagnostic-format=json").then_some(DiagnosticFormat::Json)
+            })
+        })
+        .unwrap_or(DiagnosticFormat::Text)
 }
 
 /// Map a [`CliError`] to a process exit status. This function is the
@@ -51,8 +108,8 @@ fn exit_code_for(err: &CliError) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::exit_code_for;
-    use neume_cli::CliError;
+    use super::{exit_code_for, requested_diagnostic_format};
+    use neume_cli::{CliError, DiagnosticFormat};
 
     /// One representative value per `CliError` variant paired with its
     /// documented exit code. This locks the `exit_code_for` mapping to
@@ -131,6 +188,16 @@ mod tests {
                 15,
             ),
         ]
+    }
+
+    #[test]
+    fn diagnostic_format_is_detected_before_clap_parses_the_command() {
+        let split =
+            ["neume", "--diagnostic-format", "json", "bad-command"].map(std::ffi::OsString::from);
+        assert_eq!(requested_diagnostic_format(&split), DiagnosticFormat::Json);
+        let joined =
+            ["neume", "--diagnostic-format=json", "bad-command"].map(std::ffi::OsString::from);
+        assert_eq!(requested_diagnostic_format(&joined), DiagnosticFormat::Json);
     }
 
     #[test]

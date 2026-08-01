@@ -10,6 +10,9 @@ arrangement or session mode controls whether playback ends or loops. See
 [Arrangement vs session](../explanation/arrangement-vs-session.md). Press
 Ctrl-C to stop.
 
+For status that does not overwrite a terminal line, add `--verbose`. Startup,
+audio faults, and recovery then remain as newline-delimited text records.
+
 ## Create a profile from the device catalog
 
 Start from the executable schema example:
@@ -98,8 +101,28 @@ cargo run --release -p neume-cli -- play FILE.neu --audio-profile studio.toml --
 
 Routes events to external MIDI / OSC / CV / device-profile destinations only; no internal audio path. Used when an external hardware setup carries the sound.
 
+## Respond to a device fault
+
+If the stream fails or the device disappears, Neume stops transport and
+silences retained notes. Leave the process running if the same device and
+exact configuration will return. Status records distinguish these cases:
+
+- `status=device_absent action=wait` means no replacement was selected.
+- `status=configuration_changed action=blocked` means the persistent identity
+  returned with different stream facts.
+- `status=exact_reopen_ready action=recover_exact` means Neume can attempt the
+  only automatic recovery path.
+- `status=recovered` reports the gap, state preservation, discarded stale
+  commands and input events, and note silencing.
+
+Neume never chooses a fallback automatically after a fault. Stop the process
+and update or explicitly select a profile when the hardware configuration
+changed. See [Audio profiles](../reference/audio-profiles.md#recovery-after-a-stream-fault)
+for the transaction contract.
+
 ## See also
 
 - [Reference: CLI (`play`)](../reference/cli.md)
 - [Reference: built-in synth presets](../reference/synth-presets.md)
 - [Tutorial: your first sound](../tutorials/01-first-sound.md)
+- [How-to: use Neume without relying on audio or the TUI](./use-neume-nonvisually.md)

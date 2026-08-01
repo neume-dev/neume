@@ -9,9 +9,60 @@
 //!
 //! [`Diagnostic`]: neume_dsl::diagnostic::Diagnostic
 
+use std::cell::Cell;
 use std::path::Path;
 
-use crate::CliError;
+use crate::{CliError, DiagnosticFormat};
+
+thread_local! {
+    static DIAGNOSTIC_FORMAT: Cell<DiagnosticFormat> = const {
+        Cell::new(DiagnosticFormat::Text)
+    };
+}
+
+pub(crate) fn set_diagnostic_format(format: DiagnosticFormat) {
+    DIAGNOSTIC_FORMAT.set(format);
+}
+
+fn diagnostic_format() -> DiagnosticFormat {
+    DIAGNOSTIC_FORMAT.get()
+}
+
+pub(crate) fn emit_diagnostic(diagnostic: &neume_dsl::diagnostic::Diagnostic) {
+    if diagnostic_format() == DiagnosticFormat::Json {
+        eprintln!("{}", diagnostic_json(diagnostic));
+    } else {
+        eprintln!("{}", diagnostic.render());
+    }
+}
+
+/// Render one source diagnostic as a stable versioned JSON record.
+#[must_use]
+pub fn diagnostic_json(diagnostic: &neume_dsl::diagnostic::Diagnostic) -> serde_json::Value {
+    use neume_dsl::diagnostic::Severity;
+    serde_json::json!({
+        "schema_version": 1,
+        "record": "diagnostic",
+        "severity": match diagnostic.severity {
+            Severity::Error => "error",
+            Severity::Warning => "warning",
+        },
+        "code": diagnostic.code.0,
+        "message": diagnostic.message,
+        "path": diagnostic.path,
+        "location": {
+            "byte": diagnostic.byte,
+            "row": diagnostic.row,
+            "column": diagnostic.col,
+        },
+        "source": {
+            "line": diagnostic.snippet,
+            "caret_column": diagnostic.caret_col,
+            "caret_length": diagnostic.caret_len,
+        },
+        "hints": diagnostic.hints,
+    })
+}
 
 /// A `.neu` source read from disk plus its walked program. `bytes`
 /// is retained for callers that hash the source (save/load project).
@@ -75,7 +126,7 @@ pub fn parse_source(source: &str, path_label: &str) -> Result<neume_dsl::Program
         Ok(p) => Ok(p),
         Err(e) => {
             let diag = neume_dsl::diagnostic::Diagnostic::from_walk_error(&e, source, path_label);
-            eprintln!("{}", diag.render());
+            emit_diagnostic(&diag);
             Err(CliError::ParseFailure)
         }
     }
@@ -97,7 +148,7 @@ pub fn render_schedule(
                 source,
                 path_label,
             );
-            eprintln!("{}", diag.render());
+            emit_diagnostic(&diag);
             Err(CliError::Schedule(e))
         }
     }
@@ -119,7 +170,7 @@ pub fn render_schedule_traced(
                 source,
                 path_label,
             );
-            eprintln!("{}", diagnostic.render());
+            emit_diagnostic(&diagnostic);
             Err(CliError::Schedule(error))
         }
     }
@@ -187,6 +238,33 @@ mod tests {
             Err(CliError::ParseFailure) => {}
             other => panic!("expected ParseFailure, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn diagnostic_format_is_isolated_per_cli_thread() {
+        use std::sync::{Arc, Barrier};
+
+        let ready = Arc::new(Barrier::new(3));
+        let release = Arc::new(Barrier::new(3));
+        let spawn = |format| {
+            let ready = Arc::clone(&ready);
+            let release = Arc::clone(&release);
+            std::thread::spawn(move || {
+                set_diagnostic_format(format);
+                ready.wait();
+                release.wait();
+                diagnostic_format()
+            })
+        };
+        let text = spawn(DiagnosticFormat::Text);
+        let json = spawn(DiagnosticFormat::Json);
+
+        ready.wait();
+        release.wait();
+
+        assert_eq!(text.join().expect("text thread"), DiagnosticFormat::Text);
+        assert_eq!(json.join().expect("JSON thread"), DiagnosticFormat::Json);
+        assert_eq!(diagnostic_format(), DiagnosticFormat::Text);
     }
 
     #[test]

@@ -737,6 +737,10 @@ fn analyze(
         Err(error) => {
             let diagnostic =
                 neume_dsl::diagnostic::Diagnostic::from_walk_error(&error, source, "memory.neu");
+            let message = diagnostic_message(
+                &diagnostic.message,
+                diagnostic.hints.iter().map(String::as_str),
+            );
             let span = diagnostic
                 .byte
                 .map_or_else(Span::default, |byte| byte_span(source, byte));
@@ -748,7 +752,7 @@ fn analyze(
                     "severity": 1,
                     "code": diagnostic.code.0,
                     "source": "neume",
-                    "message": diagnostic.message,
+                    "message": message,
                     "data": {"hints": diagnostic.hints}
                 })],
             )
@@ -757,12 +761,13 @@ fn analyze(
 }
 
 fn compile_diagnostic(source: &str, diagnostic: &CompileDiagnostic) -> Value {
+    let message = diagnostic_message(&diagnostic.message, diagnostic.remediation.as_deref());
     json!({
         "range": lsp_range(source, diagnostic.primary),
         "severity": 1,
         "code": diagnostic.code,
         "source": "neume",
-        "message": diagnostic.message,
+        "message": message,
         "data": {
             "applicability": diagnostic.applicability,
             "remediation": diagnostic.remediation,
@@ -772,18 +777,33 @@ fn compile_diagnostic(source: &str, diagnostic: &CompileDiagnostic) -> Value {
 }
 
 fn lint_diagnostic(source: &str, lint: &CompileLint) -> Value {
+    let remediation = format!(
+        "use package component `{}` from `{}`",
+        lint.abstraction.component, lint.abstraction.package
+    );
     json!({
         "range": lsp_range(source, lint.span),
         "severity": 2,
         "code": lint.code,
         "source": "neume",
-        "message": lint.message,
+        "message": diagnostic_message(&lint.message, [remediation.as_str()]),
         "data": {
             "package": lint.abstraction.package,
             "component": lint.abstraction.component,
             "stableIdentity": lint.abstraction.to_string()
         }
     })
+}
+
+fn diagnostic_message<'a>(message: &str, help: impl IntoIterator<Item = &'a str>) -> String {
+    let mut rendered = message.to_owned();
+    for item in help {
+        if !item.is_empty() {
+            rendered.push_str("\nHelp: ");
+            rendered.push_str(item);
+        }
+    }
+    rendered
 }
 
 fn publish_diagnostics(uri: &str, document: &Document) -> Value {
@@ -1350,6 +1370,22 @@ mod tests {
             notification["params"]["diagnostics"]
                 .as_array()
                 .is_some_and(|diagnostics| !diagnostics.is_empty())
+        );
+    }
+
+    #[test]
+    fn published_parser_diagnostic_message_contains_its_remediation() {
+        let document = Document::new(
+            "file:///broken.neu".to_owned(),
+            1,
+            "voice lead on synth = \"60\" |>\n".to_owned(),
+            &empty_registry(),
+        );
+        let message = document.diagnostics[0]["message"].as_str().unwrap();
+        assert!(message.contains("Help:"), "message was {message:?}");
+        assert!(
+            message.contains("unbalanced quotes"),
+            "message was {message:?}"
         );
     }
 

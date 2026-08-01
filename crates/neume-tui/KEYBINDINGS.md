@@ -3,6 +3,10 @@
 A full inventory of every chord the TUI binds, organised by family, with
 cross-terminal compatibility notes.
 
+Run with `--reduced-motion` to disable playback tint and cap visual redraws at
+four frames per second. This does not change keyboard handling or the 30 Hz
+control loop.
+
 ## Convention
 
 The keymap is **emacs-aligned**: every `Ctrl-<letter>` chord that emacs

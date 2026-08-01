@@ -8,6 +8,7 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 - [Upgrade a prerelease installation](./upgrade-prerelease.md)
 - [Rebuild the tree-sitter grammar](./rebuild-grammar.md)
 - [Install the VS Code extension](./install-vscode-extension.md)
+- [Use Neume without relying on audio or the TUI](./use-neume-nonvisually.md)
 
 ## Working with `.neu` files
 

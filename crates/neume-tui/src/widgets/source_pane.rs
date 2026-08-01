@@ -94,6 +94,9 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
 /// intersect any active span). The line-level tint keeps the
 /// highlighter independent of mid-line span boundaries.
 fn overlay_playing_spans(lines: &mut [Line<'static>], app: &App, theme: &Theme) {
+    if app.reduced_motion {
+        return;
+    }
     let Some(schedule) = app.snapshot.schedule.as_ref() else {
         return;
     };
@@ -236,6 +239,37 @@ mod tests {
             !snare_has_bg,
             "expected snare voice line to be inactive at tick 0; spans={:?}",
             snare_line.spans
+        );
+    }
+
+    #[test]
+    fn reduced_motion_disables_source_playback_tinting() {
+        use ratatui::style::{Color, Style};
+        use ratatui::text::Span;
+
+        let mut app = App::new();
+        app.load_buffer("test", "voice kick on drums = \"bd ~ bd ~\"\n")
+            .unwrap();
+        app.reparse().unwrap();
+        app.snapshot.request_transport_tick(0);
+        app.set_reduced_motion(true);
+        let mut lines = app
+            .source
+            .lines()
+            .iter()
+            .map(|line| {
+                Line::from(Span::styled(
+                    line.clone(),
+                    Style::default().fg(Color::White),
+                ))
+            })
+            .collect::<Vec<_>>();
+        overlay_playing_spans(&mut lines, &app, &app.theme);
+        assert!(
+            lines
+                .iter()
+                .flat_map(|line| &line.spans)
+                .all(|span| span.style.bg.is_none())
         );
     }
 }

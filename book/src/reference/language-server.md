@@ -49,6 +49,12 @@ Neume parser diagnostic code. Typed elaboration failures retain package
 applicability, remediation, and partial expanded-core details in the
 diagnostic `data` field.
 
+The standard diagnostic `message` also includes every parser hint or typed
+remediation as a `Help:` line. A client does not need to understand Neume's
+extension data to present the corrective action. This is important for editor
+Problems views and assistive tools that expose only the standard range,
+severity, code, and message fields.
+
 ## Hover
 
 `textDocument/hover` reports an inferred structural type and stable core
@@ -214,3 +220,7 @@ initialization, diagnostics, hover, completion, definition, references,
 rename, formatting, semantic tokens, package help, project metadata, unopened
 import navigation, locked extension completion, stale and malformed lock
 rejection, shutdown, and exit.
+
+Repository protocol tests do not constitute a screen reader test. See the
+[accessibility status](./accessibility.md) for the tested contract and the
+external acceptance work that remains.

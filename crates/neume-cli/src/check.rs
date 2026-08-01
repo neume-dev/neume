@@ -16,6 +16,9 @@ pub struct CheckArgs {
     /// Named rule set from the neume-genres registry.
     #[arg(long, default_value = "fux_species")]
     pub rules: String,
+    /// Emit the complete result as one versioned JSON document.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Schedule a source file and report stable, ordered violations.
@@ -30,15 +33,44 @@ pub fn run(args: &CheckArgs) -> Result<(), CliError> {
         ))
     })?;
     let violations = rule_set.check(&schedule.voices);
-    print!(
-        "{}",
-        report(rule_set.name.as_str(), schedule.voices.len(), &violations)
-    );
+    if args.json {
+        println!(
+            "{}",
+            report_json(rule_set.name.as_str(), schedule.voices.len(), &violations)
+        );
+    } else {
+        print!(
+            "{}",
+            report(rule_set.name.as_str(), schedule.voices.len(), &violations)
+        );
+    }
     if violations.is_empty() {
         Ok(())
     } else {
         Err(CliError::SilentExit(1))
     }
+}
+
+/// Render the complete checker result as one stable, versioned JSON document.
+#[must_use]
+pub fn report_json(
+    rule_set: &str,
+    voice_count: usize,
+    violations: &[Violation],
+) -> serde_json::Value {
+    serde_json::json!({
+        "schema_version": 1,
+        "status": if violations.is_empty() { "clean" } else { "failed" },
+        "rule_set": rule_set,
+        "voice_count": voice_count,
+        "violation_count": violations.len(),
+        "violations": violations.iter().map(|violation| serde_json::json!({
+            "tick": violation.tick,
+            "voices": violation.voices.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "rule_index": violation.rule_index,
+            "kind": kind_label(&violation.kind),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// Render checker output independently of terminal I/O.
@@ -142,5 +174,22 @@ mod tests {
             "check: failed rules=fux_species voices=2 violations=1\n\
              violation tick=480 voices=lower,upper rule=0 kind=parallel(interval_pc=7,motion=parallel)\n"
         );
+    }
+
+    #[test]
+    fn json_report_retains_machine_readable_violation_fields() {
+        let violation = Violation {
+            rule_set: "fux_species".to_owned(),
+            rule_index: 2,
+            tick: 960,
+            voices: vec![VoiceId::from("tenor"), VoiceId::from("alto")],
+            kind: ViolationKind::Crossing,
+        };
+        let value = report_json("fux_species", 4, &[violation]);
+        assert_eq!(value["schema_version"], 1);
+        assert_eq!(value["status"], "failed");
+        assert_eq!(value["voice_count"], 4);
+        assert_eq!(value["violations"][0]["voices"][0], "tenor");
+        assert_eq!(value["violations"][0]["kind"], "crossing");
     }
 }

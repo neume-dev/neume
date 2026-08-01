@@ -26,7 +26,8 @@
     "onLanguage:neume",
     "onCommand:neume.restartLanguageServer",
     "onCommand:neume.showServerOutput",
-    "onCommand:neume.packageHelp"
+    "onCommand:neume.packageHelp",
+    "onCommand:neume.describeLanguageServerStatus"
   ],
   "dependencies": {
     "vscode-languageclient": "10.1.0"
@@ -82,6 +83,11 @@
         "command": "neume.packageHelp",
         "title": "Neume: Show Package Help",
         "category": "Neume"
+      },
+      {
+        "command": "neume.describeLanguageServerStatus",
+        "title": "Neume: Describe Language Server Status",
+        "category": "Neume"
       }
     ],
     "menus": {
@@ -96,6 +102,10 @@
         },
         {
           "command": "neume.packageHelp",
+          "when": "editorLangId == neume"
+        },
+        {
+          "command": "neume.describeLanguageServerStatus",
           "when": "editorLangId == neume"
         }
       ]

@@ -46,13 +46,20 @@ and emit bounded newline-delimited progress under `--verbose`. Live playback
 uses the same policy. Rendered data and machine-readable output remain on
 stdout or in their requested destination file; progress never does.
 
+The global `--diagnostic-format text|json` flag selects diagnostics on standard
+error. `text` is the default compiler-style presentation. `json` emits one
+versioned JSON object per line, including clap argument failures, source
+diagnostics, and final command errors. Help and version output remain ordinary
+text. Use JSON when an assistive tool, editor adapter, or automation needs
+fields instead of terminal layout.
+
 ## Common subcommand surfaces
 
 ### `neume parse FILE`
 
 Parses the file, walks it to the AST, runs the schedule pass, and prints a one-screen declaration summary. A parse failure exits 5; a schedule failure prints its diagnostic and exits 8. Both write the structural counts to stdout and the diagnostic to stderr. Useful for syntax / sanity checks in an editor's lint pipeline.
 
-### `neume check FILE [--rules NAME]`
+### `neume check FILE [--rules NAME] [--json]`
 
 Schedules every voice, resolves the named rule set from the registry, and
 prints stable, tick-ordered multi-voice diagnostics. The default rule set is
@@ -60,10 +67,13 @@ prints stable, tick-ordered multi-voice diagnostics. The default rule set is
 `interlock`, and an unknown name reports the current registry contents. A
 clean result exits zero. Detected violations are printed with voice names,
 rule index, tick, and typed violation kind, then the command exits one.
+With `--json`, the command writes one complete versioned document to standard
+output. A failed check still writes every violation before it exits one.
 
 ```text
 neume check examples/parallel_fifths.neu
 neume check chorale.neu --rules chorale_voice_leading
+neume check chorale.neu --rules chorale_voice_leading --json
 ```
 
 ### `neume fmt FILE [--write]`
@@ -200,6 +210,15 @@ every fallback applied. It also reports `output_only`, `shared_device`, or
 bounded bridge capacity, target fill, and correction limit. `--verbose` adds
 current correction in parts per million and queue fill to the live status.
 Audition mode is detected from the file.
+
+The application polls the runtime's audio-fault coordinator while playing. A
+fault stops transport, silences retained notes, and produces textual status.
+Automatic recovery waits for the same persistent device identity and exact
+configuration. It never chooses a fallback. A changed configuration remains
+stopped until an explicit workflow approves it. A successful recovery record
+includes the silent gap, configuration decision, state-preservation result,
+and discarded stale command and input counts. `--verbose` keeps these records
+newline-delimited instead of overwriting a terminal line.
 
 The `--output` (`-o`) flag writes a 16-bit stereo 48 kHz WAV instead of
 opening a device. With `--seconds`, this is the offline-render path used by
@@ -447,6 +466,39 @@ The following `--json` shapes are available for automation. Neume is
 prerelease: these are current reference shapes, not backward-compatibility
 promises, and clean architectural changes may replace them.
 
+`--diagnostic-format json` emits JSON Lines on standard error. A source error
+first emits a `diagnostic` record with `code`, `severity`, `path`, byte, row,
+column, source line, caret, and hints. The process then emits an `error` record
+with its stable `kind`, `exit_code`, and message. An invalid command line emits
+an `argument_error` record. For example:
+
+```json
+{"schema_version":1,"record":"error","kind":"parse_failure","exit_code":5,"message":"source parse failed"}
+```
+
+`neume check FILE --json` emits one document on standard output:
+
+```json
+{
+  "schema_version": 1,
+  "status": "failed",
+  "rule_set": "fux_species",
+  "voice_count": 2,
+  "violation_count": 1,
+  "violations": [
+    {
+      "tick": 480,
+      "voices": ["lower", "upper"],
+      "rule_index": 0,
+      "kind": "parallel(interval_pc=7,motion=parallel)"
+    }
+  ]
+}
+```
+
+The failed result exits one after writing the complete document. The clean
+result uses `"status": "clean"`, an empty array, and exit zero.
+
 `neume export` always emits a compact version 1 report on stdout for a
 completed artifact, and before the scoped multi-voice Lilypond rejection. Its
 shape is:
@@ -573,7 +625,7 @@ The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-
 | 3 | `Json` | Input pattern JSON parse error |
 | 4 | `Midi`, `MusicXml` | MIDI or MusicXML export write error |
 | 5 | `ParseFailure` | The `.neu` source did not parse |
-| 6 | `UnknownGenre`, `UnknownRecipe`, `UnknownVoice` | A named genre, recipe, or voice was not found |
+| 6 | `UnknownGenre`, `UnknownRecipe`, `UnknownTuning`, `UnknownVoice` | A named genre, recipe, tuning, or voice was not found |
 | 7 | `ComposeRequiresNames`, `Compose` | Genre composition failed (or was called with no names) |
 | 8 | `Schedule`, `NoVoices`, `AmbiguousVoice` | Schedule pass failed, no voices declared, or an ambiguous voice selection |
 | 9 | `FromProgram` | Building a live session from the program failed |
@@ -594,3 +646,5 @@ Exit code `1` is produced only by `SilentExit(1)`, the false result of a shell p
 - [Reference: project file](./project-format.md) for the `.neume-project` schema.
 - [Reference: project specification and lock](./project-specification.md) for
   `.neume-spec.toml` and `.neume-lock.json`.
+- [Reference: accessibility status](./accessibility.md) for tested keyboard,
+  color-independent, diagnostic, and non-audio routes and their evidence gaps.

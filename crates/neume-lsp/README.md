@@ -17,7 +17,8 @@ editor-only catalog.
 
 ## Highlights
 
-- Syntax and typed package diagnostics.
+- Syntax and typed package diagnostics whose standard messages include parser
+  hints and typed remediation.
 - Hover information with inferred types and stable core identities.
 - Package-aware and local completion.
 - Go to definition, references, and document-wide rename.
@@ -66,9 +67,13 @@ the last good index.
 The server does not carry an independent source model or package catalog.
 Compiler crates remain authoritative for language meaning.
 
+Repository protocol tests verify standard diagnostic fields and remediation.
+They do not constitute a screen reader test. See the workspace accessibility
+status for the current evidence boundary.
+
 ## Documentation
 
 See the [language server
 reference](../../book/src/reference/language-server.md), the [VS Code
 installation guide](../../book/src/how-to/install-vscode-extension.md), and
-the [workspace documentation](../../book/src/index.md).
+the [accessibility status](../../book/src/reference/accessibility.md).

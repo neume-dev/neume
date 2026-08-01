@@ -35,3 +35,25 @@ fn clean_counterpoint_exits_zero_and_matches_the_golden() {
         .stdout(include_str!("golden/check_clean.txt"))
         .stderr("");
 }
+
+#[test]
+fn failing_check_json_is_complete_even_when_exit_status_is_one() {
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/parallel_fifths.neu");
+    let output = Command::cargo_bin("neume")
+        .unwrap()
+        .args(["check", example.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stderr.is_empty());
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert_eq!(value["status"], "failed");
+    assert!(
+        value["violation_count"]
+            .as_u64()
+            .is_some_and(|count| count > 0)
+    );
+    assert!(value["violations"][0]["voices"].is_array());
+}

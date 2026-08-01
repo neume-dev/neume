@@ -107,6 +107,11 @@ pub const DEFAULT_SOURCE_REPARSE_DEBOUNCE: Duration = Duration::from_millis(150)
 /// Minimum interval between opt-in source-file reads on the existing TUI tick.
 pub const SOURCE_WATCH_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
+/// Interval for factual audio-device polling when no stream error is latched.
+pub const AUDIO_FAULT_POLL_INTERVAL: Duration = Duration::from_secs(1);
+
+const REDUCED_MOTION_FRAME_INTERVAL: Duration = Duration::from_millis(250);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SourceReparseTrigger {
     BufferEdit,
@@ -218,6 +223,8 @@ pub use crate::bridge::snapshot::Mode as TuiMode;
 pub struct App {
     /// Currently active palette + style table.
     pub theme: Theme,
+    /// Reduce continuous visual updates and source playback tinting.
+    pub reduced_motion: bool,
     /// Which pane has focus right now.
     pub focus: Focus,
     /// Source-editor buffer.
@@ -427,6 +434,14 @@ pub struct App {
     /// ran. The ticker fires at 33ms, but drift checks lock the
     /// audio-thread world so we throttle to one check per second.
     pub last_drift_check: Instant,
+    /// Last factual audio-device fault poll on the TUI control thread.
+    pub last_audio_fault_poll: Instant,
+    /// Last factual recovery probe label used to detect status transitions.
+    last_audio_recovery_probe: Option<String>,
+    /// Last recovery status key published into the rolling message log.
+    last_audio_recovery_status: Option<String>,
+    /// Last exact reopen attempt, used to bound retries on persistent failure.
+    last_audio_recovery_attempt: Option<Instant>,
     /// Waveform-scope widget state. Toggled by F12 / M-S-w.
     pub scope: Scope,
     /// `true` to render the scope overlay.
@@ -492,6 +507,7 @@ impl App {
         let source = TextArea::default();
         Self {
             theme,
+            reduced_motion: false,
             focus: Focus::Source,
             source,
             path: None,
@@ -563,6 +579,12 @@ impl App {
             foreign_edit_state: None,
             translation_route: None,
             last_drift_check: Instant::now(),
+            last_audio_fault_poll: Instant::now()
+                .checked_sub(AUDIO_FAULT_POLL_INTERVAL)
+                .unwrap_or_else(Instant::now),
+            last_audio_recovery_probe: None,
+            last_audio_recovery_status: None,
+            last_audio_recovery_attempt: None,
             scope: Scope::new(),
             show_scope: false,
             midi_monitor: MidiMonitor::new(),
@@ -570,6 +592,11 @@ impl App {
             source_history: std::collections::VecDeque::new(),
             undo_list: None,
         }
+    }
+
+    /// Enable or disable the reduced-motion rendering policy.
+    pub fn set_reduced_motion(&mut self, reduced_motion: bool) {
+        self.reduced_motion = reduced_motion;
     }
 
     /// Install an evaluated music value as a reusable live clip.
@@ -4075,6 +4102,7 @@ impl App {
     /// when Space / F5 enqueues a `Command::Play`.
     pub fn run_tick(&mut self) {
         self.pump_source_automation_at(Instant::now());
+        self.poll_runtime_audio_fault();
         self.pump_runtime_commands();
         self.poll_session_load();
         self.refresh_runtime_snapshot();
@@ -4088,6 +4116,94 @@ impl App {
         }
     }
 
+    fn poll_runtime_audio_fault(&mut self) {
+        let Some(runtime) = self.runtime.as_ref() else {
+            return;
+        };
+        let now = Instant::now();
+        if !runtime.audio_stream_failed()
+            && now.duration_since(self.last_audio_fault_poll) < AUDIO_FAULT_POLL_INTERVAL
+        {
+            return;
+        }
+        self.last_audio_fault_poll = now;
+        let (probe, incident) = {
+            let runtime = self.runtime.as_mut().expect("runtime checked above");
+            let probe = runtime.poll_audio_fault();
+            let incident = runtime.audio_fault_incident().cloned();
+            (probe, incident)
+        };
+        let probe_key = probe.as_ref().map(audio_recovery_probe_label);
+        if probe_key != self.last_audio_recovery_probe {
+            self.last_audio_recovery_probe.clone_from(&probe_key);
+            self.last_audio_recovery_status = None;
+            self.last_audio_recovery_attempt = None;
+            if let (Some(probe_key), Some(incident)) = (probe_key.as_ref(), incident) {
+                self.push_audio_recovery_message_once(
+                    format!("probe:{probe_key}"),
+                    format!(
+                        "audio fault: kind={:?}; transport stopped; notes silenced; probe={probe_key}",
+                        incident.kind,
+                    )
+                    .to_lowercase(),
+                    true,
+                );
+            }
+        }
+        if should_attempt_audio_recovery(probe.as_ref(), self.last_audio_recovery_attempt, now) {
+            self.last_audio_recovery_attempt = Some(now);
+            let profile = match self.load_audio_profile() {
+                Ok(profile) => profile,
+                Err(error) => {
+                    self.push_audio_recovery_message_once(
+                        format!("profile-error:{error}"),
+                        format!("audio recovery failed: {error}"),
+                        true,
+                    );
+                    return;
+                }
+            };
+            let result = self
+                .runtime
+                .as_mut()
+                .expect("runtime retained during recovery")
+                .recover_audio_exact(&profile, &self.audio_overrides);
+            match result {
+                Ok(report) => {
+                    self.snapshot.push_message(
+                        format!(
+                            "audio recovered: gap={:.3}ms; config=exact; state={}; stale={}cmd/{}input",
+                            report.gap_ns as f64 / 1_000_000.0,
+                            if report.state_preserved {
+                                "preserved"
+                            } else {
+                                "changed"
+                            },
+                            report.stale_commands_discarded,
+                            report.stale_input_events_discarded,
+                        ),
+                        false,
+                    );
+                    self.last_audio_recovery_probe = None;
+                    self.last_audio_recovery_status = None;
+                    self.last_audio_recovery_attempt = None;
+                }
+                Err(error) => self.push_audio_recovery_message_once(
+                    format!("exact-error:{error}"),
+                    format!("audio exact recovery failed: {error}"),
+                    true,
+                ),
+            }
+        }
+    }
+
+    fn push_audio_recovery_message_once(&mut self, key: String, message: String, error: bool) {
+        if should_publish_audio_recovery_status(self.last_audio_recovery_status.as_deref(), &key) {
+            self.snapshot.push_message(message, error);
+            self.last_audio_recovery_status = Some(key);
+        }
+    }
+
     /// Drive the run-loop until `should_quit` is set.
     pub fn run<B: Backend>(
         &mut self,
@@ -4096,19 +4212,29 @@ impl App {
     ) -> Result<(), AppError> {
         let ticker = tick(Duration::from_millis(33));
         let started = Instant::now();
+        let mut last_render = Instant::now();
+        self.render(terminal)?;
         while !self.should_quit {
-            self.render(terminal)?;
+            let render_now;
             select! {
                 recv(input_rx) -> msg => {
                     if let Ok(ev) = msg {
                         self.handle_event(&ev);
+                        render_now = true;
                     } else {
                         self.should_quit = true;
+                        render_now = false;
                     }
                 }
                 recv(ticker) -> _ => {
                     self.run_tick();
+                    render_now = !self.reduced_motion
+                        || last_render.elapsed() >= REDUCED_MOTION_FRAME_INTERVAL;
                 }
+            }
+            if render_now {
+                self.render(terminal)?;
+                last_render = Instant::now();
             }
             if started.elapsed() > Duration::from_hours(24) {
                 // Pathological run-time guard for tests.
@@ -4117,6 +4243,36 @@ impl App {
         }
         Ok(())
     }
+}
+
+fn audio_recovery_probe_label(probe: &neume_rt::AudioRecoveryProbe) -> String {
+    match probe {
+        neume_rt::AudioRecoveryProbe::ExactReopenReady => "exact_reopen_ready".to_owned(),
+        neume_rt::AudioRecoveryProbe::DeviceAbsent {
+            endpoints,
+            available_replacements,
+        } => format!(
+            "device_absent(missing={},available_replacements={available_replacements})",
+            endpoints.len()
+        ),
+        neume_rt::AudioRecoveryProbe::ConfigurationChanged { diagnostic } => {
+            format!("configuration_changed({diagnostic})")
+        }
+    }
+}
+
+fn should_publish_audio_recovery_status(last: Option<&str>, next: &str) -> bool {
+    last != Some(next)
+}
+
+fn should_attempt_audio_recovery(
+    probe: Option<&neume_rt::AudioRecoveryProbe>,
+    last_attempt: Option<Instant>,
+    now: Instant,
+) -> bool {
+    matches!(probe, Some(neume_rt::AudioRecoveryProbe::ExactReopenReady))
+        && last_attempt
+            .is_none_or(|attempt| now.duration_since(attempt) >= AUDIO_FAULT_POLL_INTERVAL)
 }
 
 impl Default for App {
@@ -4393,6 +4549,37 @@ mod tests {
         let program = Arc::new(neume_dsl::parse(source).unwrap());
         let schedule = Arc::new(neume_dsl::schedule(program.as_ref()).unwrap());
         (program, schedule)
+    }
+
+    #[test]
+    fn repeated_audio_recovery_status_keys_are_suppressed() {
+        assert!(should_publish_audio_recovery_status(None, "exact-error:x"));
+        assert!(!should_publish_audio_recovery_status(
+            Some("exact-error:x"),
+            "exact-error:x"
+        ));
+        assert!(should_publish_audio_recovery_status(
+            Some("probe:device_absent"),
+            "probe:configuration_changed"
+        ));
+    }
+
+    #[test]
+    fn exact_audio_recovery_retries_are_bounded() {
+        let now = Instant::now();
+        let exact = neume_rt::AudioRecoveryProbe::ExactReopenReady;
+        let absent = neume_rt::AudioRecoveryProbe::DeviceAbsent {
+            endpoints: Vec::new(),
+            available_replacements: 0,
+        };
+        assert!(should_attempt_audio_recovery(Some(&exact), None, now));
+        assert!(!should_attempt_audio_recovery(Some(&exact), Some(now), now));
+        assert!(!should_attempt_audio_recovery(Some(&absent), None, now));
+        assert!(should_attempt_audio_recovery(
+            Some(&exact),
+            Some(now),
+            now + AUDIO_FAULT_POLL_INTERVAL
+        ));
     }
 
     #[test]

@@ -35,7 +35,17 @@ pub mod source;
 pub mod transforms;
 pub mod tunings;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+
+/// Rendering mode for diagnostics written to standard error.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum DiagnosticFormat {
+    /// Human-readable compiler-style diagnostics.
+    #[default]
+    Text,
+    /// Newline-delimited JSON records suitable for assistive tools and automation.
+    Json,
+}
 
 /// Top-level CLI for the `neume` binary.
 #[derive(Parser, Debug)]
@@ -51,6 +61,9 @@ pub struct Cli {
     /// Emit periodic progress as newline-delimited status records.
     #[arg(long, global = true, conflicts_with = "quiet")]
     pub verbose: bool,
+    /// Select text or newline-delimited JSON diagnostics on standard error.
+    #[arg(long, global = true, value_enum, default_value_t = DiagnosticFormat::Text)]
+    pub diagnostic_format: DiagnosticFormat,
     /// Subcommand to run.
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -264,6 +277,37 @@ pub enum CliError {
     SilentExit(i32),
 }
 
+impl CliError {
+    /// Stable machine-readable category for this error variant.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Json(_) => "json",
+            Self::ProjectSpecification(_) => "project_specification",
+            Self::Io(_) => "io",
+            Self::Midi(_) => "midi",
+            Self::MusicXml(_) => "musicxml",
+            Self::ParseFailure => "parse_failure",
+            Self::ImportResolution(_) => "import_resolution",
+            Self::UnknownGenre { .. } => "unknown_genre",
+            Self::UnknownRecipe { .. } => "unknown_recipe",
+            Self::UnknownTuning { .. } => "unknown_tuning",
+            Self::ComposeRequiresNames => "compose_requires_names",
+            Self::Compose(_) => "compose",
+            Self::Schedule(_) => "schedule",
+            Self::NoVoices => "no_voices",
+            Self::AmbiguousVoice { .. } => "ambiguous_voice",
+            Self::UnknownVoice { .. } => "unknown_voice",
+            Self::FromProgram(_) => "from_program",
+            Self::Output(_) => "output",
+            Self::Usage(_) => "usage",
+            Self::Runtime(_) => "runtime",
+            Self::Plugin(_) => "plugin",
+            Self::SilentExit(_) => "silent_exit",
+        }
+    }
+}
+
 pub(crate) fn load_explicit_audio_profile(
     path: &std::path::Path,
 ) -> Result<neume_rt::AudioProfile, CliError> {
@@ -274,6 +318,7 @@ pub(crate) fn load_explicit_audio_profile(
 
 /// Dispatch a parsed [`Cli`] to the appropriate subcommand handler.
 pub fn run(cli: &Cli) -> Result<(), CliError> {
+    source::set_diagnostic_format(cli.diagnostic_format);
     let Some(command) = &cli.command else {
         println!(
             "neume: composable composition and live performance\n\
@@ -426,6 +471,7 @@ mod command_structure_tests {
         run(&Cli {
             quiet: false,
             verbose: false,
+            diagnostic_format: DiagnosticFormat::Text,
             command: None,
         })
         .unwrap();
