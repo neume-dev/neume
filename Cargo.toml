@@ -32,6 +32,8 @@ members = [
     "crates/neume-panproto",
     "crates/neume-project",
     "crates/neume-live",
+    "crates/neume-control",
+    "crates/neume-jsonrpc",
     "crates/neume-lsp",
     "crates/neume-modal",
     "crates/neume-output",

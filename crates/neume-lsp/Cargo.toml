@@ -20,6 +20,7 @@ path = "src/main.rs"
 [dependencies]
 neume-dsl = { path = "../neume-dsl" }
 neume-grammar = { path = "../neume-grammar" }
+neume-jsonrpc = { path = "../neume-jsonrpc" }
 neume-package = { path = "../neume-package" }
 neume-project = { path = "../neume-project" }
 neume-standard = { path = "../neume-standard" }

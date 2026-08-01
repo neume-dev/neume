@@ -6,7 +6,7 @@
 //! existing compiler crates.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 
 use neume_dsl::{CompileDiagnostic, CompileLint, ExpandedProgram, Program, Span, Stmt};
 use neume_package::{
@@ -73,62 +73,22 @@ pub fn run_stdio() -> io::Result<()> {
 fn serve(server: &mut Server, input: impl Read, mut output: impl Write) -> io::Result<()> {
     let mut input = BufReader::new(input);
     loop {
-        let Some(message) = read_message(&mut input)? else {
+        let Some(message) =
+            neume_jsonrpc::read_message(&mut input, neume_jsonrpc::DEFAULT_MAX_MESSAGE_BYTES)?
+        else {
             return Ok(());
         };
         let outcome = server.handle(&message);
         for notification in outcome.notifications {
-            write_message(&mut output, &notification)?;
+            neume_jsonrpc::write_message(&mut output, &notification)?;
         }
         if let Some(response) = outcome.response {
-            write_message(&mut output, &response)?;
+            neume_jsonrpc::write_message(&mut output, &response)?;
         }
         if outcome.exit {
             return Ok(());
         }
     }
-}
-
-fn read_message(input: &mut impl BufRead) -> io::Result<Option<Value>> {
-    let mut content_length = None;
-    loop {
-        let mut header = String::new();
-        if input.read_line(&mut header)? == 0 {
-            return Ok(None);
-        }
-        if header == "\r\n" || header == "\n" {
-            break;
-        }
-        let Some((name, value)) = header.split_once(':') else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "malformed LSP header",
-            ));
-        };
-        if name.eq_ignore_ascii_case("Content-Length") {
-            content_length = Some(value.trim().parse::<usize>().map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("invalid Content-Length: {error}"),
-                )
-            })?);
-        }
-    }
-    let length = content_length.ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header")
-    })?;
-    let mut body = vec![0; length];
-    input.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-}
-
-fn write_message(output: &mut impl Write, value: &Value) -> io::Result<()> {
-    let body = serde_json::to_vec(value).map_err(io::Error::other)?;
-    write!(output, "Content-Length: {}\r\n\r\n", body.len())?;
-    output.write_all(&body)?;
-    output.flush()
 }
 
 #[derive(Default)]

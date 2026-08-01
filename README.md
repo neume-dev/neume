@@ -105,7 +105,7 @@ fixtures, and renderer goldens.
 
 ## Workspace map
 
-Development is organized across 48 workspace crates:
+Development is organized across 50 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -176,6 +176,10 @@ Development is organized across 48 workspace crates:
 - `crates/neume-dsp`: built-in real-time audio effects and meters.
 - `crates/neume-synth`: built-in polyphonic synthesizer and drum engine.
 - `crates/neume-live`: tracks, scenes, clips, mixer, and launch runtime.
+- `crates/neume-control`: revisioned high-level live application commands,
+  owner-backed queries, and bounded subscriptions.
+- `crates/neume-jsonrpc`: bounded Content-Length JSON framing shared by
+  protocol edges.
 - `crates/neume-devices`: external-device profiles and capability projection.
 - `crates/neume-cli`: command-line authoring, inspection, playback, and
   export.

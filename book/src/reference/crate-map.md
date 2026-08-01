@@ -91,6 +91,8 @@ editor, and runtime hosts.
 | [`neume-standard`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-standard) | The concrete six-package repository selection and its realization adapters, assembled through `neume-app` without defining another root type. |
 | [`neume-project`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-project) | Metadata-only project specification, deterministic local lock, content digests, resolution diagnostics, and per-field provenance. |
 | [`neume-bundle`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-bundle) | Checked deterministic transport envelope over exact project specifications, locks, live snapshots, source, distributable content, and explicit external host requirements. |
+| [`neume-control`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-control) | The single revisioned live application command, query, and bounded subscription port, plus its locally authenticated JSON-RPC edge. |
+| [`neume-jsonrpc`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-jsonrpc) | Finite Content-Length JSON framing shared by the LSP and live application protocol adapters. |
 
 ## Foreign and output
 
