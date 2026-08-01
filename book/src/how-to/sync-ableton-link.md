@@ -1,0 +1,139 @@
+# Synchronize through Ableton Link
+
+Neume exposes one provider-neutral Link boundary. The normal MIT-licensed
+`neume` and `neume-tui` artifacts deliberately contain no Link implementation.
+Use the separate GPL-2.0-or-later provider only when your application's
+licensing permits it.
+
+Ableton describes Link as a local-network session that shares tempo, beat,
+phase, and optional start or stop intent while allowing peers to join and
+leave independently. Read the [Link overview](https://ableton.github.io/link/)
+before integrating it.
+
+## Prepare a build host
+
+Install Rust 1.94, CMake, libclang, and a C++17 compiler. Ableton documents
+the verified platform compilers in its
+[Link build requirements](https://github.com/Ableton/link#build-requirements).
+The pinned Rust binding requires CMake 3.14 or newer.
+
+For Ubuntu:
+
+```console
+sudo apt-get update
+sudo apt-get install build-essential cmake libclang-dev
+```
+
+Clone Neume, then verify the separate license boundary before building:
+
+```console
+git clone https://github.com/aaronstevenwhite/neume.git
+cd neume
+./scripts/ableton-link-provider.sh boundary
+```
+
+The first pass reports that the default MIT graph excludes `rusty_link`. The
+second reports that the provider graph declares GPL-2.0-or-later. A failure is
+a release blocker.
+
+## Build the provider
+
+Run the checked, locked workflow:
+
+```console
+./scripts/ableton-link-provider.sh check
+./scripts/ableton-link-provider.sh test
+./scripts/ableton-link-provider.sh clippy
+```
+
+The separate lockfile pins `rusty_link` 0.4.9 and the exact registry checksum
+of the embedded Ableton source. The root lockfile remains unchanged.
+
+## Verify two real peers
+
+Allow local UDP multicast in the host firewall. The automated smoke launches
+two processes, so it exercises discovery between two Link participants rather
+than replacing the network with a mock:
+
+```console
+./scripts/ableton-link-provider.sh smoke 137 4 20
+```
+
+The arguments are target BPM, beat quantum, and timeout in seconds. Both peers
+must:
+
+1. discover one remote peer;
+2. converge on the requested tempo;
+3. observe shared playing intent;
+4. report beat and phase that agree locally; and
+5. agree on phase at a common Link host-clock time.
+
+The smoke fails nonzero on a discovery timeout, queue failure, tempo mismatch,
+beat or phase inconsistency, or cross-peer phase error greater than 0.08 beats.
+It prints one `PASS` line only after all conditions hold continuously for 600
+ms.
+
+If discovery times out, confirm that both child processes can use UDP on the
+same active interface and that multicast is not filtered. Do not treat a
+single-peer run or a mocked provider test as network evidence.
+
+## Wire the existing abstraction
+
+A downstream GPL-compatible application owns the provider and supplies it to
+`LinkSync`, which is already consumed by `PulseClock`:
+
+```rust,ignore
+use std::sync::Arc;
+
+use neume_ableton_link_provider::RustyLinkProvider;
+use neume_rt::{LinkProvider, LinkSync, PulseClock, Transport};
+
+let provider: Arc<dyn LinkProvider> =
+    Arc::new(RustyLinkProvider::new(128.0)?);
+let link = Arc::new(LinkSync::with_provider(provider));
+let pulse = PulseClock::with_link(Transport::new(), link);
+
+pulse.set_quantum(4.0);
+pulse.enable_link()?;
+```
+
+This composes the existing port. It does not introduce another clock, Link
+state model, or application service. `PulseClock` remains the single selector
+among internal, MIDI clock, and Link beat authority.
+
+Controls are asynchronous and bounded. Read `PulseSource::sample` or
+`LinkSync::snapshot` for accepted state. If the 64-entry provider queue is
+full, the control call returns an error instead of blocking audio work.
+
+## Understand what is and is not installed
+
+The helper can install the acceptance executable into a separate prefix:
+
+```console
+./scripts/ableton-link-provider.sh install "$HOME/.local/neume-link-gpl"
+```
+
+That command does not modify Neume's MIT binaries. Rust traits do not provide a
+stable dynamic ABI, so a shipping application must depend on and install the
+provider when it is compiled. There is intentionally no runtime search path or
+silent GPL fallback.
+
+The smoke validates the basic tempo and phase contract. Product acceptance
+must also follow Ableton's
+[official test plan](https://github.com/Ableton/link/blob/master/TEST-PLAN.md),
+including peer joining behavior, tempo changes, start and stop behavior, and
+network transitions. Audio exchange is a separate Link Audio capability and
+is not provided by this tempo and phase adapter.
+
+## Keep the MIT boundary clean
+
+Before publishing a normal Neume artifact, run:
+
+```console
+./scripts/ableton-link-provider.sh boundary
+cargo deny check licenses sources
+```
+
+Build release binaries and SBOMs from the root workspace. Build this provider
+only through `providers/ableton-link/Cargo.toml`. Never copy its binary,
+lockfile, or dependency graph into the standard Neume release directory.

@@ -46,7 +46,7 @@ its remaining acceptance conditions until the named dependency lands.
 | CTRL-002 | Complete | Existing OSC workers, endpoint projection, `PulseClock`, and typed runtime admission now form one bounded authorized input path with fuzz, overload, and assembled callback evidence. |
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Ready | PROJ-002 and CTRL-001 are complete; no application command/query port exists. |
-| CTRL-005 | Locally ready, externally blocked | EXT-001 is complete; documentation/build automation can proceed, but two-peer evidence needs a separately licensed Link provider. |
+| CTRL-005 | Complete | A separately locked GPL-2.0-or-later provider implements the existing port; build, install, boundary, clean-host, and real two-process tempo/phase smoke paths are automated while the root MIT graph remains free of `rusty_link`. |
 | ABL-001 | Externally blocked | Local Live 12 Suite is 12.3.8 build `2026-04-20_2bb671540a`; public evidence lists stable 12.4.3 and beta 12.4.5b9, while Extensions require Suite Beta 12.4.5 or later. No compatible beta or SDK package is installed, and local Node 24.10.0 is below the published 24.16.0 minimum. Exact calls, permissions, transactions, limits, and redistribution terms remain unaudited. |
 | ABL-002 | Dependency-blocked | Waits for ABL-001 and PROJ-001. |
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
@@ -613,6 +613,28 @@ tests, score validation, formatting, and prose checks pass. The implementation
 is commit `6246816`. External execution and audible acceptance remain blocked
 because `sclang` and `scsynth` are not installed locally.
 
+### CTRL-005 repository evidence
+
+`providers/ableton-link` is a nested GPL-2.0-or-later workspace rather than a
+member or optional feature of the MIT workspace. It pins `rusty_link` 0.4.9,
+implements `neume_rt::LinkProvider`, and retains `PulseClock` as the single
+internal, MIDI-clock, or Link authority. One provider-owned worker performs
+all `abl_link` session capture and commit calls. A fixed 64-command queue keeps
+control calls bounded, and a sequence-checked atomic publication keeps
+snapshots coherent and lock-free.
+
+The repository scripts cover locked checks, tests, strict Clippy, installation
+to a separate prefix, and dependency-boundary verification. A dedicated clean
+Ubuntu workflow installs the upstream build prerequisites and runs the same
+checks. The two-process smoke uses actual Link discovery, not a fake provider.
+The local accepted run reported two peers, 137 BPM, a four-beat quantum,
+shared playing intent, and 0.000003 beats of phase error after projecting both
+samples to a common Link host time. Root metadata and `Cargo.lock` contain no
+`rusty_link`; the provider metadata and independent lock disclose its
+GPL-2.0-or-later graph. The provider README and book how-to cite Ableton's
+official license, build instructions, C wrapper annotations, concepts, and
+test plan. Link Audio remains outside CTRL-005 and is tracked by ABL-005.
+
 ## Current dependency-ready wave
 
 | Owner | Backlog item | Collision boundary |
@@ -625,6 +647,6 @@ because `sclang` and `scsynth` are not installed locally.
 LIVE-003 is the active wave because its three audited foundations have
 separate owners and files. CTRL-003/004, AUDIO-003, and XCH-004 are also ready,
 but they remain queued because their live, routing, runtime, or plugin-host
-surfaces would collide with the state-transfer integration center. HOST-002
-and CTRL-005 can advance locally after this wave, while their executable
-acceptance evidence remains externally blocked.
+surfaces would collide with the state-transfer integration center. CTRL-005 is
+complete. HOST-002 is repository-complete, while its executable acceptance
+evidence remains externally blocked.

@@ -1,0 +1,30 @@
+[package]
+name = "neume-ableton-link-provider"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "GPL-2.0-or-later"
+publish = false
+description = "Separately licensed Ableton Link provider for Neume"
+
+# This is deliberately a separate workspace. It must never enter Neume's MIT
+# dependency graph or the SBOM generated from the repository workspace root.
+[workspace]
+
+[dependencies]
+neume-rt = { path = "../../crates/neume-rt" }
+rusty_link = "=0.4.9"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"

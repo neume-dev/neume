@@ -655,7 +655,7 @@ The dependency order is:
 
 ### CTRL-005: Make the Link provider path usable
 
-- [ ] **Priority:** P2
+- [x] **Priority:** P2
 - **Depends on:** EXT-001.
 - **Extends:** `crates/neume-rt/src/link.rs`, `PulseClock`, project adapter
   configuration, dependency/license policy.
@@ -665,6 +665,19 @@ The dependency order is:
   incompatible dependency.
 - **Acceptance:** a clean host can follow the workflow and pass a two-peer
   tempo/phase smoke test; the default artifact and SBOM remain license-clean.
+- **Evidence:** `providers/ableton-link` is an independent
+  GPL-2.0-or-later Cargo workspace that pins `rusty_link` 0.4.9 and implements
+  the existing `LinkProvider` port with a provider-owned worker, a bounded
+  nonblocking control queue, and a coherent lock-free snapshot. Its checked
+  scripts and dedicated clean-host workflow build, test, lint, install, verify
+  the license boundary, and launch two operating-system peers. Local
+  acceptance observed one remote peer from each process, 137 BPM, a four-beat
+  quantum, shared playing intent, and 0.000003 beats of phase error at a common
+  Link host time. Root and provider metadata checks prove `rusty_link` is
+  absent from the MIT graph and lockfile but present with its GPL license in
+  the separate graph. The user guide cites Ableton's license, build contract,
+  `abl_link` thread annotations, and official test plan, and states that Link
+  Audio remains a separate capability.
 
 ## Ableton Live integration
 

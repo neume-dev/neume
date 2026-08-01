@@ -39,4 +39,6 @@ and file I/O stay off the audio callback.
 
 See [Scheduling and real-time safety](../../book/src/explanation/scheduling-and-rt-safety.md)
 and the [OSC control input](../../book/src/reference/osc-control-input.md) and
-[crate map](../../book/src/reference/crate-map.md) references.
+[crate map](../../book/src/reference/crate-map.md) references. To supply the
+optional GPL-2.0-or-later Link implementation, follow the
+[separate provider workflow](../../book/src/how-to/sync-ableton-link.md).

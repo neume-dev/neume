@@ -224,4 +224,8 @@ policies. Do not post confidential reports in public issues.
 
 ## License
 
-Neume is available under the [MIT License](LICENSE).
+Neume's default workspace and release artifacts are available under the
+[MIT License](LICENSE). The optional
+[Ableton Link provider](providers/ableton-link/README.md) is a separate nested
+workspace licensed under GPL-2.0-or-later and is excluded from the default
+dependency graph and SBOM.

@@ -71,3 +71,20 @@ application-supplied provider traits. The public workspace may define and test
 the provider contract, but its default build must report the capability as
 unavailable and must not bundle the incompatible implementation. Ableton Link
 uses this model through `neume_rt::LinkProvider`.
+
+The GPL-2.0-or-later implementation lives in the independent
+`providers/ableton-link` workspace. It has its own manifest, lockfile, license,
+build, tests, and install prefix. The root workspace neither lists nor resolves
+it. Verify both sides of that boundary with:
+
+```console
+./scripts/ableton-link-provider.sh boundary
+```
+
+Build and test the provider only by following the
+[provider workflow](providers/ableton-link/README.md). Root release binaries,
+crate archives, wheels, extensions, documentation, and SBOMs must never include
+the provider dependency graph or binary. Ableton's
+[official Link license](https://github.com/Ableton/link/blob/master/LICENSE.md)
+is GPLv2+ or a separate proprietary license; this repository does not interpret
+which option is appropriate for a downstream application.
