@@ -20,6 +20,7 @@
 
 #![doc(html_root_url = "https://docs.rs/neume-rt/0.1.0")]
 
+pub mod async_audio_bridge;
 pub mod audio_catalog;
 pub mod audio_channel_map;
 pub mod audio_in;
@@ -28,8 +29,10 @@ pub mod audio_profile;
 pub mod clap_host;
 pub mod click;
 pub mod clip_player;
+pub mod clock_domain;
 pub mod discovery;
 pub mod engine;
+pub mod latency_calibration;
 pub mod link;
 pub mod midi_clock;
 pub mod midi_in;
@@ -49,6 +52,11 @@ pub mod voice_clock;
 pub mod vst3_host;
 pub mod vst3_preset;
 
+pub use async_audio_bridge::{
+    AsyncBridgeConfig, AsyncBridgeConsumer, AsyncBridgeError, AsyncBridgeProducer,
+    AsyncBridgeSnapshot, AsyncBridgeTelemetry, AsyncBridgeTuning, BridgePushResult,
+    bounded_async_audio_bridge,
+};
 pub use audio_catalog::{
     AUDIO_DEVICE_CATALOG_SCHEMA_VERSION, AudioAvailability, AudioBufferRange, AudioCatalogIssue,
     AudioDefaultStatus, AudioDeviceCatalog, AudioDeviceDescriptor, AudioDirection,
@@ -76,6 +84,10 @@ pub use audio_profile::{
 };
 pub use clap_host::ClapHost;
 pub use click::{ClickSynth, ClickVoice, db_to_linear};
+pub use clock_domain::{
+    ClockDriftMeter, ClockDriftSnapshot, DuplexClockError, DuplexClockMode, DuplexClockPlan,
+    SplitClockPolicy,
+};
 /// Re-export of cpal so downstream crates can pass a `&cpal::Host` to
 /// [`AudioSink::open_with_device`] without taking a direct dependency.
 pub use cpal;
@@ -84,6 +96,12 @@ pub use discovery::{
     enumerate_plugins_in, enumerate_presets, enumerate_presets_for,
 };
 pub use engine::{Engine, EngineError};
+pub use latency_calibration::{
+    CallbackLatencyMeter, CallbackLatencyObservation, CallbackLatencySnapshot,
+    CallbackLatencyTelemetry, LatencyCalibrationError, MAX_ROUND_TRIP_TRIALS, RoundTripCalibration,
+    RoundTripCalibrationConfig, RoundTripCalibrator, RoundTripTrial,
+    cpal_input_device_latency_frames, cpal_output_device_latency_frames,
+};
 pub use link::{DEFAULT_QUANTUM, LinkProvider, LinkProviderError, LinkSnapshot, LinkSync};
 pub use midi_clock::{
     ClockInPll, ClockInSnapshot, ClockOutScheduler, ClockRole, DriftAction, MIDI_CLOCK,
