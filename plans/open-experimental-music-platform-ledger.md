@@ -53,7 +53,7 @@ its remaining acceptance conditions until the named dependency lands.
 | ABL-002 | Complete | `neume-ableton-set` owns one bounded SDK-neutral Set DTO and atomic revision-checked patch boundary with explicit unknown SDK support, requirements, and losses. |
 | ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
-| ABL-005 | Repository prepared, externally blocked | The existing separate provider owns bounded Link Audio identities, buffers, mapping, telemetry, and simulation while reusing AUDIO-004 timing configuration. Native persistent identity and shared-handle access is absent from the pinned safe wrapper, so real localhost and two-host evidence cannot yet run. |
+| ABL-005 | Native localhost complete, external acceptance open | The separate provider now owns an audited local binding fork, direct persistent identity, native bounded publishing and subscription, mapping, telemetry, simulation, and real two-peer localhost evidence while reusing AUDIO-004 timing configuration. Two-host, format adaptation, interruption, independent-application, and structural-edit evidence remains. |
 | HOST-002 | Repository complete, externally blocked | The checked SuperCollider 3.14.1 edge, support code, locked example, tests, and documentation are complete; executable and audible evidence still needs installed `sclang` and `scsynth`. |
 | HOST-003 | Complete | A checked Pure Data vanilla 0.56-5 patch and edge compose the existing OSC, endpoint, discovery, and live-runtime abstractions with explicit semantic limits. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
@@ -164,10 +164,10 @@ backlog.
 - Ableton Extensions: compatible Live beta and licensed SDK absent.
 - Downstream bridge tools: `csound`, `sclang`, `lilypond`, Haskell/Tidal,
   ABC, and Pure Data executables absent.
-- Link Audio: the separately licensed provider contract exists, but the
-  pinned public wrapper does not expose the persistent identity and shared
-  handle required for a safe native adapter; localhost and two-host audio
-  evidence is absent.
+- Link Audio: the separately licensed provider now includes an audited local
+  binding fork and passing native localhost exchange. Two physical hosts,
+  rate and block adaptation, interruption recovery, an independent
+  application, and the structural-edit scenario remain absent.
 - Stage evidence: multichannel interface, controllers, plugins, network peers,
   and an eight-hour supervised run are not available as repository-only work.
 - Release publication: requires protected environments and maintainer
@@ -718,7 +718,8 @@ because `sclang` and `scsynth` are not installed locally.
 ### CTRL-005 repository evidence
 
 `providers/ableton-link` is a nested GPL-2.0-or-later workspace rather than a
-member or optional feature of the MIT workspace. It pins `rusty_link` 0.4.9,
+member or optional feature of the MIT workspace. It pins an audited local fork
+of `rusty_link` 0.4.9,
 implements `neume_rt::LinkProvider`, and retains `PulseClock` as the single
 internal, MIDI-clock, or Link authority. One provider-owned worker performs
 all `abl_link` session capture and commit calls. A fixed 64-command queue keeps
@@ -827,22 +828,26 @@ Current fixtures explicitly record SDK support as unverified, so ABL-001,
 ABL-003, and actual Live application remain open. The implementation is commit
 `f341292`.
 
-### ABL-005 repository preparation
+### ABL-005 native localhost evidence
 
 The separate GPL provider now defines an orthogonal Link Audio contract with
 persistent peer, channel, and session identities, bounded buffer queues,
 captured beat mappings, reconnect and dropout telemetry, explicit native
-availability, and a deterministic simulator. It reuses AUDIO-004's
-asynchronous bridge configuration and the existing provider identity and
-license boundary. Twelve library tests, four binary tests, and strict Clippy
-pass.
+availability, and a deterministic simulator. An audited provider-local fork
+of `rusty_link` safely exposes the official API on the same shared `AblLink`
+object and returns the sink's persistent ID directly. The implementation does
+not guess foreign declarations, match mutable names, or create a second Link
+session.
 
-The pinned public `rusty_link` wrapper does not expose the persistent local
-sink identity and shared Link handle required by the official native API.
-Guessing FFI, selecting by a mutable display name, or creating a second Link
-session would violate the architecture. Real localhost and two-host audio
-evidence therefore remains externally blocked. The repository preparation is
-commit `d29fd3f`.
+The native publisher retains one preallocated buffer and exact captured
+session state. The subscriber copies Link-managed callback data into a fixed
+packet pool and bounded queue, then maps begin and end beats locally. Format
+adaptation reuses AUDIO-004's asynchronous bridge. Thirteen library tests,
+four binary tests, fork tests, boundary checks, and strict Clippy pass. A real
+two-peer localhost run exchanged sixteen 125-frame stereo buffers with 1,051
+to 2,434 microseconds of latency, 1,383 microseconds of jitter, no dropouts,
+and no queue overflow. Two-host, format mismatch, interruption, independent
+application, and structural-edit evidence remains open.
 
 ### OPS-001 repository preparation
 
@@ -920,7 +925,7 @@ section. The live crate continues to orchestrate already parsed values.
 
 After this wave, no dependency-ready repository-only backlog item remains.
 ABL-001/003/004 require the compatible beta and licensed SDK. ABL-005 requires
-a safe native Link Audio identity/handle API and real peers. HOST-002 and
+two physical peers and the remaining external acceptance topologies. HOST-002 and
 BRIDGE-002 require external executables or scheduled evidence. OPS-001,
 REL-007/008, GOV-001, and ACC-001 require hardware, clean hosts, reviewed
 human evidence, protected publication authority, or other external action.

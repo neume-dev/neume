@@ -872,13 +872,16 @@ The dependency order is:
   deterministic simulator. It reuses AUDIO-004's asynchronous bridge
   configuration rather than defining another rate-adaptation policy, and it
   keeps Link and Link Audio under one provider identity and license boundary.
-  Native availability remains explicitly blocked because the pinned public
-  `rusty_link` 0.4.9 wrapper does not expose the persistent local sink and
-  shared Link handle required by the official Link Audio API. Guessing FFI,
-  selecting peers by display name, or creating a second Link session would
-  violate the acceptance laws. Localhost and two-host native evidence must
-  therefore wait for a safe upstream API or an audited provider binding, and
-  ABL-005 remains open.
+  An audited provider-local fork of `rusty_link` 0.4.9 now safely exposes the
+  official Link Audio surface on the same shared `AblLink` object plus direct
+  persistent sink identity. Native publishing uses one preallocated buffer
+  and exact captured session state. Native subscription uses exact IDs, a
+  fixed packet pool, a bounded queue, and the existing telemetry. A real
+  two-peer localhost smoke exchanged sixteen stereo buffers with measured
+  latency and jitter and no dropouts or queue overflow. ABL-005 remains open
+  for two physical hosts, sample-rate and block adaptation, network
+  interruption and reconnect, independent-application interoperability, and
+  the structural-edit example.
 
 ## Open live-engine integrations
 

@@ -46,8 +46,10 @@ Run the checked, locked workflow:
 ./scripts/ableton-link-provider.sh clippy
 ```
 
-The separate lockfile pins `rusty_link` 0.4.9 and the exact registry checksum
-of the embedded Ableton source. The root lockfile remains unchanged.
+The separate lockfile pins an audited provider-local fork of `rusty_link`
+0.4.9. The fork exposes the bundled official Link Audio API and direct sink
+identity without changing the root dependency graph. Its exact provenance and
+changes are recorded in the provider's `vendor/rusty-link/README.md`.
 
 ## Verify two real peers
 
@@ -122,8 +124,35 @@ The smoke validates the basic tempo and phase contract. Product acceptance
 must also follow Ableton's
 [official test plan](https://github.com/Ableton/link/blob/master/TEST-PLAN.md),
 including peer joining behavior, tempo changes, start and stop behavior, and
-network transitions. Audio exchange is a separate Link Audio capability and
-is not provided by this tempo and phase adapter.
+network transitions.
+
+## Exchange audio on localhost
+
+Link Audio is an orthogonal capability on the same provider and `AblLink`
+object. Run its real localhost smoke with:
+
+```console
+./scripts/ableton-link-provider.sh audio-smoke 20
+```
+
+The publisher renders sixteen preallocated signed stereo buffers against
+captured Link session states. The subscriber discovers its persistent channel
+ID, selects that exact ID, copies callback data through a fixed packet pool,
+and validates samples plus local begin and end beat mappings. A successful run
+ends with a `PASS link_audio` line containing measured latency, jitter,
+dropouts, and queue overflows.
+
+Display names are never identity. Renaming a peer or channel does not change
+the selected target. If the selected ID disappears, it stays selected and is
+reported disconnected until that exact ID returns.
+
+Incoming block sizes or sample rates must use the existing asynchronous audio
+bridge. Call `LinkAudioFormat::adaptation_config` to derive its
+`AsyncBridgeConfig`; do not add a Link-specific resampler.
+
+The localhost smoke does not establish two-host behavior, rate mismatch,
+network recovery, or interoperability with an independent application. Those
+tests remain required before claiming full Link Audio acceptance.
 
 ## Keep the MIT boundary clean
 

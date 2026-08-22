@@ -20,6 +20,10 @@ case "$operation" in
     cargo run --locked --release --manifest-path "$manifest" -- \
       two-peer "${2:-137}" "${3:-4}" "${4:-15}"
     ;;
+  audio-smoke)
+    cargo run --locked --release --manifest-path "$manifest" -- \
+      audio-localhost "${2:-15}"
+    ;;
   install)
     install_root="${2:-$provider_root/install}"
     cargo install \
@@ -32,7 +36,7 @@ case "$operation" in
     "$repository_root/scripts/verify-ableton-link-boundary.sh"
     ;;
   *)
-    echo "usage: $0 {check|test|clippy|smoke [BPM QUANTUM TIMEOUT]|install [PREFIX]|boundary}" >&2
+    echo "usage: $0 {check|test|clippy|smoke [BPM QUANTUM TIMEOUT]|audio-smoke [TIMEOUT]|install [PREFIX]|boundary}" >&2
     exit 2
     ;;
 esac

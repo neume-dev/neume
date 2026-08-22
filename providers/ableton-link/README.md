@@ -13,11 +13,14 @@ publishes Link under GPLv2+ or a separate proprietary license. The
 [official license](https://github.com/Ableton/link/blob/master/LICENSE.md)
 directs proprietary users to Ableton for licensing.
 
-This provider pins
+This provider carries an audited, provider-local fork of
 [`rusty_link` 0.4.9](https://docs.rs/rusty_link/0.4.9/rusty_link/), a
 GPL-2.0-or-later binding around Ableton's official `abl_link` C wrapper. The
-provider owns one worker thread, accepts bounded nonblocking control messages,
-and publishes a coherent lock-free `LinkSnapshot` to Neume.
+fork adds only the missing safe Link Audio surface and direct persistent sink
+identity. Its provenance and narrow changes are documented in
+[`vendor/rusty-link/README.md`](./vendor/rusty-link/README.md). The provider
+owns one worker thread, accepts bounded nonblocking control messages, and
+publishes a coherent lock-free `LinkSnapshot` to Neume.
 
 ## Requirements
 
@@ -49,8 +52,8 @@ Run these commands from the Neume repository root:
 ./scripts/ableton-link-provider.sh boundary
 ```
 
-The boundary check proves that `rusty_link` is present in this workspace but
-absent from the root dependency graph and lockfile.
+The boundary check proves that the local `rusty_link` fork is used by this
+workspace but absent from the root dependency graph and lockfile.
 
 ## Run the two-peer smoke
 
@@ -73,6 +76,27 @@ This is an automated acceptance smoke, not a replacement for Ableton's
 [complete Link test plan](https://github.com/Ableton/link/blob/master/TEST-PLAN.md).
 Test with another Link-enabled application and on every supported network
 topology before shipping a product.
+
+## Run the Link Audio localhost smoke
+
+Allow local UDP multicast, then run:
+
+```console
+./scripts/ableton-link-provider.sh audio-smoke 20
+```
+
+The executable creates two independent provider peers around two distinct
+`AblLink` objects. One peer publishes sixteen 125-frame signed interleaved
+stereo buffers. The other discovers the persistent channel ID, subscribes to
+that exact ID, and validates every sample, channel shape, sequence value, and
+local beat mapping. Success output has this shape:
+
+```text
+PASS link_audio buffers=16 channel=705b276e7e506770 peer=5f734f50614c2560 latency_min_us=1051 latency_max_us=2434 jitter_us=1383 dropouts=0 overflows=0
+```
+
+This is real localhost transport evidence. It is not two-host, sample-rate
+mismatch, network interruption, or independent-application evidence.
 
 ## Install the smoke executable
 
@@ -115,6 +139,13 @@ application continues to report Link as unavailable.
 - Provider teardown disables Link and joins the worker outside audio code.
 - Start uses Link's quantized beat request. It does not force another peer's
   beat mapping.
+- Link Audio uses the same reference-counted `AblLink` object as ordinary
+  Link. It never creates a hidden parallel session.
+- A publisher retains one native sink, one persistent channel ID, one captured
+  session state, and one preallocated audio buffer.
+- A subscriber callback copies into a fixed packet pool and bounded queue. It
+  invokes no application callback and performs no blocking work.
+- Incoming formats reuse `AsyncBridgeConfig` for rate and block adaptation.
 
 The distinction follows the thread and real-time annotations in Ableton's
 [`abl_link.h`](https://github.com/Ableton/link/blob/master/extensions/abl_link/include/abl_link.h)
@@ -123,11 +154,9 @@ and the binding's
 
 ## Link Audio status
 
-The provider now contains a bounded, executable Link Audio contract, but does
-not advertise native Link Audio yet. See [Link Audio implementation
-status](./LINK-AUDIO.md) for the exact API audit, blocker, prepared types and
-queues, and remaining external acceptance tests.
-
-`RustyLinkProvider::link_audio_availability()` reports this boundary at
-runtime. It does not create a second Link object and it never falls back to a
-channel selected by display name.
+The provider advertises its audited native Link Audio boundary through
+`RustyLinkProvider::link_audio_availability()`. The boundary uses direct
+persistent IDs, never matches a channel by display name, and keeps Link and
+Link Audio on one shared object. See [Link Audio implementation
+status](./LINK-AUDIO.md) for the complete contract, local evidence, and
+external acceptance work that remains open.

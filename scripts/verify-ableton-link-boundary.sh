@@ -25,10 +25,14 @@ if ! grep -q '"name":"rusty_link"' <<<"$provider_metadata"; then
   echo "the separate provider graph is missing rusty_link" >&2
   exit 1
 fi
+if ! grep -q 'providers/ableton-link/vendor/rusty-link' <<<"$provider_metadata"; then
+  echo "the separate provider graph is not using its audited local rusty_link fork" >&2
+  exit 1
+fi
 if ! grep -q '"license":"GPL-2.0-or-later"' <<<"$provider_metadata"; then
   echo "the separate provider graph does not disclose its GPL-2.0-or-later boundary" >&2
   exit 1
 fi
 
 echo "PASS: default MIT graph excludes rusty_link"
-echo "PASS: separate provider graph declares GPL-2.0-or-later"
+echo "PASS: separate provider graph uses the audited local GPL-2.0-or-later fork"

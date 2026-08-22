@@ -1,25 +1,25 @@
 //! Bounded Link Audio contracts for the separately licensed provider.
 //!
-//! The pinned `rusty_link` package compiles Ableton's Link Audio C symbols,
-//! but its public Rust API exposes neither those symbols nor the underlying
-//! Link handle. The C wrapper also lacks an accessor for the persistent ID of
-//! a newly created sink. This module therefore provides the complete safe,
-//! testable provider-side contract without claiming a native connection that
-//! cannot yet be implemented honestly.
+//! Neume's audited provider-local `rusty_link` fork exposes Ableton's bundled
+//! Link Audio C API and the underlying sink identity through safe ownership
+//! types. This module wires that native surface into the same `AblLink` object
+//! used for tempo and phase while retaining the deterministic simulator for
+//! tests that must not depend on network peers.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crossbeam_queue::ArrayQueue;
 use neume_rt::{AsyncBridgeConfig, AsyncBridgeError, AsyncBridgeTuning};
+use rusty_link::{AblLink, AudioSink, AudioSinkBuffer, AudioSource, SessionState};
 
 /// `rusty_link` release audited by this provider.
-pub const AUDITED_RUSTY_LINK_VERSION: &str = "0.4.9";
+pub const AUDITED_RUSTY_LINK_VERSION: &str = "0.4.9+neume-link-audio.1";
 
-/// Why the native Link Audio adapter is not advertised yet.
-pub const LINK_AUDIO_NATIVE_BLOCKER: &str = "rusty_link 0.4.9 keeps the abl_link handle and generated Link Audio bindings private, while the bundled C wrapper exposes no persistent ID accessor for a newly created sink";
+/// Provenance of the provider-local safe Link Audio fork.
+pub const LINK_AUDIO_NATIVE_PROVENANCE: &str = "provider-local GPL fork of rusty_link 0.4.9 over Ableton's bundled abl_link and LinkAudioSink::id";
 
 /// Maximum UTF-8 byte length accepted for a display name.
 pub const MAX_LINK_AUDIO_NAME_BYTES: usize = 255;
@@ -32,16 +32,16 @@ pub struct LinkAudioNativeAvailability {
     /// Exact audited Rust binding release.
     pub binding_version: &'static str,
     /// Precise reason when unavailable.
-    pub reason: &'static str,
+    pub reason: Option<&'static str>,
 }
 
 /// Return the honest native capability status.
 #[must_use]
 pub const fn native_link_audio_availability() -> LinkAudioNativeAvailability {
     LinkAudioNativeAvailability {
-        available: false,
+        available: true,
         binding_version: AUDITED_RUSTY_LINK_VERSION,
-        reason: LINK_AUDIO_NATIVE_BLOCKER,
+        reason: None,
     }
 }
 
@@ -584,6 +584,383 @@ impl From<&LinkAudioRenderCapture> for ActiveCapture {
     }
 }
 
+/// Timing captured from the shared Link object before a native publisher is rendered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NativeLinkAudioRenderStamp {
+    /// Persistent channel receiving the eventual commit.
+    pub channel_id: LinkAudioChannelId,
+    /// Link host time corresponding to the first frame.
+    pub host_time_micros: i64,
+    /// Beat mapped through the captured audio session state.
+    pub begin_beat: f64,
+    /// Tempo in the same captured state.
+    pub tempo: f64,
+    /// Quantum used for beat mapping and native commit.
+    pub quantum: f64,
+}
+
+/// Native publisher backed by one `LinkAudioSink` on the provider's shared Link object.
+///
+/// Construct it outside the audio callback, then move its unique owner to the audio
+/// thread. Retaining a buffer, writing its samples, and committing it allocate nothing.
+pub struct NativeLinkAudioPublisher {
+    link: Arc<AblLink>,
+    sink: AudioSink,
+    state: SessionState,
+    channel_id: LinkAudioChannelId,
+    telemetry: LinkAudioTelemetry,
+}
+
+impl NativeLinkAudioPublisher {
+    pub(crate) fn new(
+        link: Arc<AblLink>,
+        name: &LinkAudioName,
+        max_samples: usize,
+    ) -> Result<Self, LinkAudioError> {
+        let sink = AudioSink::new(&link, name.as_str(), max_samples)?;
+        let channel_id = LinkAudioChannelId::from_bytes(sink.id().bytes());
+        Ok(Self {
+            link,
+            sink,
+            state: SessionState::new(),
+            channel_id,
+            telemetry: LinkAudioTelemetry::default(),
+        })
+    }
+
+    /// Persistent ID read directly from the underlying sink.
+    #[must_use]
+    pub const fn id(&self) -> LinkAudioChannelId {
+        self.channel_id
+    }
+
+    /// Current mutable display name.
+    pub fn name(&self) -> Result<LinkAudioName, LinkAudioError> {
+        LinkAudioName::new(self.sink.name()?)
+    }
+
+    /// Rename this publisher without changing its persistent identity.
+    pub fn set_name(&mut self, name: &LinkAudioName) -> Result<(), LinkAudioError> {
+        self.sink.set_name(name.as_str())?;
+        debug_assert_eq!(self.channel_id.bytes(), self.sink.id().bytes());
+        Ok(())
+    }
+
+    /// Current maximum signed sample capacity.
+    #[must_use]
+    pub fn max_samples(&self) -> usize {
+        self.sink.max_samples()
+    }
+
+    /// Increase the native capacity used for future retained buffers.
+    pub fn request_max_samples(&self, max_samples: usize) -> Result<(), LinkAudioError> {
+        self.sink.request_max_samples(max_samples)?;
+        Ok(())
+    }
+
+    /// Capture at the current Link clock and retain one native buffer.
+    pub fn begin_buffer(
+        &mut self,
+        quantum: f64,
+    ) -> Result<Option<NativeLinkAudioWrite<'_>>, LinkAudioError> {
+        self.begin_buffer_at(self.link.clock_micros(), quantum)
+    }
+
+    /// Capture at an audio-device host time and retain one native buffer.
+    ///
+    /// The returned write keeps the exact captured `SessionState` borrowed until
+    /// commit, so selection or timing cannot be replaced between rendering and send.
+    pub fn begin_buffer_at(
+        &mut self,
+        host_time_micros: i64,
+        quantum: f64,
+    ) -> Result<Option<NativeLinkAudioWrite<'_>>, LinkAudioError> {
+        if !(quantum.is_finite() && quantum > 0.0) {
+            return Err(LinkAudioError::InvalidTimestamp);
+        }
+        let Self {
+            link,
+            sink,
+            state,
+            channel_id,
+            telemetry,
+        } = self;
+        link.capture_audio_session_state(state);
+        let stamp = NativeLinkAudioRenderStamp {
+            channel_id: *channel_id,
+            host_time_micros,
+            begin_beat: state.beat_at_time(host_time_micros, quantum),
+            tempo: state.tempo(),
+            quantum,
+        };
+        if !(stamp.begin_beat.is_finite() && stamp.tempo.is_finite() && stamp.tempo > 0.0) {
+            return Err(LinkAudioError::InvalidTimestamp);
+        }
+        let Some(buffer) = sink.retain_buffer() else {
+            return Ok(None);
+        };
+        Ok(Some(NativeLinkAudioWrite {
+            buffer,
+            state,
+            stamp,
+            telemetry,
+        }))
+    }
+
+    /// Shared counters for successful commits and rejected shapes.
+    #[must_use]
+    pub const fn telemetry(&self) -> &LinkAudioTelemetry {
+        &self.telemetry
+    }
+}
+
+/// One preallocated native publisher buffer tied to one captured session state.
+pub struct NativeLinkAudioWrite<'publisher> {
+    buffer: AudioSinkBuffer<'publisher>,
+    state: &'publisher SessionState,
+    stamp: NativeLinkAudioRenderStamp,
+    telemetry: &'publisher LinkAudioTelemetry,
+}
+
+impl NativeLinkAudioWrite<'_> {
+    /// Timing and identity captured before rendering.
+    #[must_use]
+    pub const fn stamp(&self) -> NativeLinkAudioRenderStamp {
+        self.stamp
+    }
+
+    /// Complete preallocated signed sample storage.
+    pub fn samples_mut(&mut self) -> &mut [i16] {
+        self.buffer.samples_mut()
+    }
+
+    /// Commit exactly `format.frames * format.channels` samples.
+    pub fn commit(self, format: LinkAudioFormat) -> Result<(), LinkAudioError> {
+        let samples = format.sample_count()?;
+        if !matches!(format.channels, 1 | 2) || samples > self.buffer.max_samples() {
+            self.telemetry
+                .inner
+                .oversized_buffers
+                .fetch_add(1, Ordering::Relaxed);
+            return Err(LinkAudioError::InvalidFormat(
+                "native Link Audio supports only mono or stereo within retained capacity",
+            ));
+        }
+        self.buffer.commit(
+            self.state,
+            self.stamp.begin_beat,
+            self.stamp.quantum,
+            format.frames,
+            usize::from(format.channels),
+            format.sample_rate_hz,
+        )?;
+        self.telemetry
+            .inner
+            .outgoing_buffers
+            .fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default)]
+struct NativeReceiveContinuity {
+    initialized: AtomicBool,
+    session: AtomicU64,
+    count: AtomicU64,
+}
+
+impl NativeReceiveContinuity {
+    fn observe(
+        &self,
+        session: LinkAudioSessionId,
+        count: u64,
+        telemetry: &LinkAudioTelemetry,
+    ) -> Result<(), LinkAudioError> {
+        let session = u64::from_ne_bytes(session.bytes());
+        if self.initialized.load(Ordering::Relaxed) {
+            let previous_session = self.session.load(Ordering::Relaxed);
+            let previous_count = self.count.load(Ordering::Relaxed);
+            if previous_session != session {
+                telemetry.inner.reconnects.fetch_add(1, Ordering::Relaxed);
+            } else if count <= previous_count {
+                telemetry
+                    .inner
+                    .out_of_order_buffers
+                    .fetch_add(1, Ordering::Relaxed);
+                return Err(LinkAudioError::OutOfOrder {
+                    previous: previous_count,
+                    received: count,
+                });
+            } else if count > previous_count.saturating_add(1) {
+                telemetry
+                    .inner
+                    .dropout_events
+                    .fetch_add(1, Ordering::Relaxed);
+                telemetry
+                    .inner
+                    .dropped_remote_buffers
+                    .fetch_add(count - previous_count - 1, Ordering::Relaxed);
+            }
+        }
+        self.session.store(session, Ordering::Relaxed);
+        self.count.store(count, Ordering::Relaxed);
+        self.initialized.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+struct NativeCallbackGuard<'flag>(&'flag AtomicBool);
+
+impl Drop for NativeCallbackGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Native exact-ID subscription with a fixed, preallocated callback queue.
+pub struct NativeLinkAudioSubscriber {
+    source: AudioSource,
+    channel_id: LinkAudioChannelId,
+    incoming: Arc<BoundedLinkAudioQueue>,
+    telemetry: LinkAudioTelemetry,
+}
+
+impl NativeLinkAudioSubscriber {
+    pub(crate) fn new(
+        link: &Arc<AblLink>,
+        channel_id: LinkAudioChannelId,
+        queue_capacity: usize,
+        max_samples: usize,
+        quantum: f64,
+    ) -> Result<Self, LinkAudioError> {
+        if !(quantum.is_finite() && quantum > 0.0) {
+            return Err(LinkAudioError::InvalidTimestamp);
+        }
+        let telemetry = LinkAudioTelemetry::default();
+        let incoming = Arc::new(BoundedLinkAudioQueue::new(
+            LinkAudioQueueDirection::Incoming,
+            queue_capacity,
+            max_samples,
+            telemetry.clone(),
+        )?);
+        let states = Arc::new(ArrayQueue::new(1));
+        assert!(
+            states.push(SessionState::new()).is_ok(),
+            "one preallocated state fits an empty one-slot pool"
+        );
+        let callback_active = Arc::new(AtomicBool::new(false));
+        let continuity = Arc::new(NativeReceiveContinuity::default());
+
+        let callback_link = Arc::clone(link);
+        let callback_queue = Arc::clone(&incoming);
+        let callback_states = Arc::clone(&states);
+        let callback_active_flag = Arc::clone(&callback_active);
+        let callback_continuity = Arc::clone(&continuity);
+        let callback_telemetry = telemetry.clone();
+        let source = AudioSource::new(
+            link,
+            rusty_link::AudioChannelId::from_bytes(channel_id.bytes()),
+            move |buffer| {
+                if callback_active_flag.swap(true, Ordering::AcqRel) {
+                    callback_telemetry
+                        .inner
+                        .overflow_buffers
+                        .fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                let _guard = NativeCallbackGuard(&callback_active_flag);
+                let Some(mut state) = callback_states.pop() else {
+                    callback_telemetry
+                        .inner
+                        .overflow_buffers
+                        .fetch_add(1, Ordering::Relaxed);
+                    return;
+                };
+                callback_link.capture_audio_session_state(&mut state);
+                let host_time_micros = callback_link.clock_micros();
+                let info = buffer.info;
+                let session_id = LinkAudioSessionId::from_bytes(info.session_id.bytes());
+                let shape = u16::try_from(info.channels)
+                    .ok()
+                    .filter(|channels| matches!(channels, 1 | 2))
+                    .map(|channels| LinkAudioFormat {
+                        frames: info.frames,
+                        channels,
+                        sample_rate_hz: info.sample_rate,
+                    });
+                if let Some(format) = shape {
+                    let begin = info.begin_beats(&state, quantum);
+                    let end = info.end_beats(&state, quantum);
+                    let beat_mapping = match (begin, end) {
+                        (Some(begin_beat), Some(end_beat)) => LinkAudioBeatMapping::Mapped {
+                            begin_beat,
+                            end_beat,
+                        },
+                        _ => LinkAudioBeatMapping::ForeignSession,
+                    };
+                    let metadata = LinkAudioBufferMetadata {
+                        channel_id,
+                        format,
+                        count: info.count,
+                        session_id,
+                        session_beat_time: info.session_beat_time,
+                        tempo: info.tempo,
+                        beat_mapping,
+                        mapping_capture: Some(LinkAudioMappingCapture {
+                            host_time_micros,
+                            quantum,
+                        }),
+                    };
+                    if callback_continuity
+                        .observe(session_id, info.count, &callback_telemetry)
+                        .is_ok()
+                    {
+                        let _ = callback_queue.try_enqueue(metadata, buffer.samples());
+                    }
+                } else {
+                    callback_telemetry
+                        .inner
+                        .oversized_buffers
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+                let returned = callback_states.push(state);
+                debug_assert!(returned.is_ok());
+            },
+        )?;
+        debug_assert_eq!(source.id().bytes(), channel_id.bytes());
+        Ok(Self {
+            source,
+            channel_id,
+            incoming,
+            telemetry,
+        })
+    }
+
+    /// Persistent remote channel selected by this source.
+    #[must_use]
+    pub const fn id(&self) -> LinkAudioChannelId {
+        self.channel_id
+    }
+
+    /// Remove the next callback packet without blocking.
+    #[must_use]
+    pub fn try_receive(&self) -> Option<LinkAudioBufferLease<'_>> {
+        self.incoming.try_dequeue()
+    }
+
+    /// Shared callback, continuity, and queue counters.
+    #[must_use]
+    pub const fn telemetry(&self) -> &LinkAudioTelemetry {
+        &self.telemetry
+    }
+
+    /// Confirm that the native source remains bound to the selected exact ID.
+    #[must_use]
+    pub fn native_id_matches(&self) -> bool {
+        self.source.id().bytes() == self.channel_id.bytes()
+    }
+}
+
 /// Safe backend contract and deterministic simulator for Link Audio behavior.
 ///
 /// A future native adapter can feed this state from channel and source
@@ -1108,6 +1485,8 @@ pub enum LinkAudioError {
     InvalidFormat(&'static str),
     /// A queue bound was zero.
     InvalidQueue(&'static str),
+    /// The audited native Link Audio binding rejected an operation.
+    Native(String),
     /// The fixed packet pool had no available slot.
     QueueFull,
     /// The packet exceeded its preallocated sample storage.
@@ -1161,6 +1540,7 @@ impl fmt::Display for LinkAudioError {
             Self::InvalidName(reason)
             | Self::InvalidFormat(reason)
             | Self::InvalidQueue(reason) => formatter.write_str(reason),
+            Self::Native(reason) => write!(formatter, "native Link Audio error: {reason}"),
             Self::QueueFull => formatter.write_str("Link Audio fixed queue is full"),
             Self::BufferTooLarge {
                 samples,
@@ -1199,6 +1579,12 @@ impl fmt::Display for LinkAudioError {
 }
 
 impl std::error::Error for LinkAudioError {}
+
+impl From<rusty_link::AudioError> for LinkAudioError {
+    fn from(value: rusty_link::AudioError) -> Self {
+        Self::Native(value.to_string())
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1462,15 +1848,18 @@ mod tests {
     #[test]
     fn native_status_and_mit_boundary_are_explicit() {
         let availability = native_link_audio_availability();
-        assert!(!availability.available);
-        assert_eq!(availability.binding_version, "0.4.9");
-        assert!(availability.reason.contains("private"));
+        assert!(availability.available);
+        assert_eq!(availability.binding_version, "0.4.9+neume-link-audio.1");
+        assert_eq!(availability.reason, None);
+        assert!(LINK_AUDIO_NATIVE_PROVENANCE.contains("LinkAudioSink::id"));
 
         let root_manifest = include_str!("../../../Cargo.toml");
         let root_lock = include_str!("../../../Cargo.lock");
         assert!(root_manifest.contains("license      = \"MIT\""));
         assert!(!root_manifest.contains("rusty_link"));
         assert!(!root_lock.contains("rusty_link"));
-        assert!(include_str!("../Cargo.toml").contains("license = \"GPL-2.0-or-later\""));
+        let provider_manifest = include_str!("../Cargo.toml");
+        assert!(provider_manifest.contains("license = \"GPL-2.0-or-later\""));
+        assert!(provider_manifest.contains("path = \"vendor/rusty-link\""));
     }
 }

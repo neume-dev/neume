@@ -128,6 +128,7 @@ pub struct ProviderSample {
 pub struct RustyLinkProvider {
     commands: SyncSender<Command>,
     snapshot: Arc<AtomicSnapshot>,
+    link: Arc<AblLink>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -137,16 +138,19 @@ impl RustyLinkProvider {
         let initial_bpm = valid_bpm(initial_bpm);
         let snapshot = Arc::new(AtomicSnapshot::new(initial_bpm));
         let worker_snapshot = Arc::clone(&snapshot);
+        let link = Arc::new(AblLink::new(initial_bpm));
+        let worker_link = Arc::clone(&link);
         let (commands, receiver) = sync_channel(COMMAND_CAPACITY);
         let worker = std::thread::Builder::new()
             .name("neume-ableton-link".to_owned())
-            .spawn(move || run_worker(initial_bpm, &receiver, &worker_snapshot))
+            .spawn(move || run_worker(worker_link, &receiver, &worker_snapshot))
             .map_err(|error| LinkProviderError::Provider {
                 message: format!("could not start Link worker: {error}"),
             })?;
         Ok(Self {
             commands,
             snapshot,
+            link,
             worker: Some(worker),
         })
     }
@@ -158,11 +162,82 @@ impl RustyLinkProvider {
 
     /// Report whether this same provider can expose native Link Audio.
     ///
-    /// The answer remains unavailable until the pinned binding exposes the
-    /// shared Link handle and persistent local sink identity safely.
+    /// Native publishers and subscribers use the exact Link object owned by
+    /// this provider, never a parallel timing session.
     #[must_use]
     pub const fn link_audio_availability(&self) -> link_audio::LinkAudioNativeAvailability {
         link_audio::native_link_audio_availability()
+    }
+
+    /// Enable or disable Link Audio without changing ordinary Link enablement.
+    pub fn enable_link_audio(&self, enabled: bool) {
+        self.link.enable_link_audio(enabled);
+    }
+
+    /// Whether Link Audio is enabled on this provider's shared Link object.
+    #[must_use]
+    pub fn is_link_audio_enabled(&self) -> bool {
+        self.link.is_link_audio_enabled()
+    }
+
+    /// Set the mutable local Link Audio peer name.
+    pub fn set_link_audio_peer_name(
+        &self,
+        name: &link_audio::LinkAudioName,
+    ) -> Result<(), link_audio::LinkAudioError> {
+        self.link.set_link_audio_peer_name(name.as_str())?;
+        Ok(())
+    }
+
+    /// Read the mutable local Link Audio peer name.
+    pub fn link_audio_peer_name(
+        &self,
+    ) -> Result<link_audio::LinkAudioName, link_audio::LinkAudioError> {
+        link_audio::LinkAudioName::new(self.link.link_audio_peer_name()?)
+    }
+
+    /// Copy the current persistent-ID channel catalog.
+    pub fn link_audio_channels(
+        &self,
+    ) -> Result<Vec<link_audio::LinkAudioChannel>, link_audio::LinkAudioError> {
+        self.link
+            .link_audio_channels()?
+            .into_iter()
+            .map(|channel| {
+                Ok(link_audio::LinkAudioChannel {
+                    id: link_audio::LinkAudioChannelId::from_bytes(channel.id.bytes()),
+                    name: link_audio::LinkAudioName::new(channel.name)?,
+                    peer_id: link_audio::LinkAudioPeerId::from_bytes(channel.peer_id.bytes()),
+                    peer_name: link_audio::LinkAudioName::new(channel.peer_name)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Announce one named native publisher with preallocated sample storage.
+    pub fn create_link_audio_publisher(
+        &self,
+        name: &link_audio::LinkAudioName,
+        max_samples: usize,
+    ) -> Result<link_audio::NativeLinkAudioPublisher, link_audio::LinkAudioError> {
+        link_audio::NativeLinkAudioPublisher::new(Arc::clone(&self.link), name, max_samples)
+    }
+
+    /// Subscribe to one exact persistent channel ID through a bounded callback queue.
+    pub fn subscribe_link_audio(
+        &self,
+        channel_id: link_audio::LinkAudioChannelId,
+        queue_capacity: usize,
+        max_samples: usize,
+        quantum: f64,
+    ) -> Result<link_audio::NativeLinkAudioSubscriber, link_audio::LinkAudioError> {
+        link_audio::NativeLinkAudioSubscriber::new(
+            &self.link,
+            channel_id,
+            queue_capacity,
+            max_samples,
+            quantum,
+        )
     }
 
     fn send(&self, command: Command) -> Result<(), LinkProviderError> {
@@ -249,8 +324,7 @@ fn valid_quantum(value: f64) -> f64 {
     }
 }
 
-fn run_worker(initial_bpm: f64, receiver: &Receiver<Command>, snapshot: &AtomicSnapshot) {
-    let link = AblLink::new(initial_bpm);
+fn run_worker(link: Arc<AblLink>, receiver: &Receiver<Command>, snapshot: &AtomicSnapshot) {
     let mut state = SessionState::new();
     let mut quantum = DEFAULT_QUANTUM;
     let mut running = true;
@@ -275,6 +349,7 @@ fn run_worker(initial_bpm: f64, receiver: &Receiver<Command>, snapshot: &AtomicS
         }
     }
 
+    link.enable_link_audio(false);
     link.enable(false);
     let final_sample = snapshot.load();
     let mut final_snapshot = final_sample.snapshot;
@@ -282,6 +357,7 @@ fn run_worker(initial_bpm: f64, receiver: &Receiver<Command>, snapshot: &AtomicS
     final_snapshot.is_playing = false;
     snapshot.store(final_snapshot, final_sample.host_time_micros);
     snapshot.alive.store(false, Ordering::Release);
+    drop(link);
 }
 
 fn apply(command: Command, link: &AblLink, state: &mut SessionState, quantum: &mut f64) -> bool {
@@ -363,6 +439,30 @@ mod tests {
         assert!((valid_bpm(1.0) - 20.0).abs() < f64::EPSILON);
         assert!((valid_quantum(f64::INFINITY) - DEFAULT_QUANTUM).abs() < f64::EPSILON);
         assert!((valid_quantum(0.1) - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn native_audio_uses_the_providers_existing_link_object_and_exact_sink_id() {
+        let provider = RustyLinkProvider::new(120.0).unwrap();
+        assert!(provider.link_audio_availability().available);
+        provider.enable_link_audio(true);
+        assert!(provider.is_link_audio_enabled());
+
+        let mut publisher = provider
+            .create_link_audio_publisher(&link_audio::LinkAudioName::new("Master").unwrap(), 256)
+            .unwrap();
+        let id = publisher.id();
+        assert_ne!(id, link_audio::LinkAudioChannelId::default());
+        publisher
+            .set_name(&link_audio::LinkAudioName::new("Main output").unwrap())
+            .unwrap();
+        assert_eq!(publisher.id(), id);
+        assert_eq!(publisher.max_samples(), 256);
+
+        let subscriber = provider.subscribe_link_audio(id, 2, 256, 4.0).unwrap();
+        assert_eq!(subscriber.id(), id);
+        assert!(subscriber.native_id_matches());
+        provider.enable_link_audio(false);
     }
 
     #[test]

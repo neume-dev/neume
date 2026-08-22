@@ -8,6 +8,10 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use neume_ableton_link_provider::link_audio::{
+    LinkAudioBeatMapping, LinkAudioChannel, LinkAudioChannelId, LinkAudioFormat, LinkAudioName,
+    NativeLinkAudioPublisher, NativeLinkAudioSubscriber,
+};
 use neume_ableton_link_provider::{ProviderSample, RustyLinkProvider};
 use neume_rt::{LinkProvider, LinkSync};
 
@@ -15,6 +19,7 @@ const DEFAULT_BPM: f64 = 137.0;
 const DEFAULT_QUANTUM: f64 = 4.0;
 const DEFAULT_TIMEOUT_SECS: u64 = 15;
 const PHASE_TOLERANCE_BEATS: f64 = 0.08;
+const AUDIO_POLL_INTERVAL: Duration = Duration::from_millis(4);
 
 fn main() {
     if let Err(error) = run() {
@@ -33,11 +38,164 @@ fn run() -> Result<(), Box<dyn Error>> {
             run_two_peer(bpm, quantum, timeout)
         }
         Some("peer") => run_peer(&arguments),
+        Some("audio-localhost") => {
+            let timeout = Duration::from_secs(parse_or(&arguments, 1, DEFAULT_TIMEOUT_SECS)?);
+            run_audio_localhost(timeout)
+        }
         Some(other) => Err(format!(
-            "unknown mode `{other}`; use `two-peer [BPM] [QUANTUM] [TIMEOUT_SECONDS]`"
+            "unknown mode `{other}`; use `two-peer [BPM] [QUANTUM] [TIMEOUT_SECONDS]` or `audio-localhost [TIMEOUT_SECONDS]`"
         )
         .into()),
     }
+}
+
+fn run_audio_localhost(timeout: Duration) -> Result<(), Box<dyn Error>> {
+    const BUFFERS: usize = 16;
+    // Ableton's PCM encoder flushes one stereo datagram at 125 frames under
+    // its RFC 791-sized payload ceiling. Using that exact boundary prevents
+    // the smoke from waiting on an intentionally cached partial packet.
+    const FRAMES: usize = 125;
+    const CHANNELS: usize = 2;
+    const SAMPLE_RATE: u32 = 48_000;
+
+    let publisher_provider = Arc::new(RustyLinkProvider::new(120.0)?);
+    let subscriber_provider = Arc::new(RustyLinkProvider::new(120.0)?);
+    publisher_provider.set_link_audio_peer_name(&LinkAudioName::new("Neume publisher")?)?;
+    subscriber_provider.set_link_audio_peer_name(&LinkAudioName::new("Neume subscriber")?)?;
+
+    let mut publisher = publisher_provider.create_link_audio_publisher(
+        &LinkAudioName::new("Neume localhost master")?,
+        FRAMES * CHANNELS,
+    )?;
+    let channel_id = publisher.id();
+
+    let publisher_link = LinkSync::with_provider(publisher_provider.clone());
+    let subscriber_link = LinkSync::with_provider(subscriber_provider.clone());
+    publisher_link.enable()?;
+    subscriber_link.enable()?;
+    publisher_provider.enable_link_audio(true);
+    subscriber_provider.enable_link_audio(true);
+
+    let deadline = Instant::now() + timeout;
+    let discovered = wait_for_audio_channel(&subscriber_provider, channel_id, deadline)?;
+    if discovered.name.as_str() != "Neume localhost master" {
+        return Err("discovered Link Audio channel name did not match publisher".into());
+    }
+
+    let subscriber = subscriber_provider.subscribe_link_audio(
+        channel_id,
+        4,
+        FRAMES * CHANNELS,
+        DEFAULT_QUANTUM,
+    )?;
+    let expected = (0..FRAMES * CHANNELS)
+        .map(|sample| i16::try_from(sample).expect("fixture sample fits i16") - 64)
+        .collect::<Vec<_>>();
+    let format = LinkAudioFormat {
+        frames: FRAMES,
+        channels: u16::try_from(CHANNELS)?,
+        sample_rate_hz: SAMPLE_RATE,
+    };
+    let mut latencies = Vec::with_capacity(BUFFERS);
+
+    for sequence in 0..BUFFERS {
+        latencies.push(exchange_audio_buffer(
+            &mut publisher,
+            &subscriber,
+            format,
+            &expected,
+            deadline,
+            sequence,
+        )?);
+    }
+
+    let minimum = latencies.iter().copied().min().unwrap_or_default();
+    let maximum = latencies.iter().copied().max().unwrap_or_default();
+    let jitter = maximum.saturating_sub(minimum);
+    let telemetry = subscriber.telemetry().snapshot();
+    if telemetry.dropout_events != 0
+        || telemetry.overflow_buffers != 0
+        || telemetry.out_of_order_buffers != 0
+    {
+        return Err(format!("Link Audio localhost telemetry reported loss: {telemetry:?}").into());
+    }
+    println!(
+        "PASS link_audio buffers={BUFFERS} channel={channel_id} peer={} latency_min_us={} latency_max_us={} jitter_us={} dropouts=0 overflows=0",
+        discovered.peer_id,
+        minimum.as_micros(),
+        maximum.as_micros(),
+        jitter.as_micros()
+    );
+    Ok(())
+}
+
+fn wait_for_audio_channel(
+    provider: &RustyLinkProvider,
+    channel_id: LinkAudioChannelId,
+    deadline: Instant,
+) -> Result<LinkAudioChannel, Box<dyn Error>> {
+    loop {
+        if let Some(channel) = provider
+            .link_audio_channels()?
+            .into_iter()
+            .find(|channel| channel.id == channel_id)
+        {
+            return Ok(channel);
+        }
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "Link Audio subscriber did not discover persistent channel {channel_id}"
+            )
+            .into());
+        }
+        std::thread::sleep(AUDIO_POLL_INTERVAL);
+    }
+}
+
+fn exchange_audio_buffer(
+    publisher: &mut NativeLinkAudioPublisher,
+    subscriber: &NativeLinkAudioSubscriber,
+    format: LinkAudioFormat,
+    expected: &[i16],
+    deadline: Instant,
+    sequence: usize,
+) -> Result<Duration, Box<dyn Error>> {
+    let mut write = loop {
+        if let Some(write) = publisher.begin_buffer(DEFAULT_QUANTUM)? {
+            break write;
+        }
+        if Instant::now() >= deadline {
+            return Err("Link Audio publisher never observed its exact subscriber".into());
+        }
+        std::thread::sleep(AUDIO_POLL_INTERVAL);
+    };
+    write.samples_mut()[..expected.len()].copy_from_slice(expected);
+    let sent_at = Instant::now();
+    write.commit(format)?;
+
+    let received = loop {
+        if let Some(received) = subscriber.try_receive() {
+            break received;
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("Link Audio buffer {sequence} was not received").into());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let latency = sent_at.elapsed();
+    if received.samples() != expected
+        || received.metadata().channel_id != publisher.id()
+        || received.metadata().format != format
+    {
+        return Err(format!("Link Audio buffer {sequence} changed shape or samples").into());
+    }
+    if !matches!(
+        received.metadata().beat_mapping,
+        LinkAudioBeatMapping::Mapped { .. }
+    ) {
+        return Err(format!("Link Audio buffer {sequence} did not map into local beats").into());
+    }
+    Ok(latency)
 }
 
 fn parse_or<T>(arguments: &[String], index: usize, fallback: T) -> Result<T, Box<dyn Error>>
