@@ -18,7 +18,7 @@ architecture, semantic values, project state, or runtime state.
 - Most recent completed slice: exact recovery cutoffs, typed bounded runtime
   and window diagnostics, one CLI formatter, and application-edge dependency
   cleanup.
-- Panproto: v0.69.0, confirmed as the latest upstream tag on 2026-07-31.
+- Panproto: v0.71.0, pinned to upstream commit `efa04235` on 2026-08-22.
 - Implementation agents made no commits or branch changes. The root
   orchestrator inspected, staged, and committed every integrated slice.
 

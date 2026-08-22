@@ -26,7 +26,7 @@ use crate::registry::Language;
 use crate::routes::RouteCapability;
 
 /// Panproto release against which the built-in witnesses were checked.
-pub const PANPROTO_EVIDENCE_VERSION: &str = "0.69.0";
+pub const PANPROTO_EVIDENCE_VERSION: &str = "0.71.0";
 
 /// Revision of the evidence schema and built-in corpus.
 pub const EVIDENCE_REVISION: u32 = 8;
@@ -202,7 +202,7 @@ pub enum DownstreamEvidence {
 /// Evidence for the independent local capability layers of one bridge.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BridgeCapabilities {
-    /// Result from Panproto v0.69.0's `check_parse_emit`.
+    /// Result from Panproto v0.71.0's `check_parse_emit`.
     pub grammar_round_trip: CapabilityEvidence,
     /// Result for operational parse followed by operational emit, measured
     /// against exact source bytes.

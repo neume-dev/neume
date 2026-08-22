@@ -165,7 +165,7 @@ runtime evidence diverges from the checked-in JSON.
 ## Panproto and structural persistence
 
 Panproto is an interchange and protocol boundary, not Neume's native semantic
-domain. The workspace pins every Panproto dependency to v0.69.0 from one
+domain. The workspace pins every Panproto dependency to v0.71.0 from one
 upstream Git tag so cross-crate type identity remains coherent.
 
 `neume-panproto` owns strict generalized codecs for structural identity,
