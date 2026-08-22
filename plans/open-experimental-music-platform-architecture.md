@@ -503,7 +503,7 @@ Only these deltas are in scope for the companion backlog.
 | D11 | Open-source governance, package review, security reporting, and cultural-model review are incomplete | contributor/dependency/release policies and package modeling-limit metadata |
 | D12 | Keyboard-rich TUI, machine-readable CLI, LSP/VS Code, and Graphviz views exist, but accessibility across shipped interfaces is unverified | TUI, CLI, LSP/VS Code, Graphviz/olog output, future Ableton Extension |
 | D13 | CPAL input/output works, but selection is name/default based and lacks persistent configuration, multichannel hardware routing, duplex-clock/latency evidence, and hot-plug recovery | `AudioSink`, `AudioInput`, `LiveRuntime::switch_audio_device`, `TypedBus`, runtime telemetry |
-| D14 | Link has a provider seam, but Neume has no Ableton Extensions SDK integration or Link Audio send/receive path | `ApplicationCompositionRoot`, headless projections/commands, `PulseClock`, `LinkSync`, typed buses |
+| D14 | Native Link Audio now has localhost evidence, but Neume has no audited Ableton Extensions SDK integration and lacks the remaining Link Audio acceptance evidence | `ApplicationCompositionRoot`, headless projections/commands, `PulseClock`, `LinkSync`, typed buses, bounded audio adaptation |
 
 ## Goals
 

@@ -3,21 +3,20 @@
 Status: active implementation ledger.
 Architecture: [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
 Backlog: [`open-experimental-music-platform-backlog.md`](./open-experimental-music-platform-backlog.md).
-Reconciled through: `ad0846d` plus the current ledger on 2026-07-31.
+Reconciled through: `6741d47` plus the current preflight on 2026-08-22.
 
 This file records implementation status and evidence. It does not own
 architecture, semantic values, project state, or runtime state.
 
 ## Repository state at reconciliation
 
-- Active branch: `backlog-drive` at `ad0846d` before final ledger
-  reconciliation.
+- Active branch: `backlog-drive` at `6741d47` before the current preflight.
 - Worktrees: one, at the repository root.
 - Other local branch: `main` at `783b462`.
-- Uncommitted governing work: final backlog and ledger reconciliation.
-- Most recent completed slice: exact recovery cutoffs, typed bounded runtime
-  and window diagnostics, one CLI formatter, and application-edge dependency
-  cleanup.
+- Uncommitted governing work: Ableton Extensions prerequisite preflight and
+  reconciliation.
+- Most recent completed slice: native Link Audio on the audited local provider
+  fork with real two-peer localhost evidence.
 - Panproto: v0.71.0, pinned to upstream commit `efa04235` on 2026-08-22.
 - Implementation agents made no commits or branch changes. The root
   orchestrator inspected, staged, and committed every integrated slice.
@@ -49,9 +48,9 @@ its remaining acceptance conditions until the named dependency lands.
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Complete | One in-process application port owns revisioned high-level commands, owner-backed queries, bounded subscriptions, local authentication, and shared finite JSON framing without a daemon. |
 | CTRL-005 | Complete | A separately locked GPL-2.0-or-later provider implements the existing port; build, install, boundary, clean-host, and real two-process tempo/phase smoke paths are automated while the root MIT graph remains free of `rusty_link`. |
-| ABL-001 | Externally blocked | Local Live 12 Suite is 12.3.8 build `2026-04-20_2bb671540a`; public evidence lists stable 12.4.3 and beta 12.4.5b9, while Extensions require Suite Beta 12.4.5 or later. No compatible beta or SDK package is installed, and local Node 24.10.0 is below the published 24.16.0 minimum. Exact calls, permissions, transactions, limits, and redistribution terms remain unaudited. |
+| ABL-001 | Repository preflight complete, externally blocked | The SDK-content-blind probe records local Live 12 Suite 12.4.0 build `2026-04-24_d85a94ab5e`, a non-beta channel, Node 24.10.0, and no SDK path. Live 12.4.5 public beta, the recorded Node 24.16.0 baseline, the restricted SDK, capability matrix, and licensing review remain absent. |
 | ABL-002 | Complete | `neume-ableton-set` owns one bounded SDK-neutral Set DTO and atomic revision-checked patch boundary with explicit unknown SDK support, requirements, and losses. |
-| ABL-003 | Dependency-blocked | Waits for ABL-002 and the audited SDK handoff. |
+| ABL-003 | Dependency-blocked | ABL-002 is complete; implementation waits for ABL-001 and its audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
 | ABL-005 | Native localhost complete, external acceptance open | The separate provider now owns an audited local binding fork, direct persistent identity, native bounded publishing and subscription, mapping, telemetry, simulation, and real two-peer localhost evidence while reusing AUDIO-004 timing configuration. Two-host, format adaptation, interruption, independent-application, and structural-edit evidence remains. |
 | HOST-002 | Repository complete, externally blocked | The checked SuperCollider 3.14.1 edge, support code, locked example, tests, and documentation are complete; executable and audible evidence still needs installed `sclang` and `scsynth`. |
@@ -139,11 +138,17 @@ backlog.
 ### ABL-001
 
 - Owner: Ableton adapter capability evidence, not language evidence.
-- Local fact: `/Applications/Ableton Live 12 Suite.app` is version 12.3.8.
+- Local fact: `/Applications/Ableton Live 12 Suite.app` is version 12.4.0,
+  build `2026-04-24_d85a94ab5e`, on a stable or unknown channel.
 - External fact: Ableton's public Extensions SDK page requires Live 12.4.5
-  beta or later.
-- Blocker: install the compatible beta and licensed SDK before auditing exact
-  calls, permissions, transports, transactions, and distributable material.
+  public beta and states that earlier versions do not work.
+- Repository evidence: a fail-closed Python preflight records Live and Node,
+  checks only the restricted SDK directory entry, writes immutable JSON, and
+  cannot mark ABL-001 complete. Seven tests and public unknown-preserving audit
+  worksheets pass without SDK access.
+- Blocker: install the compatible Suite beta, Node baseline, and licensed SDK
+  before auditing exact calls, permissions, transports, transactions, and
+  distributable material.
 
 ## Collision clusters
 

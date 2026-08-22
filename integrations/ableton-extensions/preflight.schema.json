@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neume.dev/schemas/ableton-extensions-preflight-v1.json",
+  "title": "Neume Ableton Extensions prerequisite preflight",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "checked_at",
+    "status",
+    "scope",
+    "abl_001_complete",
+    "requirements",
+    "environment",
+    "completion_gates",
+    "blockers"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "checked_at": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "status": { "enum": ["blocked", "ready_for_restricted_audit"] },
+    "scope": { "const": "prerequisite_preflight_only" },
+    "abl_001_complete": { "const": false },
+    "requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "official_public_url",
+        "live_edition",
+        "live_minimum_version",
+        "live_channel",
+        "node_minimum_version"
+      ],
+      "properties": {
+        "official_public_url": { "const": "https://ableton.github.io/extensions-sdk/" },
+        "live_edition": { "const": "Suite" },
+        "live_minimum_version": { "const": "12.4.5" },
+        "live_channel": { "const": "public_beta" },
+        "node_minimum_version": { "const": "24.16.0" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "live", "node", "sdk"],
+      "properties": {
+        "platform": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "live": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "present",
+            "directory",
+            "symlink",
+            "metadata_source",
+            "raw_version",
+            "version",
+            "build",
+            "edition",
+            "channel",
+            "version_compatible",
+            "edition_compatible",
+            "channel_compatible",
+            "error"
+          ],
+          "properties": {
+            "path": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "present": { "type": "boolean" },
+            "directory": { "type": "boolean" },
+            "symlink": { "type": "boolean" },
+            "metadata_source": { "type": ["string", "null"] },
+            "raw_version": { "type": ["string", "null"] },
+            "version": { "type": ["string", "null"] },
+            "build": { "type": ["string", "null"] },
+            "edition": { "type": ["string", "null"] },
+            "channel": { "enum": ["public_beta", "stable_or_unknown"] },
+            "version_compatible": { "type": "boolean" },
+            "edition_compatible": { "type": "boolean" },
+            "channel_compatible": { "type": "boolean" },
+            "error": { "type": ["string", "null"] }
+          }
+        },
+        "node": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "command",
+            "source",
+            "present",
+            "raw_version",
+            "version",
+            "compatible",
+            "error"
+          ],
+          "properties": {
+            "command": { "type": "string", "minLength": 1, "maxLength": 4096 },
+            "source": { "enum": ["command", "override"] },
+            "present": { "type": "boolean" },
+            "raw_version": { "type": ["string", "null"] },
+            "version": { "type": ["string", "null"] },
+            "compatible": { "type": "boolean" },
+            "error": { "type": ["string", "null"] }
+          }
+        },
+        "sdk": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "supplied",
+            "present",
+            "directory",
+            "symlink",
+            "contents_inspected",
+            "error"
+          ],
+          "properties": {
+            "path": { "type": ["string", "null"] },
+            "supplied": { "type": "boolean" },
+            "present": { "type": "boolean" },
+            "directory": { "type": "boolean" },
+            "symlink": { "type": "boolean" },
+            "contents_inspected": { "const": false },
+            "error": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "completion_gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "call_level_capability_matrix",
+        "licensing_and_redistribution_review",
+        "actual_live_round_trip_evidence"
+      ],
+      "properties": {
+        "call_level_capability_matrix": { "const": "not_reviewed" },
+        "licensing_and_redistribution_review": { "const": "not_reviewed" },
+        "actual_live_round_trip_evidence": { "const": "not_run" }
+      }
+    },
+    "blockers": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "detail"],
+        "properties": {
+          "code": {
+            "enum": [
+              "live_missing",
+              "live_version_unknown",
+              "live_version_too_old",
+              "live_suite_required",
+              "live_public_beta_required",
+              "node_missing",
+              "node_version_unknown",
+              "node_version_too_old",
+              "sdk_path_missing",
+              "sdk_symlink_rejected",
+              "sdk_missing"
+            ]
+          },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 512 }
+        }
+      }
+    }
+  }
+}

@@ -98,6 +98,7 @@
 - [Drive neume from external MIDI input](how-to/route-midi-in.md)
 - [Synchronise to or from MIDI clock](how-to/sync-midi-clock.md)
 - [Synchronize through Ableton Link](how-to/sync-ableton-link.md)
+- [Prepare the Ableton Extensions audit](how-to/prepare-ableton-extensions.md)
 - [Apply transforms to a voice](how-to/apply-transforms.md)
 - [Compose genres with default-mediated merge](how-to/compose-genres.md)
 - [Register a device profile](how-to/register-device.md)

@@ -18,6 +18,16 @@ permissions:
   contents: read
 
 jobs:
+  repository-scripts:
+    name: repository script contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Ableton Extensions preflight
+        run: >-
+          python3 -m unittest discover -s scripts/tests
+          -p 'test_ableton_extensions_preflight.py' -v
+
   fmt:
     name: rustfmt
     runs-on: ubuntu-latest

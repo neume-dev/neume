@@ -762,17 +762,30 @@ The dependency order is:
   to verified SDK calls and marks absent/unstable capabilities; licensing
   review identifies what Extension source, generated types, fixtures, and
   documentation may be distributed under Neume's open-source policy.
-- **Current blocker evidence, checked 2026-07-31:** the only local Ableton
-  application is Live 12 Suite `12.3.8`, build
-  `2026-04-20_2bb671540a`. No compatible beta or Extensions SDK package is
-  installed. Ableton's public requirements name Live 12 Suite Beta `12.4.5`
-  or later and Node `24.16.0` or later; the local Node is `24.10.0`. Public
+- **Current blocker evidence, checked 2026-08-22:** the content-blind
+  repository preflight records the only local Ableton application as Live 12
+  Suite `12.4.0`, build `2026-04-24_d85a94ab5e`, on the stable or unknown
+  channel. No compatible beta or Extensions SDK path is installed. Ableton's
+  current public landing page requires the Live `12.4.5` public beta, while
+  the recorded SDK toolchain baseline requires Suite and Node `24.16.0` or
+  later; the local Node is `24.10.0`. Public
   material establishes the one-shot context-menu workflow and excludes
   realtime processing, but it does not establish exact SDK calls,
   permissions, transaction and undo behavior, limits, or redistribution
   terms. A maintainer must obtain the matching access-gated SDK and compatible
   beta before this item can produce the required call-level and licensing
   matrix. Restricted SDK material must remain outside the repository.
+- **Repository preflight:**
+  `scripts/ableton-extensions-preflight.py` emits bounded machine-readable
+  prerequisite evidence, refuses to overwrite records, reads only Live bundle
+  metadata, and checks only the SDK directory entry without enumerating or
+  reading restricted contents. Its only success state is
+  `ready_for_restricted_audit`; it always records `abl_001_complete: false`.
+  Seven contract tests cover version comparisons, absence, beta enforcement,
+  SDK symlink rejection, output immutability, and the narrow ready state.
+  Public capability and licensing worksheets preserve unknown values without
+  guessing call names. The current checked evidence remains blocked, so
+  ABL-001 is still open.
 
 ### ABL-002: Define a Live-specific, transport-neutral Set boundary
 

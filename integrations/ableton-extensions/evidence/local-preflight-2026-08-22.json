@@ -1,0 +1,74 @@
+{
+  "abl_001_complete": false,
+  "blockers": [
+    {
+      "code": "live_version_too_old",
+      "detail": "Live 12.4.5 or later is required"
+    },
+    {
+      "code": "live_public_beta_required",
+      "detail": "the Extensions SDK requires the 12.4.5 public beta"
+    },
+    {
+      "code": "node_version_too_old",
+      "detail": "Node 24.16.0 or later is required"
+    },
+    {
+      "code": "sdk_path_missing",
+      "detail": "set --sdk-path or ABLETON_EXTENSIONS_SDK"
+    }
+  ],
+  "checked_at": "2026-08-22T00:00:00-04:00",
+  "completion_gates": {
+    "actual_live_round_trip_evidence": "not_run",
+    "call_level_capability_matrix": "not_reviewed",
+    "licensing_and_redistribution_review": "not_reviewed"
+  },
+  "environment": {
+    "live": {
+      "build": "2026-04-24_d85a94ab5e",
+      "channel": "stable_or_unknown",
+      "channel_compatible": false,
+      "directory": true,
+      "edition": "Suite",
+      "edition_compatible": true,
+      "error": null,
+      "metadata_source": "macos_info_plist",
+      "path": "/Applications/Ableton Live 12 Suite.app",
+      "present": true,
+      "raw_version": "12.4 (2026-04-24_d85a94ab5e)",
+      "symlink": false,
+      "version": "12.4.0",
+      "version_compatible": false
+    },
+    "node": {
+      "command": "node",
+      "compatible": false,
+      "error": null,
+      "present": true,
+      "raw_version": "v24.10.0",
+      "source": "command",
+      "version": "24.10.0"
+    },
+    "platform": "darwin",
+    "sdk": {
+      "contents_inspected": false,
+      "directory": false,
+      "error": null,
+      "path": null,
+      "present": false,
+      "supplied": false,
+      "symlink": false
+    }
+  },
+  "requirements": {
+    "live_channel": "public_beta",
+    "live_edition": "Suite",
+    "live_minimum_version": "12.4.5",
+    "node_minimum_version": "24.16.0",
+    "official_public_url": "https://ableton.github.io/extensions-sdk/"
+  },
+  "schema_version": 1,
+  "scope": "prerequisite_preflight_only",
+  "status": "blocked"
+}
