@@ -145,12 +145,12 @@ pub fn semantic_diff(old: &Schema, new: &Schema) -> SemanticDiff {
         touch(edge.src.as_str(), SemanticChangeAspect::Metadata);
         touch(edge.tgt.as_str(), SemanticChangeAspect::Metadata);
     }
-    for point in structural
+    for (marker, point) in structural
         .added_recursion_points
         .iter()
         .chain(&structural.removed_recursion_points)
     {
-        touch(point.mu_id.as_str(), SemanticChangeAspect::Relationship);
+        touch(marker.as_str(), SemanticChangeAspect::Relationship);
         touch(
             point.target_vertex.as_str(),
             SemanticChangeAspect::Relationship,
@@ -433,7 +433,8 @@ fn conflict_nodes(conflict: &MergeConflict) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use panproto_schema::SchemaBuilder;
+    use panproto_gat::Name;
+    use panproto_schema::{RecursionPoint, SchemaBuilder};
 
     fn schema(structure: &str, policy: &str) -> Schema {
         let protocol = neume_core::neume_core_protocol();
@@ -468,5 +469,35 @@ mod tests {
                 .contains(&SemanticChangeAspect::Value)
         );
         assert_eq!(diff.structural.modified_constraints.len(), 2);
+    }
+
+    #[test]
+    fn classifies_the_marker_and_target_of_an_added_recursion_point() {
+        let protocol = neume_core::neume_core_protocol();
+        let original = SchemaBuilder::new(&protocol)
+            .vertex("mu", "musical_diagram", None)
+            .unwrap()
+            .vertex("body", "musical_diagram", None)
+            .unwrap()
+            .build()
+            .unwrap();
+        let mut changed = original.clone();
+        changed.recursion_points.insert(
+            Name::from("mu"),
+            RecursionPoint {
+                target_vertex: Name::from("body"),
+            },
+        );
+
+        let diff = semantic_diff(&original, &changed);
+        for node_id in ["mu", "body"] {
+            assert!(
+                diff.node(node_id)
+                    .unwrap()
+                    .aspects
+                    .contains(&SemanticChangeAspect::Relationship),
+                "{node_id} should be classified as part of the recursion relationship"
+            );
+        }
     }
 }
