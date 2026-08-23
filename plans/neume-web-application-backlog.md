@@ -1,6 +1,6 @@
 # Neume web application implementation backlog
 
-Status: proposed and unstarted.
+Status: accepted, implementation-ready and unstarted.
 
 Architecture: [`neume-web-application-architecture.md`](./neume-web-application-architecture.md).
 
@@ -62,6 +62,16 @@ agree.
 14. Browser fallback paths must remain musical. Lack of `SharedArrayBuffer`, a
     companion, a login or a native filesystem cannot prevent built-in Neume
     playback.
+15. Browser and companion modes are mutually exclusive authorities. Switching
+    requires stopped transport and atomic state transfer. Do not implement a
+    mixed-clock shortcut.
+16. IndexedDB owns browser manifests and revisions. OPFS owns immutable large
+    blobs, with chunked IndexedDB as the bounded fallback. Cache Storage never
+    owns projects.
+17. The worklet render ABI is binary, fixed-layout, independently versioned and
+    separate from JSON-RPC and generated application DTOs.
+18. F0 through F6 are blocking architecture gates. Broad workspace UI does not
+    begin while a gate is failing.
 
 ## Work sequence
 
@@ -69,34 +79,52 @@ agree.
 flowchart TD
     A["WEB-001 and WEB-038 parity contracts"] --> P["WEB-039 pattern semantics"]
     A --> B["WEB-002 through WEB-005 shared owners and protocol"]
-    B --> W["WEB-040 browser WebAssembly kernel"]
-    P --> W
-    W --> D["WEB-041 AudioWorklet runtime"]
-    B --> SD["WEB-042 complete synth schema"]
+    G54["WEB-054 portable crate boundary"] --> G55["WEB-055 semantic WASM gate"]
+    G54 --> G56["WEB-056 render ABI gate"]
+    B --> G55
+    B --> G57["WEB-057 repository gate"]
+    B --> G59["WEB-059 gesture protocol gate"]
+    B --> G61["WEB-061 authority transfer gate"]
+    F9["WEB-009 frontend scaffold"] --> G58["WEB-058 browser and origin gate"]
+    G57 --> G60["WEB-060 encrypted sharing"]
+    G58 --> G60
+    G55 --> G62["WEB-062 resource profiles"]
+    G56 --> G62
+    G58 --> G62
+    A --> G63["WEB-063 integration architecture"]
+    G58 --> G63
+    G55 --> W["WEB-040 browser WebAssembly kernel"]
+    B --> W
+    G56 --> D["WEB-041 AudioWorklet runtime"]
+    G62 --> D
+    W --> D
+    G59 --> SD["WEB-042 complete synth schema"]
     D --> SE["WEB-043 all synth engines"]
     SD --> SE
     SE --> U["WEB-044 Synth Workbench"]
-    B --> N["WEB-006 through WEB-008 optional native companion"]
+    G61 --> N["WEB-006 through WEB-008 optional native companion"]
     B --> F["WEB-009 through WEB-012 browser shell and editor"]
     P --> L["WEB-047 live slots and language parity"]
     D --> M["WEB-045, WEB-046 and WEB-050 sound and export"]
     F --> X["WEB-013 through WEB-029 workspaces"]
-    W --> O["WEB-048 and WEB-049 instant app and integrations"]
+    G60 --> O["WEB-048 instant app and sharing"]
+    G63 --> I49["WEB-049 inputs, outputs and visuals"]
     U --> Q["WEB-051 conformance gates"]
     L --> Q
     M --> Q
     X --> Q
     O --> Q
+    I49 --> Q
     Q --> R["WEB-030 through WEB-037 and WEB-052 release"]
     L --> T["WEB-053 lawful Strudel translation route"]
 ```
 
 The first vertical slice is WEB-001 through WEB-005, WEB-009 through WEB-012,
-WEB-019, and WEB-038 through WEB-043, WEB-047 and WEB-048. A visitor opens the
-hosted URL, presses Play once, hears a built-in Neume synth, edits source,
-retains last-known-good sound after an invalid edit, sees a diagnostic, and can
-reload offline without the companion. That slice proves the browser-native
-architecture before broad UI implementation.
+WEB-019, WEB-040 through WEB-043, WEB-048 and WEB-054 through WEB-062.
+A visitor opens the hosted URL, presses Play once, hears a built-in Neume
+synth, edits source, retains last-known-good sound after an invalid edit, sees
+a diagnostic, and can reload offline without the companion. That slice proves
+the browser-native architecture before broad UI implementation.
 
 ## Collision clusters
 
@@ -104,17 +132,20 @@ These files and concepts are likely collision points during parallel work:
 
 | Cluster | Items | Coordination rule |
 | --- | --- | --- |
-| Application protocol and Rust DTOs | WEB-002 through WEB-005, WEB-013 through WEB-027, WEB-040, WEB-047 through WEB-050 | One owner changes `neume-control` command and projection enums at a time; feature agents work against an agreed protocol commit |
+| Application protocol and Rust DTOs | WEB-002 through WEB-005, WEB-013 through WEB-027, WEB-040, WEB-047 through WEB-050, WEB-059, WEB-061 | One owner changes `neume-control` command and projection enums at a time; feature agents work against an agreed protocol commit |
+| Portable runtime crate split | WEB-040, WEB-041, WEB-043, WEB-054 through WEB-056, WEB-061 | Land `neume-engine` ownership and dependency policy through one integration owner; agents move disjoint modules only after the destination APIs are fixed |
+| Render clock and binary ABI | WEB-019, WEB-024, WEB-041, WEB-043, WEB-050, WEB-051, WEB-056, WEB-059, WEB-062 | One owner controls record layout, priorities, epochs and generation rules; producers and consumers work against checked fixtures |
 | TUI `App` extraction | WEB-002, WEB-005, WEB-014, WEB-017, WEB-019 through WEB-025 | Partition by use-case module, then integrate through one root agent; no broad concurrent edits to `app.rs` |
 | Pattern and mini-notation core | WEB-038, WEB-039, WEB-047, WEB-053 | One owner lands the queryable temporal algebra and notation grammar; language features use fixtures against that commit |
-| Browser application and audio workers | WEB-040, WEB-041, WEB-043, WEB-045, WEB-046, WEB-050 | Separate semantic-worker, queue and DSP modules before parallel engine or media work; no feature edits the worklet wrapper ad hoc |
+| Browser application and audio workers | WEB-040, WEB-041, WEB-043, WEB-045, WEB-046, WEB-050, WEB-054 through WEB-056, WEB-062 | Separate semantic-worker, queue and DSP modules before parallel engine or media work; no feature edits the worklet wrapper ad hoc |
 | Synth parameters and UI | WEB-021, WEB-022, WEB-025, WEB-042 through WEB-044 | The synth descriptor owner lands first; engine panels consume it and never add handwritten duplicate ranges or defaults |
 | Browser connection and runtime store | WEB-010, WEB-012 through WEB-029, WEB-040, WEB-047 through WEB-050 | Land adapter-neutral channel reducers and generated types before feature components; feature branches do not invent local wire shapes |
-| Browser persistence and asset cache | WEB-018, WEB-024, WEB-035, WEB-045, WEB-048, WEB-050, WEB-052 | One owner controls schemas, migrations, cache manifests and quotas; audio asset work uses its content identities |
+| Browser persistence and asset cache | WEB-018, WEB-024, WEB-035, WEB-045, WEB-048, WEB-050, WEB-052, WEB-057 | One owner controls schemas, migrations, cache manifests and quotas; audio asset work uses its content identities |
+| Hosting, embedding and private shares | WEB-031, WEB-035, WEB-048, WEB-052, WEB-058, WEB-060 | One security owner controls origin headers, service-worker scopes, encryption envelope and deployment manifest |
 | Main workbench layout | WEB-011, WEB-028, WEB-029, WEB-032, WEB-044, WEB-047, WEB-049 | One layout owner; feature panels expose bounded components without changing global navigation |
 | Native host security | WEB-006 through WEB-008, WEB-030, WEB-031 | Security changes are serialized and reviewed against the threat model |
-| CI and release workflow | WEB-009, WEB-030 through WEB-037, WEB-048, WEB-051, WEB-052 | Add isolated jobs first; one final owner reconciles required gates and artifacts |
-| Documentation and parity inventory | WEB-001, WEB-034, WEB-036 through WEB-038, WEB-051 through WEB-053 | The parity manifests are authoritative and updated only from merged evidence |
+| CI and release workflow | WEB-009, WEB-030 through WEB-037, WEB-048, WEB-051, WEB-052, WEB-054 through WEB-063 | Add isolated jobs first; one final owner reconciles required gates and artifacts |
+| Documentation and parity inventory | WEB-001, WEB-034, WEB-036 through WEB-038, WEB-051 through WEB-053, WEB-063 | The parity manifests are authoritative and updated only from merged evidence |
 
 ## Foundation and shared application boundary
 
@@ -228,7 +259,7 @@ These files and concepts are likely collision points during parallel work:
 ### WEB-006: Add the optional native `neume-web` companion shell
 
 - **Status:** Open.
-- **Depends on:** WEB-004.
+- **Depends on:** WEB-004, WEB-061.
 - **Extends:** standard application assembly, live runtime startup, explicit
   audio profiles, application port and existing shutdown behavior.
 - **Work:** Add the `neume-web` binary crate. Assemble one standard composition
@@ -304,8 +335,8 @@ These files and concepts are likely collision points during parallel work:
 ### WEB-010: Build the runtime-adapter, revision and subscription store
 
 - **Status:** Open.
-- **Depends on:** WEB-004, WEB-009, WEB-040. Native companion connection also
-  depends on WEB-007.
+- **Depends on:** WEB-004, WEB-009, WEB-040, WEB-061. Native companion
+  connection also depends on WEB-007.
 - **Extends:** protocol negotiation, application snapshots, deltas,
   subscriptions and reports.
 - **Work:** Define one generated client adapter interface for local WebAssembly
@@ -401,7 +432,7 @@ These files and concepts are likely collision points during parallel work:
 ### WEB-015: Implement structure, theory and provenance inspectors
 
 - **Status:** Open.
-- **Depends on:** WEB-003, WEB-010, WEB-011.
+- **Depends on:** WEB-003, WEB-010, WEB-011, WEB-059.
 - **Extends:** owner-backed regions, analyses, derivation, realization,
   schedule, denotation, theory, metadata, genre, recipe and provenance
   projections.
@@ -575,20 +606,24 @@ These files and concepts are likely collision points during parallel work:
 ### WEB-024: Implement browser and native audio profiles and recovery
 
 - **Status:** Open.
-- **Depends on:** WEB-019, WEB-021, WEB-041, WEB-050. Native device profiles
-  and companion downloads also depend on WEB-008.
+- **Depends on:** WEB-019, WEB-021, WEB-041, WEB-050, WEB-056, WEB-062. Native
+  device profiles and companion downloads also depend on WEB-008.
 - **Extends:** audio device catalog, explicit profiles, exact negotiation,
   recovery coordinator, recorder, take persistence and runtime diagnostics.
 - **Work:** Add factual browser audio context and native input or output device
   catalog, configuration and channel roles, profile selection, exact native
-  reopen, browser suspend or resume, recovery policy and report, recording,
-  take list and download. Require deliberate runtime restart when native
-  profiles change. Surface audio state, latency, sample rate, fallback count,
-  deadline misses and prohibit silent device substitution.
+  reopen, browser suspend or resume, permission-scoped microphone capture,
+  detected output selection, input monitoring that defaults off, recovery
+  policy and report, recording, take list and download. Require deliberate
+  runtime restart when native profiles change. Surface audio state, permission,
+  latency, sample rate, fallback count and deadline misses, and prohibit silent
+  device substitution.
 - **Acceptance:** The app shows selected and negotiated facts separately.
   Device or audio-context failure stops and silences according to policy and
   provides a textual recovery report. Browser recordings persist in the
   project repository; companion recordings persist through tab disconnect.
+  Denied microphone or output-selection permission leaves built-in output
+  operational and never enables monitoring silently.
 - **Evidence:** Fake catalog and recovery E2E, profile fixture suite, recording
   lifecycle and download test, exact-only reopen test, manual device record.
 
@@ -701,6 +736,221 @@ These files and concepts are likely collision points during parallel work:
   expired and revoked credential tests, hostile LAN client test, threat-model
   update.
 
+## Architecture closure and feasibility gates
+
+These items close the implementation architecture and produce permanent test
+harnesses. They are not disposable prototypes. Their evidence satisfies F0
+through F6 in the architecture plan and blocks broad UI work.
+
+### WEB-054: Extract and enforce the portable runtime crate boundary
+
+- **Status:** Open.
+- **Depends on:** none.
+- **Extends:** portable portions of `neume-rt`, owner portions of `neume-live`,
+  `neume-synth`, `neume-dsp`, transport, scheduler, mixer and effect graph.
+- **Work:** Add `neume-engine` as the portable owner of transport, tempo map,
+  scheduler, bounded command admission and allocation-free `AudioKernel`. Move
+  platform-neutral render, click, mixer, effect and synth dispatch into it.
+  Make `neume-live` platform-neutral by removing direct native runtime, MIDI,
+  mDNS, socket, dynamic-library and ambient-filesystem dependencies. Keep
+  CPAL, MIDI, OSC, CLAP, VST3, device discovery and plugin windows in
+  `neume-rt`. Add `neume-web-runtime` and `neume-web-audio` crate shells with
+  the dependency directions specified by the architecture. Update native
+  consumers in the same breaking change.
+- **Acceptance:** The portable allowlist has no forbidden native dependency.
+  Native CLI and TUI behavior still pass through the extracted owners. No
+  compatibility facade or duplicate scheduler remains. `neume-rt` is never in
+  the browser dependency graph.
+- **Evidence:** Cargo dependency policy, native regression suite, moved-module
+  inventory, dead-code audit, strict Clippy and architecture dependency graph.
+
+### WEB-055: Prove the complete semantic application graph on WebAssembly
+
+- **Status:** Open.
+- **Depends on:** WEB-002, WEB-003, WEB-054.
+- **Extends:** application composition root, Panproto-backed semantics, DSL,
+  patterns, realization, project owners and generated protocol types.
+- **Work:** Install and pin the repository's WebAssembly target and toolchain.
+  Make the browser application graph compile for `wasm32-unknown-unknown` with
+  explicit deterministic randomness, browser clock injection and bounded error
+  reporting. Remove terminal-only diagnostic features and ambient entropy from
+  the browser feature set without weakening native diagnostics. Add one worker
+  harness that loads, parses, realizes, schedules, edits and serializes a real
+  project through the production application dispatcher.
+- **Acceptance:** F0 passes. Browser and native fixtures produce the same
+  owner identities, revisions, diagnostics, pattern traces, realization and
+  project manifest. No TypeScript implementation of musical semantics exists.
+- **Evidence:** WebAssembly build matrix, dependency feature audit, generated
+  binding drift test, cross-target fixtures, memory ceiling and worker panic
+  recovery.
+
+### WEB-056: Specify and prove the render clock and binary ABI
+
+- **Status:** Open.
+- **Depends on:** WEB-054.
+- **Extends:** `AudioKernel`, scheduler, current synth fixtures and Web Audio
+  worklet harness.
+- **Work:** Implement the independently versioned little-endian render ABI,
+  dense epoch-local handles, safety, gesture, scheduled and telemetry lanes,
+  frame clock anchors, epochs, schedule generations, batch sequencing,
+  adaptive lookahead, atomic replacement, underrun and panic rules. Build a
+  minimal production worklet wrapper and native decoder. Exercise shared rings
+  and transferable-message batch transport. Render at least one fixture from
+  every subtractive, six-operator FM, wavetable, sample, tonal drum and GM drum
+  path through the worklet.
+- **Acceptance:** F1 and F2 pass. Old generations cannot sound after their
+  activation boundary. Message fallback sends batches rather than event-sized
+  messages. Panic and final gesture capacity remain available under flood.
+  Worklet processing performs no allocation, lock, memory growth, parsing,
+  decoding or graph construction.
+- **Evidence:** ABI layout snapshots, native decoder round trip, fake-clock
+  property tests, all-engine audio artifacts, queue saturation, tempo and seek
+  cases, suspend or resume record and render-deadline trace.
+
+### WEB-057: Implement and crash-test the hybrid browser repository
+
+- **Status:** Open.
+- **Depends on:** WEB-003.
+- **Extends:** project repository port, project schema, asset identities and
+  browser storage.
+- **Work:** Make IndexedDB the transactional owner of manifests, revisions,
+  blob references and migrations. Store immutable large blobs in OPFS and add
+  the bounded chunked-IndexedDB fallback. Implement stage, digest, complete,
+  manifest commit, orphan recovery and age-gated garbage collection. Separate
+  canonical project data from disposable decoded caches. Add quota preflight,
+  persistent-storage explanation and request, `.neume-project` backup and
+  restore, and migration rollback.
+- **Acceptance:** F3 passes. Injecting termination after every persistence step
+  never replaces the last valid manifest with a partial project. Missing or
+  corrupt blobs fail with recoverable facts. Clearing Cache Storage cannot
+  delete a project. Both blob adapters obey the same repository tests.
+- **Evidence:** Fault-injection matrix, OPFS and IndexedDB adapter suites,
+  migration corpus, quota and eviction scenarios, offline reload, backup and
+  site-data recovery drill.
+
+### WEB-058: Freeze browser tiers, origin topology and deployment headers
+
+- **Status:** Open.
+- **Depends on:** WEB-009.
+- **Extends:** supported-browser ledger, application bootstrap, service worker,
+  embed and hosting configuration.
+- **Work:** Define exact Core, Isolated, Storage, Device and Companion capability
+  records and generated UI projections. Establish an isolated full-app origin
+  and a separately scoped non-isolated embed origin. Implement their CSP,
+  COOP, COEP, CORP, CORS, Permissions Policy, framing, MIME, cache and
+  service-worker headers in a local production-equivalent harness. Pin the
+  release browser matrix and build runtime feature detection that reports
+  availability, permission, adapter, reason, latency class and tested status.
+- **Acceptance:** F4 and the origin portion of F5 pass. Every Core browser
+  reaches first sound, edits, automates, reloads and exports. The embed uses the
+  message transport without weakening app isolation. Denied device permissions
+  do not disable Core playback. Unsupported browsers receive precise facts.
+- **Evidence:** Header snapshots, web-platform capability tests, browser and
+  mobile matrix, first-sound trace, embed tests, service-worker scope audit and
+  ten-minute stress records.
+
+### WEB-059: Implement parameter gesture and automation transactions
+
+- **Status:** Open.
+- **Depends on:** WEB-003.
+- **Extends:** application command families, endpoint descriptors, undo,
+  automation, modulation and MIDI mapping.
+- **Work:** Add typed begin, set, end and cancel gesture operations plus exact
+  set, reset, modulation assignment, automation write and MIDI-learn leases.
+  Define revision checks, gesture tokens, monotonic sequences, canonical value
+  parsing, target-frame assignment, smoothing, intermediate coalescing,
+  reserved final capacity, engine-change revocation and one-record undo.
+  Publish base, automation, modulation and effective values independently.
+- **Acceptance:** F6 protocol behavior passes before synth controls are built.
+  Pointer, keyboard, numeric, macro, MIDI and automation inputs can share the
+  protocol without competing authorities. Flooding intermediate changes never
+  drops the accepted final value or fragments undo.
+- **Evidence:** State-machine and property tests, stale revision and preset
+  replacement cases, queue saturation, sample-frame receipts, undo and MIDI
+  learn lease fixtures.
+
+### WEB-060: Implement private encrypted project sharing
+
+- **Status:** Open.
+- **Depends on:** WEB-057, WEB-058.
+- **Extends:** project bundle, browser cryptography, share link and hosted
+  storage threat model.
+- **Work:** Keep bounded source-only shares in the URL fragment. For larger
+  shares, serialize and validate a bundle, generate a new 256-bit AES-GCM key
+  and fresh 96-bit nonce through Web Cryptography, authenticate schema and
+  declared length, upload ciphertext only, and keep the base64url key in the
+  fragment. Add opaque locator, deletion
+  capability, retention and size enforcement, authenticated metadata, bundle
+  digest validation and clear separation from public gallery publishing.
+- **Acceptance:** The service cannot decrypt or compare plaintext projects.
+  Wrong keys, changed ciphertext, replayed metadata, expired shares and corrupt
+  bundles fail closed. Network and server logs contain no source, key or
+  private project metadata beyond declared bounded transport facts.
+- **Evidence:** Cryptographic test vectors, tamper and replay tests, network
+  capture, fragment privacy test, service threat model, deletion and retention
+  scenarios.
+
+### WEB-061: Implement exclusive runtime modes and atomic state transfer
+
+- **Status:** Open.
+- **Depends on:** WEB-003, WEB-004, WEB-054.
+- **Extends:** application capabilities, project load plan, state transfer,
+  browser adapter and companion adapter.
+- **Work:** Model Browser and Companion as mutually exclusive authority modes.
+  Require stopped transport, generate a versioned transfer bundle, negotiate
+  requirements and resource profile, show an adaptation plan, atomically apply
+  in the destination and retain the source state until success. Rebind the
+  generated client adapter and reload projections only after commit. Explicitly
+  reject mixed browser and companion audio graphs.
+- **Acceptance:** Failed attach or detach leaves the original mode and project
+  authoritative and restartable. Successful transfer preserves source,
+  transport position, synth patches, routing, automation, assets and supported
+  runtime state. Native plugin requirements block browser transfer with exact
+  facts. No two musical clocks run for one project.
+- **Evidence:** Bidirectional transfer matrix, injected failure tests, plugin
+  and resource requirement fixtures, revision and undo checks, browser E2E.
+
+### WEB-062: Freeze resource profiles and performance budgets
+
+- **Status:** Open.
+- **Depends on:** WEB-055, WEB-056, WEB-058.
+- **Extends:** current 24 tonal and 12 drum voice defaults, worklet memory,
+  performance ledger and project requirements.
+- **Work:** Define Compact, Standard and Extended versioned profiles covering
+  voices, tracks, buses, effects, events, graph banks, asset arenas, telemetry,
+  maintenance copy and fixed WebAssembly memory. Preflight complete allocation,
+  expose chosen and required profiles, implement explicit downgrade plans and
+  freeze first-content, editor-ready, WebAssembly-ready, first-sound,
+  control-latency, render-utilization, memory and queue budgets from named
+  desktop and mobile measurements.
+- **Acceptance:** Allocation failure never silently changes musical behavior.
+  Standard preserves the current voice counts. All built-in synths meet the
+  selected profile under stress. Projects open read-only or with an explicit
+  adaptation report when requirements exceed the available profile.
+- **Evidence:** Named-device benchmark ledger, fixed-memory assertions,
+  all-engine polyphony stress, profile serialization, allocation-failure and
+  downgrade tests.
+
+### WEB-063: Close external integration and visual parity architecture
+
+- **Status:** Open.
+- **Depends on:** WEB-038, WEB-058.
+- **Extends:** Strudel integration manifest, browser input adapters, foreign
+  engines, visuals and license policy.
+- **Work:** For Web MIDI, serial, motion, gamepad, MQTT, OSC, SuperDirt, Csound
+  and Hydra-equivalent behavior, freeze the browser, sandboxed engine,
+  companion or bridge adapter; permission and trust boundary; timing model;
+  reconnect policy; test double; supported browser tier; and license decision.
+  Require an independent pattern-driven visual engine for musical parity.
+  Treat direct Hydra integration as an additional adapter. Bundle or bridge a
+  sandboxed Csound route so it is not left as an optional aspiration.
+- **Acceptance:** Every integration row has one implementable architecture and
+  evidence plan. No bridge accepts unbounded unauthenticated network input.
+  No license-sensitive dependency is copied or bundled without a recorded
+  decision. Visual rendering and foreign engines cannot become audio clocks.
+- **Evidence:** Integration ADRs, license record, adapter schemas, threat model,
+  timing fixtures and deterministic test-double demonstrations.
+
 ## Browser-native runtime and Strudel parity expansion
 
 The identifiers in this section were assigned after the original TUI-parity
@@ -760,11 +1010,12 @@ governs implementation.
 ### WEB-040: Compile the shared Neume application kernel to WebAssembly
 
 - **Status:** Open.
-- **Depends on:** WEB-003, WEB-004, WEB-039.
+- **Depends on:** WEB-003, WEB-004, WEB-054, WEB-055.
 - **Extends:** `ApplicationCompositionRoot`, application port, document
   session, realization, translation, live owners and platform traits.
-- **Work:** Define browser-safe crate features and platform adapter traits for
-  clock, persistence, assets, jobs, MIDI and audio publication. Compile the
+- **Work:** Build on the enforced `neume-engine`, portable `neume-live` and
+  `neume-web-runtime` boundary. Implement browser adapters for clock,
+  persistence, assets, jobs, MIDI and audio publication. Compile the
   authoritative Rust parser, patterns, realization, scheduler, application
   use cases and bounded projections to WebAssembly in a dedicated application
   worker. Generate the TypeScript boundary. Remove operating-system and native
@@ -782,17 +1033,17 @@ governs implementation.
 ### WEB-041: Build the allocation-free browser AudioWorklet runtime
 
 - **Status:** Open.
-- **Depends on:** WEB-040.
+- **Depends on:** WEB-040, WEB-056, WEB-062.
 - **Extends:** allocation-free DSP core, scheduler event batches, runtime
   command admission and telemetry.
-- **Work:** Separate the portable DSP core from native device adapters and
-  compile it for an `AudioWorkletProcessor`. Preallocate memory, event queues,
-  voices, graph slots and sample handles. Implement bounded worker-to-worklet
-  control using an optional `SharedArrayBuffer` fast path and a required
-  `MessagePort` transfer fallback. Add audio unlock through the first Play
-  gesture, suspend or resume, sample-rate handling, clock correlation,
-  telemetry, overflow policy and panic. Forbid parse, allocation, lock, memory
-  growth, sample decode and graph construction in `process()`.
+- **Work:** Turn the WEB-056 render ABI harness into the production
+  `neume-web-audio` wrapper around `neume-engine::AudioKernel`. Allocate the
+  selected WEB-062 fixed resource profile. Use shared rings on the isolated app
+  origin and transferable batches on the embed fallback. Implement paged asset
+  staging, two graph banks, audio unlock through the first Play gesture,
+  suspend or resume epochs, sample-rate handling, clock anchors, adaptive
+  horizon, telemetry, underrun and panic. Forbid parse, allocation, lock,
+  memory growth, sample decode and graph construction in `process()`.
 - **Acceptance:** A hosted browser plays synthesized Neume audio without the
   companion under both queue paths. Updates preserve order and documented
   sample or block boundaries. Deadline misses, late events, voice stealing and
@@ -804,7 +1055,7 @@ governs implementation.
 ### WEB-042: Replace partial synth parameters with one complete schema
 
 - **Status:** Open.
-- **Depends on:** WEB-003.
+- **Depends on:** WEB-003, WEB-059.
 - **Extends:** `PatchParams`, `PatchField`, `PluginParam`, endpoint
   descriptors, automation, modulation, MIDI mapping and preset serialization.
 - **Work:** Cleanly replace `PatchField` and incomplete generic metadata with
@@ -828,7 +1079,7 @@ governs implementation.
 ### WEB-043: Port and verify every built-in Neume synth engine
 
 - **Status:** Open.
-- **Depends on:** WEB-041, WEB-042.
+- **Depends on:** WEB-041, WEB-042, WEB-056, WEB-062.
 - **Extends:** `neume-synth` subtractive, six-operator FM, wavetable, sample,
   tonal drum and GM-style drum engines, presets, tuning, bend and gestures.
 - **Work:** Make the shared DSP core compile and run for native and WebAssembly
@@ -850,7 +1101,7 @@ governs implementation.
 ### WEB-044: Build the descriptor-driven Synth Workbench
 
 - **Status:** Open.
-- **Depends on:** WEB-011, WEB-017, WEB-042, WEB-043.
+- **Depends on:** WEB-011, WEB-017, WEB-042, WEB-043, WEB-059.
 - **Extends:** synth parameter schema, presets, automation, modulation, MIDI
   learn, action catalog and design tokens.
 - **Work:** Build a searchable sound browser with engine, category and tag
@@ -877,20 +1128,25 @@ governs implementation.
 ### WEB-045: Complete browser samples, maps, banks and soundfonts
 
 - **Status:** Open.
-- **Depends on:** WEB-041, WEB-043, WEB-048.
+- **Depends on:** WEB-041, WEB-043, WEB-048, WEB-057.
 - **Extends:** sample engine, asset identities, project repository and remote
   sample maps.
 - **Work:** Add built-in banks, bounded remote maps, user imports, preview,
   content hashes, lazy fetch, decode workers, cache quotas and deterministic
   missing-asset reports. Implement slicing, chopping, striation, looping,
   playback rate, tempo synchronization and legal sample transformations.
-  Support browser soundfonts through the shared sample or a reviewed dedicated
-  engine with explicit bank and preset identities. Prepare normalized,
+  Decode supported SF2 soundfonts in the asset worker into Neume multisample
+  banks with explicit zones, root pitch, loop, envelope, bank and preset
+  identities. Report unsupported generators or modulators as import loss
+  rather than adding a second soundfont DSP engine. Prepare normalized,
   resampled and mipmapped data before worklet publication.
 - **Acceptance:** Built-in, remote and local samples work without the
   companion and reload offline once cached. A synth-only project never waits
   for sample banks. Oversized, unsupported, redirected or corrupt assets fail
-  safely. Project export records licenses, hashes and inclusion policy.
+  safely. Browser remote fetches require HTTPS, readable CORS and no ambient
+  credentials; other URLs offer import or explicit companion copy rather than
+  an unrestricted hosted proxy. Project export records licenses, hashes and
+  inclusion policy.
 - **Evidence:** Sample map fixtures, offline cache tests, decode fuzzing,
   soundfont corpus, slicing trace tests, quota and corruption scenarios,
   attribution inventory.
@@ -936,17 +1192,17 @@ governs implementation.
 ### WEB-048: Deliver instant startup, durable projects, sharing and PWA
 
 - **Status:** Open.
-- **Depends on:** WEB-009, WEB-040, WEB-041.
+- **Depends on:** WEB-009, WEB-040, WEB-041, WEB-057, WEB-058, WEB-060.
 - **Extends:** project repository port, asset manifest, browser storage and
   frontend shell.
-- **Work:** Implement a versioned IndexedDB or Origin Private File System
-  repository for source, projects, presets, recordings and asset metadata.
-  Add transactional migrations, quota facts, durable-storage request, backup,
-  recovery and cache eviction rules. Load a useful synth-only example on first
+- **Work:** Integrate the WEB-057 repository with IndexedDB manifests, OPFS
+  immutable blobs and chunked IndexedDB fallback. Expose migrations, quota,
+  persistence, backup, recovery and cache eviction facts. Load a useful
+  synth-only example on first
   visit. Make the first Play gesture unlock and start audio. Add content-hashed
   service-worker asset sets, atomic updates, installable PWA, offline shell,
-  compressed URL-fragment shares for bounded source, immutable bundle shares
-  behind explicit upload, and cross-origin-safe mini workbench embedding.
+  compressed URL-fragment shares for bounded source, WEB-060 encrypted bundle
+  shares, and the non-isolated mini workbench on its separate embed origin.
 - **Acceptance:** A visitor needs no install, account or configuration to hear
   Neume. The application works offline after one successful visit. Canonical
   projects are never evicted as disposable cache. A stale client cannot pair
@@ -959,7 +1215,7 @@ governs implementation.
 ### WEB-049: Complete browser musical input, output and visuals
 
 - **Status:** Open.
-- **Depends on:** WEB-003, WEB-010, WEB-019, WEB-039.
+- **Depends on:** WEB-003, WEB-010, WEB-019, WEB-039, WEB-058, WEB-063.
 - **Extends:** MIDI, OSC, clock, endpoint mapping, telemetry and visual pattern
   owners.
 - **Work:** Add Web MIDI input, output, clock, program change and controller
@@ -967,9 +1223,10 @@ governs implementation.
   Serial where available; secure WebSocket MQTT; OSC and SuperDirt through a
   companion or narrow bridge; and explicit permission, disconnect and latency
   state. Add source highlighting, piano roll, punchcard, spiral, scope,
-  spectrum and synchronized pattern-driven visual synthesis. Provide a lawful
-  optional Hydra integration or an independent equivalent, plus an optional
-  browser Csound engine or bridge, after license and sandbox review.
+  spectrum and synchronized pattern-driven visual synthesis. Implement the
+  independent Hydra-equivalent visual engine and the sandboxed Csound engine
+  or explicit bridge selected by WEB-063. Add direct Hydra interoperation only
+  when its separate license and sandbox decision permits it.
 - **Acceptance:** Every integration in WEB-038 has a browser, companion or
   bridge path and capability explanation. Input floods are bounded. Visual
   rendering cannot alter audio timing. Permission denial and disconnect are
@@ -982,7 +1239,7 @@ governs implementation.
 ### WEB-050: Implement browser recording and deterministic offline export
 
 - **Status:** Open.
-- **Depends on:** WEB-041, WEB-045, WEB-046, WEB-048.
+- **Depends on:** WEB-041, WEB-045, WEB-046, WEB-048, WEB-057.
 - **Extends:** output renderers, recorder, project persistence, synth and
   effect graphs.
 - **Work:** Add bounded live master and stem capture, take persistence,
@@ -1002,7 +1259,7 @@ governs implementation.
 ### WEB-051: Gate native and browser musical conformance
 
 - **Status:** Open.
-- **Depends on:** WEB-038 through WEB-050.
+- **Depends on:** WEB-038 through WEB-050, WEB-054 through WEB-063.
 - **Extends:** parity manifests, runtime test harness, synth fixtures,
   performance ledger and browser matrix.
 - **Work:** Build one conformance runner that executes canonical event,
@@ -1013,7 +1270,8 @@ governs implementation.
   worker mismatch tests and long-run memory checks. Link each Strudel and
   Neume parity row to current evidence.
 - **Acceptance:** Every built-in synth engine and every mandatory parity row
-  has passing exact-artifact evidence. No browser-only golden file can hide a
+  has passing exact-artifact evidence and F0 through F6 remain green. No
+  browser-only golden file can hide a
   native mismatch. A new engine, parameter, effect, pattern capability or
   public claim fails CI until fixtures and inventory are updated.
 - **Evidence:** Conformance reports, audio artifacts and tolerances, browser
@@ -1022,11 +1280,13 @@ governs implementation.
 ### WEB-052: Publish and rehearse the hosted application
 
 - **Status:** Open.
-- **Depends on:** WEB-031 through WEB-036, WEB-048, WEB-051.
+- **Depends on:** WEB-031 through WEB-036, WEB-048, WEB-051, WEB-058, WEB-060.
 - **Extends:** deterministic asset packaging, security headers, documentation,
   examples and release evidence.
-- **Work:** Define atomic static hosting for the exact asset manifest, strict
-  security headers, cross-origin-isolated full app and compatible embed route.
+- **Work:** Publish immutable content objects and atomically change the release
+  pointer for the exact manifest. Apply the WEB-058 strict headers on separate
+  isolated app and non-isolated embed origins and keep their service-worker
+  scopes disjoint.
   Add deployment preview, rollback, cache purge, availability facts and a
   privacy-preserving status check without behavioral analytics. Curate a
   bounded, licensed, locally cached example gallery covering different genres,
@@ -1066,7 +1326,8 @@ governs implementation.
 ### WEB-031: Complete the web threat model and security audit
 
 - **Status:** Open.
-- **Depends on:** WEB-007, WEB-008, WEB-041, WEB-045, WEB-048 through WEB-050.
+- **Depends on:** WEB-007, WEB-008, WEB-041, WEB-045, WEB-048 through WEB-050,
+  WEB-058, WEB-060.
   Include WEB-030 when LAN mode is enabled.
 - **Extends:** repository security policy and dependency audit workflow.
 - **Work:** Review assets, bootstrap, cookies, Origin and Host checks, DNS
@@ -1105,7 +1366,7 @@ governs implementation.
 
 - **Status:** Open.
 - **Depends on:** WEB-010, WEB-012, WEB-020, WEB-027, WEB-041, WEB-043,
-  WEB-044, WEB-048, WEB-050.
+  WEB-044, WEB-048, WEB-050, WEB-062.
 - **Extends:** existing real-time performance harness and runtime telemetry.
 - **Work:** Measure hosted load, WebAssembly startup, first sound, editor input,
   edit acknowledgement, compile, parameter-to-sound latency, WebSocket round
@@ -1140,17 +1401,20 @@ governs implementation.
 ### WEB-035: Package deterministic hosted and native browser assets
 
 - **Status:** Open.
-- **Depends on:** WEB-009, WEB-031, WEB-033, WEB-034.
+- **Depends on:** WEB-009, WEB-031, WEB-033, WEB-034, WEB-058.
 - **Extends:** existing release archive, checksums, software bill of materials
   and clean-host rehearsal.
 - **Work:** Add a reproducible frontend build and one asset manifest covering
-  client, semantic WebAssembly, DSP WebAssembly, worklet, service worker and
-  built-in sound index. Bind protocol generation and asset digest to the
-  native binary, package `neume-web` and identical client assets for each
-  native target, produce the atomic hosted set, include licenses and source
-  notices, omit public source maps unless explicitly reviewed, and add offline
-  hosted and packaged smoke.
-- **Acceptance:** The binary and service worker refuse mismatched assets. A
+  length, media type and digest for client content, semantic WebAssembly, DSP
+  WebAssembly, worklet, app and embed bootstraps, their separate service
+  workers, migrations and built-in sound index. Bind the complete version tuple
+  and manifest digest to the native binary. Publish immutable objects before
+  atomically changing the hosted release pointer. Package `neume-web` and the
+  identical content set for each native target, include licenses and source
+  notices, omit public source maps unless explicitly reviewed, and add update,
+  rollback, offline hosted and packaged smoke.
+- **Acceptance:** The binary and service workers refuse mismatched assets. No
+  live update mixes application worker, worklet or protocol generations. A
   clean native host launches with network disabled, and the hosted set works
   offline after caching. No Node runtime or package install is needed by the
   end user. Checksums, notices and software bills of materials cover both
@@ -1161,7 +1425,8 @@ governs implementation.
 ### WEB-036: Write complete Diataxis documentation
 
 - **Status:** Open.
-- **Depends on:** WEB-034, WEB-035, WEB-038 through WEB-050, WEB-053.
+- **Depends on:** WEB-034, WEB-035, WEB-038 through WEB-050, WEB-053 through
+  WEB-063.
 - **Extends:** Rust book, crate README style and tested book examples.
 - **Work:** Add multiple tutorials for first browser sound, live coding and
   contrasting genres or traditions; how-to guides for every built-in synth,
@@ -1170,9 +1435,11 @@ governs implementation.
   embedding, offline use, recovery, accessibility and LAN pairing; reference
   for mini-notation, Strudel parity, every synth parameter, action, command,
   protocol capability, panel, preference and limitation; and explanation of
-  Rust WebAssembly ownership, worklet timing, revisions, last-known-good sound,
-  subscriptions, translation loss and browser boundaries. Add professional
-  `neume-web`, browser developer and synth UI documentation.
+  portable crate ownership, browser capability tiers, render clock, binary ABI,
+  resource profiles, hybrid storage, encrypted sharing, authority transfer,
+  revisions, last-known-good sound, subscriptions, translation loss and
+  browser boundaries. Add professional `neume-engine`, `neume-web-runtime`,
+  `neume-web-audio`, `neume-web`, browser developer and synth UI documentation.
 - **Acceptance:** Each page has one Diataxis purpose. All commands and code
   snippets run in documentation tests or explicit packaged smoke. TUI and web
   docs cross-link shared concepts without copying owner truth. Prose contains
@@ -1198,23 +1465,32 @@ governs implementation.
   the exact artifact. Missing real hardware, browser, screen-reader or LAN
   evidence blocks only the corresponding claim and is never replaced by a
   mock result. The release readiness command fails closed on missing evidence.
-- **Evidence:** Signed or checksummed artifact matrix, clean-host records,
+- **Evidence:** Digest-verified artifact matrix, clean-host records,
   browser matrix, hardware and plugin notes, accessibility records, final
   backlog and release ledger reconciliation.
 
 ## Milestones
 
+### W-1: Architecture closure and feasibility
+
+WEB-054 through WEB-063 plus their shared protocol and scaffold dependencies.
+The portable crate split, semantic WebAssembly graph, all-engine worklet,
+render clock, binary ABI, hybrid repository, browser tiers, origin topology,
+gesture transactions, encrypted sharing, authority transfer, resource profiles
+and external integration decisions are implemented. F0 through F6 pass and
+freeze the first measured budgets.
+
 ### W0: Browser-native architectural slice
 
-WEB-001 through WEB-005, WEB-009 through WEB-012, WEB-019, WEB-038 through
-WEB-043, WEB-047 and WEB-048. A visitor opens the hosted app, presses Play once,
+WEB-001 through WEB-005, WEB-009 through WEB-012, WEB-019, WEB-040 through
+WEB-043 and WEB-048. A visitor opens the hosted app, presses Play once,
 hears the subtractive synth, edits and reevaluates source, sees exact
 diagnostics, retains last-known-good sound and reloads offline without the
 companion.
 
 ### W1: Pattern and live-coding parity
 
-WEB-013 through WEB-017, WEB-038, WEB-039, WEB-047 and WEB-053. Full
+WEB-013 through WEB-017, WEB-038, WEB-039, WEB-047, WEB-053 and WEB-063. Full
 mini-notation, queryable patterns, named slots, language-aware editing,
 structural inspection, realization editing and lawful foreign translation are
 covered by the pinned Strudel manifest.
@@ -1235,9 +1511,9 @@ complete.
 
 ### W4: Optional native and network extensions
 
-WEB-006 through WEB-008 and WEB-030. Native files, audio devices, plugins,
-windows and opt-in secure LAN controllers work without weakening the hosted
-browser defaults.
+WEB-006 through WEB-008, WEB-030 and WEB-061. Native files, audio devices,
+plugins, windows, atomic authority transfer and opt-in secure LAN controllers
+work without weakening the hosted browser defaults.
 
 ### W5: Hardened hosted and packaged release
 
@@ -1252,4 +1528,6 @@ extends the existing owner and place it before its consumers. Do not solve a
 collision by deleting a useful abstraction, duplicating a TUI handler in the
 web host, or widening a protocol DTO into an untyped escape hatch. Because the
 project is prerelease, prefer a clean generalization and update all consumers
-in one change.
+in one change. Reopen an accepted architecture decision only with failing gate
+or implementation evidence, and update its decision-register row, dependent
+items, fixtures and documentation together.

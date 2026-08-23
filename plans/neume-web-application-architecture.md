@@ -1,6 +1,6 @@
 # Neume web application architecture plan
 
-Status: proposed prerelease architecture.
+Status: accepted prerelease implementation architecture.
 
 Companion backlog: [`neume-web-application-backlog.md`](./neume-web-application-backlog.md).
 
@@ -187,30 +187,85 @@ layout or terminal key sequences.
 
 ```mermaid
 flowchart LR
-    U["Hosted or packaged browser client"] --> RA["Runtime adapter"]
-    RA -->|"Default"| BW["Browser application worker"]
-    BW --> WK["Rust semantic kernel in WebAssembly"]
-    WK --> AW["AudioWorklet with Neume DSP core"]
-    RA -->|"Optional companion"| W["Authenticated WebSocket adapter"]
-    W --> H["Native neume-web companion"]
-    H --> P["neume-control application port"]
-    WK --> P
-    T["neume-tui"] --> P
-    C["neume CLI and other clients"] --> P
-    P --> CR["ApplicationCompositionRoot"]
-    P --> L["neume-live owners"]
-    P --> E["Endpoint publication"]
-    P --> R["Owner-backed projections"]
-    BW --> S["IndexedDB or OPFS project store"]
-    H --> F["Workspace-scoped native filesystem edge"]
-    L --> N["Browser or native audio, MIDI and devices"]
+    UI["React and CodeMirror presentation"] --> CA["Generated client adapter"]
+    CA -->|"Browser mode"| BW["neume-web-runtime worker"]
+    BW --> WA["Application message dispatcher"]
+    WA --> APP["ApplicationCompositionRoot and neume-live owners"]
+    BW -->|"Binary scheduled batches"| AW["neume-web-audio AudioWorklet"]
+    AW --> AK["neume-engine AudioKernel"]
+    BW --> IDB["IndexedDB manifests and revisions"]
+    BW --> OPFS["OPFS immutable blobs"]
+    CA -->|"Companion mode"| WS["Authenticated WebSocket JSON-RPC"]
+    WS --> HOST["Native neume-web companion"]
+    HOST --> NAPP["Same application dispatcher and owners"]
+    NAPP --> NRT["neume-rt native platform adapter"]
+    NRT --> AK
+    NRT --> DEV["CPAL, MIDI, OSC, CLAP, VST3 and files"]
+    TUI["neume-tui"] --> NAPP
+    CLI["neume CLI"] --> NAPP
 ```
 
-The diagram shows logical ownership. The browser build links WebAssembly-ready
-implementations of the application port and its supported owners rather than
-making a network hop from WebAssembly back into the native port. Crate feature
-boundaries select browser-safe device and persistence adapters while retaining
-the same domain types, identities, commands, queries, and invariants.
+The application dispatcher is a logical interface with two deployments. It is
+an in-worker Rust owner in browser mode and an authenticated native owner in
+companion mode. It is never a network loop from browser WebAssembly back to
+itself. Both deployments retain the same domain types, identities, commands,
+queries and invariants.
+
+### Portable crate boundary
+
+Do not attempt to compile the current `neume-live` and `neume-rt` graphs to
+WebAssembly by adding scattered `cfg` blocks. Make one clean prerelease split:
+
+| Crate | Final responsibility | Dependency rule |
+| --- | --- | --- |
+| `neume-engine` | Portable transport, tempo map, scheduler, bounded command admission, allocation-free `AudioKernel`, click, mixer, built-in effects, synth dispatch and telemetry primitives | May depend on portable Neume domain crates, `neume-dsp`, `neume-synth` and audited portable libraries only |
+| `neume-live` | Platform-neutral sessions, launcher, routing, automation, project state, state transfer, recording state and owner projections | Depends on `neume-engine`; has no CPAL, MIDI device, mDNS, socket, dynamic library, plugin SDK or ambient filesystem dependency |
+| `neume-rt` | Native adapter for audio devices, MIDI, OSC, CLAP, VST3, plugin windows, filesystem workspaces, native clocks and device recovery | Depends on `neume-engine` and `neume-live`; never becomes a browser dependency |
+| `neume-web-runtime` | Browser application worker, WebAssembly entry point, application dispatcher, browser persistence adapters, input adapters, asset preparation and lookahead scheduling | Depends on portable application and live crates; never depends on `neume-rt` |
+| `neume-web-audio` | Minimal `AudioWorkletProcessor` wrapper and fixed binary ABI around `neume-engine::AudioKernel` | Depends only on the portable engine, DSP, synth and WebAssembly bindings required by the wrapper |
+| `neume-web` | Optional native companion, static asset server, authenticated WebSocket transport and native workspace edge | Depends on the native runtime and the same application dispatcher |
+
+Move current portable code out of `neume-rt` and native or filesystem modules
+out of `neume-live`. Preserve the abstractions, not the current file locations.
+An automated dependency policy fails when `neume-engine`, the portable part of
+`neume-live`, `neume-synth`, `neume-dsp` or browser crates acquire forbidden
+native dependencies. The browser target is `wasm32-unknown-unknown`. Randomness
+is seeded explicitly and never depends on ambient entropy during rendering.
+
+### Runtime authority modes
+
+The first release has exactly two mutually exclusive authority modes:
+
+- Browser mode owns the project revision, application owners, musical clock
+  preparation and built-in audio in browser workers.
+- Companion mode owns those values in the native process and sends projections
+  to the browser over authenticated WebSocket JSON-RPC.
+
+There is no mixed browser-audio plus companion-audio session in the first
+release. Attaching or detaching the companion stops transport, serializes a
+versioned state-transfer bundle, validates requirements in the destination,
+applies it atomically, and then allows an explicit restart. This prevents two
+clocks, split undo histories and ambiguous project ownership. A future mixed
+engine design requires a separate architecture and latency-compensation model.
+
+### Three protocol planes
+
+Keep three protocols separate even though they share owner identities:
+
+1. The application protocol carries revisioned commands, queries,
+   subscriptions, jobs and capability negotiation. Browser mode dispatches it
+   in-process through generated bindings. Companion mode frames the same method
+   catalog as JSON-RPC over WebSocket.
+2. The render protocol is a fixed binary ABI between the browser application
+   worker and `AudioWorklet`. It carries dense scheduled events, parameter
+   gestures, graph publications, asset pages, clock anchors and telemetry. It
+   contains no JSON, strings, filesystem paths or unbounded collections.
+3. The persistence protocol stores versioned project manifests and immutable
+   blobs. It is independent of UI component state and network framing.
+
+Application DTO generation must not generate the render ABI. The render ABI
+has its own version, layout tests, byte-order declaration, size assertions and
+native test decoder.
 
 ### Browser application worker
 
@@ -241,15 +296,106 @@ preallocated before playback. Parsing, sample decoding, graph construction,
 preset loading, and memory growth are forbidden in `process()`.
 
 The worker communicates through bounded single-producer, single-consumer
-queues. `SharedArrayBuffer` is an optional lower-overhead path when the hosted
-origin has cross-origin isolation. A bounded `MessagePort` transfer path is
-required so embeds and deployments without those headers still make music.
-Both paths preserve event order and report drops or late work explicitly.
+queues. The full-app origin is configured for cross-origin isolation and uses
+`SharedArrayBuffer` when capability negotiation confirms it. A Core browser
+that does not expose shared memory uses bounded transferable batches over
+`MessagePort`. The separately scoped embed origin always uses that transferable
+path. Both transports preserve event order and report drops or late work
+explicitly.
 
 Audio starts only after a browser-permitted user gesture. The primary Play
 button performs audio unlock and playback as one action. The interface shows
 `suspended`, `warming`, `running`, `interrupted`, and `failed` states, including
 measured output latency, sample rate, buffer behavior, late events and dropouts.
+
+### Render clock and scheduling contract
+
+The `AudioWorklet` sample-frame counter is the sole sounding-time authority in
+browser mode. The application worker owns musical ticks, tempo maps and pattern
+queries, then lowers them to absolute frame events against clock anchors
+published by the worklet. UI time and `performance.now()` never schedule sound
+directly.
+
+Each prepared stream uses:
+
+- `RenderEpochId`, changed by stop, seek, sample-rate change or complete
+  session replacement;
+- `ScheduleGeneration`, changed whenever source, tempo, realization, routing
+  or a live slot replaces future material;
+- monotonically increasing `BatchSequence`;
+- half-open `start_frame..end_frame` coverage;
+- events sorted by frame, event priority and stable source ordinal; and
+- a checksum, declared event count and maximum encoded size.
+
+The worker maintains an adaptive rolling horizon. It starts with a measured
+default, never falls below four render quanta, grows when observed worker jitter
+or page visibility requires it, and stays below a configured maximum that
+preserves acceptable live-edit latency. Baseline values are selected by the
+walking-skeleton measurements and stored in a versioned resource profile, not
+hidden as browser-specific constants.
+
+Future batches from an old generation remain physically queued but are ignored
+after an atomic generation activation at the requested frame. A replacement
+must be fully available before activation. Tempo changes are lowered with the
+new generation, so the worklet never evaluates a tempo map. On underrun, active
+voices and effect tails continue, no missing note is replayed late, new event
+admission pauses, and the worklet emits one retained fault plus counters.
+
+Suspend and resume create a new epoch after the actual context state and frame
+anchor are known. Seek and stop clear future event generations. Panic uses a
+reserved local worklet command that cannot be blocked by an ordinary full
+queue.
+
+### Worklet ABI and memory contract
+
+The render ABI is little-endian, fixed-layout and versioned independently of
+the application protocol. Session owner identities are resolved to dense,
+epoch-local numeric handles before publication. Records use fixed-width scalar
+fields and bounded payload unions. Variable strings, Rust enum layouts, raw
+pointers and Serde encodings never cross this boundary.
+
+There are four finite lanes:
+
+1. A reserved safety lane for panic, stop, epoch activation and fatal faults.
+2. A gesture lane for parameter begin, set, end and automation control.
+3. A scheduled lane for event batches, graph activation and asset handles.
+4. A latest-value telemetry lane for clocks, meters, queue fill, deadline
+   misses, voice stealing, memory pressure and faults.
+
+`SharedArrayBuffer` rings are used when the isolated application origin exposes
+that capability. The Core fallback and the embed runtime send the same binary
+batches as transferable `ArrayBuffer`s over `MessagePort`. The fallback always
+schedules batches ahead and never sends one JavaScript message per musical
+event.
+
+One fixed WebAssembly memory is allocated with equal initial and maximum page
+counts before playback. The worklet preallocates event queues, dense owner
+tables, voice pools, graph banks, DSP scratch, meter buffers and a paged asset
+arena. Graph and preset preparation happens in the application worker. An
+inactive graph bank or asset handle is activated only after validation.
+
+Shared-memory deployments let the worker fill inactive asset pages directly.
+The message fallback transfers bounded PCM or wavetable chunks into a staging
+mailbox and copies at most the resource profile's maintenance budget between
+render quanta. Large assets may take longer to become ready but cannot create
+unbounded render work. Asset replacement is content-addressed and two-phase:
+stage, verify, then publish the handle.
+
+### Resource profiles
+
+Resource limits are explicit versioned manifests, not inferred musical truth.
+Each profile declares tonal and drum voice pools, tracks, buses, effects,
+scheduled events, graph banks, sample arena, wavetable arena, telemetry rate,
+maintenance-copy budget and total WebAssembly memory. The first implementation
+offers Compact, Standard and Extended profiles. Standard begins with Neume's
+current 24 tonal voices and 12 drum voices. Other numeric defaults are frozen
+only after the feasibility benchmarks.
+
+The app preflights the complete fixed allocation. It may offer a lower profile
+after allocation failure, but never silently changes an already selected
+profile or voice-stealing policy. A project records its minimum requirements
+and can open read-only or with an explicit adaptation report when the current
+profile is insufficient.
 
 ### Optional native companion
 
@@ -265,10 +411,8 @@ root and live runtime used by the other shipped interfaces. It owns:
 - rate-limited telemetry sampling from owner snapshots; and
 - graceful runtime shutdown and panic handling.
 
-Use one Rust HTTP implementation with WebSocket support. The first
-implementation should use `axum` unless a focused spike finds a repository
-constraint it cannot satisfy. The exact dependency version is pinned during
-implementation, not in this architecture document.
+Use `axum` for HTTP and WebSocket support. Pin its exact dependency during
+implementation and keep transport framing outside the application dispatcher.
 
 The companion is not a daemon by default. `neume-web FILE.neu` starts one
 foreground process, prints the exact local URL, optionally opens the user's
@@ -276,13 +420,10 @@ browser, and stops only when the operator exits it. Closing a tab does not
 silently stop native audio. An explicit `--stop-on-last-disconnect` policy may
 be offered for users who want that behavior.
 
-The browser performs a capability handshake before switching adapters. A
-project may use the browser runtime for built-in synthesis and attach the
-companion only for selected native tracks or resources if the application port
-can preserve one musical clock and one authoritative project revision. Until
-that mixed mode is proven, switching runtime requires an explicit stop and
-state transfer. The UI must never imply that a native plugin can run in the
-browser.
+The browser performs a capability and project-requirement handshake before
+switching authority modes. Switching requires stopped transport and the atomic
+state-transfer workflow defined above. The UI must never imply that a native
+plugin can run in browser mode.
 
 ### Browser client
 
@@ -301,15 +442,15 @@ all components. No runtime style framework becomes a second theme authority.
 
 Client state is divided into four categories:
 
-1. Mirrored owner state, keyed by exact server revision and replaced or
+1. Mirrored owner state, keyed by exact owner revision and replaced or
    patched only by protocol messages.
 2. Optimistic intents, visibly pending until accepted or rejected by the
    active Rust owner.
 3. Local presentation state such as focus, open panels, selected inspector
    rows, chart scale, reduced motion, and keymap preference.
 4. Browser-owned project resources, drafts, user presets, sample metadata and
-   cache records stored in a versioned IndexedDB or Origin Private File System
-   repository behind the same persistence port used by native projects.
+   cache records stored by the hybrid IndexedDB and OPFS repository described
+   below, behind the same persistence port used by native projects.
 
 Only small presentation preferences may use browser local storage. Canonical
 source, projects, user presets, imported samples and recordings use the
@@ -357,6 +498,36 @@ Group queries and subscriptions by owner projection:
 Do not serialize `neume_live::runtime::Command`. Do not expose internal plugin
 handles, raw SDK pointers, filesystem handles, or unbounded owner graphs.
 Wire DTOs are bounded projections with explicit schema versions.
+
+### Parameter gesture and automation protocol
+
+Continuous controls use explicit transactions rather than independent scalar
+writes:
+
+- `BeginGesture` validates owner revision, parameter identity, applicability
+  and writer authority, then returns a gesture token and starting value.
+- `SetGestureValue` carries the token, monotonic gesture sequence, canonical
+  value and client timestamp. The owner clamps and formats from its descriptor,
+  assigns a safe target frame, applies declared smoothing, and coalesces only
+  superseded intermediate values for the same token.
+- `EndGesture` carries the final value and is admitted through reserved
+  capacity. It closes one undo record and cannot be dropped behind ordinary
+  gesture traffic.
+- `CancelGesture` restores the owner-approved starting value unless a newer
+  revision made restoration unsafe, in which case it returns a conflict.
+- `SetExactValue`, `ResetValue`, `AssignModulation`, `BeginAutomationWrite`,
+  `CommitAutomationWrite` and `CancelAutomationWrite` are separate typed
+  operations with the same revision and applicability rules.
+
+Preset or engine changes revoke open gestures for affected parameters with a
+visible reason. Automation records musical time, not UI wall time. The owner
+publishes base, automation, modulation and effective values independently.
+MIDI learn reserves one target identity at a time and requires explicit
+replacement when another client owns the learn lease.
+
+The web client may render optimistically, but the sounding value and undo
+history come only from accepted owner receipts. Pointer, touch, keyboard,
+numeric entry, macros, MIDI and automation all lower through this protocol.
 
 ### Document and sounding revisions
 
@@ -419,6 +590,36 @@ truth. On reconnect, the client supplies its last revision for each subscribed
 channel. The server replays retained deltas or directs a full projection
 reload.
 
+## Browser support and capability tiers
+
+The product never equates API existence with browser support. Release evidence
+tracks the current and previous stable desktop releases of Chromium, Firefox
+and Safari, plus the current and previous stable iOS Safari and selected
+Chromium-based Android browser. Exact versions are pinned in each release
+ledger. A browser outside the tested matrix receives detected facts, not a
+false support claim.
+
+Capabilities are grouped as follows:
+
+| Tier | Required facilities | Product promise |
+| --- | --- | --- |
+| Core | Secure context, WebAssembly, dedicated workers, `AudioWorklet`, transferable messages and IndexedDB | Editing, all built-in Neume synths and effects, live patterns, bundled sounds, projects, recording, deterministic export and the message-based render path |
+| Isolated | Core plus cross-origin isolation and `SharedArrayBuffer` | Lower-overhead render queues, larger proven resource profiles and stricter latency targets |
+| Storage | OPFS and persistent-storage support in addition to Core | Large immutable asset store and stronger offline durability; chunked IndexedDB blobs provide the Core fallback |
+| Device | Individual permission-controlled APIs such as Web MIDI, Web Serial, microphone, output selection, motion and gamepad | Only the detected and granted device family is enabled; denial never disables Core music making |
+| Companion | Authenticated native process | Native audio profiles, CLAP, VST3, plugin windows, UDP OSC, unrestricted workspace roots and unsupported native devices |
+
+The hosted application promises immediate real-time sound only on Core-tested
+browsers and only after a browser-permitted user gesture. Unsupported browsers
+retain a readable project, source export and a precise capability report where
+their available platform permits. Installability is not required for offline
+use.
+
+Capability negotiation returns availability, permission state, reason,
+adapter, latency class and tested status. UI controls are derived from that
+record. Browser names and user-agent sniffing are used only by test selection
+or documented platform workarounds, never as the primary capability test.
+
 ## Strudel functional parity contract
 
 "All Strudel functionality" means that each publicly documented musical and
@@ -431,6 +632,22 @@ or a recorded device test before it is marked complete.
 The implementation is an independent Neume design based on public behavior and
 documentation. Do not copy or bundle AGPL implementation code into Neume unless
 the project explicitly chooses the resulting license obligations after review.
+
+The manifest distinguishes four claims:
+
+1. Musical behavior parity means a Neume program can produce the corresponding
+   documented pattern, sound, effect, visualization or control behavior.
+2. Workflow parity means the user can evaluate, inspect, share, embed, export,
+   learn or configure through an equally direct workflow.
+3. Integration parity means an external system is available through a browser
+   API, bundled sandboxed engine, companion or documented bridge.
+4. Source translation means only the separately declared Strudel foreign-route
+   subset can round-trip through Panproto lenses. Arbitrary JavaScript and its
+   side effects are neither source parity nor a musical capability claim.
+
+Every manifest row names exactly one claim type, required capability tier,
+fixture and evidence owner. "Equivalent" without a fixture and stated semantic
+comparison is not an accepted classification.
 
 ### Live coding and pattern semantics
 
@@ -468,6 +685,12 @@ tempo-aware operations. It includes browser synthesis, soundfonts, filters,
 envelopes, distortion, dynamics, panning, phasing, delay, reverb, global sends,
 shared effect orbits and recording or offline export.
 
+Browser mode fetches remote audio only over HTTPS with readable CORS responses,
+no ambient credentials and the declared redirect, size and media limits. A URL
+that does not permit browser reading offers file import or companion fetch with
+an explicit copy into the project. The hosted service is not an unrestricted
+cross-origin fetch proxy.
+
 Neume goes beyond parity by exposing its complete built-in synth family,
 typed effect graph, realization evidence, tradition-neutral harmonic tools,
 foreign translation routes, arbitrary tuning, structured projects and native
@@ -479,8 +702,11 @@ The browser capability matrix includes Web MIDI input and output, MIDI clock,
 program and controller mapping, computer keyboard input, gamepad, device
 motion, Web Serial when available, MQTT through a secure WebSocket broker, OSC
 and SuperDirt through an explicit bridge, synchronized visual synthesis, and
-an optional browser Csound engine or bridge. Each integration has a permission
-model, disconnect behavior, deterministic test double and visible latency.
+a sandboxed Csound engine or explicit bridge. An independent pattern-driven
+visual engine supplies Hydra-equivalent musical behavior. Direct Hydra
+interoperation is an additional adapter subject to license review, not the
+only route to visual parity. Each integration has a permission model,
+disconnect behavior, deterministic test double and visible latency.
 
 Where browser policy forbids direct UDP, native plugin loading, or arbitrary
 device access, the functionality remains available through the native
@@ -494,8 +720,9 @@ settings, share links, embeddable mini workbenches, audio export, installable
 PWA behavior and an offline shell. Small source-only shares are encoded and
 compressed in the URL fragment so a server never receives their content.
 Larger projects use an explicit export bundle or an immutable, content-addressed
-share service with retention and privacy stated before upload. Community
-publishing is a separate opt-in service and is not required to make music.
+encrypted share service whose decryption key stays in the URL fragment, with
+retention and privacy stated before upload. Community publishing is a separate
+opt-in service and is not required to make music.
 
 ## Browser-native Neume synthesis
 
@@ -517,6 +744,13 @@ This table is a minimum, not a frozen list. Adding a new built-in engine is
 incomplete until its DSP, complete parameter schema, default control layout,
 presets, browser fixtures, accessibility labels, documentation and native to
 WebAssembly parity tests land together.
+
+Generalize the sample engine around a portable multisample instrument whose
+zones declare asset, key and velocity range, root pitch, tuning, loop,
+envelope and gain. A one-clip patch is one zone. SF2 import lowers supported
+banks and presets into this representation off-thread and reports unsupported
+generators or modulators explicitly. There is no separate browser-only
+soundfont synthesizer.
 
 ### One authoritative synth parameter schema
 
@@ -565,10 +799,24 @@ progressive disclosure:
 6. Compact, standard, advanced and favorites layouts are schema views, not
    separate parameter implementations.
 
+Semantic descriptors are Rust-owned data. A small TypeScript renderer registry
+maps declared control families to reviewed accessible components. Versioned
+engine layout manifests group descriptors, select compound editors and define
+responsive priority, but cannot contain executable code or override parameter
+truth. Unknown descriptors always remain reachable through a generated
+advanced table, so a schema addition cannot silently disappear.
+
+Factory and user presets are immutable snapshots of engine identity,
+parameter values, modulation graph and asset references. A working patch is a
+mutable owner revision derived from a preset. Initialize, randomize, paste and
+A or B comparison create ordinary revisioned transactions. Parameter locks are
+stable IDs recorded in the working patch, not component-local flags.
+
 Controls work with pointer, touch and keyboard, never depend on color alone,
 and announce value, unit, default, modulation and automation state to assistive
 technology. Expensive visualizers pause when hidden; audio and automation do
-not.
+not. All continuous controls use the parameter gesture protocol, which makes
+one physical interaction one undo record and guarantees its final value.
 
 ### DSP and parameter verification
 
@@ -687,12 +935,15 @@ table-first presentation.
 
 ### Hosted browser application
 
-The hosted origin serves content-hashed application assets, WebAssembly and
-built-in sound assets with a strict Content Security Policy. It uses no
-third-party script, font, analytics or runtime CDN. Cross-origin opener and
-embedder policies may enable `SharedArrayBuffer` on the full application, but
-the embeddable mini workbench retains the safe message-based audio path when
-cross-origin isolation is unavailable.
+Use separate logical origins for the full app and public embeds. The app origin
+serves content-hashed application assets, WebAssembly and built-in sounds with
+strict Content Security Policy, Cross-Origin-Opener-Policy and
+Cross-Origin-Embedder-Policy headers. It enables the `SharedArrayBuffer` render
+path when the runtime exposes shared memory and retains the Core transferable
+fallback otherwise. The embed origin permits approved framing, does not depend
+on cross-origin isolation, and always uses the transferable-message path. Each
+origin has its own service-worker scope and cache namespace. Neither uses
+third-party script, font, analytics or runtime CDN.
 
 Untrusted source is parsed as Neume data and never passed to `eval`,
 `Function`, shell commands or unrestricted WebAssembly imports. Remote samples,
@@ -729,12 +980,34 @@ equivalent, but silent unauthenticated loopback control is not acceptable.
 
 ### Browser and native storage boundaries
 
-Browser projects use a versioned IndexedDB or Origin Private File System
-repository. The application checks quota, reports durable-storage status,
-supports explicit backup and export, never evicts canonical projects as cache,
-and can rebuild disposable decoded-audio caches from content-addressed assets.
-Schema migration is transactional and retains a recoverable export when
-possible. Clearing site data is explained honestly as destructive.
+The browser repository uses IndexedDB as the transactional authority for
+project manifests, source revisions, owner snapshots, preset metadata, blob
+references and migration state. OPFS stores immutable large blobs such as
+samples, soundfonts, wavetables, recordings and render chunks. When OPFS is not
+available, a chunked IndexedDB blob adapter implements the same repository
+contract with lower declared limits. Cache Storage contains application assets
+only and is never a project authority.
+
+A save follows one two-phase procedure:
+
+1. Stream each new immutable blob to a unique staging identity while computing
+   its length and digest.
+2. Close and verify the blob, then mark it complete in the blob index.
+3. In one IndexedDB transaction, write the new project manifest, referenced
+   blob identities, revision, migration version and current-project pointer.
+4. Treat unreferenced complete or partial blobs as recoverable garbage. A
+   bounded mark-and-sweep job removes them only after an age threshold.
+
+Existing blobs are never modified in place. A failed manifest transaction
+leaves the previous project revision authoritative. Startup recovery validates
+the current manifest and referenced blob length and digest before loading.
+
+The application requests persistent storage only after explaining why, checks
+quota before imports and renders, reports whether persistence was granted, and
+supports explicit `.neume-project` backup and restore. Canonical projects are
+never selected for application-cache eviction. Decoded and resampled caches
+are disposable and rebuildable. Clearing site data is explained honestly as
+destructive even when persistent storage was granted.
 
 The host starts with one or more explicit workspace roots. Every path is
 normalized, checked against an allowed root, and rechecked without following
@@ -747,6 +1020,28 @@ Opening, saving, exporting, project persistence, recordings and assets use
 typed file operations. A browser download from a companion is a copy action,
 not the authoritative native save path. Uploads enter a staging area, are size
 and type checked, and require an explicit destination operation.
+
+### Private sharing
+
+Bounded source-only shares are compressed and encoded entirely in the URL
+fragment. The server receives neither source nor fragment. The size limit is
+set from cross-browser URL tests and exceeding it offers project-bundle sharing
+instead of silently truncating.
+
+Larger private shares use a client-generated random 256-bit AES-GCM key and a
+fresh 96-bit nonce through Web Cryptography. The client serializes and
+validates a project bundle, authenticates the bundle schema and declared
+length as additional data, uploads only ciphertext plus bounded transport
+metadata, and places the base64url decryption key in the URL fragment. The
+share service returns an opaque locator and separate deletion capability,
+applies declared retention and size limits, and cannot decrypt the project.
+The client verifies authenticated metadata, bundle schema and every asset
+digest before import. A new share always uses a new key, so server-side
+deduplication never reveals equality of plaintext projects.
+
+Public gallery publishing is a separate explicit operation with a license,
+attribution, preview and removal workflow. It never reuses the private-share
+endpoint or implies privacy.
 
 ### Secure LAN mode
 
@@ -817,17 +1112,32 @@ visual snapshots cannot be the only evidence.
 
 The browser client, browser WebAssembly modules, worklet, native companion and
 application protocol evolve together during prerelease. Exact dependency
-versions are pinned in the frontend lockfile and Cargo lock. Generated protocol
-types include the application protocol version and fail closed on mismatch.
+versions are pinned in the frontend lockfile and Cargo lock. Track independent
+versions for the application protocol, render ABI, persistence schema, project
+schema, synth descriptor schema and asset set. Every handshake states the
+relevant tuple and fails closed on an unsupported combination.
 
-The production client build produces content-hashed assets and a signed or
-checksummed manifest covering JavaScript, CSS, semantic WebAssembly, DSP
-WebAssembly, worklet wrapper, built-in sound index and service worker. Hosted
-deployment publishes that one atomic set. Release assembly also packages the
-same assets beside or inside `neume-web` using one reproducible asset-pack step.
-The companion refuses an asset manifest whose protocol generation or digest
-does not match the binary. Development mode may proxy the Vite server only when
-explicitly selected.
+The production build creates one canonical release manifest containing the
+length, media type and cryptographic digest of JavaScript, CSS, application
+WebAssembly, DSP WebAssembly, worklet wrapper, built-in sound index, PWA
+manifest, service workers and migration modules. The app and embed variants
+use separate bootstraps and service workers but reference the same verified
+content objects. Hosted deployment publishes the content objects first and
+atomically changes one release pointer last. Rollback changes that pointer to a
+previous complete manifest.
+
+The service worker downloads a complete candidate cache, verifies every length
+and digest against the already fetched release manifest, and marks it ready.
+It never mixes assets from two manifests. Activation requires a safe reload
+because live replacement of the application worker or worklet is forbidden.
+TLS, deployment access control and the atomic release pointer are the hosted
+root of trust. Content hashes prevent accidental mixture but are not described
+as protection from a compromised hosting account.
+
+Release assembly packages the same content objects and manifest beside or
+inside `neume-web` using one reproducible asset-pack step. The companion
+refuses a manifest whose version tuple or digest does not match the binary.
+Development mode may proxy the Vite server only when explicitly selected.
 
 The hosted release contains the exact browser asset set. The native release
 contains that same asset set plus the `neume-web` binary. Their release
@@ -843,6 +1153,53 @@ materials include:
 The hosted URL works without installing the binary. The packaged companion
 works without network access. Neither route needs a runtime package manager,
 third-party CDN request or public source-map publication.
+
+## Architecture acceptance gates
+
+Complete these gates before broad workspace UI implementation. A failed gate
+changes the architecture or product claim; it is not deferred behind more UI.
+
+| Gate | Proof | Blocking result |
+| --- | --- | --- |
+| F0 Portable graph | `wasm32-unknown-unknown` builds for the application worker and audio worklet from a dependency allowlist, including Panproto-backed semantics and deterministic randomness | Any required domain crate needs an unaudited native dependency or browser-incompatible ambient service |
+| F1 All-engine audio | One minimal page renders every subtractive, FM, wavetable, sample, tonal drum and GM drum fixture through `AudioWorklet` under both render transports | Any built-in engine needs a separate JavaScript DSP implementation or misses the measured render deadline |
+| F2 Scheduling | Fake and real clocks prove epoch, generation replacement, tempo change, panic, underrun, suspend, resume and adaptive horizon behavior | Old-generation events sound, final gestures drop, or worker jitter causes unreported timing corruption |
+| F3 Storage | A large project saves, crashes between every commit step, recovers, migrates, exports, clears caches and reloads offline through OPFS and IndexedDB fallback adapters | A partial write can replace the last good manifest or Cache Storage becomes canonical |
+| F4 Browser matrix | Core mode reaches first sound, a ten-minute edit and automation stress run, reload and export on every supported browser family and resource profile | A claimed Core browser cannot provide stable worklet audio or bounded memory |
+| F5 Hosting and embed | Isolated app, non-isolated embed, service-worker update, rollback, encrypted share and companion bootstrap pass header and network inspection | Policy headers, cache scope or framing rules require one origin to weaken another |
+| F6 Interaction | Generated controls plus one complex editor prove gesture transactions, numeric entry, undo, automation, modulation, MIDI learn, touch and screen-reader operation | UI needs parameter truth or transaction logic outside the owner schema and protocol |
+
+Record first-content, editor-ready, WebAssembly-ready and first-sound timings;
+fixed and peak memory; render utilization; deadline misses; control-to-sound
+latency; worker jitter; queue fill; asset throughput and battery-impact notes on
+named devices. Budgets are frozen from these results before W0 is complete.
+
+## Decision register
+
+These decisions are accepted for implementation. Reopen one only when a gate
+produces contrary evidence, then update the architecture, backlog, fixtures and
+affected documentation in the same change.
+
+| Decision | Accepted choice | Backlog owner |
+| --- | --- | --- |
+| A01 Runtime modes | Browser-authoritative and companion-authoritative modes are exclusive; no mixed audio session in the first release | WEB-061 |
+| A02 Portable ownership | Extract `neume-engine`, make `neume-live` platform-neutral, retain native edges in `neume-rt` | WEB-054 |
+| A03 Browser composition | Rust semantic owners run in a dedicated application worker | WEB-055, WEB-040 |
+| A04 Browser rendering | One fixed-memory Rust `AudioKernel` runs behind an `AudioWorkletProcessor` | WEB-056, WEB-041 |
+| A05 Sounding clock | Worklet sample frames are authoritative; workers lower ticks and tempo maps to frames | WEB-056 |
+| A06 Render transport | Shared binary rings when the isolated app exposes shared memory; the same transferable binary batches for Core fallback and embeds | WEB-056, WEB-058 |
+| A07 Replacement | Epochs and schedule generations make future replacement atomic without queue deletion | WEB-056 |
+| A08 Resources | Versioned Compact, Standard and Extended profiles preflight fixed memory; no silent downgrade | WEB-062 |
+| A09 Application protocol | One generated method catalog, in-process in browser mode and JSON-RPC over WebSocket in companion mode | WEB-003, WEB-004 |
+| A10 Parameters | Synth-owned complete descriptors plus transactional gestures, automation, modulation and MIDI learn | WEB-059, WEB-042 |
+| A11 Browser persistence | IndexedDB manifest authority, OPFS immutable blobs and chunked IndexedDB fallback | WEB-057 |
+| A12 Offline updates | Separate app and embed service workers activate complete content-hashed release sets only after safe reload | WEB-035, WEB-058 |
+| A13 Private sharing | Fragment-only small shares and client-encrypted large shares with fragment-held keys | WEB-060 |
+| A14 Browser claims | Capability tiers and exact release evidence replace universal browser claims | WEB-058 |
+| A15 Strudel scope | Musical, workflow and integration parity are required; arbitrary JavaScript is excluded; lens translation is a declared subset | WEB-038, WEB-053, WEB-063 |
+| A16 Soundfonts | SF2 imports lower into the shared Neume multisample representation with explicit loss reports | WEB-045 |
+| A17 External visuals and engines | Independent visual parity is required; Csound is sandboxed or bridged; direct Hydra interoperation is additional | WEB-063, WEB-049 |
+| A18 Native server | The optional companion uses `axum`, loopback authentication and the shared dispatcher | WEB-006, WEB-007 |
 
 ## Verification strategy
 
@@ -904,13 +1261,15 @@ third-party CDN request or public source-map publication.
 | TUI optimistic runtime mirrors | Replace with application-port projections and explicit pending intents | No second mixer or transport authority in either interface |
 | TUI structural projection copies already superseded by owner projections | Delete as each web-ready owner projection lands | CLI, TUI and web compare the same immutable DTOs |
 | `JsonRpcApplicationAdapter` combined dispatch and stdio framing | Split dispatch from framing | Stdio and WebSocket call one authenticated dispatcher |
+| `neume-rt` transport, tempo, scheduler, click and callback-safe rendering | Move platform-neutral code to `neume-engine` | Native and browser audio adapters invoke one portable kernel |
+| `neume-live` direct dependency on `neume-rt`, MIDI, mDNS, filesystem and native workers | Move device and operating-system edges into `neume-rt` or explicit platform adapters | `neume-live` owner state compiles for native and browser targets |
 | TUI-only monitor sampling | Lift bounded monitor projections beside runtime owner | TUI and web subscribe with interface-specific rendering |
 | Web-specific file path handling | Keep at `neume-web` edge behind a workspace policy | Application commands receive validated workspace resource identities |
 | Browser component state | Keep presentation-only in `web/` | No canonical music or project data is authored in a React store |
 | Eager mini-notation and flat pattern assumptions | Replace with the one queryable temporal pattern abstraction required by the parity contract | DSL, web, foreign routes and live runtime use one compositional pattern semantics |
 | Narrow `PatchField` and generic `PluginParam` metadata | Replace with complete synth-owned parameter and compound-editor descriptors | Web, TUI, automation, MIDI mapping and documentation consume one versioned schema |
-| Platform-specific synth DSP wrappers | Separate allocation-free DSP core from native and `AudioWorklet` adapters | All built-in engines render from the same implementation in native and WebAssembly builds |
-| Browser project persistence | Implement the project repository port over IndexedDB or OPFS | No React store or local storage becomes a project authority |
+| Platform-specific synth DSP wrappers | Place allocation-free synthesis and effect dispatch in `neume-engine::AudioKernel` | Native and `AudioWorklet` adapters render every built-in engine from one implementation |
+| Browser project persistence | Implement IndexedDB manifests plus OPFS immutable blobs and chunked IndexedDB fallback | No React store, Cache Storage or local storage becomes a project authority |
 
 Temporary duplicate handlers are allowed only inside one backlog item while
 tests compare old and new paths. They must be deleted before that item is
@@ -925,12 +1284,19 @@ complete.
 | Multiple tabs race source and mixer edits | Exact application revisions, one writer lease, stale errors and explicit resync |
 | Browser security exposes native audio or files | Loopback default, capability bootstrap, strict Origin and Host checks, workspace roots, bounded transfer and threat-model tests |
 | Browser DSP drifts from native sound | Compile one Rust DSP core to both targets and gate every engine with cross-build fixtures |
+| Native dependencies leak into the browser graph | Enforce the portable crate split and dependency allowlist at F0 instead of accumulating `cfg` stubs |
+| Worker jitter or message fallback breaks timing | Schedule binary batches against the worklet frame clock with adaptive horizon, epochs and atomic generations |
+| Preallocating every synth engine exhausts mobile memory | Negotiate explicit resource profiles, preflight one fixed memory and gate all engines on named devices |
 | A generic parameter grid makes deep synths unusable | Synth-owned descriptors plus engine-specific compound editors, progressive disclosure, search and favorites |
+| Fast gestures lose their final value or fragment undo | Use begin, set and end transactions with reserved final-message capacity and one owner undo record |
 | Full Strudel parity becomes an untestable slogan | Pin a capability manifest to public documentation and require evidence for each row |
 | Full mini-notation is forced into an eager model | Generalize the core pattern representation cleanly before adding surface syntax |
 | Browser autoplay prevents immediate sound | Make the first Play action the audio-unlock gesture, preload bounded assets, and show exact initialization state |
 | PWA cache serves mismatched code and DSP | Content-hashed atomic asset sets, manifest verification and safe activation |
-| Browser storage is cleared or quota-limited | Durable-storage request, visible quota, explicit backup, project export and rebuildable caches |
+| Browser storage is partially written, cleared or quota-limited | IndexedDB manifest authority, immutable blobs, two-phase commit, startup recovery, persistence request and explicit backup |
+| App isolation conflicts with public embedding | Separate app and embed origins, service-worker scopes and render transports |
+| Private share service can read or correlate projects | Encrypt bundles in the client with a new key per share and keep the key in the URL fragment |
+| Device API differences invalidate universal claims | Publish capability tiers and exact release evidence; companion or bridge routes never weaken Core playback |
 | Frontend types drift from Rust | Generate checked protocol artifacts from Rust DTOs and fail CI on a dirty regeneration |
 | Plugin discovery or GUI blocks the server | Reuse native workers and window manager; publish progress and terminal status |
 | Visual charts exclude nonvisual users | Pair every chart with semantic summaries, data tables and status announcements |
@@ -964,6 +1330,18 @@ The web application is fully featured when:
    environments.
 10. Documentation covers tutorials, how-to guides, reference and explanation
    using the Diataxis structure.
+11. F0 through F6 pass before downstream parity claims are accepted, and their
+   budgets are recorded in versioned resource profiles.
+12. The portable crate dependency gate proves that browser owners do not link
+   native devices, sockets, dynamic libraries or ambient filesystem access.
+13. Browser audio follows the frame-clock, epoch, generation, gesture and
+   underrun contracts under shared-memory and message transports.
+14. Project recovery survives interruption at every storage commit step, and
+   encrypted private sharing prevents the service from reading project data.
+15. Browser support is stated by capability tier and exact release evidence,
+   never as an unqualified universal browser claim.
+16. Browser and companion authority switches are stopped, validated and
+   atomic; no mixed-clock session exists accidentally.
 
 ## Decision references
 
@@ -977,9 +1355,16 @@ The web application is fully featured when:
 - [Playwright ARIA snapshots](https://playwright.dev/docs/aria-snapshots)
 - [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
 - [Web Audio API](https://www.w3.org/TR/webaudio-1.1/)
-- [AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet)
+- [Web Audio AudioWorklet](https://www.w3.org/TR/webaudio-1.1/#AudioWorklet)
 - [Web MIDI API](https://www.w3.org/TR/webmidi/)
+- [Media Capture and Streams](https://www.w3.org/TR/mediacapture-streams/)
 - [Service Workers](https://www.w3.org/TR/service-workers/)
+- [WebAssembly Web API](https://webassembly.github.io/spec/web-api/)
+- [File System Standard](https://fs.spec.whatwg.org/)
+- [Storage Standard](https://storage.spec.whatwg.org/)
+- [Web Cryptography API](https://www.w3.org/TR/WebCryptoAPI/)
+- [HTML cross-origin isolation](https://html.spec.whatwg.org/multipage/webappapis.html#crossoriginisolated)
+- [Web Serial API](https://wicg.github.io/serial/)
 - [Strudel REPL technical manual](https://strudel.cc/technical-manual/repl/)
 - [Strudel getting started](https://strudel.cc/learn/getting-started/)
 - [Strudel mini-notation](https://strudel.cc/learn/mini-notation/)
