@@ -11,7 +11,7 @@ usage() {
 version="${1#v}"
 output="$2"
 revision="${3:-HEAD}"
-repository_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+repository_root="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
 
 workspace_version="$(
@@ -35,6 +35,8 @@ if ! git rev-parse --verify --quiet "${revision}^{commit}" >/dev/null; then
 fi
 
 release_tag="v$version"
+notes_path="release/notes/$release_tag.md"
+
 if git rev-parse --verify --quiet "refs/tags/$release_tag" >/dev/null; then
   tagged_commit="$(git rev-list -n 1 "$release_tag")"
   revision_commit="$(git rev-parse "${revision}^{commit}")"
@@ -45,6 +47,12 @@ if git rev-parse --verify --quiet "refs/tags/$release_tag" >/dev/null; then
   previous_tag="$(git describe --tags --abbrev=0 "${release_tag}^" 2>/dev/null || true)"
 else
   previous_tag="$(git describe --tags --abbrev=0 "$revision" 2>/dev/null || true)"
+fi
+
+if git cat-file -e "${revision}:$notes_path" 2>/dev/null; then
+  mkdir -p "$(dirname -- "$output")"
+  git show "${revision}:$notes_path" >"$output"
+  exit 0
 fi
 
 if [[ -n "$previous_tag" ]]; then
@@ -82,9 +90,9 @@ mkdir -p "$(dirname -- "$output")"
   printf '> Neume is prerelease software. Language, API, schema, and project '
   printf 'format changes remain intentionally unconstrained by compatibility.\n\n'
   if [[ -n "$previous_tag" ]]; then
-    printf 'Changes since `%s`.\n' "$previous_tag"
+    printf 'Changes since %s%s%s.\n' '`' "$previous_tag" '`'
   else
-    printf 'Initial prerelease history through `%s`.\n' "$release_tag"
+    printf 'Initial prerelease history through %s%s%s.\n' '`' "$release_tag" '`'
   fi
 
   for section in \

@@ -18,9 +18,40 @@ Protect `main` with the regular CI gate. Restrict release tag creation and the f
 
 The GitHub Release job receives `contents: write` after the same review gate. Tag provenance and access to the workflow are governed by the repository's tag ruleset and maintainer policy. See [GitHub's environment setup instructions](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) for plan and repository visibility constraints.
 
+## Prepare the initial public history
+
+The first release starts with one root commit built from the reviewed release
+tree. Keep the preparation history in a private Git bundle. Build the root
+from the committed tree so ignored local plans and untracked files stay local.
+
+```sh
+reviewed=$(git rev-parse main)
+tree=$(git rev-parse "${reviewed}^{tree}")
+candidate=$(git commit-tree "$tree" -m 'Initial Neume release')
+test "$(git rev-parse "${candidate}^{tree}")" = "$tree"
+test "$(git rev-list --count "$candidate")" -eq 1
+git ls-tree --name-only "$candidate"
+```
+
+Review the complete candidate file list and the remote's other branches and
+tags before replacing `main`. Keep the repository private during this
+transition. GitHub can still retain old commit views and references outside
+branch history. Review the affected pull requests, forks, and cached views
+before changing visibility. [GitHub history cleanup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+
+Use an explicit lease when replacing remote `main` so a concurrent push
+stops the operation. Rehearse the root commit and bind the release tag and
+evidence to its SHA. The initial root and the preparation tip share a tree
+hash and have distinct commit hashes.
+
 ## Rehearse the candidate
 
 Version the workspace, Python package, and editor extension together. Tag names use `vMAJOR.MINOR.PATCH` and have to match all three version sources. Check the proposed notes and crate archives locally.
+
+The first release has [reviewed notes](release/notes/v0.1.0.md) in its
+tree. The generator uses those exact bytes for the candidate. Later versions
+can add their own notes or let the generator summarize commit subjects
+since the previous tag.
 
 ```console
 ./scripts/verify-public-packages.sh
@@ -37,7 +68,7 @@ On each of the four targets, the rehearsal installs a downloaded archive into a 
 
 1. Record release authority, the proposed commit and version, delegated permissions, disclosed conflicts, and how each unresolved private security report was handled. Keep confidential details in the security reporting channel.
 2. Complete and review the four [readiness records](release/readiness/README.md) for the intended version. REL-007 records the native clean-host matrix and known limitations. OPS-001 includes a supervised eight-hour run. GOV-001 and ACC-001 cover the maintainer exercises and human accessibility checks for the shipped interfaces.
-3. Merge the tested changes. Have the authorized release operator create an annotated tag pointing to the reviewed commit and push it.
+3. Have the authorized release operator create and push an annotated tag pointing to the reviewed release commit.
 
    ```console
    git tag -a v0.1.0 -m 'Neume v0.1.0'
