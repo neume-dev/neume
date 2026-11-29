@@ -390,8 +390,8 @@ When a structural replacement lands:
 4. a one-time internal rewrite may update development data, but normal loading
    does not promise compatibility with old prerelease schemas.
 
-The detailed implementation sequence and deletion owners are recorded in the
-[architecture backlog](https://github.com/neume-dev/neume/blob/main/plans/generalized-musical-architecture-backlog.md).
+The accepted design records describe the crate boundaries and checkable
+language and realization contracts. [Architecture for contributors](https://github.com/neume-dev/neume/blob/main/docs/architecture/README.md)
 
 ## See also
 

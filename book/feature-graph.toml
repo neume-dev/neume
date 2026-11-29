@@ -1574,7 +1574,7 @@ page = "reference/roadmap-boundaries.md::First public release"
 title = "Browser companion, workbench, and performance application"
 status = "planned"
 needs = ["application-port"]
-source = "plans/neume-web-application-backlog.md"
+source = "docs/architecture/README.md::The browser application is in design."
 page = "reference/roadmap-boundaries.md::Planned web application"
 
 [concepts."live-extension"]
@@ -1588,7 +1588,7 @@ page = "reference/roadmap-boundaries.md::Installed and external capabilities"
 title = "Lifecycle hook execution"
 status = "planned"
 needs = ["hooks"]
-source = "plans/generalized-musical-language-adr.md"
+source = "docs/architecture/generalized-musical-language-adr.md::Hooks, cues, input routes"
 page = "reference/roadmap-boundaries.md::Pending language execution"
 
 [concepts."computed-projections"]
@@ -1873,7 +1873,7 @@ members = ["midi-clock"]
 
 [contexts."external-hosts"]
 reason = "External hosts get an explicit control or score interface with scoped test evidence."
-source = "plans/open-experimental-music-platform-backlog.md::HOST-002"
+source = "crates/neume-live/src/osc_input.rs::pub struct OscControlInput"
 members = ["pure-data", "supercollider", "stage-acceptance", "web", "live-extension", "hook-execution", "computed-projections"]
 
 [contexts."link-provider"]

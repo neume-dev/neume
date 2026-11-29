@@ -8,7 +8,7 @@
 //! round-trip law `parse → neume → emit ≡ id` can hold for these
 //! constructs without a lens complement.
 //!
-//! ## Algebra (RFC: `notes/neume-homogenization-rfc.md`)
+//! ## Algebra
 //!
 //! A [`TimelineMeter`] is a finite list of [`TimelineSegment`]s whose
 //! `range` fields are pairwise disjoint. Operations:

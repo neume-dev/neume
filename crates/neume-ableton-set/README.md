@@ -152,10 +152,8 @@ coordination remain in that adapter.
 
 See the [schema source](src/model.rs), [patch source](src/patch.rs), and
 [complete repository fixture](tests/fixtures/selected-scope-v1.json). The
-[open platform architecture](../../plans/open-experimental-music-platform-architecture.md)
-defines the adapter boundary, and the
-[open platform backlog](../../plans/open-experimental-music-platform-backlog.md)
-records ABL-001 and ABL-002 status.
+[Ableton Extensions integration guide](../../integrations/ableton-extensions/README.md)
+describes the adapter boundary and its separate SDK acceptance.
 
 The crate tests cover complete field round trips, exact capability coverage,
 canonical digests, strict unknown-field rejection, malformed values, hard

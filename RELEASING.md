@@ -12,7 +12,7 @@ Protect `main` with the regular CI gate. Restrict release tag creation and the f
 | --- | --- |
 | `release-acceptance` | Require designated human reviewers, enable **Prevent self-review**, and disable administrator bypass. Allow only release tags. The approval job also checks GitHub's recorded reviewer and rejects missing reviews and reviews from the run initiator. |
 | `pypi` | Register the repository, workflow file `release.yml`, and environment as the PyPI Trusted Publisher. |
-| `crates-io` | Follow the [crates.io playbook](plans/crates-io-release.md). The ordinary publisher uses OIDC. Initial crate creation uses a separate protected bootstrap setting and temporary token. |
+| `crates-io` | Follow the [crates.io playbook](docs/maintainers/crates-io.md). The ordinary publisher uses OIDC. Initial crate creation uses a separate protected bootstrap setting and temporary token. |
 | `vscode-marketplace` | Provision `VSCE_PAT` in this environment for the configured publisher. |
 | `github-pages` | Set the Pages source to GitHub Actions. |
 
@@ -51,10 +51,10 @@ At present, the four tracked external records say `not_ready`. The construction 
 
 ## Verify each distribution
 
-GitHub Releases hosts the CLI and TUI archives. PyPI hosts the Python package, the Marketplace hosts the VSIX files, crates.io hosts the foundational Rust packages, and GitHub Pages serves the book and Python API. These jobs can publish concurrently after approval. The crates.io publisher processes dependencies in order and checks the public index digest for each uploaded archive. [Crates.io playbook](plans/crates-io-release.md)
+GitHub Releases hosts the CLI and TUI archives. PyPI hosts the Python package, the Marketplace hosts the VSIX files, crates.io hosts the foundational Rust packages, and GitHub Pages serves the book and Python API. These jobs can publish concurrently after approval. The crates.io publisher processes dependencies in order and checks the public index digest for each uploaded archive. [Crates.io playbook](docs/maintainers/crates-io.md)
 
 Check the resulting channels against the candidate. Start `neume --version` and `neume-tui --version` on each supported host. Import `neume` from the installed wheel. Open a `.neu` file with each target-specific VSIX and check its language-server version. Open the book and Python API from the published site. Verify the downloadable assets against `SHA256SUMS`.
 
 ## Handle a failed release
 
-Keep the candidate, logs, approval result, and registry receipts. Establish which channels accepted which exact asset digests. An existing tag and the assets attached to it are immutable. If publication was partial, publish the correction under a new version after a fresh rehearsal and approval. For crate visibility delays and exact-byte retry behavior inside the same publication job, follow the [crates.io playbook](plans/crates-io-release.md).
+Keep the candidate, logs, approval result, and registry receipts. Establish which channels accepted which exact asset digests. An existing tag and the assets attached to it are immutable. If publication was partial, publish the correction under a new version after a fresh rehearsal and approval. For crate visibility delays and exact-byte retry behavior inside the same publication job, follow the [crates.io playbook](docs/maintainers/crates-io.md).

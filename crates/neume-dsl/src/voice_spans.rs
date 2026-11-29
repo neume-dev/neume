@@ -39,8 +39,8 @@
 //!
 //! The foreign-view path (Lilypond, Tidal, etc.) goes through the
 //! panproto registry because each view requires a different grammar.
-//! See
-//! `notes/playback-highlight-plan.md` for the dispatch architecture.
+//! See [playback highlighting](https://github.com/neume-dev/neume/blob/main/book/src/explanation/playback-highlighting.md)
+//! for the dispatch architecture.
 //!
 //! ## Output shape
 //!
@@ -235,8 +235,7 @@ fn voice_decl_entry(node: Node<'_>, src_bytes: &[u8]) -> Option<(String, SourceS
 /// absolute byte position in the displayed source is different.
 /// A view-aware projection therefore re-uses this function's
 /// output by shifting every relative span by the body's start in
-/// the active view. See `notes/playback-highlight-plan.md` for the
-/// architecture.
+/// the active view.
 ///
 /// Lilypond translates the body to music notation and therefore uses
 /// a separate per-event emit projection map. MusicXML projection is

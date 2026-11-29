@@ -107,5 +107,5 @@ moving effect requirements into typed transform and realization declarations.
 
 - [Reference: effect families](../../reference/effect-families.md)
 - [Effect terms and handlers](../effect-monad.md)
-- [Categorical claims audit](https://github.com/neume-dev/neume/blob/main/plans/categorical-claims-audit.md)
+- [Categorical claims audit](https://github.com/neume-dev/neume/blob/main/docs/architecture/categorical-claims-audit.md)
 - @plotkin2003algebraic

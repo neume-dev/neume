@@ -7,11 +7,10 @@ Scope: target `.neu` language architecture.
 Normative terminology:
 [`generalized-musical-glossary.md`](./generalized-musical-glossary.md).
 
-This is the final language ADR requested by DSL-001. It supersedes the
-target-surface decisions in the earlier repository-local design note
-`notes/neume-homogenization-rfc.md`, the illustrative language sketches in
-[`generalized-musical-architecture.md`](./generalized-musical-architecture.md),
-and any current parser behavior where they conflict with this document. The
+This is the accepted language design record for DSL-001. It supersedes the
+illustrative language sketches in
+[`generalized-musical-architecture.md`](./generalized-musical-architecture.md)
+as a specification of the target language. The
 semantic requirements in
 [`generalized-musical-architecture.md`](./generalized-musical-architecture.md)
 and the terminology in ARC-005 remain authoritative. This ADR alone owns the
@@ -22,9 +21,9 @@ compatibility layer.
 
 > **Implementation status.** DSL-002 through DSL-010 are implemented. The
 > removed harmony declaration and dedicated PLR expression have no parser,
-> AST, scheduler, or modernization path. The blocks below remain normative
-> language-design examples; executable examples and their tests live in the
-> user-facing book.
+> AST, scheduler, or modernization path. The blocks below specify the design
+> surface. See the [grammar reference](../../book/src/reference/grammar.md)
+> and executable book examples for the syntax available today.
 
 ## Decision
 

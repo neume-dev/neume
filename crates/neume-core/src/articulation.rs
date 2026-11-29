@@ -8,7 +8,7 @@
 //! is round-trip-stable through every panproto-grammars music DSL that
 //! recognises the same primitive (Lilypond, ABC, MusicXML).
 //!
-//! ## Algebra (RFC: `notes/neume-homogenization-rfc.md`)
+//! ## Algebra
 //!
 //! `EventDecoration` is a free monoid on [`Articulation`]: the
 //! `articulations` field is a `Vec<Articulation>` whose concatenation

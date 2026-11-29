@@ -18,7 +18,7 @@ debug output, event serialization, and sample-by-sample audio are deliberately
 outside this contract.
 
 The executable part lives in
-[`crates/neume-dsl/tests/architecture_baselines.rs`](../crates/neume-dsl/tests/architecture_baselines.rs).
+[`crates/neume-dsl/tests/architecture_baselines.rs`](../../crates/neume-dsl/tests/architecture_baselines.rs).
 It compiles each fixture, unparses it to the current canonical language,
 reparses it, and requires the second schedule to equal the first. This makes
 the unparser a migration aid without making any current spelling permanent.
@@ -49,8 +49,8 @@ For a representative program:
    assertions.
 
 The current tree-sitter walkers enforce a 500 ms parse deadline in
-[`walk.rs`](../crates/neume-dsl/src/walk.rs) and
-[`voice_spans.rs`](../crates/neume-dsl/src/voice_spans.rs). That deadline is a
+[`walk.rs`](../../crates/neume-dsl/src/walk.rs) and
+[`voice_spans.rs`](../../crates/neume-dsl/src/voice_spans.rs). That deadline is a
 hard responsiveness guard for a single parse request, not a claim that normal
 parses should take hundreds of milliseconds.
 
@@ -110,7 +110,7 @@ and the engine rejects a layer that exceeds its declared bound.
 
 ## Stable performance classes
 
-[`performance_regression.rs`](../crates/neume-cli/tests/performance_regression.rs)
+[`performance_regression.rs`](../../crates/neume-cli/tests/performance_regression.rs)
 uses five warm-ups and 31 sorted samples for every class. CI checks the 95th
 percentile against explicit, intentionally conservative limits:
 
@@ -124,7 +124,7 @@ percentile against explicit, intentionally conservative limits:
 | Render throughput | Quarter-second looping audio render | 125 ms, or at least 2x real time |
 
 Timing results are not used to prove allocation safety.
-[`performance_invariants.rs`](../crates/neume-cli/tests/performance_invariants.rs)
+[`performance_invariants.rs`](../../crates/neume-cli/tests/performance_invariants.rs)
 separately verifies zero allocation for exact package lookup, a warmed synth
 block, and a sustained 4,096-block mixed scheduler and synth workload. It also
 checks retained dispatch capacity and bounded overload accounting. Runtime
@@ -166,11 +166,11 @@ The enforceable callback budget is:
 - no parser, general scheduler, constraint solver, plug-in discovery, or
   instance activation.
 
-[`rt04_no_alloc.rs`](../crates/neume-synth/tests/rt04_no_alloc.rs) provides the
+[`rt04_no_alloc.rs`](../../crates/neume-synth/tests/rt04_no_alloc.rs) provides the
 counting-allocator proof for steady-state synthesis and engine-kind changes at
 48 kHz with 256 frames. It tests allocation behavior, not elapsed time.
-[`scheduler.rs`](../crates/neume-rt/src/scheduler.rs) and
-[`engine.rs`](../crates/neume-rt/src/engine.rs) provide allocation-free
+[`scheduler.rs`](../../crates/neume-rt/src/scheduler.rs) and
+[`engine.rs`](../../crates/neume-rt/src/engine.rs) provide allocation-free
 dispatch into retained caller storage.
 
 The bounded capacities visible at the real-time boundary are:
@@ -220,12 +220,12 @@ render duration may legitimately change them.
 
 The files used for the observation were:
 
-- [`examples/book/hindustani/04-yaman-in-teental.neu`](../examples/book/hindustani/04-yaman-in-teental.neu)
-- [`examples/book/javanese/03-cycle-and-tempo-study.neu`](../examples/book/javanese/03-cycle-and-tempo-study.neu)
-- [`examples/book/balinese/03-core-and-interlock.neu`](../examples/book/balinese/03-core-and-interlock.neu)
-- [`examples/book/son-clave/04-onset-map.neu`](../examples/book/son-clave/04-onset-map.neu)
-- [`examples/book/ottoman-aksak/04-meter-study.neu`](../examples/book/ottoman-aksak/04-meter-study.neu)
-- [`examples/book/maqam-rast/04-complete-study.neu`](../examples/book/maqam-rast/04-complete-study.neu)
+- [`examples/book/hindustani/04-yaman-in-teental.neu`](../../examples/book/hindustani/04-yaman-in-teental.neu)
+- [`examples/book/javanese/03-cycle-and-tempo-study.neu`](../../examples/book/javanese/03-cycle-and-tempo-study.neu)
+- [`examples/book/balinese/03-core-and-interlock.neu`](../../examples/book/balinese/03-core-and-interlock.neu)
+- [`examples/book/son-clave/04-onset-map.neu`](../../examples/book/son-clave/04-onset-map.neu)
+- [`examples/book/ottoman-aksak/04-meter-study.neu`](../../examples/book/ottoman-aksak/04-meter-study.neu)
+- [`examples/book/maqam-rast/04-complete-study.neu`](../../examples/book/maqam-rast/04-complete-study.neu)
 
 An individual observation can be reproduced with:
 

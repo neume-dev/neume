@@ -46,9 +46,8 @@
 //!    descriptively, and contained to a single function per
 //!    use-case.
 //!
-//! The `notes/playback-highlight-plan.md` file's architecture
-//! section restates these as the R2/R3 invariants the workspace
-//! has been pursuing since the language-view layer landed.
+//! See [playback highlighting](https://github.com/neume-dev/neume/blob/main/book/src/explanation/playback-highlighting.md)
+//! for the use of voice and event spans in the editor.
 
 mod foreign_common;
 mod native_pattern;

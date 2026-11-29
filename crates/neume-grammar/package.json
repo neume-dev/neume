@@ -1,5 +1,6 @@
 {
   "name": "tree-sitter-neume",
+  "private": true,
   "version": "0.1.0",
   "description": "Tree-sitter grammar for the neume DSL (.neu)",
   "license": "MIT",
@@ -10,10 +11,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/neume-dev/neume.git",
-    "directory": "grammars/neu"
+    "directory": "crates/neume-grammar"
   },
-  "main": "bindings/node",
-  "types": "bindings/node",
   "keywords": [
     "tree-sitter",
     "parser",
@@ -24,9 +23,6 @@
   ],
   "files": [
     "grammar.js",
-    "binding.gyp",
-    "prebuilds/**",
-    "bindings/node/*",
     "queries/*",
     "src/**"
   ],

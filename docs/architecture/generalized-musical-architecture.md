@@ -3,8 +3,6 @@
 Status: implemented; retained as the architectural decision record.
 Audience: maintainers and contributors.
 Last revised: 2026-07-25.
-Companion backlog:
-[`generalized-musical-architecture-backlog.md`](./generalized-musical-architecture-backlog.md).
 Normative terminology:
 [`generalized-musical-glossary.md`](./generalized-musical-glossary.md).
 
@@ -51,7 +49,7 @@ This is an architectural constraint, not a temporary exception:
 7. Do not spend implementation time on warnings, deprecation periods, legacy
    feature gates, or automatic source modernization. Nothing has been released.
 
-Every backlog item in the companion document inherits this policy.
+Changes to the implemented architecture inherit this policy.
 
 ## Problem statement
 
@@ -172,11 +170,9 @@ explicitly, and its model must satisfy them on the advertised carrier.
 
 ### P3. Ordinary values before grammar keywords
 
-High-level constructs should normally be typed values and functions, in line
-with the workspace design note `notes/neume-homogenization-rfc.md`. Do not add
-a new top-level grammar production for every musical noun. Tradition packages
-should export constructors and combinators that elaborate into the same typed
-core.
+High-level constructs normally use typed values and functions. Tradition
+packages export constructors and combinators that elaborate into the same
+typed core. [Language ADR](generalized-musical-language-adr.md)
 
 ### P4. Surface sugar lowers; it does not copy output
 
@@ -839,21 +835,18 @@ superseded syntax.
 
 ## Relationship to existing documents
 
-- The workspace design note `notes/neume-homogenization-rfc.md` governs the
-  direction toward ordinary typed values and a small declaration grammar. Its
-  surface decisions must be reconciled with this semantic architecture before
-  either is implemented further.
-- [`book/src/explanation/ergonomic-surface.md`](../book/src/explanation/ergonomic-surface.md)
+- The [language ADR](generalized-musical-language-adr.md) specifies the target
+  typed surface and its relationship to this semantic architecture.
+- [`book/src/explanation/ergonomic-surface.md`](../../book/src/explanation/ergonomic-surface.md)
   supplies the rule that ergonomic forms lower to existing abstractions rather
   than copying their rendered output.
-- [`book/src/explanation/representing-traditions.md`](../book/src/explanation/representing-traditions.md)
+- [`book/src/explanation/representing-traditions.md`](../../book/src/explanation/representing-traditions.md)
   supplies the cultural and modeling boundary for packages.
-- [`book/src/explanation/why-panproto.md`](../book/src/explanation/why-panproto.md)
+- [`book/src/explanation/why-panproto.md`](../../book/src/explanation/why-panproto.md)
   describes the two-presentation discipline this plan extends.
-- [`book/src/explanation/recipe-fibration.md`](../book/src/explanation/recipe-fibration.md)
-  is a precedent for theory/model bundles, but its simplified object-level
-  fibration must not be mistaken for the stronger morphism-level realization
-  structure planned here.
+- [Recipe sections and realization lifts](../../book/src/explanation/recipe-section-merge.md)
+  gives the object-level recipe laws and the stronger morphism-level
+  realization boundary.
 
 ## Decision summary
 

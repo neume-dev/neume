@@ -10,6 +10,8 @@ Cargo.lock.*
 /editors/vscode/node_modules/
 /editors/vscode/server/
 /notes/
+/plans/
+**/.pytest_cache/
 .claude/
 /examples/work
 **/.neume-history/

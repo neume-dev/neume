@@ -7,8 +7,9 @@
 //! the partiality is enforced on the model side, not as a Theory
 //! equation, since panproto-gat equations are unconditional).
 //!
-//! See [`neume_core::TimelineMeter`] for the carrier and
-//! `notes/neume-homogenization-rfc.md` for the design context.
+//! See [`neume_core::TimelineMeter`] for the carrier and the
+//! [musical architecture record](https://github.com/neume-dev/neume/blob/main/docs/architecture/generalized-musical-architecture.md)
+//! for the design context.
 
 use panproto_gat::{Equation, Operation, Sort, SortExpr, Term, Theory};
 

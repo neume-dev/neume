@@ -81,6 +81,7 @@ fn collect_authored_markdown(root: &Path, path: &Path, files: &mut Vec<PathBuf>)
         || path == root.join("target")
         || path == root.join("book/book")
         || path == root.join("notes")
+        || path == root.join("plans")
         || path
             .file_name()
             .is_some_and(|name| name == "node_modules" || name == ".venv")
@@ -599,23 +600,28 @@ fn crate_readmes_share_the_user_facing_structure() {
 }
 
 #[test]
-fn root_and_crate_readme_local_links_resolve() {
+fn repository_documentation_local_links_resolve() {
     let root = workspace_root();
-    let mut readmes = vec![root.join("README.md")];
-    readmes.extend(
+    let mut markdown = vec![
+        root.join("README.md"),
+        root.join("CONTRIBUTING.md"),
+        root.join("RELEASING.md"),
+    ];
+    markdown.extend(
         workspace_crates()
             .into_iter()
             .map(|(_, crate_path)| crate_path.join("README.md")),
     );
+    collect_authored_markdown(&root, &root.join("docs"), &mut markdown);
 
-    for readme_path in readmes {
-        let readme = fs::read_to_string(&readme_path)
-            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", readme_path.display()));
-        let mut remainder = readme.as_str();
+    for document_path in markdown {
+        let document = fs::read_to_string(&document_path)
+            .unwrap_or_else(|error| panic!("{} is unreadable: {error}", document_path.display()));
+        let mut remainder = document.as_str();
         while let Some(link_start) = remainder.find("](") {
             remainder = &remainder[link_start + 2..];
             let Some(link_end) = remainder.find(')') else {
-                panic!("{} contains an unterminated link", readme_path.display());
+                panic!("{} contains an unterminated link", document_path.display());
             };
             let destination = &remainder[..link_end];
             remainder = &remainder[link_end + 1..];
@@ -635,14 +641,14 @@ fn root_and_crate_readme_local_links_resolve() {
             if path.is_empty() {
                 continue;
             }
-            let resolved = readme_path
+            let resolved = document_path
                 .parent()
-                .expect("README has a parent directory")
+                .expect("Markdown document has a parent directory")
                 .join(path);
             assert!(
                 resolved.exists(),
                 "{} links to missing local path `{destination}`",
-                readme_path.display()
+                document_path.display()
             );
         }
     }

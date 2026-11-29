@@ -22,7 +22,7 @@ checks the setup needed for a licensed SDK audit. An accepted Extension
 handoff needs that audit, an Extension artifact, and an actual Live Set
 round trip. Live 13 and the licensed SDK remain open under ABL-001,
 ABL-003, and ABL-004, with acceptance separate from the first native
-prerelease. [Ableton integration backlog](https://github.com/neume-dev/neume/blob/main/plans/open-experimental-music-platform-backlog.md#ableton-live-integration)
+prerelease. [Ableton Extensions SDK acceptance](https://github.com/neume-dev/neume/blob/main/integrations/ableton-extensions/README.md)
 
 The [Pure Data](../how-to/use-pure-data.md) and
 [SuperCollider](../how-to/use-supercollider.md) guides state their
@@ -35,7 +35,6 @@ editing, performance, audio worklets, durable browser storage, a native
 companion, accessibility, and parity tests against the existing
 interfaces. The current authoring and performance applications are the
 [CLI](cli.md) and [TUI](tui.md).
-[Web application backlog](https://github.com/neume-dev/neume/blob/main/plans/neume-web-application-backlog.md)
 
 ## Pending language execution
 

@@ -1,0 +1,28 @@
+# Architecture for contributors
+
+Start with the book's source-to-sound walkthrough. Use the design
+records here when a change affects ownership, semantics, or the claims
+we make about them. [Neume architecture](../../book/src/explanation/architecture.md)
+
+| Record | What it specifies |
+| --- | --- |
+| [Musical structure](generalized-musical-architecture.md) | Theory-indexed structure, analysis, transformations, realization, and tradition packages |
+| [Language ADR](generalized-musical-language-adr.md) | Typed values and explicit effects in the target language architecture |
+| [Crate boundaries](generalized-musical-crate-boundaries.md) | Crate responsibilities and dependency directions |
+| [Semantic glossary](generalized-musical-glossary.md) | Terms shared by the design records and checked examples |
+| [Behavior baselines](generalized-musical-behavior-baselines.md) | Executable fixtures and measurements for parsing, scheduling, and rendering |
+| [Categorical claims audit](categorical-claims-audit.md) | The exact scopes of categorical and algebraic evidence |
+
+## Application boundaries
+
+Extending an application feature starts with its existing owner. The
+application port owns revisioned commands, queries, and subscriptions.
+The live runtime owns the endpoint publication, transport, and callback.
+An integration uses these owners through the API or protocol its host
+supports. [Application control](../../book/src/reference/application-control.md) ·
+[OSC control input](../../book/src/reference/osc-control-input.md)
+
+The browser application is in design. The native prerelease ships the
+CLI and TUI applications with their documented companion artifacts.
+The Ableton Extensions SDK audit and actual Live Set acceptance have
+their own evidence requirements. [Feature availability](../../book/src/reference/roadmap-boundaries.md)

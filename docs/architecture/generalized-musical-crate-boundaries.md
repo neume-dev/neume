@@ -4,17 +4,16 @@ Status: implemented with the preservation decisions recorded below.
 Date: 2026-07-25.
 Scope: prerelease target architecture for the Cargo workspace.
 Related:
-[`generalized-musical-architecture.md`](./generalized-musical-architecture.md),
-[`generalized-musical-architecture-backlog.md`](./generalized-musical-architecture-backlog.md),
+[`generalized-musical-architecture.md`](./generalized-musical-architecture.md)
 and [`generalized-musical-glossary.md`](./generalized-musical-glossary.md).
 
 The implementation preserved reusable prerelease crates such as
 `neume-effect`, `neume-constraint`, `neume-recipe`,
 `neume-pattern-transform`, `neume-hierarchy`, `neume-ornament`, and
 `neume-foreign`, then wired them into the generalized owners instead of
-deleting working abstractions. The current 45-crate inventory and dependency
+deleting working abstractions. The current crate inventory and dependency
 roles are maintained in the book’s
-[`crate-map.md`](../book/src/reference/crate-map.md). The target boundaries
+[`crate-map.md`](../../book/src/reference/crate-map.md). The target boundaries
 below remain the dependency rule; an entry that proposed deleting one of
 those retained implementation crates is superseded by this preservation
 decision.

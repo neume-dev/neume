@@ -24,7 +24,7 @@ Crates.io requires the first version of a new crate to be created with a maintai
 
 ## Publish and recover
 
-Proceed through the [release runbook](../RELEASING.md) and the [readiness gate](../release/readiness/README.md). The tag job downloads the checked archives and validates them offline before requesting a token. You can use the same check to inspect downloaded artifacts from the tag run.
+Proceed through the [release runbook](../../RELEASING.md) and the [readiness gate](../../release/readiness/README.md). The tag job downloads the checked archives and validates them offline before requesting a token. You can use the same check to inspect downloaded artifacts from the tag run.
 
 ```sh
 ./scripts/publish-public-crates.sh --dry-run \

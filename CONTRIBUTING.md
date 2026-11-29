@@ -30,18 +30,9 @@ removed.
 
 ## Architecture changes
 
-Before changing generalized musical structure, transformation, realization, or
-language semantics, read:
-
-- [Generalized musical structure and tradition ergonomics](plans/generalized-musical-architecture.md)
-- [Implementation backlog](plans/generalized-musical-architecture-backlog.md)
-
-Before changing the live application boundary, extension ecosystem, external
-control, engine adapters, projections, interchange, distribution, or public
-musician workflow, also read:
-
-- [Open experimental music platform architecture](plans/open-experimental-music-platform-architecture.md)
-- [Open experimental music platform backlog](plans/open-experimental-music-platform-backlog.md)
+Use the contributor architecture index to find the accepted design
+records and current owners for structure, language semantics, live
+control, and integrations. [Architecture for contributors](docs/architecture/README.md)
 
 Before adding a package to a repository-owned assembly or changing a package's
 substantive musical model, follow the
@@ -51,7 +42,7 @@ central tradition list.
 
 In a change description, answer:
 
-1. Which backlog item does this complete?
+1. What user or maintainer need does the change address?
 2. Which existing abstraction does it reuse or generalize?
 3. Which obsolete implementation, syntax, fixture, or document does it delete?
 4. Which laws, round trips, examples, and real-time boundaries verify the new
@@ -61,9 +52,9 @@ For a package-model change, also identify the affected scope, provenance,
 terminology, consultation status, license, fixtures, maintainer responsibility,
 and correction or removal path.
 
-If a change cannot yet delete the path it supersedes, it has not completed the
-backlog item. Record the deletion as part of the same implementation slice,
-rather than treating migration scaffolding as a finished public surface.
+Delete superseded paths in the same change when their callers have
+migrated. Document any architecture exception with the requirements
+above.
 
 ## Validation
 
