@@ -60,5 +60,11 @@ starts at the requested offset. It exercises subtractive, six-operator FM,
 wavetable, sample, tonal drum, and GM drum rendering in native Rust and
 freestanding WebAssembly.
 
-Queues for the other lanes, worklet transport, and browser timing
-measurements have their own acceptance. [Audio worklet and render ABI issue](https://github.com/neume-dev/neume/issues/15)
+The [AudioWorklet smoke test](../../examples/audio-worklet/README.md)
+exercises transferable packets in Chromium. Its single-voice, single-generation
+renderer compares captured stereo samples against the same WASM renderer
+outside the worklet. The worklet checks batch admission before rendering and
+uses the browser's absolute frame count to select each block.
+
+Shared rings, other lanes, graph replacement, and real-time browser
+measurements have separate acceptance. [Audio worklet and render ABI issue](https://github.com/neume-dev/neume/issues/15)

@@ -134,6 +134,15 @@ jobs:
             assert.deepEqual(new Uint8Array(instance.exports.memory.buffer, 0, 65536), lowPage, example);
           }
           JS
+      - name: Exercise the scheduled AudioWorklet fixture
+        run: |
+          cargo test --locked -p neume-engine --example audio_worklet
+          cargo rustc --locked -p neume-engine --example audio_worklet \
+            --target wasm32-unknown-unknown -- \
+            -C link-arg=--initial-memory=16777216 -C link-arg=--max-memory=16777216
+          google-chrome --version
+          node examples/audio-worklet/run.mjs "$(command -v google-chrome)" \
+            target/wasm32-unknown-unknown/debug/examples/audio_worklet.wasm
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-machete@0.9.2

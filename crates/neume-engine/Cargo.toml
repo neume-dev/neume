@@ -14,6 +14,10 @@ readme = "README.md"
 [lints]
 workspace = true
 
+[[example]]
+name = "audio_worklet"
+crate-type = ["cdylib"]
+
 [dependencies]
 arc-swap = { workspace = true }
 crossbeam-channel = { workspace = true }

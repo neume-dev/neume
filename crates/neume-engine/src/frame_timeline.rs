@@ -101,6 +101,12 @@ impl RenderTimeline {
         }
     }
 
+    /// First frame the renderer may request from this epoch.
+    #[must_use]
+    pub const fn next_frame(&self) -> u64 {
+        self.next_frame
+    }
+
     /// Move to a fresh epoch after a seek, stop, or output restart.
     pub fn reset_epoch(
         &mut self,
