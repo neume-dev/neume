@@ -133,9 +133,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      # Large debug binaries exceed the Apple linker's compact-unwind limit.
-      # Use DWARF unwind tables for macOS tests to keep linker warnings strict.
-      RUSTFLAGS: ${{ matrix.os == 'macos-15' && '-D warnings -C link-arg=-Wl,-no_compact_unwind' || '-D warnings' }}
+      # Preserve Apple's compact unwind tables for Rust panics. Large test
+      # binaries can still trigger the Rust 1.97 linker_messages warning.
+      RUSTFLAGS: ${{ matrix.os == 'macos-15' && '-D warnings -A linker_messages' || '-D warnings' }}
+      RUST_BACKTRACE: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -150,6 +151,12 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
+      - name: Free space for workspace test binaries
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        run: |
+          df -h "$GITHUB_WORKSPACE"
+          sudo rm -rf -- /usr/local/lib/android/sdk
+          df -h "$GITHUB_WORKSPACE"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           cache-bin: false

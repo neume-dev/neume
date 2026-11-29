@@ -3643,10 +3643,10 @@ mod tests {
             assert_eq!(events_get_event_count(list.as_ptr()), 2);
             let mut e: Event = std::mem::zeroed();
             assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOnEvent);
+            assert_eq!(e.r#type, EventTypes_::kNoteOnEvent as u16);
             assert_eq!(e.sampleOffset, 8);
             assert_eq!(events_get_event(list.as_ptr(), 1, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOffEvent);
+            assert_eq!(e.r#type, EventTypes_::kNoteOffEvent as u16);
             assert_eq!(e.sampleOffset, 40);
         }
     }
@@ -3659,7 +3659,7 @@ mod tests {
             assert_eq!(events_get_event_count(list.as_ptr()), 1);
             let mut e: Event = std::mem::zeroed();
             assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kPolyPressureEvent);
+            assert_eq!(e.r#type, EventTypes_::kPolyPressureEvent as u16);
             assert!((e.__field0.polyPressure.pressure - 0.75).abs() < 1e-6);
         }
     }
@@ -4616,13 +4616,13 @@ mod tests {
             assert_eq!(events_get_event_count(list.as_ptr()), 3);
             let mut e: Event = std::mem::zeroed();
             assert_eq!(events_get_event(list.as_ptr(), 0, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOnEvent);
+            assert_eq!(e.r#type, EventTypes_::kNoteOnEvent as u16);
             assert_eq!(e.sampleOffset, 0);
             assert_eq!(events_get_event(list.as_ptr(), 1, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kNoteOffEvent);
+            assert_eq!(e.r#type, EventTypes_::kNoteOffEvent as u16);
             assert_eq!(e.sampleOffset, 16);
             assert_eq!(events_get_event(list.as_ptr(), 2, &raw mut e), kResultOk);
-            assert_eq!(u32::from(e.r#type), EventTypes_::kPolyPressureEvent);
+            assert_eq!(e.r#type, EventTypes_::kPolyPressureEvent as u16);
             assert_eq!(e.sampleOffset, 8);
         }
     }
