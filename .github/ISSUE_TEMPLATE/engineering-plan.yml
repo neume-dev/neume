@@ -1,0 +1,50 @@
+name: Engineering plan
+description: Plan a substantial integration or change that crosses components or needs staged delivery.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when a proposal needs interface decisions, delivery stages, or integration testing. A focused behavior request can use the feature request form.
+
+        Link any related [issues](https://github.com/neume-dev/neume/issues) or design records. Share only material you can publish. Follow the [private reporting instructions](https://github.com/neume-dev/neume/blob/main/SECURITY.md#report-a-vulnerability-privately) for vulnerabilities.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Problem and scope
+      description: Describe the workflow this would enable, who needs it, and what belongs in the first usable delivery.
+    validations:
+      required: true
+  - type: textarea
+    id: interfaces
+    attributes:
+      label: Current owners and interfaces
+      description: Name the Neume crates, commands, or interfaces that own the related behavior. Include relevant external APIs, protocols, or host versions.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal and tradeoffs
+      description: Outline how the change fits those interfaces and which alternatives matter. Include relevant compatibility, dependency licensing, or redistribution constraints.
+    validations:
+      required: true
+  - type: textarea
+    id: milestones
+    attributes:
+      label: Delivery milestones
+      description: Put independently reviewable steps in order and name what each step would deliver. Estimates and dates are optional.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance evidence
+      description: Say what would demonstrate that the integration works. Name needed tests and outputs, and identify any checks that require a real device, firmware version, or host application.
+    validations:
+      required: true
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Open decisions and dependencies
+      description: List unresolved design choices and any external work, permissions, or hardware needed to proceed.

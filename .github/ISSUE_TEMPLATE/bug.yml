@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible problem in Neume.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use the [private security reporting route](https://github.com/neume-dev/neume/security/advisories/new) for suspected vulnerabilities. See the [security policy](https://github.com/neume-dev/neume/blob/main/SECURITY.md) for a fallback.
+
+        Share only material you can publish. Redact secrets and personal data from logs and paths.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Include the exact command or actions and the smallest shareable `.neu` snippet, code sample, or example that reproduces the problem. Steps alone are fine if you cannot share the source.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead?
+      description: Include the relevant error or output and say whether it happens every time.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Neume version or commit
+      description: Give the release version, Git commit, or build identifier. Enter `unknown` if you cannot find it.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Relevant environment
+      description: |
+        Include the OS and architecture. For build or binding issues, include the target and toolchain or Python version. For audio, include the backend, device, sample rate, and buffer size. For plugins or DAWs, include the format, name and version, and whether a built-in synth reproduces the issue.

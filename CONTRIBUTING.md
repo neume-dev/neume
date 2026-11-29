@@ -56,6 +56,22 @@ Delete superseded paths in the same change when their callers have
 migrated. Document any architecture exception with the requirements
 above.
 
+## Issues and pull requests
+
+Use the [issue chooser](https://github.com/neume-dev/neume/issues/new/choose)
+to report a bug, point out a documentation gap, or propose a change. Keep
+examples shareable and use the [security policy](SECURITY.md) for private reports.
+
+Use an engineering plan for work that spans owners or needs a design
+decision. Link implementation issues as sub-issues and record what would
+show that each phase works. Use a release milestone when the work belongs
+to a specific release.
+
+Use the [pull request template](.github/pull_request_template.md) when opening
+a PR on GitHub or from the command line. Include the checks you ran and what
+they showed. When a change affects musical output or live behavior, give
+reviewers enough about the fixture and setup to reproduce the result.
+
 ## Validation
 
 Run the checks relevant to the edited crates and artifacts. Before merging a

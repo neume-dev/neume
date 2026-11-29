@@ -1,0 +1,27 @@
+name: Documentation issue
+description: Report an error, unclear explanation, or missing topic in the Neume docs.
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use the [private security reporting route](https://github.com/neume-dev/neume/security/advisories/new) for suspected vulnerabilities. See the [security policy](https://github.com/neume-dev/neume/blob/main/SECURITY.md) for a fallback.
+  - type: input
+    id: location
+    attributes:
+      label: Page or section
+      description: Link to the page or give its file path and heading. For a missing topic, name the nearest section.
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: What should the docs explain or correct?
+      description: Say what you were trying to do and where the docs led you astray or left a gap.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Example or suggested wording
+      description: If useful, give the working command or source example, suggested wording, or the Neume version or commit you checked. Keep examples shareable.

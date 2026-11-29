@@ -1,0 +1,35 @@
+name: Feature request
+description: Propose a change that would help you use or maintain Neume.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/neume-dev/neume/issues) for related work.
+        Share only material you can make public. Follow the [private reporting instructions](https://github.com/neume-dev/neume/blob/main/SECURITY.md#report-a-vulnerability-privately) for vulnerabilities.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe your workflow and where you get stuck or have to work around current behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should Neume do?
+      description: Describe the behavior you want to see. A short example or score is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: interoperability
+    attributes:
+      label: What does this need to work with?
+      description: >-
+        Name any relevant hosts, plugins, file formats, devices, platforms,
+        or existing Neume projects. Include versions where they matter.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: What would show this works?
+      description: Give an example, test case, or observable result if you have one.
