@@ -1801,6 +1801,7 @@ dependencies = [
 name = "neume-cli"
 version = "0.1.0"
 dependencies = [
+ "alsa",
  "assert_cmd",
  "clap",
  "clap_complete",

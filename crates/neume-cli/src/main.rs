@@ -24,6 +24,12 @@ fn main() {
             std::process::exit(exit_code);
         }
     };
+    #[cfg(target_os = "linux")]
+    if cli.diagnostic_format == DiagnosticFormat::Json {
+        // ALSA writes device-probe errors directly to stderr on this thread.
+        // Capture them so the runtime's typed degradation is the emitted record.
+        let _ = alsa::Output::local_error_handler();
+    }
     if let Err(err) = run(&cli) {
         // A `SilentExit` is a shell predicate result (for example
         // `history is-ancestor` reporting false): exit with the carried

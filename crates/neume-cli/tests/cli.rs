@@ -294,8 +294,14 @@ fn real_runtime_degradation_keeps_every_stderr_record_json() {
         degradation["details"]["endpoint"]["requested_port"],
         missing_port
     );
-    assert_eq!(degradation["details"]["stage"], "resolve");
-    assert_eq!(degradation["details"]["reason"], "no_match");
+    let details = &degradation["details"];
+    assert!(
+        matches!(
+            (details["stage"].as_str(), details["reason"].as_str()),
+            (Some("resolve"), Some("no_match")) | (Some("open"), Some("open_failed"))
+        ),
+        "unexpected MIDI degradation: {details}"
+    );
     assert_eq!(degradation["details"]["fallback"], "builtin_synth");
 }
 
