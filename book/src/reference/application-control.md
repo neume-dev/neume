@@ -79,17 +79,35 @@ index in `next_offset`. A record that cannot fit by itself returns
 `limit`. Continue after the last returned change's revision.
 
 Use the `application` channel for subscriptions. The default retained history
-holds 256 changes and each client queue holds 64. If a query or subscriber
-returns `resync_required`, reread the owner views and subscribe after the new
-application revision. Unsubscribe when the client is done.
+holds 256 changes and each client queue holds 64. A connection holds one
+application subscription. If a query or subscriber returns `resync_required`,
+reread the owner views and subscribe after the new application revision.
+A terminal resync releases the old subscription. Unsubscribing, disconnecting,
+or closing the connection also releases its slot.
 
 ## Local JSON-RPC adapter
 
-`JsonRpcApplicationAdapter` serves streams supplied by a Rust host. The
-transport classifies requests as local process, loopback, or remote and
-supplies bearer credentials out of band. The adapter authenticates the two
-local origins and rejects remote origins. Its stream helper uses bounded
-Content-Length framing shared with the language server.
+`JsonRpcApplicationDispatcher` authenticates a connection before dispatching
+decoded requests. The transport supplies a verified origin and bearer
+credentials out of band. The dispatcher accepts local process and loopback
+origins with a matching bearer.
+
+`serve_stdio` runs one connection over the bounded Content-Length framing
+shared with the language server. EOF and I/O errors release its subscription.
+An authentication failure returns a permission error before any frames are read.
+
+`WebSocketApplicationConnection` works with complete messages from an
+established WebSocket transport. The caller owns the handshake, masking,
+fragment assembly, and socket I/O. Configure the host to limit reassembled
+messages to 8 MiB before passing them to Neume. The adapter accepts JSON-RPC
+text messages, echoes ping payloads in pong, and releases the subscription on
+close, disconnect, or drop. [WebSocket protocol](https://www.rfc-editor.org/rfc/rfc6455.html#section-5)
+
+Both adapters accept one JSON-RPC request object per message. String request
+IDs accept up to 256 UTF-8 bytes. A valid notification omits `id` and receives
+no reply. A malformed JSON payload produces a parse error on that message.
+The WebSocket adapter closes on invalid UTF-8, a binary message, or an
+oversized message. [JSON-RPC 2.0 request and response rules](https://www.jsonrpc.org/specification)
 
 | Method | `params` fields |
 | --- | --- |
@@ -97,8 +115,16 @@ Content-Length framing shared with the language server.
 | `neume/command` | `version`, `expected_application_revision`, and typed `command` |
 | `neume/query` | `version` and typed `query` |
 | `neume/subscribe` | `version`, `channel`, and `after_revision` |
-| `neume/poll` | `version` and `subscription_id`. Returns `change`, `pending`, or `resync_required`. |
+| `neume/poll` | Stdio only. Takes `version` and `subscription_id` and returns `change`, `pending`, or `resync_required`. |
 | `neume/unsubscribe` | `version` and `subscription_id` |
+
+On WebSocket, send the request reply before draining notifications. At each
+host control tick, call `next_outgoing` when the writer can accept another
+message. It yields at most one `neume/change` notification with
+`subscription_id` and `delta`, or one terminal `neume/resync_required`
+notification with `subscription_id` and `dropped_updates`. The bounded
+application queue retains changes while a writer waits. For catch-up,
+query the `changes` view.
 
 For example, reading the transport view uses the same fields as a Rust
 `ApplicationQueryEnvelope`.

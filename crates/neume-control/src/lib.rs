@@ -7,6 +7,7 @@ mod application;
 mod jsonrpc;
 mod protocol;
 mod source_document;
+mod transport;
 
 pub use application::*;
 pub use jsonrpc::*;
@@ -15,4 +16,8 @@ pub use source_document::{
     ApplicationDocumentChunk, ApplicationDocumentRead, ApplicationDocumentSnapshot,
     ApplicationDraftDiagnostic, ApplicationSourceEdit, ApplicationSourceKind,
     ApplicationSourceVersion, MAX_DOCUMENT_READ_BYTES, MAX_SOURCE_LABEL_BYTES,
+};
+pub use transport::{
+    MAX_APPLICATION_MESSAGE_BYTES, WebSocketApplicationConnection, WebSocketInput, WebSocketOutput,
+    serve_stdio,
 };

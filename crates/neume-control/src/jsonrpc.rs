@@ -1,11 +1,4 @@
-//! Locally authenticated JSON-RPC adapter for the live application port.
-//!
-//! Framing is shared with the language server through `neume-jsonrpc`.
-//! Authentication and method translation remain at this protocol edge.
-
-use std::collections::BTreeMap;
-use std::io::{self, BufReader, Read, Write};
-use std::sync::Mutex;
+//! Authenticated dispatch of decoded JSON-RPC requests.
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -13,7 +6,8 @@ use serde_json::{Value, json};
 use crate::{
     ApplicationCommandEnvelope, ApplicationError, ApplicationNegotiationRequest,
     ApplicationQueryEnvelope, ApplicationRuntimeBoundary, ApplicationSubscription,
-    ApplicationSubscriptionId, ApplicationSubscriptionRequest, LiveApplicationPort,
+    ApplicationSubscriptionId, ApplicationSubscriptionRequest, ApplicationSubscriptionUpdate,
+    LiveApplicationPort,
 };
 
 /// Origin class supplied by the transport adapter after accepting a client.
@@ -71,71 +65,107 @@ impl LocalAuthPolicy {
     }
 }
 
-/// Locally authenticated edge adapter over the single in-process port.
-pub struct JsonRpcApplicationAdapter<'a, R: ApplicationRuntimeBoundary> {
-    port: &'a LiveApplicationPort<R>,
-    auth: LocalAuthPolicy,
-    subscriptions: Mutex<BTreeMap<u64, ApplicationSubscription>>,
+/// Maximum UTF-8 bytes in a string request identity.
+pub const MAX_JSON_RPC_ID_BYTES: usize = 256;
+
+const MAX_ERROR_MESSAGE_BYTES: usize = 4096;
+
+/// How an authenticated connection receives subscription updates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubscriptionDelivery {
+    /// A client polls updates on a synchronous request/response transport.
+    Pull,
+    /// The transport sends JSON-RPC notifications whenever its writer is ready.
+    Push,
 }
 
-impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
-    /// Bind JSON-RPC translation to an existing in-process application port.
+/// Opens authenticated, connection-local dispatchers on the application port.
+pub struct JsonRpcApplicationDispatcher<'a, R: ApplicationRuntimeBoundary> {
+    port: &'a LiveApplicationPort<R>,
+    auth: LocalAuthPolicy,
+}
+
+impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationDispatcher<'a, R> {
+    /// Share the application port and its local authentication policy.
     #[must_use]
-    pub fn new(port: &'a LiveApplicationPort<R>, auth: LocalAuthPolicy) -> Self {
-        Self {
-            port,
-            auth,
-            subscriptions: Mutex::new(BTreeMap::new()),
-        }
+    pub const fn new(port: &'a LiveApplicationPort<R>, auth: LocalAuthPolicy) -> Self {
+        Self { port, auth }
     }
 
+    /// Authenticate once, before decoding any application request.
+    pub fn connect(
+        &self,
+        context: LocalRequestContext<'_>,
+        delivery: SubscriptionDelivery,
+    ) -> Result<JsonRpcApplicationConnection<'a, R>, JsonRpcAdapterError> {
+        self.auth.authorize(context)?;
+        Ok(JsonRpcApplicationConnection {
+            port: self.port,
+            delivery,
+            subscription: None,
+            closed: false,
+        })
+    }
+}
+
+/// One authenticated connection owning at most one application subscription.
+pub struct JsonRpcApplicationConnection<'a, R: ApplicationRuntimeBoundary> {
+    port: &'a LiveApplicationPort<R>,
+    delivery: SubscriptionDelivery,
+    subscription: Option<ApplicationSubscription>,
+    closed: bool,
+}
+
+impl<R: ApplicationRuntimeBoundary> JsonRpcApplicationConnection<'_, R> {
     /// Validate and handle one decoded JSON-RPC request.
     ///
-    /// Authentication is supplied by the transport and checked before method
-    /// decoding. The returned value is always a JSON-RPC response.
-    #[must_use]
-    pub fn handle(&self, request: &Value, context: LocalRequestContext<'_>) -> Value {
-        let id = request.get("id").cloned().unwrap_or(Value::Null);
-        let response = self
-            .auth
-            .authorize(context)
-            .and_then(|()| validate_request(request))
-            .and_then(|(method, params)| self.dispatch(method, params));
-        match response {
+    /// Notifications execute without a reply. A closed connection ignores
+    /// subsequent requests. The connection does no transport I/O.
+    pub fn handle(&mut self, request: &Value) -> Option<Value> {
+        if self.closed {
+            return None;
+        }
+        let (id, method, params) = match validate_request(request) {
+            Ok(valid) => valid,
+            Err(error) => return Some(error_reply(&Value::Null, &error)),
+        };
+        let result = self.dispatch(method, params);
+        id.map(|id| match result {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-            Err(error) => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": {
-                    "code": error.code(),
-                    "message": error.to_string(),
-                    "data": error.data()
-                }
-            }),
-        }
+            Err(error) => error_reply(id, &error),
+        })
     }
 
-    /// Serve decoded requests over the shared bounded Content-Length framing.
+    /// Pull at most one ready notification without waiting on a writer.
     ///
-    /// This method runs only for the caller-provided streams. It does not bind
-    /// a socket or create an always-running daemon.
-    pub fn serve(
-        &self,
-        input: impl Read,
-        mut output: impl Write,
-        context: LocalRequestContext<'_>,
-    ) -> io::Result<()> {
-        let mut input = BufReader::new(input);
-        while let Some(request) =
-            neume_jsonrpc::read_message(&mut input, neume_jsonrpc::DEFAULT_MAX_MESSAGE_BYTES)?
-        {
-            let response = self.handle(&request, context);
-            neume_jsonrpc::write_message(&mut output, &response)?;
+    /// The transport calls this when its writer can accept another message.
+    /// A resync notification terminates that subscription and releases its slot.
+    pub fn next_notification(&mut self) -> Result<Option<Value>, JsonRpcAdapterError> {
+        if self.closed || self.delivery != SubscriptionDelivery::Push {
+            return Ok(None);
         }
-        Ok(())
+        let Some(subscription_id) = self.subscription.as_ref().map(ApplicationSubscription::id)
+        else {
+            return Ok(None);
+        };
+        Ok(match self.poll_update(subscription_id)? {
+            ApplicationSubscriptionUpdate::Change { delta } => Some(json!({
+                "jsonrpc": "2.0", "method": "neume/change", "params": { "subscription_id": subscription_id, "delta": delta }
+            })),
+            ApplicationSubscriptionUpdate::ResyncRequired { dropped_updates } => Some(json!({
+                "jsonrpc": "2.0", "method": "neume/resync_required", "params": { "subscription_id": subscription_id, "dropped_updates": dropped_updates }
+            })),
+            ApplicationSubscriptionUpdate::Pending {} => None,
+        })
     }
 
-    fn dispatch(&self, method: &str, params: &Value) -> Result<Value, JsonRpcAdapterError> {
+    /// Release the connection's subscription and refuse subsequent requests.
+    pub fn close(&mut self) {
+        self.subscription = None;
+        self.closed = true;
+    }
+
+    fn dispatch(&mut self, method: &str, params: &Value) -> Result<Value, JsonRpcAdapterError> {
         match method {
             "neume/negotiate" => {
                 let request: ApplicationNegotiationRequest = decode(params)?;
@@ -151,14 +181,14 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
             }
             "neume/subscribe" => {
                 let request: ApplicationSubscriptionRequest = decode(params)?;
-                let mut subscriptions = self
-                    .subscriptions
-                    .lock()
-                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
+                LiveApplicationPort::<R>::require_version(request.version)?;
+                if self.subscription.is_some() {
+                    return Err(JsonRpcAdapterError::SubscriptionAlreadyActive);
+                }
                 match self.port.subscribe(request) {
                     Ok(subscription) => {
                         let id = subscription.id();
-                        subscriptions.insert(id, subscription);
+                        self.subscription = Some(subscription);
                         Ok(
                             json!({"status": "subscribed", "subscription_id": id, "channel": request.channel}),
                         )
@@ -175,36 +205,58 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
                     Err(error) => Err(error.into()),
                 }
             }
-            "neume/poll" => {
+            "neume/poll" if self.delivery == SubscriptionDelivery::Pull => {
                 let request: ApplicationSubscriptionId = decode(params)?;
                 LiveApplicationPort::<R>::require_version(request.version)?;
-                let subscriptions = self
-                    .subscriptions
-                    .lock()
-                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
-                let subscription = subscriptions.get(&request.subscription_id).ok_or(
-                    JsonRpcAdapterError::UnknownSubscription(request.subscription_id),
-                )?;
-                self.port.refresh()?;
-                encode(subscription.next_update())
+                encode(self.poll_update(request.subscription_id)?)
             }
             "neume/unsubscribe" => {
                 let request: ApplicationSubscriptionId = decode(params)?;
                 LiveApplicationPort::<R>::require_version(request.version)?;
-                let mut subscriptions = self
-                    .subscriptions
-                    .lock()
-                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
-                if !subscriptions.contains_key(&request.subscription_id) {
-                    return Ok(json!({"removed": false}));
+                let removed = self
+                    .subscription
+                    .as_ref()
+                    .is_some_and(|subscription| subscription.id() == request.subscription_id);
+                if removed {
+                    self.subscription = None;
                 }
-                self.port.unsubscribe(request)?;
-                subscriptions.remove(&request.subscription_id);
-                Ok(json!({"removed": true}))
+                Ok(json!({"removed": removed}))
             }
             other => Err(JsonRpcAdapterError::MethodNotFound(other.to_owned())),
         }
     }
+
+    fn poll_update(
+        &mut self,
+        subscription_id: u64,
+    ) -> Result<ApplicationSubscriptionUpdate, JsonRpcAdapterError> {
+        let subscription = self
+            .subscription
+            .as_ref()
+            .filter(|subscription| subscription.id() == subscription_id)
+            .ok_or(JsonRpcAdapterError::UnknownSubscription(subscription_id))?;
+        self.port.refresh()?;
+        let update = subscription.next_update();
+        if matches!(
+            &update,
+            ApplicationSubscriptionUpdate::ResyncRequired { .. }
+        ) {
+            self.subscription = None;
+        }
+        Ok(update)
+    }
+}
+
+pub(crate) fn error_reply(id: &Value, error: &JsonRpcAdapterError) -> Value {
+    let mut message = error.to_string();
+    if message.len() > MAX_ERROR_MESSAGE_BYTES {
+        let end = message.floor_char_boundary(MAX_ERROR_MESSAGE_BYTES);
+        message.truncate(end);
+    }
+    json!({
+        "jsonrpc": "2.0", "id": id,
+        "error": { "code": error.code(), "message": message, "data": error.data() }
+    })
 }
 
 fn decode<T: DeserializeOwned>(params: &Value) -> Result<T, JsonRpcAdapterError> {
@@ -215,18 +267,32 @@ fn encode(value: impl Serialize) -> Result<Value, JsonRpcAdapterError> {
     serde_json::to_value(value).map_err(|_| JsonRpcAdapterError::Encoding)
 }
 
-fn validate_request(request: &Value) -> Result<(&str, &Value), JsonRpcAdapterError> {
+fn validate_request(
+    request: &Value,
+) -> Result<(Option<&Value>, &str, &Value), JsonRpcAdapterError> {
     let object = request
         .as_object()
         .ok_or(JsonRpcAdapterError::InvalidRequest)?;
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return Err(JsonRpcAdapterError::InvalidRequest);
     }
+    let id = object.get("id");
+    if id.is_some_and(|id| match id {
+        Value::Null | Value::Number(_) => false,
+        Value::String(id) => id.len() > MAX_JSON_RPC_ID_BYTES,
+        _ => true,
+    }) {
+        return Err(JsonRpcAdapterError::InvalidRequest);
+    }
     let method = object
         .get("method")
         .and_then(Value::as_str)
         .ok_or(JsonRpcAdapterError::InvalidRequest)?;
-    Ok((method, object.get("params").unwrap_or(&Value::Null)))
+    let params = object.get("params");
+    if params.is_some_and(|params| !params.is_object() && !params.is_array()) {
+        return Err(JsonRpcAdapterError::InvalidRequest);
+    }
+    Ok((id, method, params.unwrap_or(&Value::Null)))
 }
 
 /// JSON-RPC edge failure.
@@ -241,6 +307,9 @@ pub enum JsonRpcAdapterError {
     /// The supplied local bearer did not match exactly.
     #[error("local application authentication failed")]
     Unauthorized,
+    /// Transport body was not valid JSON.
+    #[error("request contains invalid JSON")]
+    ParseError,
     /// Request did not satisfy JSON-RPC 2.0 shape.
     #[error("invalid JSON-RPC 2.0 request")]
     InvalidRequest,
@@ -253,9 +322,9 @@ pub enum JsonRpcAdapterError {
     /// Subscription identity is absent from this adapter instance.
     #[error("unknown subscription {0}")]
     UnknownSubscription(u64),
-    /// Adapter subscription storage was poisoned.
-    #[error("JSON-RPC adapter state is unavailable")]
-    StateUnavailable,
+    /// A connection already has its application subscription.
+    #[error("connection already has an application subscription")]
+    SubscriptionAlreadyActive,
     /// A typed application response failed to encode.
     #[error("application response could not be encoded")]
     Encoding,
@@ -267,12 +336,13 @@ pub enum JsonRpcAdapterError {
 impl JsonRpcAdapterError {
     const fn code(&self) -> i32 {
         match self {
+            Self::ParseError => -32700,
             Self::InvalidRequest => -32600,
             Self::MethodNotFound(_) => -32601,
             Self::InvalidParams(_) => -32602,
             Self::Unauthorized | Self::RemoteClientRejected => -32001,
-            Self::InvalidBearerPolicy | Self::StateUnavailable | Self::Encoding => -32603,
-            Self::UnknownSubscription(_) => -32004,
+            Self::InvalidBearerPolicy | Self::Encoding => -32603,
+            Self::UnknownSubscription(_) | Self::SubscriptionAlreadyActive => -32004,
             Self::Application(_) => -32020,
         }
     }
@@ -282,11 +352,12 @@ impl JsonRpcAdapterError {
             Self::InvalidBearerPolicy => "invalid_bearer_policy",
             Self::RemoteClientRejected => "remote_client_rejected",
             Self::Unauthorized => "unauthorized",
+            Self::ParseError => "parse_error",
             Self::InvalidRequest => "invalid_request",
             Self::InvalidParams(_) => "invalid_params",
             Self::MethodNotFound(_) => "method_not_found",
             Self::UnknownSubscription(_) => "unknown_subscription",
-            Self::StateUnavailable => "state_unavailable",
+            Self::SubscriptionAlreadyActive => "subscription_already_active",
             Self::Encoding => "response_encoding_failed",
             Self::Application(error) => error.kind(),
         };

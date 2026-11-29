@@ -1,25 +1,8 @@
-//! Import resolver. Walks `ImportDecl` statements, parses each
-//! referenced `.neu` file relative to the importing file, and
-//! returns the merged program. A `HashSet<PathBuf>` of visited
-//! files surfaces a clear error on circular imports.
-//!
-//! semantics:
-//!
-//! - Relative paths only (resolved against the importer's parent
-//!   directory). A module reference is first tried verbatim; when no
-//!   file exists at that path, the `.neu` extension is appended, so
-//!   `import 'genres/techno'` loads a sibling `genres/techno.neu`.
-//! - Aliases (`import 'foo' as bar`) are accepted by the parser but
-//!   not currently used at the schedule layer; the imported
-//!   declarations are merged into the global namespace verbatim.
-//! - `export name1, name2` in an imported file filters the merged
-//!   declarations: only declarations whose binding-name appears in
-//!   the imported file's export list are visible to the host
-//!   program. A file without an export declaration is an open module:
-//!   all of its declarations are visible.
-//! - `import` cycles surface as `ResolverError::CircularImport`.
+//! Resolve imports through the native filesystem or an explicit project
+//! snapshot. Both sources share parser, cycle, export, and merge behavior.
 
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
@@ -54,6 +37,217 @@ pub enum ResolverError {
         /// Sequence of files in the cycle (in order of encounter).
         chain: Vec<PathBuf>,
     },
+    /// A project path was invalid or would escape the snapshot's root.
+    #[error("invalid or out-of-project module path `{path}`")]
+    ProjectPath {
+        /// Invalid path or reference as supplied by the caller.
+        path: String,
+    },
+    /// A module was not supplied in the project snapshot.
+    #[error("module `{path}` is missing from the project snapshot")]
+    MissingProjectModule {
+        /// Normalized path relative to the project root.
+        path: PathBuf,
+    },
+    /// The snapshot contains two entries with the same path.
+    #[error("duplicate project module `{path}`")]
+    DuplicateProjectModule {
+        /// Path of the duplicate module.
+        path: PathBuf,
+    },
+    /// The supplied snapshot exceeds an import resource budget.
+    #[error("project module snapshot exceeds the limit of {limit} {resource}")]
+    ProjectLimit {
+        /// Resource that exceeded its budget.
+        resource: &'static str,
+        /// Maximum amount of the named resource.
+        limit: usize,
+    },
+}
+
+/// Maximum number of files or search roots in a project module snapshot.
+pub const MAX_PROJECT_MODULES: usize = 512;
+/// Maximum total UTF-8 size of a project module snapshot.
+pub const MAX_PROJECT_MODULE_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum UTF-8 length of a logical project path or import reference.
+pub const MAX_PROJECT_PATH_BYTES: usize = 1024;
+
+/// Immutable module texts supplied by a project host before compilation.
+///
+/// Paths are canonical slash-separated names relative to the project root.
+/// Text is borrowed from the host's snapshot. Loading, updating, and
+/// authorizing that snapshot belong to the host.
+pub struct ProjectModuleSource<'a> {
+    files: BTreeMap<PathBuf, &'a str>,
+    roots: Vec<PathBuf>,
+}
+
+impl<'a> ProjectModuleSource<'a> {
+    /// Create a bounded source from `(path, text)` pairs and ordered search roots.
+    /// An empty search root names the project root.
+    pub fn new(
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+        roots: &[&str],
+    ) -> Result<Self, ResolverError> {
+        if roots.len() > MAX_PROJECT_MODULES {
+            return Err(ResolverError::ProjectLimit {
+                resource: "module search roots",
+                limit: MAX_PROJECT_MODULES,
+            });
+        }
+        let roots = roots
+            .iter()
+            .map(|path| project_path(path, true))
+            .collect::<Result<_, _>>()?;
+        let mut source = Self {
+            files: BTreeMap::new(),
+            roots,
+        };
+        let mut bytes = 0_usize;
+        for (path, text) in files {
+            if source.files.len() == MAX_PROJECT_MODULES {
+                return Err(ResolverError::ProjectLimit {
+                    resource: "module files",
+                    limit: MAX_PROJECT_MODULES,
+                });
+            }
+            bytes = bytes.saturating_add(text.len());
+            if bytes > MAX_PROJECT_MODULE_BYTES {
+                return Err(ResolverError::ProjectLimit {
+                    resource: "module source bytes",
+                    limit: MAX_PROJECT_MODULE_BYTES,
+                });
+            }
+            let path = project_path(path, false)?;
+            if source.files.insert(path.clone(), text).is_some() {
+                return Err(ResolverError::DuplicateProjectModule { path });
+            }
+        }
+        Ok(source)
+    }
+
+    /// Resolve the imports of a parsed document relative to its project directory.
+    /// An empty `base` names the project root.
+    ///
+    /// Imports try the local directory first, then the supplied search roots.
+    /// Each directory is tried with the requested spelling and then with `.neu`
+    /// appended. A parent-relative import can move within the project.
+    pub fn resolve(&self, program: &Program, base: &str) -> Result<Program, ResolverError> {
+        resolve_modules(program, project_path(base, true)?, self)
+    }
+}
+
+fn validate_project_reference(path: &str) -> Result<(), ResolverError> {
+    if path.len() > MAX_PROJECT_PATH_BYTES {
+        return Err(ResolverError::ProjectLimit {
+            resource: "module path bytes",
+            limit: MAX_PROJECT_PATH_BYTES,
+        });
+    }
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.contains(['\\', ':'])
+        || path.chars().any(char::is_control)
+    {
+        return Err(ResolverError::ProjectPath {
+            path: path.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn project_path(path: &str, allow_root: bool) -> Result<PathBuf, ResolverError> {
+    if allow_root && path.is_empty() {
+        return Ok(PathBuf::new());
+    }
+    validate_project_reference(path)?;
+    if path.split('/').all(|part| !matches!(part, "" | "." | "..")) {
+        Ok(PathBuf::from(path))
+    } else {
+        Err(ResolverError::ProjectPath {
+            path: path.to_owned(),
+        })
+    }
+}
+
+fn join_project_reference(base: &Path, reference: &str) -> Option<PathBuf> {
+    let mut parts: Vec<_> = base
+        .to_str()?
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    for part in reference.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    (!parts.is_empty()).then(|| PathBuf::from(parts.join("/")))
+}
+
+trait ModuleSource {
+    fn locate(&self, base: &Path, reference: &str) -> Result<PathBuf, ResolverError>;
+    fn read(&self, path: &Path) -> Result<Cow<'_, str>, ResolverError>;
+}
+
+impl ModuleSource for ProjectModuleSource<'_> {
+    fn locate(&self, base: &Path, reference: &str) -> Result<PathBuf, ResolverError> {
+        validate_project_reference(reference)?;
+        if matches!(reference.rsplit('/').next(), Some("" | "." | "..")) {
+            return Err(ResolverError::ProjectPath {
+                path: reference.to_owned(),
+            });
+        }
+        let local =
+            join_project_reference(base, reference).ok_or_else(|| ResolverError::ProjectPath {
+                path: reference.to_owned(),
+            })?;
+        let extension = format!("{reference}.neu");
+        for directory in std::iter::once(base).chain(self.roots.iter().map(PathBuf::as_path)) {
+            for name in [reference, extension.as_str()] {
+                if let Some(path) = join_project_reference(directory, name)
+                    && self.files.contains_key(&path)
+                {
+                    return Ok(path);
+                }
+            }
+        }
+        Err(ResolverError::MissingProjectModule { path: local })
+    }
+
+    fn read(&self, path: &Path) -> Result<Cow<'_, str>, ResolverError> {
+        self.files
+            .get(path)
+            .map(|text| Cow::Borrowed(*text))
+            .ok_or_else(|| ResolverError::MissingProjectModule {
+                path: path.to_path_buf(),
+            })
+    }
+}
+
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+struct FilesystemModules<'a> {
+    roots: &'a [PathBuf],
+}
+
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+impl ModuleSource for FilesystemModules<'_> {
+    fn locate(&self, base: &Path, reference: &str) -> Result<PathBuf, ResolverError> {
+        let resolved = resolve_module_path(base, self.roots, reference);
+        Ok(resolved.canonicalize().unwrap_or(resolved))
+    }
+
+    fn read(&self, path: &Path) -> Result<Cow<'_, str>, ResolverError> {
+        std::fs::read_to_string(path)
+            .map(Cow::Owned)
+            .map_err(|source| ResolverError::Io {
+                path: path.to_path_buf(),
+                source,
+            })
+    }
 }
 
 /// Resolve every `ImportDecl` reachable from `prog` and return a
@@ -64,6 +258,7 @@ pub enum ResolverError {
 ///
 /// `base` is the directory imports are resolved against (typically
 /// the parent directory of the host `.neu` file).
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub fn resolve_imports(prog: &Program, base: &Path) -> Result<Program, ResolverError> {
     resolve_imports_with_roots(prog, base, &[])
 }
@@ -76,75 +271,106 @@ pub fn resolve_imports(prog: &Program, base: &Path) -> Result<Program, ResolverE
 /// access. Caller order is significant only when two roots contain the same
 /// module path; a normalized project specification supplies roots in stable
 /// identity order.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub fn resolve_imports_with_roots(
     prog: &Program,
     base: &Path,
     module_roots: &[PathBuf],
 ) -> Result<Program, ResolverError> {
-    let mut visited = HashSet::new();
-    let mut chain: Vec<PathBuf> = Vec::new();
-    let merged = resolve_recursive(prog, base, module_roots, &mut visited, &mut chain)?;
-    Ok(merged)
+    resolve_modules(
+        prog,
+        base.to_path_buf(),
+        &FilesystemModules {
+            roots: module_roots,
+        },
+    )
 }
 
-fn resolve_recursive(
-    prog: &Program,
-    base: &Path,
-    module_roots: &[PathBuf],
-    visited: &mut HashSet<PathBuf>,
-    chain: &mut Vec<PathBuf>,
-) -> Result<Program, ResolverError> {
-    let mut merged_statements: Vec<Stmt> = Vec::new();
+struct ImportFrame<'a> {
+    program: Cow<'a, Program>,
+    base: PathBuf,
+    next_statement: usize,
+    merged: Vec<Stmt>,
+}
 
-    for stmt in &prog.statements {
-        if let Stmt::ImportDecl { source, .. } = stmt {
-            let resolved = resolve_module_path(base, module_roots, source);
-            let canonical = resolved.canonicalize().unwrap_or_else(|_| resolved.clone());
-            if chain.contains(&canonical) {
-                let mut cycle = chain.clone();
-                cycle.push(canonical);
-                return Err(ResolverError::CircularImport { chain: cycle });
+impl<'a> ImportFrame<'a> {
+    fn new(program: Cow<'a, Program>, base: PathBuf) -> Self {
+        Self {
+            program,
+            base,
+            next_statement: 0,
+            merged: Vec::new(),
+        }
+    }
+
+    fn next_import(&mut self) -> Option<(&Path, &str)> {
+        while let Some(statement) = self.program.statements.get(self.next_statement) {
+            self.next_statement += 1;
+            if let Stmt::ImportDecl { source, .. } = statement {
+                return Some((&self.base, source));
             }
-            if visited.contains(&canonical) {
+        }
+        None
+    }
+
+    fn finish(mut self) -> Program {
+        self.merged.extend(
+            self.program
+                .into_owned()
+                .statements
+                .into_iter()
+                .filter(|stmt| !matches!(stmt, Stmt::ImportDecl { .. })),
+        );
+        Program {
+            statements: self.merged,
+        }
+    }
+}
+
+fn resolve_modules(
+    prog: &Program,
+    base: PathBuf,
+    source: &impl ModuleSource,
+) -> Result<Program, ResolverError> {
+    let mut visited = HashSet::new();
+    let mut chain = Vec::new();
+    let mut frames = vec![ImportFrame::new(Cow::Borrowed(prog), base)];
+    loop {
+        let frame = frames
+            .last_mut()
+            .expect("the root frame remains until completion");
+        if let Some((base, reference)) = frame.next_import() {
+            let path = source.locate(base, reference)?;
+            if chain.contains(&path) {
+                chain.push(path);
+                return Err(ResolverError::CircularImport { chain });
+            }
+            if !visited.insert(path.clone()) {
                 continue;
             }
-            visited.insert(canonical.clone());
-            chain.push(canonical.clone());
-            let imported_source =
-                std::fs::read_to_string(&canonical).map_err(|e| ResolverError::Io {
-                    path: canonical.clone(),
-                    source: e,
-                })?;
-            let imported_prog = parse(&imported_source).map_err(|_| ResolverError::Parse {
-                path: canonical.clone(),
-            })?;
-            let nested_base = canonical
+            let text = source.read(&path)?;
+            let program = parse(&text).map_err(|_| ResolverError::Parse { path: path.clone() })?;
+            let nested_base = path
                 .parent()
                 .map_or_else(|| base.to_path_buf(), Path::to_path_buf);
-            let nested =
-                resolve_recursive(&imported_prog, &nested_base, module_roots, visited, chain)?;
-            chain.pop();
-            let exports = collect_exports(&nested);
-            for s in nested.statements {
-                if matches!(s, Stmt::ExportDecl { .. } | Stmt::HookDecl { .. }) {
-                    continue;
-                }
-                if exports.is_empty() || stmt_is_exported(&s, &exports) {
-                    merged_statements.push(s);
-                }
-            }
+            chain.push(path);
+            frames.push(ImportFrame::new(Cow::Owned(program), nested_base));
+            continue;
         }
-    }
 
-    for stmt in &prog.statements {
-        if !matches!(stmt, Stmt::ImportDecl { .. }) {
-            merged_statements.push(stmt.clone());
-        }
+        let finished = frames.pop().unwrap().finish();
+        let Some(parent) = frames.last_mut() else {
+            return Ok(finished);
+        };
+        chain.pop();
+        let exports = collect_exports(&finished);
+        parent
+            .merged
+            .extend(finished.statements.into_iter().filter(|stmt| {
+                !matches!(stmt, Stmt::ExportDecl { .. } | Stmt::HookDecl { .. })
+                    && (exports.is_empty() || stmt_is_exported(stmt, &exports))
+            }));
     }
-
-    Ok(Program {
-        statements: merged_statements,
-    })
 }
 
 /// Map a module reference to a file path under `base`. The reference
@@ -153,6 +379,7 @@ fn resolve_recursive(
 /// sibling `genres/techno.neu`. When neither exists the verbatim join
 /// is returned so the caller's read surfaces an error naming the
 /// module exactly as it was written.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) -> PathBuf {
     for root in std::iter::once(base).chain(module_roots.iter().map(PathBuf::as_path)) {
         let direct = root.join(source);
@@ -171,7 +398,7 @@ pub fn resolve_module_path(base: &Path, module_roots: &[PathBuf], source: &str) 
 ///
 /// A module without an `export` statement exposes every binding. When one or
 /// more export statements are present, only their named bindings are visible.
-/// This is the same law used by [`resolve_imports_with_roots`].
+/// Both module sources use this visibility rule.
 #[must_use]
 pub fn is_exported_binding(program: &Program, name: &str) -> bool {
     let exports = collect_exports(program);
@@ -416,5 +643,146 @@ mod tests {
         let prog = parse(main).expect("parse");
         let err = resolve_imports(&prog, dir.path()).expect_err("should fail");
         assert!(matches!(err, ResolverError::Io { .. }));
+    }
+
+    #[test]
+    fn project_and_native_sources_merge_the_same_import_graph() {
+        let files = [
+            ("scores/shared.neu", "let local = \"60\"\n"),
+            ("modules/shared", "let shadowed = \"61\"\n"),
+            (
+                "modules/part.neu",
+                "import 'cells'\nexport motif\n@on_load\n    let hook = 1\n",
+            ),
+            (
+                "modules/cells.neu",
+                "let motif = \"64\"\nlet hidden = \"66\"\n",
+            ),
+        ];
+        let program = parse(concat!(
+            "import 'shared'\n",
+            "import 'part'\n",
+            "import '../modules/./part.neu'\n",
+            "let main = \"67\"\n",
+        ))
+        .unwrap();
+        let project = ProjectModuleSource::new(files, &["modules"]).unwrap();
+        let portable = project.resolve(&program, "scores").unwrap();
+        let folder = temp_dir();
+        for (name, text) in files {
+            let file = folder.path().join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let native = resolve_imports_with_roots(
+            &program,
+            &folder.path().join("scores"),
+            &[folder.path().join("modules")],
+        )
+        .unwrap();
+        assert_eq!(portable, native);
+        let visible = portable
+            .statements
+            .iter()
+            .map(|statement| match statement {
+                Stmt::LetDecl { name, .. } => name.as_str(),
+                other => panic!("unexpected imported declaration {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(visible, ["local", "motif", "main"]);
+    }
+
+    #[test]
+    fn project_imports_reject_escape_and_detect_normalized_cycles() {
+        let project = ProjectModuleSource::new(
+            [
+                ("a.neu", "import 'nested/b'\n"),
+                ("nested/b.neu", "import '.././a.neu'\n"),
+            ],
+            &["nested"],
+        )
+        .unwrap();
+        for reference in ["../a.neu", "/a.neu", "C:/a.neu", "nested\\b.neu"] {
+            let program = Program {
+                statements: vec![Stmt::ImportDecl {
+                    span: crate::ast::Span::default(),
+                    source: reference.to_owned(),
+                    alias: String::new(),
+                }],
+            };
+            assert!(matches!(
+                project.resolve(&program, ""),
+                Err(ResolverError::ProjectPath { path }) if path == reference
+            ));
+        }
+        let cycle = project
+            .resolve(&parse("import 'a'\n").unwrap(), "")
+            .unwrap_err();
+        assert!(matches!(cycle, ResolverError::CircularImport { chain }
+            if chain == [PathBuf::from("a.neu"), PathBuf::from("nested/b.neu"), PathBuf::from("a.neu")]));
+        let missing = project
+            .resolve(&parse("import 'missing'\n").unwrap(), "")
+            .unwrap_err();
+        assert!(
+            matches!(missing, ResolverError::MissingProjectModule { path } if path == Path::new("missing"))
+        );
+    }
+
+    #[test]
+    fn project_snapshot_limits_and_path_identity_are_checked_up_front() {
+        let names = (0..=MAX_PROJECT_MODULES)
+            .map(|index| format!("module{index}.neu"))
+            .collect::<Vec<_>>();
+        assert!(matches!(
+            ProjectModuleSource::new(names.iter().map(|name| (name.as_str(), "")), &[]),
+            Err(ResolverError::ProjectLimit {
+                resource: "module files",
+                limit: MAX_PROJECT_MODULES
+            })
+        ));
+        let large = " ".repeat(MAX_PROJECT_MODULE_BYTES / 2 + 1);
+        assert!(matches!(
+            ProjectModuleSource::new([("a.neu", large.as_str()), ("b.neu", large.as_str())], &[]),
+            Err(ResolverError::ProjectLimit {
+                resource: "module source bytes",
+                limit: MAX_PROJECT_MODULE_BYTES
+            })
+        ));
+        assert!(matches!(
+            ProjectModuleSource::new([("a.neu", ""), ("a.neu", "")], &[]),
+            Err(ResolverError::DuplicateProjectModule { .. })
+        ));
+        assert!(matches!(
+            ProjectModuleSource::new([("parts/../a.neu", "")], &[]),
+            Err(ResolverError::ProjectPath { .. })
+        ));
+        assert!(matches!(
+            ProjectModuleSource::new([], &["../modules"]),
+            Err(ResolverError::ProjectPath { .. })
+        ));
+        let oversized = "a".repeat(MAX_PROJECT_PATH_BYTES + 1);
+        assert!(matches!(
+            ProjectModuleSource::new([(oversized.as_str(), "")], &[]),
+            Err(ResolverError::ProjectLimit {
+                resource: "module path bytes",
+                limit: MAX_PROJECT_PATH_BYTES
+            })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_imports_follow_realpath_for_nested_lookup_and_deduplication() {
+        let folder = temp_dir();
+        let real = folder.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let module = write_file(&real, "lib.neu", "import 'cells'\n");
+        write_file(&real, "cells.neu", "let motif = \"64\"\n");
+        std::os::unix::fs::symlink(module, folder.path().join("alias.neu")).unwrap();
+        let program = parse("import 'alias'\nimport 'real/lib.neu'\n").unwrap();
+        let merged = resolve_imports(&program, folder.path()).unwrap();
+        assert!(
+            matches!(merged.statements.as_slice(), [Stmt::LetDecl { name, .. }] if name == "motif")
+        );
     }
 }

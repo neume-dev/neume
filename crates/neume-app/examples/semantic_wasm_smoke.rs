@@ -3,14 +3,22 @@
 use std::sync::Arc;
 
 use neume_app::{ApplicationCompositionRoot, document::DocumentSession};
-use neume_dsl::{diagnostic::Diagnostic, parse, voice_spans::voice_spans};
+use neume_dsl::{
+    diagnostic::Diagnostic,
+    parse,
+    resolver::{ProjectModuleSource, ResolverError},
+    voice_spans::voice_spans,
+};
 use neume_package::RegistryId;
 use neume_pattern_transform::default_registry;
 
 const LARGE_SCORE: &str = include_str!("../../../examples/compositions/microhouse_d_dorian.neu");
 const NIGHT_AXIS: &str =
     include_str!("../../../examples/compositions/night_axis/night_axis_master.neu");
-const PHRASE: &str = "voice phrase with synth :pluck = \"c4@2 [e4@2 g4] c5\" |> transpose(2)\n";
+const PHRASE: &str = concat!(
+    "import '../motifs/phrase'\n",
+    "voice phrase with synth :pluck = theme |> transpose(2)\n",
+);
 
 fn main() {
     let program = parse(LARGE_SCORE).expect("the maintained large score parses");
@@ -37,7 +45,29 @@ fn main() {
     let mut document = DocumentSession::default();
     let initial = document.load(PHRASE, None).unwrap();
     assert_eq!(document.request_compile(), initial);
+    let modules = ProjectModuleSource::new(
+        [
+            ("motifs/phrase.neu", "import './cells'\nexport theme\n"),
+            (
+                "motifs/cells.neu",
+                "let theme = \"c4@2 [e4@2 g4] c5\"\nlet private = \"60\"\n",
+            ),
+        ],
+        &[],
+    )
+    .expect("project module snapshot");
     let voice = parse(document.source()).expect("edited source parses");
+    let voice = modules
+        .resolve(&voice, "scores")
+        .expect("resolve the snapshotted imports");
+    assert!(!voice.statements.iter().any(
+        |statement| matches!(statement, neume_dsl::Stmt::LetDecl { name, .. } if name == "private")
+    ));
+    let outside = parse("import '../../outside'\n").unwrap();
+    assert!(matches!(
+        modules.resolve(&outside, "scores"),
+        Err(ResolverError::ProjectPath { .. })
+    ));
     let traced = app
         .schedule_traced(&voice)
         .expect("application schedules and traces");

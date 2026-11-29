@@ -143,10 +143,10 @@ packages.
 The `neume-app` WebAssembly fixture executes the same source and Rust
 application operations as its native run. It parses and highlights
 the Microhouse and Night Axis scores, both larger than 16 KiB, checks
-the exact schedule and trace of a weighted voice, and verifies that a
-failed edit retains the sounding revision. The freestanding module
-runs under Node with zero host imports and leaves the first page of
-linear memory unchanged. [Fixture and commands](https://github.com/neume-dev/neume/tree/main/crates/neume-app#webassembly-semantic-smoke)
+the exact schedule and trace of a weighted voice loaded from nested
+project imports, and verifies that a failed edit retains the sounding
+revision. The freestanding module runs under Node with zero host imports
+and leaves the first page of linear memory unchanged. [Fixture and commands](https://github.com/neume-dev/neume/tree/main/crates/neume-app#webassembly-semantic-smoke)
 
 Native parsing keeps its wall-clock watchdog and uses a dedicated stack
 for larger scores. The WebAssembly parser uses Tree-sitter's progress
@@ -161,10 +161,17 @@ The workspace retains one Tree-sitter C runtime shared with Panproto.
 The freestanding build uses the upstream Rust-backed allocator through
 a compatibility patch for Tree-sitter 0.26. [Allocator provenance](https://github.com/neume-dev/neume/blob/main/vendor/tree-sitter-language/README.neume.md)
 
+The resolver accepts either native filesystem input or a bounded project
+snapshot. Native callers retain canonical realpath lookup. A portable host
+supplies paths and module text before compilation, and the resolver confines
+logical lookups to that snapshot. Both paths use the same iterative import
+walk, including cycle detection, export filtering, and merging order.
+[Import declarations](../reference/declarations.md#import--export--module)
+
 The fixture proves the source, revision, diagnostic, and scheduling
-paths it executes. The browser application also needs host adapters
-for project storage, imports, foreign grammars, worker-based realization,
-and audio output. [Feature availability](../reference/roadmap-boundaries.md)
+paths it executes. The browser application's project storage must load
+and authorize module snapshots. Foreign grammars, worker-based realization,
+and audio output have their own acceptance paths. [Feature availability](../reference/roadmap-boundaries.md)
 
 ## Current package coverage
 

@@ -30,6 +30,19 @@ pub fn read_message(
     input: &mut impl BufRead,
     maximum_body_bytes: usize,
 ) -> io::Result<Option<Value>> {
+    read_payload(input, maximum_body_bytes)?
+        .map(|body| serde_json::from_slice(&body).map_err(invalid_data))
+        .transpose()
+}
+
+/// Read one bounded `Content-Length` payload as opaque bytes.
+///
+/// End of input before the first header returns `Ok(None)`. Length is
+/// checked before allocation so callers can decode the returned body safely.
+pub fn read_payload(
+    input: &mut impl BufRead,
+    maximum_body_bytes: usize,
+) -> io::Result<Option<Vec<u8>>> {
     let mut content_length = None;
     let mut header_bytes = 0_usize;
     let mut header_count = 0_usize;
@@ -83,9 +96,7 @@ pub fn read_message(
     }
     let mut body = vec![0; length];
     input.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(invalid_data)
+    Ok(Some(body))
 }
 
 fn read_bounded_line(
@@ -147,6 +158,15 @@ mod tests {
         let mut input = BufReader::new(Cursor::new(bytes));
         assert_eq!(read_message(&mut input, 1024).unwrap(), Some(value));
         assert!(read_message(&mut input, 1024).unwrap().is_none());
+    }
+
+    #[test]
+    fn opaque_payload_does_not_consume_the_following_frame() {
+        let bytes = b"Content-Length: 1\r\n\r\n{Content-Length: 2\r\n\r\n{}";
+        let mut input = BufReader::new(Cursor::new(bytes));
+        assert_eq!(read_payload(&mut input, 1024).unwrap(), Some(b"{".to_vec()));
+        assert_eq!(read_message(&mut input, 1024).unwrap(), Some(json!({})));
+        assert!(read_payload(&mut input, 1024).unwrap().is_none());
     }
 
     #[test]

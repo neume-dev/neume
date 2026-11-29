@@ -211,6 +211,23 @@ module NAME [(PARAMS)] [extends OTHER] [exports A, B, ...] where
 
 Modules group related declarations. `extends OTHER` pulls in another module's bindings; `exports A, B, ...` restricts what the module re-exports.
 
+File imports search the importing directory first, then the configured
+module roots in order. In each directory, `import 'rhythm'` tries `rhythm`
+before `rhythm.neu`. Bindings enter the surrounding scope under their
+declared names. `export` selects the named bindings an imported file
+exposes. An open file exposes all of its bindings. Lifecycle hooks belong
+to the entrypoint composition.
+
+Native imports follow filesystem realpaths for source identity and nested
+lookup. A host can also supply an in-memory project snapshot with
+`ProjectModuleSource`. Its paths use slash-separated names. For example,
+an import of `../rhythm` from `scores` can resolve `rhythm.neu` at the
+project root. Absolute paths, drive names, and paths that leave the project
+produce an import error. The snapshot accepts up to 512 module files and
+512 ordered search roots, with 4 MiB of module text in total and paths
+up to 1,024 UTF-8 bytes long. Both sources use the same export and cycle
+checks. [Import resolver](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/resolver.rs)
+
 ## record
 
 ```text

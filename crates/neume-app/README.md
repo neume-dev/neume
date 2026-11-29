@@ -52,9 +52,10 @@ dependency.
 
 The same example runs natively and as freestanding WebAssembly. It
 parses and highlights the maintained Microhouse and Night Axis scores,
-checks a weighted voice and its transform trace through the application
-root, and verifies that a failed edit leaves the sounding revision in
-place. The WebAssembly run also checks the syntax-depth diagnostic.
+resolves nested imports from a supplied project snapshot, checks a
+weighted voice and its transform trace through the application root,
+and verifies that a failed edit leaves the sounding revision in place.
+The WebAssembly run also checks the syntax-depth diagnostic.
 
 ```sh
 cargo run --locked -p neume-app --example semantic_wasm_smoke
