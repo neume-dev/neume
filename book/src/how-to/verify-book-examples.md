@@ -70,10 +70,13 @@ cargo run -p neume-cli -- play \
 
 ## Build the mdBook
 
-Install mdBook if necessary:
+Install the same tools the release uses to render the book, equations,
+and citations.
 
 ```text
-cargo install mdbook
+cargo install --locked --version 0.5.4 mdbook
+cargo install --locked --version 0.10.0 mdbook-katex
+cargo install --locked --version 0.5.3 mdbook-bib
 ```
 
 Then build:

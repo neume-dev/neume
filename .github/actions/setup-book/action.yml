@@ -1,5 +1,5 @@
 name: Install pinned book tools
-description: Install mdBook, its KaTeX preprocessor, and the rendered HTML link checker on Ubuntu x64
+description: Install mdBook, its KaTeX and bibliography preprocessors, and the HTML link checker on Ubuntu x64
 
 runs:
   using: composite
@@ -11,6 +11,18 @@ runs:
     - name: Install the KaTeX preprocessor
       shell: bash
       run: cargo install --locked --version 0.10.0 mdbook-katex
+    - name: Install the bibliography preprocessor
+      shell: bash
+      run: |
+        version=0.5.3
+        archive="$RUNNER_TEMP/mdbook-bib.tar.gz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/francisco-perez-sorrosal/mdbook-bib/releases/download/v$version/mdbook-bib-v$version-linux-amd64.tar.gz" \
+          --output "$archive"
+        printf '%s  %s\n' e8785e5dcef6146c70e063fd09ee313898701922bfb615f46089780a57cfb9ad "$archive" \
+          | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/neume-book-bin"
+        tar -xzf "$archive" -C "$RUNNER_TEMP/neume-book-bin" mdbook-bib
     - name: Install Hyperlink
       shell: bash
       run: |
