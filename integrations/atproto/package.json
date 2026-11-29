@@ -1,0 +1,21 @@
+{
+  "name": "neume-atproto-rehearsal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:pds": "node --test test/local-pds.mjs"
+  },
+  "dependencies": {
+    "@atproto/lex-cbor": "0.1.11",
+    "@atproto/lex-document": "0.1.19",
+    "@atproto/lex-json": "0.1.11"
+  },
+  "devDependencies": {
+    "@atproto/dev-env": "0.7.25"
+  }
+}

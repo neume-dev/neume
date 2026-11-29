@@ -119,6 +119,12 @@ impl Voice {
         self.active
     }
 
+    pub(crate) fn set_live_cutoff(&mut self, cutoff_hz: f32) {
+        if self.active == VoiceKindTag::Subtractive {
+            self.subtractive.params.cutoff_hz = cutoff_hz;
+        }
+    }
+
     /// `true` while the engine is still producing output.
     #[must_use]
     pub fn is_active(&self) -> bool {

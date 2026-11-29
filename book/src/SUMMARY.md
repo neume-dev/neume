@@ -127,6 +127,8 @@
 - [CLI](reference/cli.md)
 - [Python API](reference/python.md)
 - [Application control](reference/application-control.md)
+- [Connect a host or device](reference/integration-contracts.md)
+- [Share a score revision on AT Protocol](reference/score-sharing.md)
 - [TUI](reference/tui.md)
 - [Language server](reference/language-server.md)
 - [Accessibility status](reference/accessibility.md)

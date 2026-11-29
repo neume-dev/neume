@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "test.neume.score.composition",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "title",
+          "selected",
+          "createdAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "selected": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          },
+          "createdAt": {
+            "type": "string",
+            "maxLength": 64,
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

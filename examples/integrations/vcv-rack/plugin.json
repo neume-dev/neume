@@ -1,0 +1,17 @@
+{
+  "slug": "Neume",
+  "name": "Neume",
+  "version": "2.0.0",
+  "license": "MIT",
+  "brand": "Neume",
+  "author": "Neume contributors",
+  "pluginUrl": "https://github.com/neume-dev/neume",
+  "modules": [
+    {
+      "slug": "ScoreCv",
+      "name": "Score CV",
+      "description": "Play prepared Neume roles as pitch, gate, and velocity",
+      "tags": ["Sequencer", "Polyphonic"]
+    }
+  ]
+}

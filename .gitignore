@@ -22,5 +22,6 @@ Cargo.lock.*
 **/.pytest_cache/
 .claude/
 /examples/work
+/examples/integrations/*/build/
 **/.neume-history/
 /crates/neume-package/tests/fixtures/external-tradition/Cargo.lock

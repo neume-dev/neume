@@ -660,3 +660,17 @@ workflow = "Send validated absolute-frame note and control batches to the portab
 owner = "crates/neume-engine/src/render_batch.rs"
 work = ["WEB-041", "WEB-051", "WEB-056"]
 concepts = ["browser-render-batches"]
+
+[workflows.native-sdk-integrations]
+parity = "inherently-native"
+workflow = "Use pinned vendor hosts through the prepared renderer and local control transports."
+owner = "book/src/reference/integration-contracts.md"
+work = ["WEB-037"]
+concepts = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration"]
+
+[workflows.external-interchange]
+parity = "companion"
+workflow = "Use checked file exports or a separately authorized score publisher from outside the browser runtime."
+owner = "book/src/reference/score-sharing.md"
+work = ["WEB-038"]
+concepts = ["daw-handoff", "atproto-score-revisions", "atproto-music-services"]

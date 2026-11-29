@@ -1,6 +1,6 @@
 # Architecture
 
-Neume is a 52-crate prerelease workspace with two connected systems:
+Neume is a 54-crate prerelease workspace with two connected systems:
 
 1. a control-side compiler that turns `.neu` source into checked structure,
    realization evidence, immutable materialization plans, and generic event

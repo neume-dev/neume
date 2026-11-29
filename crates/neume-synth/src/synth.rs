@@ -307,17 +307,27 @@ impl DefaultSynth {
     /// Write a single patch field on channel `channel` (0-based) to
     /// `value`. The value is clamped to the field's natural range
     /// (see [`crate::patch::PatchField::range`]). Use this for
-    /// real-time parameter automation: it touches one float, never
-    /// re-allocates, and never re-initialises the channel's running
-    /// envelopes or LFOs.
+    /// real-time parameter automation. Cutoff updates already sounding
+    /// subtractive voices without re-initialising their envelopes or LFOs.
     pub fn set_patch_field(&mut self, channel: u8, field: crate::patch::PatchField, value: f32) {
         let idx = channel.min(15) as usize;
         self.channels[idx].preset.set_field(field, value);
-        if matches!(field, crate::patch::PatchField::ReverbSend) {
-            self.channels[idx].reverb_send = self.channels[idx].preset.reverb_send;
-        }
-        if matches!(field, crate::patch::PatchField::Pan) {
-            self.channels[idx].pan = self.channels[idx].preset.pan;
+        match field {
+            crate::patch::PatchField::ReverbSend => {
+                self.channels[idx].reverb_send = self.channels[idx].preset.reverb_send;
+            }
+            crate::patch::PatchField::Pan => {
+                self.channels[idx].pan = self.channels[idx].preset.pan;
+            }
+            crate::patch::PatchField::Cutoff => {
+                let cutoff = self.channels[idx].preset.params.cutoff_hz;
+                for voice in &mut self.voices {
+                    if usize::from(voice.channel()) == idx && voice.is_active() {
+                        voice.set_live_cutoff(cutoff);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 

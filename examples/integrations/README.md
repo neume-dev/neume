@@ -9,6 +9,14 @@ programs belong in `../book/`. Portable finished works belong in `../composition
 
 ## Available integrations
 
+Use the [shared preview fixtures](shared/README.md) to compare both reference
+scores across hosts. Each example lists its own dependencies and what the
+target preserves.
+
+- [DAW handoff](daw/README.md) generates MIDI, MPE, RPP, aligned stems, and DAWproject.
+- [JUCE](juce/README.md) links the prepared renderer into a reference audio processor.
+- [Max](max/README.md) offers a stock patch, loopback app control, and an MSP renderer.
+- [VCV Rack](vcv-rack/README.md) offers stock MIDI patches and a prepared CV module.
 - `pure-data/` contains a checked bidirectional reference for Pure Data
   vanilla `0.56-5`. It composes the existing OSC event output, OSC control
   input, endpoint publication, and OSCQuery discovery.

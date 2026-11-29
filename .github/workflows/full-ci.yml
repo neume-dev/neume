@@ -159,8 +159,28 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+          sudo apt-get install -y --no-install-recommends libasound2-dev libxml2-utils pkg-config
       - run: cargo test --locked --workspace --all-features --exclude neume-py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Verify the shared SDK and DAW handoff
+        if: runner.os == 'Linux'
+        run: |
+          examples/integrations/shared/check.sh
+          examples/integrations/check.sh target/debug/neume
+      - name: Verify AT Protocol records and rehearse a disposable PDS
+        if: runner.os == 'Linux'
+        env:
+          NEUME_ATPROTO_BIN: ${{ github.workspace }}/target/debug/neume-atproto
+          NEUME_CLI_BIN: ${{ github.workspace }}/target/debug/neume
+        run: |
+          cargo build --locked -p neume-atproto
+          npm ci --omit=dev --prefix integrations/atproto
+          npm test --prefix integrations/atproto
+          integrations/atproto/test-docker.sh
       - name: Test the Ableton OSC transport example
         if: runner.os == 'Linux'
         run: cargo test --locked -p neume-live --all-features --example ableton_osc_edge

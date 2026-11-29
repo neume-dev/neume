@@ -106,9 +106,9 @@ pub enum RenderEventKind {
 }
 
 impl RenderEventKind {
-    // The first operation leaves the output to be reused by the last one when
-    // the caller places both at the same frame. Interior tags share priority.
-    fn priority(self) -> u8 {
+    /// Canonical same-frame order. Releases precede controls and note-ons.
+    #[must_use]
+    pub const fn priority(self) -> u8 {
         match self {
             Self::NoteOff { .. } => 0,
             Self::NoteOn { .. } => 2,

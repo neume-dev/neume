@@ -90,6 +90,8 @@ Use the [feature map](book/src/reference/feature-map.md) to look up a feature,
 the page that explains it, and the concepts it builds on. The
 [examples](examples/README.md) include small language programs, complete
 compositions, and integration fixtures.
+[Host and device integrations](book/src/reference/integration-contracts.md) ·
+[Score sharing on AT Protocol](book/src/reference/score-sharing.md)
 
 When you need a keyboard-only or silent workflow, use
 [Use Neume without relying on audio or the TUI](book/src/how-to/use-neume-nonvisually.md).
@@ -98,7 +100,7 @@ we've exercised and which workflows still need external acceptance.
 
 ## Workspace map
 
-Development is organized across 52 workspace crates:
+Development is organized across 54 workspace crates.
 
 ### Structural and algebraic foundations
 
@@ -168,6 +170,8 @@ Development is organized across 52 workspace crates:
 - `crates/neume-bus`: typed routing and colored-operad substitution.
 - `crates/neume-engine`: portable transport, scheduling, built-in synthesis,
   audio effects, click synthesis, and clip playback.
+- `crates/neume-sdk`: prepared callback rendering through a bounded C ABI.
+- `crates/neume-atproto`: Panproto-checked score sharing and exact revision import.
 - `crates/neume-rt`: real-time I/O, native clock integration, and plugin hosting.
 - `crates/neume-dsp`: built-in real-time audio effects and meters.
 - `crates/neume-synth`: built-in polyphonic synthesizer and drum engine.

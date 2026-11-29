@@ -1,0 +1,36 @@
+[package]
+name = "neume-atproto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "AT Protocol score previews and content-checked revision interchange for Neume."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true }
+hound = { workspace = true }
+neume-app = { path = "../neume-app" }
+neume-bundle = { path = "../neume-bundle" }
+neume-dsl = { path = "../neume-dsl" }
+neume-live = { path = "../neume-live" }
+neume-realize = { path = "../neume-realize" }
+neume-standard = { path = "../neume-standard" }
+neume-structure = { path = "../neume-structure" }
+panproto-inst = { workspace = true }
+panproto-io = { workspace = true }
+panproto-mig = { workspace = true }
+panproto-protocols = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tempfile = "3"
+
+[dev-dependencies]
+neume-project = { path = "../neume-project" }

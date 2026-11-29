@@ -54,7 +54,7 @@ The `.neu` text-to-AST pipeline plus the AST.
 
 | Crate | One-line role |
 | --- | --- |
-| [`neume-grammar`](https://github.com/neume-dev/neume/tree/main/crates/neume-grammar) | The tree-sitter grammar for `.neu` files. Ships the `LANGUAGE` constant, the precompiled `parser.c`, and `highlights.scm`. The single `unsafe` block in the workspace lives here (the C FFI shim). |
+| [`neume-grammar`](https://github.com/neume-dev/neume/tree/main/crates/neume-grammar) | The tree-sitter grammar for `.neu` files. Ships the `LANGUAGE` constant, the precompiled `parser.c`, and `highlights.scm`. Its C FFI shim is the parser boundary. |
 | [`neume-dsl`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsl) | The DSL frontend: AST, tree-sitter walker, canonical unparser, module and macro expansion, structural type checking, package resolution, effect handlers, structural realization boundary, and generic pattern scheduling. |
 
 ## Pattern transforms and history
@@ -75,6 +75,7 @@ The audio thread plus everything it needs to make sound.
 | Crate | One-line role |
 | --- | --- |
 | [`neume-engine`](https://github.com/neume-dev/neume/tree/main/crates/neume-engine) | Transport, tempo maps, bounded event scheduling, click and built-in synthesis, clip playback, and insert and send effects. Builds for native targets and `wasm32-unknown-unknown`. |
+| [`neume-sdk`](https://github.com/neume-dev/neume/tree/main/crates/neume-sdk) | Bounded native C rendering over prepared frame batches, with C wire conformance and owner-backed preview fixtures. |
 | [`neume-rt`](https://github.com/neume-dev/neume/tree/main/crates/neume-rt) | Native real-time I/O and hosting: audio through CPAL, MIDI through midir, OSC, Link sync, and CLAP and VST3 plugin discovery, hosting, and windows. |
 | [`neume-synth`](https://github.com/neume-dev/neume/tree/main/crates/neume-synth) | The built-in polyphonic multi-timbral synth: subtractive voices, 6-operator FM, sample player, wavetable, GM drum kit + Kick909 / Snare909 / 808 drum patches, plus the preset library. |
 | [`neume-dsp`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsp) | Real-time-safe stereo audio effects: EQ8, compressor, FDN reverb, delay, saturator, limiter, bit-crush, coarse pitch, formant filter, LUFS meter, spectrum, automation, chain. |
@@ -92,6 +93,7 @@ editor, and runtime hosts.
 | [`neume-standard`](https://github.com/neume-dev/neume/tree/main/crates/neume-standard) | The concrete six-package repository selection and its realization adapters, assembled through `neume-app` without defining another root type. |
 | [`neume-project`](https://github.com/neume-dev/neume/tree/main/crates/neume-project) | Metadata-only project specification, deterministic local lock, content digests, resolution diagnostics, and per-field provenance. |
 | [`neume-bundle`](https://github.com/neume-dev/neume/tree/main/crates/neume-bundle) | Checked deterministic transport envelope over exact project specifications, locks, live snapshots, source, distributable content, and explicit external host requirements. |
+| [`neume-atproto`](https://github.com/neume-dev/neume/tree/main/crates/neume-atproto) | AT Protocol score reference and revision previews, with pinned Panproto Lexicons and exact source verification. |
 | [`neume-control`](https://github.com/neume-dev/neume/tree/main/crates/neume-control) | The single revisioned live application command, query, and bounded subscription port, plus its locally authenticated JSON-RPC edge. |
 | [`neume-ableton-set`](https://github.com/neume-dev/neume/tree/main/crates/neume-ableton-set) | Bounded, SDK-decoupled Ableton Live Set selection and optimistic patch values with explicit capabilities, requirements, losses, and revision checks. It is not a universal DAW model or a `neume-live` project variant. |
 | [`neume-jsonrpc`](https://github.com/neume-dev/neume/tree/main/crates/neume-jsonrpc) | Finite Content-Length JSON framing shared by the LSP and live application protocol adapters. |

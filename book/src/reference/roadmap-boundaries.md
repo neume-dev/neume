@@ -29,6 +29,22 @@ The [Pure Data](../how-to/use-pure-data.md) and
 [SuperCollider](../how-to/use-supercollider.md) guides state their
 respective runtime requirements.
 
+## Host, device, and sharing acceptance
+
+The v0.1.0 integration work uses two unchanged scores across the prepared SDK,
+desktop host examples, and the DAW handoff. Each adapter documents the
+checked projection and the observations that still need the named host. AT Protocol score revisions and their composition pointer can be
+rehearsed on a disposable PDS. Music-service evidence is tracked by account
+and destination. [Host and device integrations](integration-contracts.md) ·
+[Score sharing](score-sharing.md) ·
+[Native prerelease milestone](https://github.com/neume-dev/neume/milestone/1)
+
+The Arduino and Daisy sources have compile and host-side conformance results.
+Their physical timing, USB recovery, and board acceptance are tracked
+separately. [Embedded hardware milestone](https://github.com/neume-dev/neume/milestone/5) ·
+[Daisy Seed](https://github.com/neume-dev/neume/issues/35) ·
+[Arduino](https://github.com/neume-dev/neume/issues/36)
+
 ## Planned web application
 
 The browser foundation includes checked capability inventories, portable

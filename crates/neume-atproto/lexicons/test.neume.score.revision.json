@@ -1,0 +1,437 @@
+{
+  "lexicon": 1,
+  "id": "test.neume.score.revision",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "composition",
+          "createdAt",
+          "sourceSha256",
+          "documentRevision",
+          "license",
+          "source",
+          "semantic",
+          "omissions"
+        ],
+        "properties": {
+          "composition": {
+            "type": "string",
+            "maxLength": 512,
+            "format": "at-uri"
+          },
+          "createdAt": {
+            "type": "string",
+            "maxLength": 64,
+            "format": "datetime"
+          },
+          "sourceSha256": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "documentRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "license": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "source": {
+            "type": "blob",
+            "accept": [
+              "text/plain"
+            ],
+            "maxSize": 4194304
+          },
+          "parent": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          },
+          "remixOf": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          },
+          "semantic": {
+            "type": "ref",
+            "ref": "#semantic"
+          },
+          "omissions": {
+            "type": "array",
+            "maxLength": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 96
+            }
+          },
+          "bundle": {
+            "type": "ref",
+            "ref": "#checkedBundle"
+          },
+          "audioPreview": {
+            "type": "ref",
+            "ref": "#audioPreview"
+          }
+        }
+      }
+    },
+    "semantic": {
+      "type": "object",
+      "required": [
+        "registry",
+        "registryRevision",
+        "packages",
+        "transportCycle",
+        "voices",
+        "parameters",
+        "realizations"
+      ],
+      "properties": {
+        "registry": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "registryRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "packages": {
+          "type": "array",
+          "maxLength": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 192
+          }
+        },
+        "transportCycle": {
+          "type": "ref",
+          "ref": "#cycle"
+        },
+        "scale": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "tuning": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "voices": {
+          "type": "array",
+          "maxLength": 128,
+          "items": {
+            "type": "string",
+            "maxLength": 192
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "maxLength": 256,
+          "items": {
+            "type": "string",
+            "maxLength": 192
+          }
+        },
+        "realizations": {
+          "type": "array",
+          "maxLength": 128,
+          "items": {
+            "type": "ref",
+            "ref": "#realization"
+          }
+        }
+      }
+    },
+    "cycle": {
+      "type": "object",
+      "required": [
+        "groups",
+        "anchor",
+        "pulseTicks"
+      ],
+      "properties": {
+        "groups": {
+          "type": "array",
+          "maxLength": 128,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4294967295
+          }
+        },
+        "anchor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pulseTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "realization": {
+      "type": "object",
+      "required": [
+        "binding",
+        "position",
+        "plan",
+        "result",
+        "diagram",
+        "context",
+        "theory",
+        "model",
+        "package",
+        "operation",
+        "roles",
+        "outputs",
+        "segmentOffsetTicks"
+      ],
+      "properties": {
+        "binding": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "plan": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "result": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "diagram": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "theory": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "package": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "operation": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "roles": {
+          "type": "array",
+          "maxLength": 128,
+          "items": {
+            "type": "ref",
+            "ref": "#role"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "maxLength": 2048,
+          "items": {
+            "type": "ref",
+            "ref": "#origin"
+          }
+        },
+        "structuralCycle": {
+          "type": "ref",
+          "ref": "#cycle"
+        },
+        "densitySectionCycles": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "maxLength": 128
+        },
+        "segmentOffsetTicks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "required": [
+        "entity",
+        "role"
+      ],
+      "properties": {
+        "entity": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "densityArc": {
+          "type": "array",
+          "maxLength": 128,
+          "items": {
+            "type": "string",
+            "maxLength": 192
+          }
+        }
+      }
+    },
+    "origin": {
+      "type": "object",
+      "required": [
+        "entity",
+        "correspondence",
+        "kind",
+        "index"
+      ],
+      "properties": {
+        "entity": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "correspondence": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": [
+            "event",
+            "control"
+          ],
+          "maxLength": 16
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "startTick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "durationTicks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "checkedBundle": {
+      "type": "object",
+      "required": [
+        "blob",
+        "sha256",
+        "completeInputsSha256",
+        "projectContentSha256",
+        "license",
+        "entryCount"
+      ],
+      "properties": {
+        "blob": {
+          "type": "blob",
+          "accept": [
+            "application/octet-stream"
+          ],
+          "maxSize": 16777216
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "completeInputsSha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "projectContentSha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "entryCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        }
+      }
+    },
+    "audioPreview": {
+      "type": "object",
+      "required": [
+        "blob",
+        "sha256",
+        "sourceSha256",
+        "license",
+        "profile",
+        "sampleRate",
+        "frames",
+        "channels"
+      ],
+      "properties": {
+        "blob": {
+          "type": "blob",
+          "accept": [
+            "audio/wav"
+          ],
+          "maxSize": 6291456
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sourceSha256": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "profile": {
+          "type": "string",
+          "const": "neume-stock-offline-stereo-v1"
+        },
+        "sampleRate": {
+          "type": "integer",
+          "const": 48000
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 48000,
+          "maximum": 1440000
+        },
+        "channels": {
+          "type": "integer",
+          "const": 2
+        }
+      }
+    }
+  }
+}

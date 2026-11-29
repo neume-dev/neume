@@ -60,15 +60,8 @@ impl BuiltinSynthHost {
         self.instrument.preset()
     }
 
-    fn param_id_for(field: PatchField) -> u32 {
-        PatchField::ALL
-            .iter()
-            .position(|f| *f == field)
-            .expect("PatchField::ALL covers every variant") as u32
-    }
-
     fn field_for_id(id: u32) -> Option<PatchField> {
-        PatchField::ALL.get(id as usize).copied()
+        PatchField::from_id(u16::try_from(id).ok()?)
     }
 }
 
@@ -158,11 +151,10 @@ impl PluginHost for BuiltinSynthHost {
     fn params(&self) -> Vec<PluginParam> {
         PatchField::ALL
             .iter()
-            .enumerate()
-            .map(|(i, field)| {
+            .map(|field| {
                 let (min, max) = field.range();
                 PluginParam {
-                    id: i as u32,
+                    id: u32::from(field.id()),
                     name: field.canonical_name().to_owned(),
                     min,
                     max,
@@ -198,7 +190,7 @@ impl PluginHost for BuiltinSynthHost {
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
-        PatchField::from_name(name).map(Self::param_id_for)
+        PatchField::from_name(name).map(|field| u32::from(field.id()))
     }
 
     fn param_range(&self, id: u32) -> Option<(f32, f32)> {

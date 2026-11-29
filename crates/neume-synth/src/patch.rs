@@ -403,6 +403,40 @@ impl PatchField {
         Self::DrumPan,
     ];
 
+    /// Parameter identifier in the built-in synth's canonical field table.
+    #[must_use]
+    pub fn id(self) -> u16 {
+        Self::ALL
+            .iter()
+            .position(|field| *field == self)
+            .expect("all patch fields have a parameter identifier") as u16
+    }
+
+    /// Look up a parameter identifier from the built-in synth field table.
+    #[must_use]
+    pub fn from_id(id: u16) -> Option<Self> {
+        Self::ALL.get(usize::from(id)).copied()
+    }
+
+    /// Unit of the plain parameter value consumed by the synthesis engine.
+    #[must_use]
+    pub const fn plain_unit(self) -> &'static str {
+        match self {
+            Self::Cutoff | Self::LfoRate => "hertz",
+            Self::Osc2Detune => "cents",
+            Self::DrumTune | Self::LfoToPitch | Self::ModToPitch => "semitones",
+            Self::FiltEnvAmount | Self::LfoToCutoff | Self::ModToCutoff => "octaves",
+            Self::AmpAttack
+            | Self::AmpDecay
+            | Self::AmpRelease
+            | Self::FiltAttack
+            | Self::FiltDecay
+            | Self::FiltRelease
+            | Self::Portamento => "seconds",
+            _ => "unitless",
+        }
+    }
+
     /// Canonical lowercase identifier (the recommended DSL spelling).
     #[must_use]
     pub fn canonical_name(self) -> &'static str {

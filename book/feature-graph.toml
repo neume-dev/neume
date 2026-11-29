@@ -1913,11 +1913,71 @@ reason = "Non-audio and keyboard workflows share task-level acceptance across th
 source = "book/src/how-to/use-neume-nonvisually.md"
 members = ["accessibility"]
 
+[concepts."native-prepared-sdk"]
+title = "Native prepared renderer and C ABI"
+status = "available"
+needs = ["browser-render-batches", "schedule"]
+source = "crates/neume-sdk/include/neume_sdk.h"
+page = "reference/integration-contracts.md::Shared prepared previews"
+
+[concepts."max-msp-integration"]
+title = "Standalone Max control and MSP rendering"
+status = "conditional"
+needs = ["native-prepared-sdk", "application-jsonrpc", "oscquery"]
+source = "examples/integrations/max/neume.maxpat"
+page = "reference/integration-contracts.md::Standalone Max"
+
+[concepts."rack-integration"]
+title = "VCV Rack MIDI patches and prepared CV"
+status = "conditional"
+needs = ["native-prepared-sdk", "midi-file"]
+source = "examples/integrations/vcv-rack/ScoreCv.cpp"
+page = "reference/integration-contracts.md::VCV Rack"
+
+[concepts."juce-integration"]
+title = "JUCE prepared audio processor"
+status = "conditional"
+needs = ["native-prepared-sdk"]
+source = "examples/integrations/juce/Processor.cpp"
+page = "reference/integration-contracts.md::JUCE"
+
+[concepts."daw-handoff"]
+title = "Score and aligned-audio DAW handoff"
+status = "available"
+needs = ["midi-file", "mpe-file", "reaper", "stems"]
+source = "examples/integrations/daw/prepare.py::def add_dawproject"
+page = "reference/integration-contracts.md::DAW handoffs"
+
+[contexts."host-integration"]
+reason = "The adapters project the same selected Neume owner state into their target carriers."
+source = "examples/integrations/shared/README.md"
+members = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration", "daw-handoff"]
+
+[concepts."atproto-score-revisions"]
+title = "AT Protocol score revision previews and local PDS"
+status = "available"
+needs = ["native-packages", "application-port"]
+source = "crates/neume-atproto/src/main.rs"
+page = "reference/score-sharing.md::Preview and verify a revision"
+
+[concepts."atproto-music-services"]
+title = "AT Protocol music-service handoffs"
+status = "conditional"
+needs = ["atproto-score-revisions", "stems"]
+source = "integrations/atproto/README.md"
+page = "reference/score-sharing.md::Share a recording or a listen"
+
+[contexts."score-publication"]
+reason = "The adapters project the same selected Neume owner state into their target carriers."
+source = "crates/neume-atproto/src/main.rs"
+members = ["atproto-score-revisions", "atproto-music-services"]
+
 [workspace]
 members = [
     "crates/neume-ableton-set",
     "crates/neume-analysis",
     "crates/neume-app",
+    "crates/neume-atproto",
     "crates/neume-cat",
     "crates/neume-constraint",
     "crates/neume-corpus",
@@ -1956,6 +2016,7 @@ members = [
     "crates/neume-py",
     "crates/neume-rt",
     "crates/neume-solve",
+    "crates/neume-sdk",
     "crates/neume-spectral",
     "crates/neume-standard",
     "crates/neume-steer",

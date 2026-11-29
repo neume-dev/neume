@@ -13,6 +13,7 @@ indexes individual features and their prerequisites.
 | Select and combine operations | [Pattern transforms](transforms.md), [effect families](effect-families.md), [recipes](recipes.md), [genres](genres.md) |
 | Use an application or embed the engine | [CLI](cli.md), [TUI](tui.md), [language server](language-server.md), [Python API](python.md), [application control](application-control.md), [Rust crates](crate-map.md) |
 | Route, play, and monitor | [Bus routing](bus-targets.md), [audio profiles](audio-profiles.md), [device profiles](device-profiles.md), [OSC control](osc-control-input.md), [synth presets](synth-presets.md), [DSP effects](dsp-effects.md) |
+| Connect a host, device, or service | [Host and device integrations](integration-contracts.md), [AT Protocol score sharing](score-sharing.md) |
 | Translate or write files | [Foreign-language bridges](foreign-languages.md), [file formats](file-formats.md), [offline stems](offline-stems.md) |
 | Reconstruct a setup or session | [Project specification and lock](project-specification.md), [runtime snapshot](project-format.md), [project bundle](project-bundles.md) |
 | Check availability | [Accessibility](accessibility.md), [release artifacts](release-artifacts.md), [external and planned capabilities](roadmap-boundaries.md) |

@@ -6,8 +6,8 @@ Look up a feature to find its reference and the ideas it builds on.
 A page can cover several neighboring features. The order below puts
 each prerequisite ahead of the features that use it.
 
-The map covers 243 concepts across 43 canonical pages.
-The [crate map](crate-map.md) covers all 52 workspace crates.
+The map covers 250 concepts across 45 canonical pages.
+The [crate map](crate-map.md) covers all 54 workspace crates.
 The [graph design](../explanation/documentation-graph.md) gives the grouping rules.
 
 <a id="source"></a>
@@ -1466,3 +1466,45 @@ Builds on [Distribution channels and prerelease identity](#release-channels).
 
 [Interface guarantees in repository tests](../reference/accessibility.md#interface-guarantees-in-repository-tests). Implemented.
 Builds on [Terminal text status and reduced motion](#tui-accessibility), [Structured output and diagnostic JSON](#cli-json), [Open-document synchronization and versions](#editor-sync).
+
+<a id="native-prepared-sdk"></a>
+## Native prepared renderer and C ABI
+
+[Shared prepared previews](../reference/integration-contracts.md#shared-prepared-previews). Implemented.
+Builds on [Portable binary render batches](#browser-render-batches), [Schedule and materialization of source voices](#schedule).
+
+<a id="max-msp-integration"></a>
+## Standalone Max control and MSP rendering
+
+[Standalone Max](../reference/integration-contracts.md#standalone-max). Requires external setup.
+Builds on [Native prepared renderer and C ABI](#native-prepared-sdk), [Local authenticated JSON-RPC framing and transport contract](#application-jsonrpc), [OSCQuery metadata discovery, revisions, and DNS-SD](#oscquery).
+
+<a id="rack-integration"></a>
+## VCV Rack MIDI patches and prepared CV
+
+[VCV Rack](../reference/integration-contracts.md#vcv-rack). Requires external setup.
+Builds on [Native prepared renderer and C ABI](#native-prepared-sdk), [Standard MIDI File and multi-voice output](#midi-file).
+
+<a id="juce-integration"></a>
+## JUCE prepared audio processor
+
+[JUCE](../reference/integration-contracts.md#juce). Requires external setup.
+Builds on [Native prepared renderer and C ABI](#native-prepared-sdk).
+
+<a id="daw-handoff"></a>
+## Score and aligned-audio DAW handoff
+
+[DAW handoffs](../reference/integration-contracts.md#daw-handoffs). Implemented.
+Builds on [Standard MIDI File and multi-voice output](#midi-file), [MPE MIDI output](#mpe-file), [Reaper RPP output](#reaper), [Offline stem taps and stages](#stems).
+
+<a id="atproto-score-revisions"></a>
+## AT Protocol score revision previews and local PDS
+
+[Preview and verify a revision](../reference/score-sharing.md#preview-and-verify-a-revision). Implemented.
+Builds on [External Rust musical packages](#native-packages), [Application port and revision-checked commands](#application-port).
+
+<a id="atproto-music-services"></a>
+## AT Protocol music-service handoffs
+
+[Share a recording or a listen](../reference/score-sharing.md#share-a-recording-or-a-listen). Requires external setup.
+Builds on [AT Protocol score revision previews and local PDS](#atproto-score-revisions), [Offline stem taps and stages](#stems).

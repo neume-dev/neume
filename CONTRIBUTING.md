@@ -134,8 +134,11 @@ browser checks, the book build, and tests on Linux, macOS, and Windows. These
 test jobs exercise the workspace's Rust doctests and test the Python
 bindings as a Rust library. Linux also builds and installs a debug wheel,
 runs the Python API tests, and compares its MIDI output with the Rust CLI.
-The macOS and Windows jobs compile the extension module. On Ubuntu, install
-`libasound2-dev` and `pkg-config` before compiling the audio features.
+The macOS and Windows jobs compile the extension module. Linux also runs the
+shared C ABI checks, verifies the DAW exports, and starts a Dockerized PDS for
+the score-sharing rehearsal. On Ubuntu, install `libasound2-dev` and
+`pkg-config` before compiling the audio features. The AT Protocol guide gives
+the local rehearsal commands. [Run the AT Protocol rehearsal](integrations/atproto/README.md)
 
 Generated grammar artifacts, snapshots, book examples, and rendered examples
 must be regenerated or updated whenever their source of truth changes.
