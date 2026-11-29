@@ -45,7 +45,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: Check private planning and local files are absent
         run: |
-          private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example')"
+          private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example' \
+            integrations/ableton-extensions/evidence examples/integrations/vst3/prophet5-fugue/parameters.txt)"
           if [[ -n "$private_paths" ]]; then
             printf 'Remove private or local paths from the Git index.\n%s\n' "$private_paths"
             exit 1

@@ -34,7 +34,9 @@ The script cannot mark the backlog item complete.
 
 The November 29 local preflight found stable Live Suite 12.4.2, Node
 24.10.0, and an unspecified SDK path. The audit remains blocked.
-[November 29 report](./evidence/local-preflight-2026-11-29.json)
+Keep raw preflight reports in the ignored `evidence/` directory or another
+private location. They can contain local installation paths. Track the
+prerequisites and acceptance result in the [Ableton SDK audit issue](https://github.com/neume-dev/neume/issues/1).
 
 ## Conduct the restricted audit
 

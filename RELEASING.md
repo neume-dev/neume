@@ -10,7 +10,7 @@ Protect `main` with the regular CI gate. Restrict release tag creation and the f
 
 | Environment | What to configure |
 | --- | --- |
-| `release-acceptance` | Require designated human reviewers, enable **Prevent self-review**, and disable administrator bypass. Allow only release tags. The approval job also checks GitHub's recorded reviewer and rejects missing reviews and reviews from the run initiator. |
+| `release-acceptance` | Require designated human reviewers, enable **Prevent self-review**, and disable administrator bypass. Allow only release tags. The approval job also checks GitHub's recorded reviewer and rejects missing reviews and reviews from the run initiator. Confirm the repository's plan and visibility support required reviewers before tagging. |
 | `pypi` | Register the repository, workflow file `release.yml`, and environment as the PyPI Trusted Publisher. |
 | `crates-io` | Follow the [crates.io playbook](docs/maintainers/crates-io.md). The ordinary publisher uses OIDC. Initial crate creation uses a separate protected bootstrap setting and temporary token. |
 | `vscode-marketplace` | Provision `VSCE_PAT` in this environment for the configured publisher. |
@@ -30,7 +30,7 @@ tree=$(git rev-parse "${reviewed}^{tree}")
 candidate=$(git commit-tree "$tree" -m 'Initial Neume release')
 test "$(git rev-parse "${candidate}^{tree}")" = "$tree"
 test "$(git rev-list --count "$candidate")" -eq 1
-git ls-tree --name-only "$candidate"
+git ls-tree -r --name-only "$candidate"
 ```
 
 Review the complete candidate file list and the remote's other branches and
@@ -39,10 +39,12 @@ transition. GitHub can still retain old commit views and references outside
 branch history. Review the affected pull requests, forks, and cached views
 before changing visibility. [GitHub history cleanup](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
 
-Use an explicit lease when replacing remote `main` so a concurrent push
-stops the operation. Rehearse the root commit and bind the release tag and
-evidence to its SHA. The initial root and the preparation tip share a tree
-hash and have distinct commit hashes.
+Rehearse the final root on a temporary candidate branch via
+`workflow_dispatch`. The branch run builds and exercises the candidate
+without publishing. Record the root's SHA and keep using that commit. The
+initial root and the preparation tip share a tree hash and have distinct
+commit hashes. Use an explicit lease against the reviewed remote tip when
+replacing `main` so a concurrent push stops the operation.
 
 ## Rehearse the candidate
 

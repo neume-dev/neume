@@ -205,9 +205,7 @@ voices the corresponding drum recipe exposes.
 - `integrations/supercollider/project.neume-spec.toml` - existing project-owner
   configuration for the exact score and adapter directory
 - `integrations/vst3/prophet5-fugue/score.neu` - the fugue material routed
-  through three Arturia Prophet-5 V instances
-- `integrations/vst3/prophet5-fugue/parameters.txt` - captured Prophet-5 V
-  parameter map used while building the routing study
+  through three Arturia Prophet-5 V instances with independent automation
 
 ## `smoke/`
 

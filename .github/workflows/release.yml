@@ -46,7 +46,9 @@ jobs:
               echo "The initial release tag must point to a single root commit." >&2
               exit 1
             fi
-            if [[ -n "$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example')" ]]; then
+            private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example' \
+              integrations/ableton-extensions/evidence examples/integrations/vst3/prophet5-fugue/parameters.txt)"
+            if [[ -n "$private_paths" ]]; then
               echo "The initial release tree contains private or local files." >&2
               exit 1
             fi

@@ -11,6 +11,8 @@ Cargo.lock.*
 /editors/vscode/server/
 /notes/
 /plans/
+/integrations/ableton-extensions/evidence/
+/examples/integrations/vst3/prophet5-fugue/parameters.txt
 /.agents/
 /.aws/
 /.codex/

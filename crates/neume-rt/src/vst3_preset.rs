@@ -452,19 +452,11 @@ mod tests {
     }
 
     #[test]
-    fn loads_real_preset_if_present() {
-        // Gated on the on-disk fixture so CI without it still passes.
-        let path = std::path::Path::new(
-            "/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/\
-             angle-basin-bass-core.vstpreset",
-        );
-        if std::env::var("NEUME_TEST_VST3_PRESET").is_err() && !path.exists() {
-            return;
-        }
-        if !path.exists() {
-            return;
-        }
-        let p = load_vst3_preset(path).expect("load real preset");
+    #[ignore = "requires a local .vstpreset via NEUME_TEST_VST3_PRESET"]
+    fn loads_real_preset_from_environment() {
+        let path = std::env::var_os("NEUME_TEST_VST3_PRESET")
+            .expect("set NEUME_TEST_VST3_PRESET to a local .vstpreset file");
+        let p = load_vst3_preset(std::path::Path::new(&path)).expect("load real preset");
         assert!(!p.class_id_hex.is_empty());
         assert!(p.component_state.is_some(), "Comp chunk required");
     }

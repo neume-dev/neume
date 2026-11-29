@@ -4,20 +4,19 @@
 @title 'Fugue in A minor, voiced through three Prophet 5 V instances'
 
 # Three-voice fugue routed through three independent Arturia
-# Prophet 5 V instances, each loaded with its own factory-style
-# `.vstpreset` patch. Per-voice parameter automation shapes each
+# Prophet 5 V instances. Per-voice parameter automation shapes each
 # instance differently:
 #
 # - soprano: bright lead patch, moderate cutoff ramp, light vibrato.
 # - alto:    pad patch, slow cutoff sweep around a mid centre, growing resonance.
 # - bass:    bass patch, slow deep cutoff LFO, opening envelope mod for movement.
 #
-# The Prophet 5 V VST3 class id below was captured from the bundle on
-# disk via `neume plugin list`; parameter names came from
-# `neume plugin params`. The full parameter fixture is checked in at
-# `examples/integrations/vst3/prophet5-fugue/parameters.txt`.
+# Use `neume plugin list` to find the class for your installed bundle
+# and `neume plugin params` to check its parameter names. Update the
+# bundle paths below for your system. To load a lead patch, append
+# `preset '~/path/to/lead.vstpreset'` to the soprano bus declaration.
 
-bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63' preset '/Users/aaron/Music/Ableton/User Library/Presets/Instruments/Arturia/angle-basin-lead-core.vstpreset'
+bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
 bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
 bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
 
@@ -25,14 +24,13 @@ bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugi
 #
 # Prophet 5 V exposes its full set of synth controls as automatable
 # 0..1 parameters. Each bus owns its own plugin process so these
-# automations are independent. Soprano keeps the loaded lead preset
-# and shapes it with a brightening filter ramp; alto and bass start
-# from the plugin's default Prophet-5 state and are sculpted into a
+# automations are independent. Soprano follows a brightening filter
+# ramp. Alto and bass start from the plugin's default state and form a
 # pad and a bass by clamping their envelope + filter parameters to
 # the static values a hand-built patch would use, plus a slow filter
 # LFO for movement.
 
-# Soprano: lead preset + brighter cutoff ramp, light vibrato-like resonance LFO.
+# Soprano lead with a brightening cutoff ramp and a slow resonance LFO.
 param prophet_soprano.'Filter Frequency'           = ramp(from=0.55, to=0.80, over=63)
 param prophet_soprano.'Filter Resonance'           = lfo(rate=0.25, depth=0.10, center=0.30)
 
