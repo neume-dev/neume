@@ -3291,9 +3291,10 @@ fn spawn_teardown_thread() -> (
 /// Owns the midir MIDI input connection and the slave-side PLL.
 /// Dropping the handle closes the connection.
 struct SlaveClockHandle {
-    /// Active `midir::MidiInputConnection`. Held by name so the
-    /// connection isn't closed prematurely.
-    _conn: midir::MidiInputConnection<()>,
+    /// The runtime only keeps this connection alive. A mutex makes the
+    /// owning handle shareable on ALSA, where the connection is Send
+    /// but is not Sync. Clock callbacks never acquire this mutex.
+    _conn: Mutex<midir::MidiInputConnection<()>>,
 }
 
 impl LiveRuntime {
@@ -7284,7 +7285,12 @@ fn open_slave_clock(
         (),
     );
     match conn_res {
-        Ok(conn) => (Some(snapshot), Some(SlaveClockHandle { _conn: conn })),
+        Ok(conn) => (
+            Some(snapshot),
+            Some(SlaveClockHandle {
+                _conn: Mutex::new(conn),
+            }),
+        ),
         Err(_error) => {
             metrics
                 .diagnostics
