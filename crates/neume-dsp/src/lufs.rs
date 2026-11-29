@@ -167,10 +167,10 @@ impl LoudnessMeter {
     /// Build a meter at `sample_rate` Hz.
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
-        let block_samples = (sample_rate * BLOCK_MOMENTARY_S).round() as usize;
-        let short_term_samples = (sample_rate * BLOCK_SHORT_TERM_S).round() as usize;
-        let block_step_samples =
-            (sample_rate * BLOCK_MOMENTARY_S * (1.0 - BLOCK_OVERLAP)).round() as usize;
+        let window_samples = |seconds: f32| (sample_rate * seconds).round().max(1.0) as usize;
+        let block_samples = window_samples(BLOCK_MOMENTARY_S);
+        let short_term_samples = window_samples(BLOCK_SHORT_TERM_S);
+        let block_step_samples = window_samples(BLOCK_MOMENTARY_S * (1.0 - BLOCK_OVERLAP));
         Self {
             sample_rate,
             kw_l: KWeighting::new(sample_rate),
@@ -547,6 +547,17 @@ mod tests {
             out.push(sum * amp);
         }
         out
+    }
+
+    #[test]
+    fn low_device_rates_keep_every_loudness_window_nonempty() {
+        let mut meter = LoudnessMeter::new(1.0);
+        meter.push(&[0.1, -0.1, 0.1, -0.1]);
+        assert!(meter.momentary_lufs().is_finite());
+        assert!(meter.short_term_lufs().is_finite());
+        meter.reset();
+        meter.push(&[0.1, -0.1]);
+        assert!(meter.integrated_lufs().is_finite());
     }
 
     #[test]

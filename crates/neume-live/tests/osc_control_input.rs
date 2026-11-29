@@ -77,7 +77,10 @@ fn available_output_profile() -> Option<AudioProfile> {
                 backend: device.0.backend.clone(),
                 backend_device_id: device.1.clone(),
             },
-            sample_rate_hz: configuration.min_sample_rate_hz,
+            sample_rate_hz: 48_000_u32.clamp(
+                configuration.min_sample_rate_hz,
+                configuration.max_sample_rate_hz,
+            ),
             buffer_frames,
             sample_format,
             channels: configuration.channels,
