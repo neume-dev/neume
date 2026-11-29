@@ -47,11 +47,13 @@ use vst3::Steinberg::Vst::{
     PolyPressureEvent, ProcessData, ProcessSetup, RestartFlags_, SpeakerArrangement,
 };
 use vst3::Steinberg::{
-    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStream_iid, IBStreamVtbl, IPlugFrame,
-    IPlugFrame_iid, IPlugFrameVtbl, IPlugView, IPlugViewContentScaleSupport,
-    IPlugViewContentScaleSupport_iid, IPluginFactory, PClassInfo, TUID, ViewRect, int16, int32,
-    int64, kNoInterface, kPlatformTypeNSView, kResultOk, kResultTrue, tresult, uint32,
+    FUnknown, FUnknown_iid, FUnknownVtbl, IBStream, IBStream_iid, IBStreamVtbl, IPlugView,
+    IPlugViewContentScaleSupport, IPlugViewContentScaleSupport_iid, IPluginFactory, PClassInfo,
+    TUID, ViewRect, int16, int32, int64, kNoInterface, kPlatformTypeNSView, kResultOk, kResultTrue,
+    tresult, uint32,
 };
+#[cfg(any(target_os = "macos", test))]
+use vst3::Steinberg::{IPlugFrame, IPlugFrame_iid, IPlugFrameVtbl};
 
 use crate::vst3_preset::Vst3Preset;
 
@@ -158,6 +160,7 @@ pub struct Vst3Host {
     /// via `IPlugView::setFrame`. The `Box` keeps the heap allocation
     /// alive at a stable address; the plugin stores its raw pointer
     /// across the lifetime of the view.
+    #[cfg(target_os = "macos")]
     plug_frame: Option<Box<HostPlugFrame>>,
     /// Last `(width, height)` reported by `IPlugView::getSize`. Set
     /// the first time the view is created and refreshed whenever the
@@ -330,6 +333,7 @@ impl Vst3Host {
             editor_edits: None,
             param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
+            #[cfg(target_os = "macos")]
             plug_frame: None,
             gui_size: None,
             gui_open: false,
@@ -365,6 +369,7 @@ impl Vst3Host {
             editor_edits: None,
             param_cache: Arc::new(ParamValueCache::default()),
             plug_view: None,
+            #[cfg(target_os = "macos")]
             plug_frame: None,
             gui_size: None,
             gui_open: false,
@@ -385,6 +390,7 @@ impl Vst3Host {
         let cb: Arc<dyn Fn(u32, u32) + Send + Sync> = Arc::new(cb);
         // Update both the field (used the next time a frame is built)
         // and the live frame's callback (if a view is already open).
+        #[cfg(target_os = "macos")]
         if let Some(frame) = self.plug_frame.as_mut() {
             frame.on_resize = Arc::clone(&cb);
         }
@@ -1153,9 +1159,9 @@ impl PluginHost for Vst3Host {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = parent;
-            return Err(PluginHostError::NotSupported(
+            Err(PluginHostError::NotSupported(
                 "VST3 plugin GUI embedding is only implemented on macOS in this build".into(),
-            ));
+            ))
         }
         #[cfg(target_os = "macos")]
         {
@@ -1264,7 +1270,10 @@ impl PluginHost for Vst3Host {
         // reference. The plugin is required to forget the pointer by
         // the time `removed()` returns; dropping the Box now reclaims
         // the heap allocation.
-        self.plug_frame = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.plug_frame = None;
+        }
         self.gui_open = false;
         Ok(())
     }
@@ -3144,6 +3153,7 @@ unsafe fn view_get_size(view: *mut IPlugView) -> Option<(u32, u32)> {
 /// `Vst3Host`, and double-free through both `Box::drop` and a stray
 /// plugin `release` would be UB. The atomic count is still useful for
 /// diagnostics and matches Steinberg's COM contract.
+#[cfg(any(target_os = "macos", test))]
 #[repr(C)]
 struct HostPlugFrame {
     iface: IPlugFrame,
@@ -3154,9 +3164,12 @@ struct HostPlugFrame {
 // SAFETY: `HostPlugFrame` is only touched on the main thread (the
 // macOS window-manager loop) and through pointer dereferences inside
 // the v-table thunks. The `Arc<dyn Fn>` is already `Send + Sync`.
+#[cfg(any(target_os = "macos", test))]
 unsafe impl Send for HostPlugFrame {}
+#[cfg(any(target_os = "macos", test))]
 unsafe impl Sync for HostPlugFrame {}
 
+#[cfg(any(target_os = "macos", test))]
 static PLUG_FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
     base: FUnknownVtbl {
         queryInterface: plug_frame_query_interface,
@@ -3166,6 +3179,7 @@ static PLUG_FRAME_VTBL: IPlugFrameVtbl = IPlugFrameVtbl {
     resizeView: plug_frame_resize_view,
 };
 
+#[cfg(any(target_os = "macos", test))]
 unsafe extern "system" fn plug_frame_query_interface(
     this: *mut FUnknown,
     iid: *const TUID,
@@ -3191,6 +3205,7 @@ unsafe extern "system" fn plug_frame_query_interface(
     kNoInterface
 }
 
+#[cfg(any(target_os = "macos", test))]
 unsafe extern "system" fn plug_frame_add_ref(this: *mut FUnknown) -> uint32 {
     if this.is_null() {
         return 0;
@@ -3201,6 +3216,7 @@ unsafe extern "system" fn plug_frame_add_ref(this: *mut FUnknown) -> uint32 {
     prior + 1
 }
 
+#[cfg(any(target_os = "macos", test))]
 unsafe extern "system" fn plug_frame_release(this: *mut FUnknown) -> uint32 {
     if this.is_null() {
         return 0;
@@ -3212,6 +3228,7 @@ unsafe extern "system" fn plug_frame_release(this: *mut FUnknown) -> uint32 {
     prior.saturating_sub(1)
 }
 
+#[cfg(any(target_os = "macos", test))]
 unsafe extern "system" fn plug_frame_resize_view(
     this: *mut IPlugFrame,
     view: *mut IPlugView,
@@ -3244,6 +3261,7 @@ unsafe extern "system" fn plug_frame_resize_view(
     kResultOk
 }
 
+#[cfg(any(target_os = "macos", test))]
 impl HostPlugFrame {
     fn new(on_resize: Arc<dyn Fn(u32, u32) + Send + Sync>) -> Self {
         Self {
