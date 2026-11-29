@@ -229,32 +229,19 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires a host network that delivers IP multicast between mDNS sockets"]
     fn stock_dns_sd_client_resolves_then_observes_removal() {
-        let Some(local_ip) = usable_non_loopback_ip() else {
-            eprintln!("skipping DNS-SD fixture because no non-loopback route is available");
-            return;
-        };
+        let local_ip = usable_non_loopback_ip().expect("a non-loopback route for multicast");
         let serial = INSTANCE.fetch_add(1, Ordering::Relaxed);
         let service_name = format!("neume-oscquery-{}-{serial}", std::process::id());
         let service_hostname = format!("neume-oscquery-{}-{serial}.local.", std::process::id());
-        let browser = match ServiceDaemon::new() {
-            Ok(browser) => browser,
-            Err(error) => {
-                eprintln!("skipping DNS-SD fixture because the browser cannot start: {error}");
-                return;
-            }
-        };
-        let events = match browser.browse(OSCQUERY_SERVICE_TYPE) {
-            Ok(events) => events,
-            Err(error) => {
-                eprintln!("skipping DNS-SD fixture because browse is unavailable: {error}");
-                shutdown_browser(&browser);
-                return;
-            }
-        };
+        let browser = ServiceDaemon::new().expect("start DNS-SD browser");
+        let events = browser
+            .browse(OSCQUERY_SERVICE_TYPE)
+            .expect("subscribe to OSCQuery announcements");
         let authorization =
             OscQueryAuthorization::explicit_ip_allow_list([local_ip], "fixture-token").unwrap();
-        let advertisement = match OscQueryMdnsAdvertisement::open(
+        let advertisement = OscQueryMdnsAdvertisement::open(
             &OscQueryMdnsConfig::Advertise {
                 service_name,
                 service_hostname,
@@ -262,18 +249,9 @@ mod tests {
             },
             &authorization,
             SocketAddr::new(local_ip, 47_321),
-        ) {
-            Ok(Some(advertisement)) => advertisement,
-            Err(
-                error @ (OscQueryMdnsError::Capability(_) | OscQueryMdnsError::AnnouncementTimeout),
-            ) => {
-                eprintln!("skipping DNS-SD fixture because multicast is unavailable: {error}");
-                shutdown_browser(&browser);
-                return;
-            }
-            Ok(None) => panic!("enabled DNS-SD advertisement returned no handle"),
-            Err(error) => panic!("DNS-SD advertisement failed: {error}"),
-        };
+        )
+        .expect("announce the OSCQuery service")
+        .expect("enabled DNS-SD advertisement returns a handle");
         let fullname = advertisement.fullname().to_owned();
         wait_for_service_event(&events, &fullname, true);
         drop(advertisement);
