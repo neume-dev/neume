@@ -12,7 +12,6 @@ use tempfile::TempDir;
 
 struct Fixture {
     temp: TempDir,
-    root: PathBuf,
     specification: PathBuf,
     lock: PathBuf,
     snapshot: PathBuf,
@@ -104,7 +103,6 @@ impl Fixture {
         ];
         Self {
             temp,
-            root,
             specification,
             lock,
             snapshot,
@@ -358,7 +356,8 @@ fn pack_rejects_symlinks() {
     use std::os::unix::fs::symlink;
 
     let fixture = Fixture::new();
-    symlink("motif.neu", fixture.root.join("modules/alias.neu")).expect("symlink");
+    let root = fixture.source.parent().expect("fixture source has a parent");
+    symlink("motif.neu", root.join("modules/alias.neu")).expect("symlink");
     let error = pack(&PackRequest {
         specification: &fixture.specification,
         lock: &fixture.lock,
