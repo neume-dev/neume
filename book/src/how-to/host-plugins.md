@@ -17,6 +17,11 @@ The same shape works for CLAP:
 bus dr : clap '/Library/Audio/Plug-Ins/CLAP/DrumMachine.clap' plugin 'com.foo.DrumMachine'
 ```
 
+Neume uses the first compatible CLAP note input and follows its advertised
+CLAP or MIDI 1 dialect. Audio port 0 carries the track's stereo signal. Neume
+sends silence to auxiliary inputs and supplies writable buffers for auxiliary
+outputs. Only audio port 0 feeds the track mix.
+
 ## Preserve the plugin's current native state
 
 Use a `.neume-project` snapshot when you need the exact current plugin state,
@@ -79,7 +84,12 @@ to see them). The right-hand side is either a constant or a modulator (`lfo`,
 cargo run --release -p neume-cli -- gui FILE.neu prophet --audio-profile studio.toml
 ```
 
-Boots the live runtime against the file, opens the named plugin's native GUI as a window managed by the engine. macOS uses NSWindow + NSView via the workspace's `objc2` bindings. Press the window's close button or send Ctrl-C to exit.
+The command starts the live runtime and opens the named plugin's editor on
+macOS. For a CLAP editor that supports embedded Cocoa, Neume creates it hidden,
+reads its preferred size, and sizes the parent before showing it. The window
+close button releases the editor. Press Ctrl-C in the terminal to exit the
+command. Linux and Windows builds report that native editor windows are
+unavailable.
 
 In the TUI: with focus on the track in the plugin pane (F9), `:gui prophet open` and `:gui prophet close` toggle the window.
 

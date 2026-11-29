@@ -2046,6 +2046,8 @@ struct AudioWorld {
     /// by [`LiveRuntime::close_plugin_gui`]. Kept inside `AudioWorld` so
     /// the same lock that guards `plugins` also covers GUI state.
     plugin_gui_windows: std::collections::HashMap<usize, WindowId>,
+    /// Requests accepted by the manager whose hidden editor is not attached yet.
+    pending_plugin_gui_windows: HashMap<usize, WindowId>,
     /// Bumped whenever GUI host checkout/check-in or window ownership changes.
     plugin_gui_epoch: u64,
     /// Master-side MIDI-clock scheduler + dedicated sink. `None`
@@ -2363,16 +2365,14 @@ fn drain_teardown_item(item: TeardownItem) {
                     if load.retained_gui_ids.contains(&window_id) {
                         continue;
                     }
-                    if let Some(host) = load
-                        .plugins
-                        .instruments
-                        .get_mut(track)
-                        .and_then(Option::as_mut)
+                    if let Some(handle) = &load.window_handle
+                        && let Some(host) = load
+                            .plugins
+                            .instruments
+                            .get_mut(track)
+                            .and_then(Option::take)
                     {
-                        let _ = host.close_gui();
-                    }
-                    if let Some(handle) = &load.window_handle {
-                        let _ = handle.post(WindowRequest::Close { id: window_id });
+                        let _ = handle.retire_host(window_id, host);
                     }
                 }
             }
@@ -3689,6 +3689,7 @@ impl LiveRuntime {
             audio_output_tap: None,
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            pending_plugin_gui_windows: HashMap::new(),
             plugin_gui_epoch: 0,
             clock_out,
             plugins_generation: 0,
@@ -5544,8 +5545,8 @@ impl LiveRuntime {
     /// host.
     ///
     /// Runs on the control thread: it takes a brief `AudioWorld` lock to
-    /// probe the host's GUI size and post the window request, then
-    /// returns. The slow `open_gui` embedding runs later on the
+    /// read the host's available editor metadata and post the request.
+    /// Editor creation and embedding run later on the
     /// main-thread window manager without holding the audio-world lock
     /// (see `dispatch_open_plugin_gui`), so it never blocks the cpal
     /// callback. The audio thread does no GUI work.
@@ -5558,7 +5559,7 @@ impl LiveRuntime {
     }
 
     /// Close the plugin GUI on `track_idx`. No-op when no window is
-    /// open. Runs on the control thread, off the cpal callback.
+    /// open. Posts a request to detach the editor on the window thread.
     pub fn close_plugin_gui(&self, track_idx: usize) {
         let mut world = match self.world.lock() {
             Ok(g) => g,
@@ -6813,6 +6814,7 @@ fn render_offline_inner(
         audio_output_tap: None,
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
+        pending_plugin_gui_windows: HashMap::new(),
         plugin_gui_epoch: 0,
         clock_out: None,
         plugins_generation: 0,
@@ -8209,6 +8211,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                     &mut load.scratch.send_effect_scratch,
                 );
                 std::mem::swap(&mut world.plugin_gui_windows, &mut load.plugin_gui_windows);
+                world.pending_plugin_gui_windows.clear();
                 world.active_recording = load.active_recording;
                 std::mem::swap(&mut world.authored, &mut load.authored);
                 world.manual_override_provenance = load.manual_provenance;
@@ -9924,22 +9927,23 @@ fn publish_meters(metrics: &Metrics, mix: &MixDown) {
 }
 
 /// Open a plugin GUI on the control thread. Looks up the plugin host on
-/// `track_idx`, asks it for its preferred GUI size, and posts a
+/// `track_idx`, reads its available GUI metadata, and posts a
 /// `WindowRequest::OpenForHost` whose `on_attach` closure runs later on
 /// the main-thread window manager.
 ///
 /// This runs on the control thread (from [`LiveRuntime::open_plugin_gui`])
-/// under a brief `AudioWorld` lock for the size probe and the post, never
+/// under a brief `AudioWorld` lock to read metadata and post, never
 /// on the cpal callback. The slow embedding is deferred to `on_attach`,
-/// which checks the host out of its slot so [`PluginHost::open_gui`] runs
+/// which checks the host out of its slot so preparation and attachment run
 /// with no audio-world lock held: the audio thread renders that track
 /// silent for the duration and every other track keeps advancing, so a
 /// multi-second editor creation never stalls the audio callback. No-op
 /// when the runtime was started without a window manager or when the
 /// track has no plugin instrument.
 fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
-    if world.plugin_gui_windows.contains_key(&track_idx) {
-        // Already open; refuse to spawn a duplicate window.
+    if world.plugin_gui_windows.contains_key(&track_idx)
+        || world.pending_plugin_gui_windows.contains_key(&track_idx)
+    {
         return;
     }
     let plugin_generation = world.plugins_generation;
@@ -10000,8 +10004,8 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
     let world_for_callback = world_arc.clone();
     let snapshot_cell = deps.world_snapshot.clone();
     let metrics = deps.metrics.clone();
-    let on_attach = Box::new(
-        move |parent: neume_rt::PluginWindowHandle| -> Result<(), String> {
+    let on_attach: neume_rt::plugin_window::WindowAttach =
+        Box::new(move |parent, resize_parent| {
             // Check the host out of its slot under a brief lock, then run
             // the slow `open_gui` embedding with NO audio-world lock held.
             // The audio thread sees `None` in the slot and renders this
@@ -10009,13 +10013,33 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
             // Capture the session generation so a swap that races the open
             // drops the now-stale host instead of re-entering the new
             // session's slot.
-            let (mut host, generation) = {
+            let (mut host, generation, parent) = {
                 let mut guard = match world_for_callback.lock() {
                     Ok(g) => g,
                     Err(poisoned) => poisoned.into_inner(),
                 };
                 let generation = guard.plugins_generation;
+                if generation != plugin_generation {
+                    metrics
+                        .diagnostics
+                        .record_control(RuntimeDiagnostic::GuiControl {
+                            operation: RuntimeGuiOperation::Attach,
+                            outcome: RuntimeGuiOutcome::RuntimeReplaced,
+                            track_index: track_idx,
+                            plugin_generation: generation,
+                            window_id: Some(id),
+                        });
+                    return Err("plugin changed before GUI attach".to_owned());
+                }
+                if guard.pending_plugin_gui_windows.get(&track_idx) != Some(&id) {
+                    return Err("GUI open was cancelled".to_owned());
+                }
+                let Some(parent) = parent else {
+                    guard.pending_plugin_gui_windows.remove(&track_idx);
+                    return Err("platform window is unavailable".to_owned());
+                };
                 let Some(slot) = guard.plugins.instruments.get_mut(track_idx) else {
+                    guard.pending_plugin_gui_windows.remove(&track_idx);
                     metrics
                         .diagnostics
                         .record_control(RuntimeDiagnostic::GuiControl {
@@ -10028,6 +10052,7 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
                     return Err("plugin track unavailable during GUI attach".to_owned());
                 };
                 let Some(host) = slot.take() else {
+                    guard.pending_plugin_gui_windows.remove(&track_idx);
                     metrics
                         .diagnostics
                         .record_control(RuntimeDiagnostic::GuiControl {
@@ -10040,10 +10065,19 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
                     return Err("plugin unavailable during GUI attach".to_owned());
                 };
                 guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
-                (host, generation)
+                (host, generation, parent)
             };
 
-            let result = host.open_gui(parent);
+            let result = host.prepare_gui().and_then(|size| {
+                if let Some(size) = size {
+                    resize_parent(size);
+                }
+                host.open_gui(parent)
+            });
+            if result.is_err() {
+                // A partial attachment still owns its hidden editor.
+                let _ = host.close_gui();
+            }
 
             // Check the host back in (unless a session swap replaced the
             // sidecar meanwhile) and republish the GUI-open snapshot.
@@ -10051,46 +10085,72 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
                 Ok(g) => g,
                 Err(poisoned) => poisoned.into_inner(),
             };
+            let requested = guard.pending_plugin_gui_windows.get(&track_idx) == Some(&id);
+            if requested {
+                guard.pending_plugin_gui_windows.remove(&track_idx);
+            } else if result.is_ok() {
+                // A close request or session replacement cancelled the open
+                // while the slow editor was being attached. Destroy it before
+                // checking the host back in or releasing the parent.
+                drop(guard);
+                let _ = host.close_gui();
+                guard = world_for_callback
+                    .lock()
+                    .unwrap_or_else(AudioWorldAcquireError::into_inner);
+            }
             let reinstated = guard.plugins_generation == generation
                 && guard
                     .plugins
                     .instruments
                     .get(track_idx)
                     .is_some_and(Option::is_none);
+            let mut stale_host = Some(host);
             if reinstated {
-                guard.plugins.instruments[track_idx] = Some(host);
+                guard.plugins.instruments[track_idx] = stale_host.take();
             }
             guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
-            // else: `host` is stale and drops here on the main thread
-            // (off the cpal callback), tearing down any view it opened.
             let (outcome, diagnostic_outcome) = match result {
-                Ok(()) if reinstated => {
+                Ok(()) if reinstated && requested => {
                     guard.plugin_gui_windows.insert(track_idx, id);
                     guard.plugin_gui_epoch = guard.plugin_gui_epoch.wrapping_add(1);
-                    (Ok(()), RuntimeGuiOutcome::Attached)
+                    let world = world_for_callback.clone();
+                    let snapshot = snapshot_cell.clone();
+                    let close_metrics = metrics.clone();
+                    let detach: neume_rt::plugin_window::WindowDetach =
+                        Box::new(move || detach_plugin_gui(id, &world, &snapshot, &close_metrics));
+                    (Ok(detach), Some(RuntimeGuiOutcome::Attached))
                 }
+                Ok(()) if reinstated => (Err("GUI open was cancelled".to_owned()), None),
                 Ok(()) => (
                     Err("runtime replaced during GUI attach".to_owned()),
-                    RuntimeGuiOutcome::RuntimeReplaced,
+                    Some(RuntimeGuiOutcome::RuntimeReplaced),
                 ),
                 Err(_error) => (
                     Err("plugin GUI attach failed".to_owned()),
-                    RuntimeGuiOutcome::HostFailed,
+                    Some(RuntimeGuiOutcome::HostFailed),
                 ),
             };
-            metrics
-                .diagnostics
-                .record_control(RuntimeDiagnostic::GuiControl {
-                    operation: RuntimeGuiOperation::Attach,
-                    outcome: diagnostic_outcome,
-                    track_index: track_idx,
-                    plugin_generation: generation,
-                    window_id: Some(id),
-                });
+            if let Some(outcome) = diagnostic_outcome {
+                metrics
+                    .diagnostics
+                    .record_control(RuntimeDiagnostic::GuiControl {
+                        operation: RuntimeGuiOperation::Attach,
+                        outcome,
+                        track_index: track_idx,
+                        plugin_generation: generation,
+                        window_id: Some(id),
+                    });
+            }
             snapshot_cell.store(Arc::new(build_world_snapshot(&guard)));
+            drop(guard);
+            if let Some(mut host) = stale_host {
+                // Destroy the stale editor on main while the parent is
+                // still live, before the manager handles the attach error.
+                let _ = host.close_gui();
+                host.deactivate();
+            }
             outcome
-        },
-    );
+        });
     if handle
         .post(WindowRequest::OpenForHost {
             id,
@@ -10098,8 +10158,10 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
             size,
             on_attach,
         })
-        .is_err()
+        .is_ok()
     {
+        world.pending_plugin_gui_windows.insert(track_idx, id);
+    } else {
         deps.metrics
             .diagnostics
             .record_control(RuntimeDiagnostic::GuiControl {
@@ -10112,65 +10174,96 @@ fn dispatch_open_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &Aud
     }
 }
 
-/// Close a plugin GUI on the control thread: ask the plugin host to tear
-/// down its view and post a `WindowRequest::Close` to the main-thread
-/// manager so the parent window goes away.
-///
-/// Runs from [`LiveRuntime::close_plugin_gui`] on the control thread,
-/// never on the cpal callback. Republishes the plugin snapshot so
-/// `gui_open_count` / `gui_is_open` reflect the close promptly.
+/// Post closure of a plugin GUI. Keep its owner and its runtime binding
+/// until the window manager actually detaches the editor on its thread.
 fn dispatch_close_plugin_gui(track_idx: usize, world: &mut AudioWorld, deps: &AudioDeps) {
-    let Some(id) = world.plugin_gui_windows.remove(&track_idx) else {
+    if world
+        .pending_plugin_gui_windows
+        .remove(&track_idx)
+        .is_some()
+    {
+        return;
+    }
+    let Some(&id) = world.plugin_gui_windows.get(&track_idx) else {
         return;
     };
-    let plugin_generation = world.plugins_generation;
-    world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
-    let plugin_outcome = match world
-        .plugins
-        .instruments
-        .get_mut(track_idx)
-        .and_then(Option::as_mut)
-    {
-        Some(host) => match host.close_gui() {
-            Ok(()) => RuntimeGuiOutcome::Detached,
-            Err(_error) => RuntimeGuiOutcome::HostFailed,
-        },
-        None => RuntimeGuiOutcome::PluginMissing,
+    let outcome = match deps.window_handle.as_ref() {
+        Some(handle) if handle.post(WindowRequest::Close { id }).is_ok() => return,
+        Some(_) => RuntimeGuiOutcome::WindowRequestRejected,
+        None => RuntimeGuiOutcome::NoWindowManager,
     };
     deps.metrics
         .diagnostics
         .record_control(RuntimeDiagnostic::GuiControl {
             operation: RuntimeGuiOperation::Close,
-            outcome: plugin_outcome,
+            outcome,
             track_index: track_idx,
-            plugin_generation,
+            plugin_generation: world.plugins_generation,
             window_id: Some(id),
         });
-    deps.world_snapshot
-        .store(Arc::new(build_world_snapshot(world)));
-    let Some(handle) = deps.window_handle.as_ref() else {
-        deps.metrics
-            .diagnostics
-            .record_control(RuntimeDiagnostic::GuiControl {
-                operation: RuntimeGuiOperation::Close,
-                outcome: RuntimeGuiOutcome::NoWindowManager,
-                track_index: track_idx,
-                plugin_generation,
-                window_id: Some(id),
-            });
-        return;
+}
+
+/// Called by the window manager before it closes the native parent. A
+/// session may retain this editor at a different track, so resolve the
+/// current owner by stable window ID rather than a captured track index.
+fn detach_plugin_gui(
+    id: WindowId,
+    world: &AudioWorldCell,
+    snapshot: &WorldSnapshotCell,
+    metrics: &Metrics,
+) -> Result<(), String> {
+    let (mut host, track, generation) = {
+        let mut world = world
+            .lock()
+            .unwrap_or_else(AudioWorldAcquireError::into_inner);
+        let track = world
+            .plugin_gui_windows
+            .iter()
+            .find_map(|(&track, &window)| (window == id).then_some(track))
+            .ok_or("editor is no longer owned by the active session")?;
+        let host = world
+            .plugins
+            .instruments
+            .get_mut(track)
+            .and_then(Option::take)
+            .ok_or("plugin unavailable during GUI detach")?;
+        world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
+        (host, track, world.plugins_generation)
     };
-    if handle.post(WindowRequest::Close { id }).is_err() {
-        deps.metrics
-            .diagnostics
-            .record_control(RuntimeDiagnostic::GuiControl {
-                operation: RuntimeGuiOperation::Close,
-                outcome: RuntimeGuiOutcome::WindowRequestRejected,
-                track_index: track_idx,
-                plugin_generation,
-                window_id: Some(id),
-            });
+
+    let result = host.close_gui();
+    let mut world = world
+        .lock()
+        .unwrap_or_else(AudioWorldAcquireError::into_inner);
+    let mut stale_host = Some(host);
+    if world.plugins_generation == generation && world.plugin_gui_windows.get(&track) == Some(&id) {
+        if let Some(slot) = world.plugins.instruments.get_mut(track) {
+            *slot = stale_host.take();
+        }
+        if result.is_ok() {
+            world.plugin_gui_windows.remove(&track);
+        }
     }
+    world.plugin_gui_epoch = world.plugin_gui_epoch.wrapping_add(1);
+    snapshot.store(Arc::new(build_world_snapshot(&world)));
+    drop(world);
+    if let Some(mut host) = stale_host {
+        host.deactivate();
+    }
+    metrics
+        .diagnostics
+        .record_control(RuntimeDiagnostic::GuiControl {
+            operation: RuntimeGuiOperation::Close,
+            outcome: if result.is_ok() {
+                RuntimeGuiOutcome::Detached
+            } else {
+                RuntimeGuiOutcome::HostFailed
+            },
+            track_index: track,
+            plugin_generation: generation,
+            window_id: Some(id),
+        });
+    result.map_err(|_| "plugin GUI detach failed".to_owned())
 }
 
 fn master_peak(master: &[f32], stereo_len: usize) -> (f32, f32) {
@@ -13100,6 +13193,8 @@ mod tests {
         entered: Arc<AtomicBool>,
         opened: Arc<AtomicBool>,
         release_rx: Receiver<()>,
+        control_thread: std::thread::ThreadId,
+        gui_thread: Option<std::thread::ThreadId>,
     }
 
     impl PluginHost for SleepingGuiHost {
@@ -13139,13 +13234,17 @@ mod tests {
         fn has_gui(&self) -> bool {
             true
         }
-        fn gui_size(&self) -> Option<(u32, u32)> {
-            Some((100, 100))
+        fn prepare_gui(&mut self) -> Result<Option<(u32, u32)>, PluginHostError> {
+            let current = std::thread::current().id();
+            assert_ne!(current, self.control_thread);
+            self.gui_thread = Some(current);
+            Ok(Some((1024, 720)))
         }
         fn open_gui(
             &mut self,
             _parent: neume_rt::PluginWindowHandle,
         ) -> Result<(), PluginHostError> {
+            assert_eq!(self.gui_thread, Some(std::thread::current().id()));
             self.entered.store(true, Ordering::Release);
             // Block (with NO audio-world lock held) until the test releases
             // us, standing in for a slow real-plugin editor creation.
@@ -13155,6 +13254,12 @@ mod tests {
         }
         fn gui_is_open(&self) -> bool {
             self.opened.load(Ordering::Acquire)
+        }
+        fn close_gui(&mut self) -> Result<(), PluginHostError> {
+            assert_eq!(self.gui_thread, Some(std::thread::current().id()));
+            self.opened.store(false, Ordering::Release);
+            self.gui_thread = None;
+            Ok(())
         }
     }
 
@@ -13322,6 +13427,8 @@ mod tests {
         let entered = Arc::new(AtomicBool::new(false));
         let opened = Arc::new(AtomicBool::new(false));
         let (release_tx, release_rx) = bounded::<()>(1);
+        let (attached_tx, attached_rx) = bounded::<()>(1);
+        let (close_tx, close_rx) = bounded::<()>(1);
 
         let world = Arc::new(AudioWorldCell::new({
             let mut w = empty_world();
@@ -13330,6 +13437,8 @@ mod tests {
                 entered: entered.clone(),
                 opened: opened.clone(),
                 release_rx,
+                control_thread: std::thread::current().id(),
+                gui_thread: None,
             }));
             w
         }));
@@ -13346,10 +13455,11 @@ mod tests {
         }
         let (window_id, on_attach) = match win_rx.try_recv().expect("open request posted") {
             WindowRequest::OpenForHost { id, on_attach, .. } => (id, on_attach),
-            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
+            other => panic!("unexpected request: {other:?}"),
         };
 
         // Run on_attach on a window-manager thread; open_gui blocks there.
+        let entered_on_attach = entered.clone();
         let attach = std::thread::spawn(move || {
             #[cfg(target_os = "macos")]
             let parent = neume_rt::PluginWindowHandle::Cocoa(std::ptr::null_mut());
@@ -13360,7 +13470,14 @@ mod tests {
             };
             #[cfg(target_os = "windows")]
             let parent = neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
-            (on_attach)(parent)
+            let detach = on_attach(Some(parent), &mut |size| {
+                assert_eq!(size, (1024, 720));
+                assert!(!entered_on_attach.load(Ordering::Acquire));
+            })
+            .expect("GUI attaches");
+            attached_tx.send(()).expect("report attachment");
+            close_rx.recv().expect("wait for window close request");
+            detach().expect("GUI detaches on its opening thread");
         });
 
         // Drive audio blocks on a dedicated thread.
@@ -13410,6 +13527,7 @@ mod tests {
             if std::time::Instant::now() >= deadline {
                 // Release to avoid leaking threads before failing.
                 let _ = release_tx.send(());
+                let _ = close_tx.send(());
                 stop.store(true, Ordering::Release);
                 let _ = audio.join();
                 let _ = attach.join();
@@ -13420,18 +13538,28 @@ mod tests {
 
         // Release open_gui; the host is checked back in and the GUI opens.
         release_tx.send(()).expect("release open_gui");
-        let result = attach.join().expect("attach thread");
-        assert!(result.is_ok(), "open_gui succeeded and host reinstated");
+        attached_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("open_gui succeeded and host reinstated");
 
         stop.store(true, Ordering::Release);
         audio.join().expect("audio thread");
 
-        let g = world.lock().unwrap();
-        assert!(
-            g.plugin_gui_windows.contains_key(&0),
-            "the GUI window is recorded once the editor opened"
-        );
+        {
+            let mut guard = world.lock().unwrap();
+            assert_eq!(guard.plugin_gui_windows.get(&0), Some(&window_id));
+            dispatch_close_plugin_gui(0, &mut guard, &deps);
+            assert_eq!(guard.plugin_gui_windows.get(&0), Some(&window_id));
+        }
         assert!(opened.load(Ordering::Acquire), "the host GUI is open");
+        assert!(matches!(
+            win_rx.try_recv(),
+            Ok(WindowRequest::Close { id }) if id == window_id
+        ));
+        close_tx.send(()).expect("dispatch close on window thread");
+        attach.join().expect("window thread");
+        assert!(!opened.load(Ordering::Acquire));
+        assert!(!world.lock().unwrap().plugin_gui_windows.contains_key(&0));
         let diagnostics = deps.metrics.diagnostics.drain();
         assert!(diagnostics.records.iter().any(|record| matches!(
             record.diagnostic,
@@ -14034,6 +14162,7 @@ mod tests {
             audio_output_tap: None,
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
+            pending_plugin_gui_windows: HashMap::new(),
             plugin_gui_epoch: 0,
             clock_out: None,
             plugins_generation: 0,
@@ -14795,14 +14924,14 @@ mod tests {
                 };
                 #[cfg(target_os = "windows")]
                 let handle = neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
-                let result = (on_attach)(handle);
+                let result = on_attach(Some(handle), &mut |_| {});
                 assert!(
                     result.is_err(),
                     "passthrough host has no GUI; on_attach must Err"
                 );
                 id
             }
-            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
+            other => panic!("unexpected request: {other:?}"),
         };
         let diagnostics = deps.metrics.diagnostics.drain();
         assert!(diagnostics.records.iter().any(|record| matches!(
@@ -14828,6 +14957,52 @@ mod tests {
     }
 
     #[test]
+    fn close_plugin_gui_cancels_queued_open_before_checking_out_host() {
+        let (tx, rx) = bounded::<WindowRequest>(4);
+        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
+        let world = Arc::new(AudioWorldCell::new({
+            let mut world = empty_world();
+            world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
+            world
+        }));
+        let deps = deps_with_window_handle(Some(handle), Some(world.clone()));
+        {
+            let mut guard = world.lock().unwrap();
+            dispatch_open_plugin_gui(0, &mut guard, &deps);
+            dispatch_open_plugin_gui(0, &mut guard, &deps);
+            dispatch_close_plugin_gui(0, &mut guard, &deps);
+        }
+        let WindowRequest::OpenForHost { on_attach, .. } = rx.try_recv().unwrap() else {
+            panic!("wanted the queued open request");
+        };
+        assert!(
+            rx.is_empty(),
+            "duplicate opens and pending closure do not enqueue"
+        );
+        #[cfg(target_os = "macos")]
+        let parent = neume_rt::PluginWindowHandle::Cocoa(std::ptr::null_mut());
+        #[cfg(target_os = "linux")]
+        let parent = neume_rt::PluginWindowHandle::X11 {
+            display: std::ptr::null_mut(),
+            window: 0,
+        };
+        #[cfg(target_os = "windows")]
+        let parent = neume_rt::PluginWindowHandle::Win32(std::ptr::null_mut());
+        assert_eq!(
+            on_attach(Some(parent), &mut |_| panic!(
+                "cancelled before editor preparation"
+            ))
+            .err()
+            .as_deref(),
+            Some("GUI open was cancelled")
+        );
+        let guard = world.lock().unwrap();
+        assert!(guard.plugins.instruments[0].is_some());
+        assert!(guard.plugin_gui_windows.is_empty());
+        assert!(guard.pending_plugin_gui_windows.is_empty());
+    }
+
+    #[test]
     fn open_plugin_gui_skips_track_without_instrument() {
         let mut world = empty_world();
         let (tx, _rx) = bounded::<WindowRequest>(4);
@@ -14841,52 +15016,20 @@ mod tests {
     }
 
     #[test]
-    fn close_plugin_gui_clears_window_entry_and_posts_close() {
-        let mut world = empty_world();
-        world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
-        let id = WindowId::next();
-        world.plugin_gui_windows.insert(0, id);
-        let (tx, rx) = bounded::<WindowRequest>(4);
-        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
-        let deps = deps_with_window_handle(Some(handle), None);
-        dispatch_close_plugin_gui(0, &mut world, &deps);
-        assert!(!world.plugin_gui_windows.contains_key(&0));
-        match rx.try_recv().expect("close posted") {
-            WindowRequest::Close { id: got } => assert_eq!(got, id),
-            other @ WindowRequest::OpenForHost { .. } => {
-                panic!("unexpected request: {other:?}")
-            }
-        }
-        let diagnostics = deps.metrics.diagnostics.drain();
-        assert!(diagnostics.records.iter().any(|record| matches!(
-            record.diagnostic,
-            RuntimeDiagnostic::GuiControl {
-                operation: RuntimeGuiOperation::Close,
-                outcome: RuntimeGuiOutcome::Detached,
-                track_index: 0,
-                plugin_generation: 0,
-                window_id: Some(got),
-            } if got == id
-        )));
-    }
-
-    #[test]
-    fn close_plugin_gui_reports_host_failure_without_claiming_detach() {
+    fn close_plugin_gui_reports_host_failure_and_preserves_editor_for_retry() {
         let mut world = empty_world();
         let mut host = PluginHostFake::new();
         host.fail_close = true;
         world.plugins.instruments[0] = Some(Box::new(host));
         let id = WindowId::next();
         world.plugin_gui_windows.insert(0, id);
-        let (tx, rx) = bounded::<WindowRequest>(1);
-        let handle = neume_rt::WindowManagerHandle::for_sender(tx);
-        let deps = deps_with_window_handle(Some(handle), None);
+        let world = AudioWorldCell::new(world);
+        let deps = deps_with_window_handle(None, None);
 
-        dispatch_close_plugin_gui(0, &mut world, &deps);
-        assert!(matches!(
-            rx.try_recv(),
-            Ok(WindowRequest::Close { id: posted }) if posted == id
-        ));
+        assert!(detach_plugin_gui(id, &world, &deps.world_snapshot, &deps.metrics).is_err());
+        let guard = world.lock().unwrap();
+        assert_eq!(guard.plugin_gui_windows.get(&0), Some(&id));
+        assert!(guard.plugins.instruments[0].is_some());
         let diagnostics = deps.metrics.diagnostics.drain();
         assert!(diagnostics.records.iter().any(|record| matches!(
             record.diagnostic,
@@ -14908,7 +15051,7 @@ mod tests {
     }
 
     #[test]
-    fn close_plugin_gui_reports_detach_and_rejected_window_request_separately() {
+    fn close_plugin_gui_keeps_binding_on_rejected_window_request() {
         let mut world = empty_world();
         world.plugins.instruments[0] = Some(Box::new(PluginHostFake::new()));
         let id = WindowId::next();
@@ -14919,25 +15062,20 @@ mod tests {
         let deps = deps_with_window_handle(Some(handle), None);
 
         dispatch_close_plugin_gui(0, &mut world, &deps);
+        assert_eq!(world.plugin_gui_windows.get(&0), Some(&id));
         let diagnostics = deps.metrics.diagnostics.drain();
-        assert!(diagnostics.records.iter().any(|record| matches!(
-            record.diagnostic,
-            RuntimeDiagnostic::GuiControl {
-                operation: RuntimeGuiOperation::Close,
-                outcome: RuntimeGuiOutcome::Detached,
-                window_id: Some(got),
+        assert!(matches!(
+            diagnostics.records.as_slice(),
+            [RuntimeDiagnosticRecord {
+                diagnostic: RuntimeDiagnostic::GuiControl {
+                    operation: RuntimeGuiOperation::Close,
+                    outcome: RuntimeGuiOutcome::WindowRequestRejected,
+                    window_id: Some(got),
+                    ..
+                },
                 ..
-            } if got == id
-        )));
-        assert!(diagnostics.records.iter().any(|record| matches!(
-            record.diagnostic,
-            RuntimeDiagnostic::GuiControl {
-                operation: RuntimeGuiOperation::Close,
-                outcome: RuntimeGuiOutcome::WindowRequestRejected,
-                window_id: Some(got),
-                ..
-            } if got == id
-        )));
+            }] if *got == id
+        ));
     }
 
     // ---- WorldSnapshot publishing + lock-free reads ----

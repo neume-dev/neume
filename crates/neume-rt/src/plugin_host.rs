@@ -570,19 +570,26 @@ pub trait PluginHost: Send {
         None
     }
 
-    /// `true` when this host can embed a native plugin GUI through
-    /// [`PluginHost::open_gui`]. Default `false` so hosts that have not
-    /// wired their format's GUI extension report honestly.
+    /// Whether the host advertises a native plugin editor. Hosts that
+    /// negotiate support when opening can also reject it in
+    /// [`PluginHost::prepare_gui`].
     fn has_gui(&self) -> bool {
         false
     }
 
-    /// Preferred initial `(width, height)` for the plugin's view, in
-    /// pixels. Returned only when the plugin actually exposes a GUI;
-    /// the window manager uses this to size the parent `NSWindow` /
-    /// X11 window / `HWND` before calling [`PluginHost::open_gui`].
+    /// Known `(width, height)` of the plugin editor in the platform's
+    /// content units. Some hosts only learn this in
+    /// [`PluginHost::prepare_gui`].
     fn gui_size(&self) -> Option<(u32, u32)> {
         None
+    }
+
+    /// Prepare a hidden editor on the window manager thread and return
+    /// its preferred parent content size, if available. After success,
+    /// callers must attach it with [`PluginHost::open_gui`] or release it
+    /// with [`PluginHost::close_gui`].
+    fn prepare_gui(&mut self) -> Result<Option<(u32, u32)>, PluginHostError> {
+        Ok(None)
     }
 
     /// Embed the plugin's native view into `parent`. The view stays
@@ -597,8 +604,8 @@ pub trait PluginHost: Send {
         ))
     }
 
-    /// Tear down the embedded plugin view. Idempotent; calling on a
-    /// host whose GUI was never opened is a no-op.
+    /// Tear down an editor on the window manager thread. Releases both
+    /// hidden prepared editors and visible editors. Calling again is safe.
     fn close_gui(&mut self) -> Result<(), PluginHostError> {
         Ok(())
     }

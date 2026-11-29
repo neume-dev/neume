@@ -34,6 +34,14 @@ runtime directly:
 cargo test -p neume-rt
 ```
 
+On macOS you can verify an installed CLAP plugin's embedded editor without
+showing a window. Set `NEUME_TEST_CLAP_PATH` to the bundle path and
+`NEUME_TEST_CLAP_PLUGIN_ID` to the plugin ID, then run:
+
+```sh
+cargo run --locked -p neume-rt --example clap_gui_preflight
+```
+
 ## Boundaries
 
 Parsing, package resolution, realization search, schema work, plugin loading,

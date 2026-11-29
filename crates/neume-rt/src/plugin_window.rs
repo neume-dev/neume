@@ -28,8 +28,8 @@
 //! On macOS the loop drives `NSApplication` plus a manual
 //! `CFRunLoopRunInMode` tick so plugin views receive their normal
 //! AppKit events. On Linux / Windows this brief ships a synchronous
-//! no-op manager that runs the worker on the calling thread and
-//! emits a typed failure for every `OpenForHost` request; the trait
+//! fallback manager that reports no native parent and emits a typed
+//! failure for every `OpenForHost` request. The trait
 //! surface is identical so higher-level callers stay platform-agnostic.
 
 #![allow(unsafe_code)]
@@ -43,7 +43,22 @@ use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError, bounded};
 
-use crate::plugin_host::PluginWindowHandle;
+use crate::plugin_host::{PluginHost, PluginWindowHandle};
+
+/// Main-thread callback that releases the plugin editor before its parent.
+pub type WindowDetach = Box<dyn Fn() -> Result<(), String> + Send + 'static>;
+
+/// Main-thread callback that may resize the hidden parent before attaching
+/// the editor. Receives `None` when native windows are unavailable. On
+/// success the manager retains the returned detacher.
+pub type WindowAttach = Box<
+    dyn FnOnce(
+            Option<PluginWindowHandle>,
+            &mut dyn FnMut((u32, u32)),
+        ) -> Result<WindowDetach, String>
+        + Send
+        + 'static,
+>;
 
 /// Stable identifier for a window opened through the manager. Used so
 /// callers can later post a `Close` request without keeping the
@@ -82,6 +97,8 @@ pub enum WindowRequestKind {
 pub enum WindowManagerErrorDisposition {
     /// The plugin host rejected the platform parent handle.
     AttachRejected,
+    /// The host could not release the editor from its parent.
+    DetachRejected,
     /// This build has no native window implementation for the platform.
     PlatformUnsupported,
 }
@@ -137,15 +154,20 @@ pub enum WindowRequest {
         title: String,
         /// Initial content `(width, height)` in pixels.
         size: (u32, u32),
-        /// Callback fired on the main thread after the parent window
-        /// is created. Receives the platform-tagged parent handle and
-        /// returns an error string when the attach fails.
-        on_attach: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send + 'static>,
+        /// Main-thread attachment callback for the hidden parent window.
+        on_attach: WindowAttach,
     },
     /// Close a previously-opened window. No-op for unknown ids.
     Close {
         /// Id returned from the matching `OpenForHost`.
         id: WindowId,
+    },
+    /// Close a window and release its retired plugin on the window thread.
+    RetireHost {
+        /// Previously attached editor.
+        id: WindowId,
+        /// Host moved out of a retired session.
+        host: Box<dyn PluginHost>,
     },
 }
 
@@ -161,6 +183,7 @@ impl std::fmt::Debug for WindowRequest {
                 .field("size", size)
                 .finish_non_exhaustive(),
             Self::Close { id } => f.debug_struct("Close").field("id", id).finish(),
+            Self::RetireHost { id, .. } => f.debug_struct("RetireHost").field("id", id).finish(),
         }
     }
 }
@@ -197,6 +220,23 @@ impl WindowManagerHandle {
         }
     }
 
+    /// Transfer an attached host from the teardown worker to the window
+    /// manager. The worker can wait for queue space because it holds no
+    /// audio-world lock and the manager runs until the worker has drained.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manager has already shut down.
+    pub fn retire_host(
+        &self,
+        id: WindowId,
+        host: Box<dyn PluginHost>,
+    ) -> Result<(), WindowManagerSendError> {
+        self.tx
+            .send(WindowRequest::RetireHost { id, host })
+            .map_err(|_| WindowManagerSendError::Disconnected)
+    }
+
     /// Return the next manager event without blocking.
     ///
     /// Cloned handles share one event stream. Applications should
@@ -227,6 +267,7 @@ impl WindowManagerHandle {
     }
 }
 
+#[cfg_attr(target_os = "macos", derive(Clone))]
 struct WindowEventPublisher {
     tx: Sender<WindowManagerEvent>,
     dropped_events: Arc<AtomicU64>,
@@ -385,25 +426,94 @@ mod macos {
     //! manual `CFRunLoopRunInMode` tick so plugin views receive
     //! AppKit events.
 
+    use std::cell::Cell;
     use std::collections::HashMap;
 
     use crossbeam_channel::Receiver;
 
-    use objc2::MainThreadOnly;
     use objc2::rc::Retained;
+    use objc2::runtime::ProtocolObject;
+    use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send};
     use objc2_app_kit::{
         NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow,
-        NSWindowStyleMask,
+        NSWindowDelegate, NSWindowStyleMask,
     };
     use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
-    use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+    use objc2_foundation::{
+        MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+    };
 
     use super::{
-        WindowEventPublisher, WindowId, WindowManagerErrorDisposition, WindowManagerHandle,
-        WindowRequest, WindowRequestDisposition, WindowRequestKind,
+        WindowDetach, WindowEventPublisher, WindowId, WindowManagerErrorDisposition,
+        WindowManagerHandle, WindowRequest, WindowRequestDisposition, WindowRequestKind,
         drain_requests_and_observe_worker, spawn_window_worker,
     };
     use crate::plugin_host::PluginWindowHandle;
+
+    struct ManagedWindow {
+        window: Retained<NSWindow>,
+        delegate: Retained<CloseDelegate>,
+    }
+
+    struct CloseDelegateState {
+        id: WindowId,
+        events: WindowEventPublisher,
+        detach: WindowDetach,
+        detached: Cell<bool>,
+    }
+
+    define_class!(
+        // SAFETY: NSObject permits subclassing and this class has no Drop implementation.
+        #[unsafe(super = NSObject)]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = CloseDelegateState]
+        struct CloseDelegate;
+
+        // SAFETY: NSObjectProtocol has no additional invariants.
+        unsafe impl NSObjectProtocol for CloseDelegate {}
+
+        // SAFETY: AppKit invokes the delegate on its main thread.
+        unsafe impl NSWindowDelegate for CloseDelegate {
+            #[unsafe(method(windowShouldClose:))]
+            fn window_should_close(&self, _window: &NSWindow) -> bool {
+                let state = self.ivars();
+                let disposition = self.detach_editor();
+                state
+                    .events
+                    .outcome(state.id, WindowRequestKind::Close, disposition);
+                disposition == WindowRequestDisposition::Succeeded
+            }
+        }
+    );
+
+    impl CloseDelegate {
+        fn new(
+            mtm: MainThreadMarker,
+            id: WindowId,
+            events: WindowEventPublisher,
+            detach: WindowDetach,
+        ) -> Retained<Self> {
+            let delegate = Self::alloc(mtm).set_ivars(CloseDelegateState {
+                id,
+                events,
+                detach,
+                detached: Cell::new(false),
+            });
+            // SAFETY: NSObject's designated initializer takes no arguments.
+            unsafe { msg_send![super(delegate), init] }
+        }
+
+        fn detach_editor(&self) -> WindowRequestDisposition {
+            let state = self.ivars();
+            if !state.detached.get() && (state.detach)().is_err() {
+                return WindowRequestDisposition::Failed(
+                    WindowManagerErrorDisposition::DetachRejected,
+                );
+            }
+            state.detached.set(true);
+            WindowRequestDisposition::Succeeded
+        }
+    }
 
     pub(super) fn run<F, T>(
         rx: &Receiver<WindowRequest>,
@@ -434,7 +544,7 @@ mod macos {
 
         let (worker_thread, completion_rx) = spawn_window_worker(handle.clone(), worker);
 
-        let mut windows: HashMap<WindowId, Retained<NSWindow>> = HashMap::new();
+        let mut windows = HashMap::new();
 
         // Pump the CF run loop in short slices, then drain pending
         // requests. Each tick is 10 ms so plugin GUIs feel responsive
@@ -447,6 +557,8 @@ mod macos {
                 let mode = kCFRunLoopDefaultMode;
                 let _ = CFRunLoop::run_in_mode(mode, 0.01, true);
             }
+            // AppKit has finished the close initiated by its title bar.
+            windows.retain(|_, entry: &mut ManagedWindow| !entry.delegate.ivars().detached.get());
 
             // A completion signal never competes for bounded request capacity.
             // Once it is observed, the shared helper drains one final batch
@@ -460,9 +572,9 @@ mod macos {
         }
 
         // Close every still-open window before tearing down.
-        for (_, window) in windows.drain() {
-            window.close();
-            drop(window);
+        for (_, entry) in windows.drain() {
+            let _ = entry.delegate.detach_editor();
+            entry.window.close();
         }
 
         worker_thread.join().expect("worker thread panicked")
@@ -470,7 +582,7 @@ mod macos {
 
     fn handle_request(
         mtm: MainThreadMarker,
-        windows: &mut HashMap<WindowId, Retained<NSWindow>>,
+        windows: &mut HashMap<WindowId, ManagedWindow>,
         events: &WindowEventPublisher,
         request: WindowRequest,
     ) {
@@ -492,11 +604,18 @@ mod macos {
                     }
                 };
                 let handle = PluginWindowHandle::Cocoa(parent_view);
-                if (on_attach)(handle).is_ok() {
+                let mut resize_parent = |(width, height): (u32, u32)| {
+                    if width > 0 && height > 0 && (width, height) != size {
+                        window.setContentSize(NSSize::new(f64::from(width), f64::from(height)));
+                    }
+                };
+                if let Ok(detach) = on_attach(Some(handle), &mut resize_parent) {
+                    let delegate = CloseDelegate::new(mtm, id, events.clone(), detach);
+                    window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
                     // Show and focus the window. AppKit starts delivering
                     // events into the plugin view from this point onward.
                     window.makeKeyAndOrderFront(None);
-                    windows.insert(id, window);
+                    windows.insert(id, ManagedWindow { window, delegate });
                     events.outcome(
                         id,
                         WindowRequestKind::OpenForHost,
@@ -515,22 +634,39 @@ mod macos {
                 }
             }
             WindowRequest::Close { id } => {
-                if let Some(window) = windows.remove(&id) {
-                    window.close();
-                    drop(window);
-                    events.outcome(
-                        id,
-                        WindowRequestKind::Close,
-                        WindowRequestDisposition::Succeeded,
-                    );
-                } else {
-                    events.outcome(
-                        id,
-                        WindowRequestKind::Close,
-                        WindowRequestDisposition::IgnoredUnknownWindow,
-                    );
+                let mut disposition = windows
+                    .get(&id)
+                    .map_or(WindowRequestDisposition::IgnoredUnknownWindow, |entry| {
+                        entry.delegate.detach_editor()
+                    });
+                if disposition == WindowRequestDisposition::Succeeded {
+                    disposition = close_parent(windows, id);
                 }
+                events.outcome(id, WindowRequestKind::Close, disposition);
             }
+            WindowRequest::RetireHost { id, mut host } => {
+                // A retired host is no longer reachable from its old runtime
+                // slot. Release the actual owner before closing the parent.
+                let disposition = if host.close_gui().is_ok() {
+                    close_parent(windows, id)
+                } else {
+                    WindowRequestDisposition::Failed(WindowManagerErrorDisposition::DetachRejected)
+                };
+                host.deactivate();
+                events.outcome(id, WindowRequestKind::Close, disposition);
+            }
+        }
+    }
+
+    fn close_parent(
+        windows: &mut HashMap<WindowId, ManagedWindow>,
+        id: WindowId,
+    ) -> WindowRequestDisposition {
+        if let Some(entry) = windows.remove(&id) {
+            entry.window.close();
+            WindowRequestDisposition::Succeeded
+        } else {
+            WindowRequestDisposition::IgnoredUnknownWindow
         }
     }
 
@@ -553,6 +689,8 @@ mod macos {
                 false,
             )
         };
+        // The manager owns the retained window until the editor detaches.
+        unsafe { window.setReleasedWhenClosed(false) };
         let ns_title = NSString::from_str(title);
         window.setTitle(&ns_title);
         window
@@ -563,7 +701,7 @@ mod macos {
 mod fallback {
     //! Linux / Windows fallback. No platform run loop is available, so the
     //! manager emits a typed [`super::WindowManagerEvent`] failure for every
-    //! `OpenForHost` request without invoking its attachment callback. The
+    //! `OpenForHost` request with no parent available to its callback. The
     //! per-platform follow-up briefs replace this with real X11 or Win32
     //! hosting.
 
@@ -597,10 +735,8 @@ mod fallback {
             let completion = drain_requests_and_observe_worker(rx, &completion_rx, |request| {
                 match request {
                     WindowRequest::OpenForHost { id, on_attach, .. } => {
-                        // The fallback manager has no real window to hand out.
-                        // Discard the callback without invoking it and expose
-                        // the platform mismatch as a typed outcome.
-                        drop(on_attach);
+                        // Give the caller a chance to clear its pending request.
+                        let _ = on_attach(None, &mut |_| {});
                         events.outcome(
                             id,
                             WindowRequestKind::OpenForHost,
@@ -609,11 +745,12 @@ mod fallback {
                             ),
                         );
                     }
-                    WindowRequest::Close { id } => events.outcome(
-                        id,
-                        WindowRequestKind::Close,
-                        WindowRequestDisposition::IgnoredUnknownWindow,
-                    ),
+                    WindowRequest::Close { id } | WindowRequest::RetireHost { id, .. } => events
+                        .outcome(
+                            id,
+                            WindowRequestKind::Close,
+                            WindowRequestDisposition::IgnoredUnknownWindow,
+                        ),
                 }
             });
             if completion.is_finished() {
@@ -740,7 +877,7 @@ mod tests {
             .expect("post succeeds");
         match rx.try_recv().expect("request lands") {
             WindowRequest::Close { id: got } => assert_eq!(got, id),
-            other @ WindowRequest::OpenForHost { .. } => {
+            other => {
                 panic!("unexpected request: {other:?}")
             }
         }
@@ -751,8 +888,7 @@ mod tests {
         let (tx, rx) = bounded::<WindowRequest>(8);
         let handle = WindowManagerHandle::for_sender(tx);
         let id = WindowId::next();
-        let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
-            Box::new(|_handle| Ok(()));
+        let cb: WindowAttach = Box::new(|_, _| Ok(Box::new(|| Ok(()))));
         handle
             .post(WindowRequest::OpenForHost {
                 id,
@@ -772,7 +908,7 @@ mod tests {
                 assert_eq!(title, "test");
                 assert_eq!(size, (640, 480));
             }
-            other @ WindowRequest::Close { .. } => panic!("unexpected request: {other:?}"),
+            other => panic!("unexpected request: {other:?}"),
         }
     }
 
@@ -834,8 +970,7 @@ mod tests {
         for _ in 0..5 {
             let id = WindowId::next();
             ids.push(id);
-            let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
-                Box::new(|_| Ok(()));
+            let cb: WindowAttach = Box::new(|_, _| Ok(Box::new(|| Ok(()))));
             handle
                 .post(WindowRequest::OpenForHost {
                     id,
@@ -850,7 +985,7 @@ mod tests {
                 WindowRequest::OpenForHost { id, .. } => {
                     assert_eq!(id, expected, "request order broken: expected {expected:?}");
                 }
-                other @ WindowRequest::Close { .. } => {
+                other => {
                     panic!("unexpected request: {other:?}")
                 }
             }
@@ -874,7 +1009,7 @@ mod tests {
         // The request must arrive cleanly; no panic, no error.
         match rx.try_recv().expect("close request lands") {
             WindowRequest::Close { id } => assert_eq!(id.0, 12345),
-            other @ WindowRequest::OpenForHost { .. } => {
+            other => {
                 panic!("unexpected request: {other:?}")
             }
         }
@@ -905,7 +1040,7 @@ mod tests {
         let completion =
             drain_requests_and_observe_worker(&rx, &completion_rx, |request| match request {
                 WindowRequest::Close { id } => seen.push(id),
-                other @ WindowRequest::OpenForHost { .. } => {
+                other => {
                     panic!("expected Close, got {other:?}")
                 }
             });
@@ -941,8 +1076,7 @@ mod tests {
     fn non_macos_open_for_host_emits_platform_unsupported() {
         let v = run_main_thread(|handle| {
             let id = WindowId::next();
-            let cb: Box<dyn FnOnce(PluginWindowHandle) -> Result<(), String> + Send> =
-                Box::new(|_| Ok(()));
+            let cb: WindowAttach = Box::new(|_, _| Ok(Box::new(|| Ok(()))));
             handle
                 .post(WindowRequest::OpenForHost {
                     id,

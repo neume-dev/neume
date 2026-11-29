@@ -42,16 +42,20 @@ use std::sync::Arc;
 
 use clack_extensions::audio_ports::{AudioPortInfoBuffer, PluginAudioPorts};
 use clack_extensions::gui::{GuiApiType, GuiConfiguration, GuiSize, PluginGui, Window};
+use clack_extensions::note_ports::{
+    HostNotePorts, HostNotePortsImpl, NoteDialect, NoteDialects, NotePortInfoBuffer,
+    NotePortRescanFlags, PluginNotePorts,
+};
 use clack_extensions::params::{ParamInfoBuffer, PluginParams};
 use clack_extensions::state::PluginState;
-use clack_host::events::event_types::{MidiEvent, ParamValueEvent};
+use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent, ParamValueEvent};
 use clack_host::events::io::{EventBuffer, InputEvents, OutputEvents};
 use clack_host::events::{Match, Pckn};
-use clack_host::host::{HostHandlers, HostInfo, SharedHandler};
-use clack_host::plugin::PluginInstance;
+use clack_host::host::{HostExtensions, HostHandlers, HostInfo, MainThreadHandler, SharedHandler};
+use clack_host::plugin::{PluginInstance, PluginMainThreadHandle};
 use clack_host::prelude::{
-    AudioPortBuffer, AudioPortBufferType, AudioPorts, ClapId, InputChannel,
-    PluginAudioConfiguration, PluginEntry,
+    AudioPortBuffer, AudioPortBufferType, AudioPorts, ClapId, InputAudioBuffers, InputChannel,
+    OutputAudioBuffers, PluginAudioConfiguration, PluginEntry,
 };
 use clack_host::process::StartedPluginAudioProcessor;
 use clack_host::utils::Cookie;
@@ -73,15 +77,117 @@ impl SharedHandler<'_> for NeumeHostShared {
     fn request_callback(&self) {}
 }
 
-/// Marker host type with stateless main-thread / audio-processor /
-/// shared handlers. The smallest `HostHandlers` impl that satisfies
-/// `clack-host`.
+struct NeumeHostMain;
+
+impl MainThreadHandler<'_> for NeumeHostMain {}
+
+impl HostNotePortsImpl for NeumeHostMain {
+    fn supported_dialects(&self) -> NoteDialects {
+        NoteDialects::CLAP | NoteDialects::MIDI
+    }
+
+    fn rescan(&mut self, _flags: NotePortRescanFlags) {
+        // Activation queries the current ports while the plugin is deactivated.
+    }
+}
+
 struct NeumeHost;
 
 impl HostHandlers for NeumeHost {
     type Shared<'a> = NeumeHostShared;
-    type MainThread<'a> = ();
+    type MainThread<'a> = NeumeHostMain;
     type AudioProcessor<'a> = ();
+
+    fn declare_extensions(builder: &mut HostExtensions<Self>, _shared: &Self::Shared<'_>) {
+        builder.register::<HostNotePorts>();
+    }
+}
+
+struct PortStorage {
+    buffers: AudioPorts,
+    samples: Vec<Vec<Vec<f32>>>,
+}
+
+impl PortStorage {
+    fn new(channel_counts: &[usize], frames: usize) -> Self {
+        Self {
+            buffers: AudioPorts::with_capacity(channel_counts.iter().sum(), channel_counts.len()),
+            samples: channel_counts
+                .iter()
+                .map(|count| vec![vec![0.0; frames]; *count])
+                .collect(),
+        }
+    }
+
+    fn fill_input(&mut self, interleaved: &[f32], frames: usize) {
+        for (port_index, port) in self.samples.iter_mut().enumerate() {
+            let channel_count = port.len();
+            for (channel_index, channels) in port.iter_mut().enumerate() {
+                let samples = &mut channels[..frames];
+                match (port_index, channel_index, channel_count) {
+                    (0, 0, 1) => {
+                        for (sample, pair) in samples.iter_mut().zip(interleaved.chunks_exact(2)) {
+                            *sample = 0.5 * (pair[0] + pair[1]);
+                        }
+                    }
+                    (0, 0 | 1, _) => {
+                        for (sample, pair) in samples.iter_mut().zip(interleaved.chunks_exact(2)) {
+                            *sample = pair[channel_index];
+                        }
+                    }
+                    _ => samples.fill(0.0),
+                }
+            }
+        }
+    }
+
+    fn input_buffers(&mut self, frames: usize) -> InputAudioBuffers<'_> {
+        if self.samples.is_empty() {
+            // SAFETY: No pointers or channel lengths exist in the empty slice.
+            // Give event-only plugins the real block length without adding a port.
+            return unsafe { InputAudioBuffers::from_raw_buffers(&[], frames as u32) };
+        }
+        self.buffers
+            .with_input_buffers(self.samples.iter_mut().map(|port| {
+                AudioPortBuffer {
+                    latency: 0,
+                    channels: AudioPortBufferType::f32_input_only(
+                        port.iter_mut()
+                            .map(|channel| InputChannel::variable(&mut channel[..frames])),
+                    ),
+                }
+            }))
+    }
+
+    fn output_buffers(&mut self, frames: usize) -> OutputAudioBuffers<'_> {
+        self.buffers
+            .with_output_buffers(self.samples.iter_mut().map(|port| AudioPortBuffer {
+                latency: 0,
+                channels: AudioPortBufferType::f32_output_only(port.iter_mut().map(|channel| {
+                    let samples = &mut channel[..frames];
+                    samples.fill(0.0);
+                    samples
+                })),
+            }))
+    }
+
+    fn write_output(&self, interleaved: &mut [f32]) {
+        match self.samples.first().map(Vec::as_slice) {
+            Some([mono]) => {
+                for (pair, sample) in interleaved.chunks_exact_mut(2).zip(mono) {
+                    pair.fill(*sample);
+                }
+            }
+            Some([left, right, ..]) => {
+                for (pair, (left, right)) in
+                    interleaved.chunks_exact_mut(2).zip(left.iter().zip(right))
+                {
+                    pair.copy_from_slice(&[*left, *right]);
+                }
+            }
+            _ => interleaved.fill(0.0),
+        }
+    }
 }
 
 /// CLAP plugin host.
@@ -111,19 +217,11 @@ pub struct ClapHost {
     plugin_vendor: String,
     sample_rate: f32,
     max_block_size: usize,
-    /// Number of audio input channels for the plugin's main input
-    /// port. `0` if the plugin declares no main input.
-    in_channels: usize,
-    /// Number of audio output channels for the plugin's main output
-    /// port. Always >= 1 once activated against a real plugin.
-    out_channels: usize,
-    /// Stereo-or-mono input + output port wrappers, sized for the
-    /// plugin's declared port topology.
-    input_ports: AudioPorts,
-    output_ports: AudioPorts,
-    /// Per-channel de-interleaved scratch sized to `max_block_size`.
-    in_bufs: Vec<Vec<f32>>,
-    out_bufs: Vec<Vec<f32>>,
+    /// The plugin's declared port topology and preallocated channel buffers.
+    audio_inputs: PortStorage,
+    audio_outputs: PortStorage,
+    /// First declared input compatible with host note events.
+    note_input: Option<NoteInput>,
     /// Reusable event buffers.
     input_events: EventBuffer,
     output_events: EventBuffer,
@@ -156,16 +254,17 @@ pub struct ClapHost {
     /// Cached `clap.state` extension. Absence remains an explicit
     /// unsupported result rather than a parameter-only substitute.
     state_ext: Option<PluginState>,
-    /// Cached `clap_plugin_gui` extension handle. `None` when the
-    /// plugin does not advertise a GUI for the host's platform.
+    /// GUI extension advertised by the active plugin. Platform support
+    /// is negotiated on the window thread when an editor is requested.
     gui_ext: Option<PluginGui>,
-    /// Whether the negotiated GUI configuration is floating (plugin
-    /// owns the window) or embedded (host provides the parent
-    /// NSView / HWND / X11 window). macOS uses embedded.
-    gui_is_floating: bool,
-    /// `true` between successful `open_gui` and the matching
-    /// `close_gui`.
-    gui_open: bool,
+    gui: Option<ClapGuiSession>,
+}
+
+/// Resources allocated by a successful `clap_plugin_gui.create` call.
+struct ClapGuiSession {
+    floating: bool,
+    size: Option<(u32, u32)>,
+    visible: bool,
 }
 
 enum State {
@@ -267,12 +366,9 @@ impl ClapHost {
             plugin_vendor,
             sample_rate: 0.0,
             max_block_size: 0,
-            in_channels: 0,
-            out_channels: 0,
-            input_ports: AudioPorts::with_capacity(8, 1),
-            output_ports: AudioPorts::with_capacity(8, 1),
-            in_bufs: Vec::new(),
-            out_bufs: Vec::new(),
+            audio_inputs: PortStorage::new(&[], 0),
+            audio_outputs: PortStorage::new(&[], 0),
+            note_input: None,
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
@@ -281,8 +377,7 @@ impl ClapHost {
             gui_instance: None,
             state_ext: None,
             gui_ext: None,
-            gui_is_floating: false,
-            gui_open: false,
+            gui: None,
         })
     }
 
@@ -300,12 +395,9 @@ impl ClapHost {
             plugin_vendor: "neume".to_owned(),
             sample_rate: 0.0,
             max_block_size: 0,
-            in_channels: 2,
-            out_channels: 2,
-            input_ports: AudioPorts::with_capacity(2, 1),
-            output_ports: AudioPorts::with_capacity(2, 1),
-            in_bufs: Vec::new(),
-            out_bufs: Vec::new(),
+            audio_inputs: PortStorage::new(&[], 0),
+            audio_outputs: PortStorage::new(&[], 0),
+            note_input: None,
             input_events: EventBuffer::new(),
             output_events: EventBuffer::new(),
             params: Vec::new(),
@@ -314,8 +406,7 @@ impl ClapHost {
             gui_instance: None,
             state_ext: None,
             gui_ext: None,
-            gui_is_floating: false,
-            gui_open: false,
+            gui: None,
         }
     }
 
@@ -329,29 +420,6 @@ impl ClapHost {
     #[must_use]
     pub fn plugin_id(&self) -> &str {
         &self.plugin_id
-    }
-
-    fn ensure_buffers(&mut self, block: usize) {
-        let in_chans = self.in_channels.max(1);
-        let out_chans = self.out_channels.max(1);
-        if self.in_bufs.len() == in_chans {
-            for b in &mut self.in_bufs {
-                if b.len() < block {
-                    b.resize(block, 0.0);
-                }
-            }
-        } else {
-            self.in_bufs = (0..in_chans).map(|_| vec![0.0; block]).collect();
-        }
-        if self.out_bufs.len() == out_chans {
-            for b in &mut self.out_bufs {
-                if b.len() < block {
-                    b.resize(block, 0.0);
-                }
-            }
-        } else {
-            self.out_bufs = (0..out_chans).map(|_| vec![0.0; block]).collect();
-        }
     }
 
     fn refresh_param_snapshot(&mut self) {
@@ -382,9 +450,9 @@ impl PluginHost for ClapHost {
                 "non-positive sample rate {sample_rate}"
             )));
         }
-        if max_block_size == 0 {
+        if max_block_size == 0 || u32::try_from(max_block_size).is_err() {
             return Err(PluginHostError::ActivationFailed(
-                "max_block_size must be > 0".to_owned(),
+                "CLAP max_block_size must fit a positive u32".to_owned(),
             ));
         }
         // Pre-activated hosts (e.g. ones the session builder
@@ -410,12 +478,7 @@ impl PluginHost for ClapHost {
         self.max_block_size = max_block_size;
 
         match self.state {
-            State::Passthrough => {
-                self.in_channels = 2;
-                self.out_channels = 2;
-                self.ensure_buffers(max_block_size);
-                Ok(())
-            }
+            State::Passthrough => Ok(()),
             State::Live { .. } => unreachable!("handled above"),
             State::Pending => activate_pending(self, sample_rate, max_block_size),
         }
@@ -434,6 +497,11 @@ impl PluginHost for ClapHost {
                 output.len()
             )));
         }
+        if !input.len().is_multiple_of(2) {
+            return Err(PluginHostError::HostFailure(
+                "CLAP input and output must contain complete stereo frames".to_owned(),
+            ));
+        }
         let frames = input.len() / 2;
         let result = match &mut self.state {
             State::Passthrough => {
@@ -446,6 +514,15 @@ impl PluginHost for ClapHost {
             }
             State::Pending => Err(PluginHostError::NotActivated),
             State::Live { processor } => {
+                if frames > self.max_block_size {
+                    return Err(PluginHostError::HostFailure(format!(
+                        "CLAP block has {frames} frames, activated maximum is {}",
+                        self.max_block_size
+                    )));
+                }
+                if frames == 0 {
+                    return Ok(());
+                }
                 // Drain control-side parameter writes accumulated since
                 // the last block into the input event queue at frame 0,
                 // so multiple `set_param` calls between blocks all reach
@@ -456,12 +533,9 @@ impl PluginHost for ClapHost {
                 self.pending_param_writes.clear();
                 process_live(
                     processor,
-                    &mut self.input_ports,
-                    &mut self.output_ports,
-                    &mut self.in_bufs,
-                    &mut self.out_bufs,
-                    self.in_channels,
-                    self.out_channels,
+                    &mut self.audio_inputs,
+                    &mut self.audio_outputs,
+                    self.note_input,
                     &mut self.input_events,
                     &mut self.output_events,
                     input,
@@ -490,8 +564,8 @@ impl PluginHost for ClapHost {
         // practice `deactivate` is only called from the coordination
         // thread (see module docs), which on macOS is the main
         // thread.
-        if self.gui_open {
-            let _ = self.close_gui();
+        if self.close_gui().is_err() {
+            return;
         }
         self.pending_param_writes.clear();
         self.param_cache = Arc::new(ParamValueCache::default());
@@ -525,7 +599,6 @@ impl PluginHost for ClapHost {
             }
             self.state_ext = None;
             self.gui_ext = None;
-            self.gui_is_floating = false;
         } else {
             // Nothing was live; restore the prior state (a passthrough
             // host stays a wire, a pending host stays pending).
@@ -661,44 +734,57 @@ impl PluginHost for ClapHost {
         Ok(())
     }
 
-    /// `true` iff the plugin advertises a GUI for the host platform's
-    /// preferred windowing API (Cocoa on macOS, Win32 on Windows,
-    /// X11 on Unix). Passthrough hosts always return `false`.
     fn has_gui(&self) -> bool {
-        let Some(gui) = self.gui_ext else {
-            return false;
-        };
-        let Some(instance_ptr) = self.gui_instance else {
-            return false;
-        };
-        // SAFETY: `gui_instance` is set on `activate` from a
-        // `Box::leak`-ed `PluginInstance` and only ever
-        // dereferenced from the main thread (CLAP threading
-        // contract for the `gui` extension). The processor lives on
-        // the audio thread but does not touch `gui_instance`.
-        let instance = unsafe { &mut *instance_ptr };
-        let mut handle = instance.plugin_handle();
-        let api = preferred_gui_api();
-        gui.is_api_supported(
-            &mut handle,
-            GuiConfiguration {
-                api_type: api,
-                is_floating: self.gui_is_floating,
-            },
-        )
+        self.gui_ext.is_some()
     }
 
-    /// Preferred initial size of the plugin's view in pixels. Returns
-    /// `None` for plugins that do not expose the gui extension or
-    /// that report a zero size.
     fn gui_size(&self) -> Option<(u32, u32)> {
-        let gui = self.gui_ext?;
-        let instance_ptr = self.gui_instance?;
-        // SAFETY: see `has_gui`.
-        let instance = unsafe { &mut *instance_ptr };
-        let mut handle = instance.plugin_handle();
-        let GuiSize { width, height } = gui.get_size(&mut handle)?;
-        Some((width, height))
+        self.gui.as_ref().and_then(|gui| gui.size)
+    }
+
+    fn prepare_gui(&mut self) -> Result<Option<(u32, u32)>, PluginHostError> {
+        if let Some(session) = &self.gui {
+            return Ok(session.size);
+        }
+        let gui = self.gui_ext.ok_or_else(|| {
+            PluginHostError::NotSupported("plugin does not implement clap_plugin_gui".to_owned())
+        })?;
+        let instance_ptr = self.gui_instance.ok_or(PluginHostError::NotActivated)?;
+        require_gui_thread()?;
+        // SAFETY: exclusive host access on the CLAP window thread. The
+        // active instance stays allocated until `deactivate`.
+        let mut handle = unsafe { &mut *instance_ptr }.plugin_handle();
+        let api = preferred_gui_api();
+        let mut config = GuiConfiguration {
+            api_type: api,
+            is_floating: false,
+        };
+        if !gui.is_api_supported(&mut handle, config) {
+            config.is_floating = true;
+            if !gui.is_api_supported(&mut handle, config) {
+                return Err(PluginHostError::NotSupported(format!(
+                    "plugin does not support the {api:?} GUI API"
+                )));
+            }
+        }
+        gui.create(&mut handle, config)
+            .map_err(|error| PluginHostError::HostFailure(format!("gui::create: {error}")))?;
+        let size = if config.is_floating {
+            None
+        } else {
+            // Cocoa receives logical pixels and owns its own scaling.
+            if api != GuiApiType::COCOA {
+                let _ = gui.set_scale(&mut handle, 1.0);
+            }
+            gui.get_size(&mut handle)
+                .map(|size| (size.width, size.height))
+        };
+        self.gui = Some(ClapGuiSession {
+            floating: config.is_floating,
+            size,
+            visible: false,
+        });
+        Ok(size)
     }
 
     /// Embed the plugin's view into the parent window provided by the
@@ -714,12 +800,9 @@ impl PluginHost for ClapHost {
     /// `on_attach`, which executes on the macOS main thread. Calling
     /// `open_gui` from any other thread is a contract violation.
     fn open_gui(&mut self, parent: PluginWindowHandle) -> Result<(), PluginHostError> {
-        let gui = self.gui_ext.ok_or_else(|| {
-            PluginHostError::NotSupported("plugin does not implement clap_plugin_gui".to_owned())
-        })?;
-        let instance_ptr = self.gui_instance.ok_or_else(|| {
-            PluginHostError::NotSupported("CLAP plugin not activated; cannot open GUI".to_owned())
-        })?;
+        if self.gui_is_open() {
+            return Ok(());
+        }
         // Match the host parent against the negotiated API. Only the
         // current platform's variant is acceptable; anything else is
         // a programmer error from the caller.
@@ -755,103 +838,61 @@ impl PluginHost for ClapHost {
             }
         };
 
-        // SAFETY: caller is on the main thread per the CLAP gui
-        // threading contract; `gui_instance` was set from a
-        // `Box::leak` and is therefore valid for the lifetime of
-        // the runtime.
-        let instance = unsafe { &mut *instance_ptr };
-        let mut handle = instance.plugin_handle();
-
-        if !gui.is_api_supported(
-            &mut handle,
-            GuiConfiguration {
-                api_type: api,
-                is_floating: self.gui_is_floating,
-            },
-        ) {
-            return Err(PluginHostError::NotSupported(format!(
-                "plugin does not support {api:?} (floating={})",
-                self.gui_is_floating
-            )));
-        }
-
-        gui.create(
-            &mut handle,
-            GuiConfiguration {
-                api_type: api,
-                is_floating: self.gui_is_floating,
-            },
-        )
-        .map_err(|e| PluginHostError::HostFailure(format!("gui::create: {e}")))?;
-
-        // Per the Cocoa API contract documented in clack:
-        // `set_scale` must NOT be called for the Cocoa API (the OS
-        // owns scaling). On other APIs use 1.0 as the host default;
-        // hosts that want a different factor call `gui_set_scale`
-        // separately. Tolerate `SetScaleError` because many plugins
-        // refuse the call on fixed-size editors.
-        if api != GuiApiType::COCOA {
-            let _ = gui.set_scale(&mut handle, 1.0);
-        }
-
-        if self.gui_is_floating {
-            // SAFETY: the parent window remains valid until
-            // `close_gui` per the WindowManager contract.
-            unsafe {
-                gui.set_transient(&mut handle, window).map_err(|e| {
-                    PluginHostError::HostFailure(format!("gui::set_transient: {e}"))
-                })?;
+        self.prepare_gui()?;
+        require_gui_thread()?;
+        let session = self.gui.as_mut().expect("GUI was prepared");
+        let gui = self.gui_ext.expect("prepared GUI has an extension");
+        let instance = self.gui_instance.expect("prepared GUI has an instance");
+        // SAFETY: exclusive host access on the window thread. The
+        // manager owns `window` until the editor is closed.
+        let mut handle = unsafe { &mut *instance }.plugin_handle();
+        let attached = if session.floating {
+            let transient = unsafe { gui.set_transient(&mut handle, window) };
+            if transient.is_ok() {
+                let title = CString::new(self.plugin_name.as_str()).unwrap_or_default();
+                gui.suggest_title(&mut handle, title.as_c_str());
             }
-            let title = CString::new(self.plugin_name.clone()).unwrap_or_default();
-            gui.suggest_title(&mut handle, title.as_c_str());
+            transient.map_err(|error| {
+                PluginHostError::HostFailure(format!("gui::set_transient: {error}"))
+            })
         } else {
-            // SAFETY: the parent window remains valid until
-            // `close_gui` per the WindowManager contract.
-            unsafe {
-                gui.set_parent(&mut handle, window)
-                    .map_err(|e| PluginHostError::HostFailure(format!("gui::set_parent: {e}")))?;
-            }
+            unsafe { gui.set_parent(&mut handle, window) }
+                .map_err(|error| PluginHostError::HostFailure(format!("gui::set_parent: {error}")))
+        };
+        let result = attached.and_then(|()| {
+            gui.show(&mut handle)
+                .map_err(|error| PluginHostError::HostFailure(format!("gui::show: {error}")))
+        });
+        if result.is_ok() {
+            session.visible = true;
+        } else {
+            // A successful create always needs a matching destroy, even
+            // when the parent or show operation fails.
+            gui.destroy(&mut handle);
+            self.gui = None;
         }
-
-        gui.show(&mut handle)
-            .map_err(|e| PluginHostError::HostFailure(format!("gui::show: {e}")))?;
-
-        self.gui_open = true;
-        Ok(())
+        result
     }
 
-    /// Tear down the plugin's view. Idempotent: closing a host that
-    /// was never opened (or that has already been closed) is a
-    /// no-op `Ok(())`.
-    ///
-    /// Must be called on the main thread per the CLAP gui
-    /// threading contract.
     fn close_gui(&mut self) -> Result<(), PluginHostError> {
-        if !self.gui_open {
+        let Some(session) = self.gui.as_ref() else {
             return Ok(());
+        };
+        if let (Some(gui), Some(instance)) = (self.gui_ext, self.gui_instance) {
+            require_gui_thread()?;
+            // SAFETY: exclusive host access on the window thread.
+            let mut handle = unsafe { &mut *instance }.plugin_handle();
+            if session.visible {
+                let _ = gui.hide(&mut handle);
+            }
+            gui.destroy(&mut handle);
         }
-        let Some(gui) = self.gui_ext else {
-            self.gui_open = false;
-            return Ok(());
-        };
-        let Some(instance_ptr) = self.gui_instance else {
-            self.gui_open = false;
-            return Ok(());
-        };
-        // SAFETY: see `open_gui`.
-        let instance = unsafe { &mut *instance_ptr };
-        let mut handle = instance.plugin_handle();
-        // `hide` is best-effort; some plugins make it return an error
-        // when the editor has been auto-hidden by the OS. We always
-        // call `destroy` to actually release resources.
-        let _ = gui.hide(&mut handle);
-        gui.destroy(&mut handle);
-        self.gui_open = false;
+        self.gui = None;
         Ok(())
     }
 
     fn gui_is_open(&self) -> bool {
-        self.gui_open
+        self.gui.as_ref().is_some_and(|session| session.visible)
     }
 
     /// Set the plugin's GUI scaling factor. No-op on Cocoa (which is
@@ -859,6 +900,9 @@ impl PluginHost for ClapHost {
     /// call (fixed-size editors) map back to `Ok(())` so callers can
     /// fire this unconditionally after a successful `open_gui`.
     fn gui_set_scale(&mut self, scale: f32) -> Result<(), PluginHostError> {
+        if self.gui.as_ref().is_none_or(|session| session.floating) {
+            return Ok(());
+        }
         let Some(gui) = self.gui_ext else {
             return Ok(());
         };
@@ -869,6 +913,7 @@ impl PluginHost for ClapHost {
             // Cocoa: OS owns scaling per the CLAP gui docs.
             return Ok(());
         }
+        require_gui_thread()?;
         // SAFETY: see `open_gui`.
         let instance = unsafe { &mut *instance_ptr };
         let mut handle = instance.plugin_handle();
@@ -882,6 +927,11 @@ impl PluginHost for ClapHost {
     /// Ask the plugin to resize its view to `(w, h)`. Returns
     /// `NotSupported` for plugins that report `can_resize == false`.
     fn gui_request_resize(&mut self, w: u32, h: u32) -> Result<(), PluginHostError> {
+        let Some(session) = self.gui.as_mut().filter(|session| !session.floating) else {
+            return Err(PluginHostError::NotSupported(
+                "CLAP resize requires a created embedded editor".to_owned(),
+            ));
+        };
         let Some(gui) = self.gui_ext else {
             return Err(PluginHostError::NotSupported(
                 "plugin does not implement clap_plugin_gui".to_owned(),
@@ -892,6 +942,7 @@ impl PluginHost for ClapHost {
                 "CLAP plugin not activated; cannot resize GUI".to_owned(),
             ));
         };
+        require_gui_thread()?;
         // SAFETY: see `open_gui`.
         let instance = unsafe { &mut *instance_ptr };
         let mut handle = instance.plugin_handle();
@@ -906,7 +957,9 @@ impl PluginHost for ClapHost {
         };
         let adjusted = gui.adjust_size(&mut handle, requested).unwrap_or(requested);
         gui.set_size(&mut handle, adjusted)
-            .map_err(|e| PluginHostError::HostFailure(format!("gui::set_size: {e}")))
+            .map_err(|e| PluginHostError::HostFailure(format!("gui::set_size: {e}")))?;
+        session.size = Some((adjusted.width, adjusted.height));
+        Ok(())
     }
 }
 
@@ -990,44 +1043,21 @@ fn activate_pending(
     })?;
     let mut instance = PluginInstance::<NeumeHost>::new(
         |()| NeumeHostShared,
-        |_| (),
+        |_| NeumeHostMain,
         entry,
         id_cstr.as_c_str(),
         &info,
     )
     .map_err(|e| PluginHostError::ActivationFailed(format!("PluginInstance::new: {e}")))?;
 
-    // Query the plugin's audio-ports extension to figure out the
-    // real channel topology before activation. Mono / stereo / N
-    // channels are all valid; fall back to stereo input + stereo
-    // output for plugins that don't expose the extension.
-    let mut in_channels = 2usize;
-    let mut out_channels = 2usize;
     {
         let mut handle = instance.plugin_handle();
-        if let Some(audio_ports) = handle.shared().get_extension::<PluginAudioPorts>() {
-            let in_count = audio_ports.count(&mut handle, true);
-            let out_count = audio_ports.count(&mut handle, false);
-            let mut buf = AudioPortInfoBuffer::new();
-            if in_count > 0 {
-                if let Some(info) = audio_ports.get(&mut handle, 0, true, &mut buf) {
-                    in_channels = info.channel_count.max(1) as usize;
-                }
-            } else {
-                in_channels = 0;
-            }
-            if out_count > 0
-                && let Some(info) = audio_ports.get(&mut handle, 0, false, &mut buf)
-            {
-                out_channels = info.channel_count.max(1) as usize;
-            }
-        }
+        let inputs = declared_audio_channels(&mut handle, true)?;
+        let outputs = declared_audio_channels(&mut handle, false)?;
+        host.audio_inputs = PortStorage::new(&inputs, max_block_size);
+        host.audio_outputs = PortStorage::new(&outputs, max_block_size);
+        host.note_input = find_note_input(&mut handle);
     }
-    host.in_channels = in_channels;
-    host.out_channels = out_channels;
-    host.input_ports = AudioPorts::with_capacity(in_channels.max(1), 1);
-    host.output_ports = AudioPorts::with_capacity(out_channels.max(1), 1);
-    host.ensure_buffers(max_block_size);
 
     // Query the params extension. The CLAP params extension's
     // methods take a `PluginMainThreadHandle`, which we have here
@@ -1087,7 +1117,7 @@ fn activate_pending(
         max_frames_count: max_block_size as u32,
     };
     let stopped = instance
-        .activate(|_, ()| (), audio_config)
+        .activate(|_, _| (), audio_config)
         .map_err(|e| PluginHostError::ActivationFailed(format!("activate: {e}")))?;
     let started = stopped.start_processing().map_err(|_| {
         PluginHostError::ActivationFailed("start_processing returned an error".to_owned())
@@ -1099,43 +1129,132 @@ fn activate_pending(
     // the plugin for the `clap_plugin_gui` extension. See module docs
     // for the trade-off.
     let leaked: &'static mut PluginInstance<NeumeHost> = Box::leak(Box::new(instance));
-    // Query the gui extension. On macOS we negotiate the Cocoa /
-    // embedded configuration. If the plugin does not advertise
-    // cocoa support, we still cache the extension handle (so
-    // `has_gui` / `gui_size` queries are possible) but flag
-    // `has_gui` as false at call time via the api-supported check.
     let gui_ext = leaked.plugin_handle().shared().get_extension::<PluginGui>();
-    let mut gui_is_floating = false;
-    if let Some(gui) = gui_ext {
-        let mut handle = leaked.plugin_handle();
-        // Prefer embedded (is_floating=false) on every supported
-        // platform; floating is only used as a fallback when the
-        // plugin refuses embedded. macOS uses Cocoa.
-        let preferred_api = preferred_gui_api();
-        if !gui.is_api_supported(
-            &mut handle,
-            GuiConfiguration {
-                api_type: preferred_api,
-                is_floating: false,
-            },
-        ) && gui.is_api_supported(
-            &mut handle,
-            GuiConfiguration {
-                api_type: preferred_api,
-                is_floating: true,
-            },
-        ) {
-            gui_is_floating = true;
-        }
-    }
     host.gui_instance = Some(std::ptr::from_mut(leaked));
     host.state_ext = leaked
         .plugin_handle()
         .shared()
         .get_extension::<PluginState>();
     host.gui_ext = gui_ext;
-    host.gui_is_floating = gui_is_floating;
     host.state = State::Live { processor: started };
+    Ok(())
+}
+
+fn declared_audio_channels(
+    handle: &mut PluginMainThreadHandle<'_>,
+    is_input: bool,
+) -> Result<Vec<usize>, PluginHostError> {
+    let Some(ports) = handle.shared().get_extension::<PluginAudioPorts>() else {
+        return Ok(Vec::new());
+    };
+    let mut scratch = AudioPortInfoBuffer::new();
+    let direction = if is_input { "input" } else { "output" };
+    (0..ports.count(handle, is_input))
+        .map(|index| {
+            ports
+                .get(handle, index, is_input, &mut scratch)
+                .map(|port| port.channel_count as usize)
+                .filter(|&channels| channels > 0)
+                .ok_or_else(|| {
+                    PluginHostError::ActivationFailed(format!(
+                        "CLAP audio {direction} port {index} has missing or empty channel metadata"
+                    ))
+                })
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoteEncoding {
+    Clap,
+    Midi,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct NoteInput {
+    index: u16,
+    encoding: NoteEncoding,
+    supports_midi: bool,
+}
+
+impl NoteInput {
+    fn new(index: u16, supported: NoteDialects, preferred: Option<NoteDialect>) -> Option<Self> {
+        let supports_clap = supported.contains(NoteDialects::CLAP);
+        let supports_midi = supported.intersects(NoteDialects::MIDI | NoteDialects::MIDI_MPE);
+        let encoding = match preferred {
+            Some(NoteDialect::Midi | NoteDialect::MidiMpe) if supports_midi => NoteEncoding::Midi,
+            _ if supports_clap => NoteEncoding::Clap,
+            _ if supports_midi => NoteEncoding::Midi,
+            _ => return None,
+        };
+        Some(Self {
+            index,
+            encoding,
+            supports_midi,
+        })
+    }
+
+    fn push_note(
+        self,
+        events: &mut EventBuffer,
+        frame: u32,
+        channel: u8,
+        key: u8,
+        velocity: Option<u8>,
+    ) {
+        let channel = channel & 0x0F;
+        let key = key.min(127);
+        match self.encoding {
+            NoteEncoding::Clap => {
+                let target = Pckn::new(self.index, u16::from(channel), u16::from(key), Match::All);
+                if let Some(velocity) = velocity.filter(|&value| value > 0) {
+                    events.push(&NoteOnEvent::new(
+                        frame,
+                        target,
+                        f64::from(velocity.min(127)) / 127.0,
+                    ));
+                } else {
+                    events.push(&NoteOffEvent::new(frame, target, 0.0));
+                }
+            }
+            NoteEncoding::Midi => {
+                let (status, velocity) = velocity.map_or((0x80, 0), |value| (0x90, value.min(127)));
+                self.push_midi(events, frame, [status | channel, key, velocity]);
+            }
+        }
+    }
+
+    fn push_midi(self, events: &mut EventBuffer, frame: u32, bytes: [u8; 3]) {
+        if self.supports_midi {
+            events.push(&MidiEvent::new(frame, self.index, bytes));
+        }
+    }
+}
+
+fn find_note_input(handle: &mut PluginMainThreadHandle<'_>) -> Option<NoteInput> {
+    let ports = handle.shared().get_extension::<PluginNotePorts>()?;
+    let mut scratch = NotePortInfoBuffer::new();
+    // Structured events use a signed i16 port index with -1 reserved for a wildcard.
+    let count = ports.count(handle, true).min(i16::MAX as u32 + 1);
+    (0..count).find_map(|index| {
+        let port = ports.get(handle, index, true, &mut scratch)?;
+        NoteInput::new(
+            index as u16,
+            port.supported_dialects,
+            port.preferred_dialect,
+        )
+    })
+}
+
+// The window manager enforces the operating-system main thread on macOS.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::unnecessary_wraps))]
+fn require_gui_thread() -> Result<(), PluginHostError> {
+    #[cfg(target_os = "macos")]
+    if objc2_foundation::MainThreadMarker::new().is_none() {
+        return Err(PluginHostError::HostFailure(
+            "CLAP GUI operations require the process main thread".to_owned(),
+        ));
+    }
     Ok(())
 }
 
@@ -1149,12 +1268,9 @@ fn preferred_gui_api() -> GuiApiType<'static> {
 #[allow(clippy::too_many_arguments)]
 fn process_live(
     processor: &mut StartedPluginAudioProcessor<NeumeHost>,
-    input_ports: &mut AudioPorts,
-    output_ports: &mut AudioPorts,
-    in_bufs: &mut [Vec<f32>],
-    out_bufs: &mut [Vec<f32>],
-    in_channels: usize,
-    out_channels: usize,
+    audio_inputs: &mut PortStorage,
+    audio_outputs: &mut PortStorage,
+    note_input: Option<NoteInput>,
     input_events: &mut EventBuffer,
     output_events: &mut EventBuffer,
     interleaved_in: &[f32],
@@ -1163,190 +1279,237 @@ fn process_live(
     events: &[PluginEvent],
     params: &mut [PluginParam],
 ) -> Result<(), PluginHostError> {
-    // De-interleave from the host's stereo interface to the plugin's
-    // declared channel layout. If the plugin is mono we sum L+R; if
-    // it has more than 2 channels we duplicate the host's stereo
-    // pair into the first two slots and zero the rest.
-    for (ch, buf) in in_bufs.iter_mut().enumerate() {
-        if buf.len() < frames {
-            buf.resize(frames, 0.0);
-        }
-        match (ch, in_channels) {
-            (_, 0) => {
-                for s in buf.iter_mut().take(frames) {
-                    *s = 0.0;
-                }
-            }
-            (0, 1) => {
-                for i in 0..frames {
-                    buf[i] = 0.5 * (interleaved_in[2 * i] + interleaved_in[2 * i + 1]);
-                }
-            }
-            (0, _) => {
-                for i in 0..frames {
-                    buf[i] = interleaved_in[2 * i];
-                }
-            }
-            (1, _) => {
-                for i in 0..frames {
-                    buf[i] = interleaved_in[2 * i + 1];
-                }
-            }
-            _ => {
-                for s in buf.iter_mut().take(frames) {
-                    *s = 0.0;
-                }
-            }
-        }
+    audio_inputs.fill_input(interleaved_in, frames);
+    // Control-side parameter writes are already present at frame 0.
+    for &event in events {
+        push_plugin_event(input_events, note_input, event);
     }
-    for buf in out_bufs.iter_mut() {
-        if buf.len() < frames {
-            buf.resize(frames, 0.0);
-        }
-    }
+    update_param_cache(params, events);
+    output_events.clear();
 
-    // Translate host events to CLAP raw-MIDI / structured events.
-    // We feed everything through the input event queue rather than
-    // a separate flush path so that automation arrives sample-
-    // accurate when the plugin supports it.
-    //
-    // Control-side `set_param` writes drained into `input_events` at
-    // frame 0 by the caller already sit at the front of the queue; the
-    // per-block events are appended behind them.
-    for ev in events {
-        match *ev {
+    let inputs = audio_inputs.input_buffers(frames);
+    let mut outputs = audio_outputs.output_buffers(frames);
+    let input = InputEvents::from_buffer(input_events);
+    let mut output = OutputEvents::from_buffer(output_events);
+    let result = processor.process(&inputs, &mut outputs, &input, &mut output, None, None);
+    // Control-side and block events must never be replayed after a failed process.
+    input_events.clear();
+    result.map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
+
+    audio_outputs.write_output(interleaved_out);
+    Ok(())
+}
+
+fn push_plugin_event(input: &mut EventBuffer, note_input: Option<NoteInput>, event: PluginEvent) {
+    match (note_input, event) {
+        (
+            Some(port),
             PluginEvent::NoteOn {
                 channel,
                 key,
                 velocity,
                 frame,
-            } => {
-                let status = 0x90 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, key, velocity]));
-            }
+            },
+        ) => port.push_note(input, frame, channel, key, Some(velocity)),
+        (
+            Some(port),
             PluginEvent::NoteOff {
                 channel,
                 key,
                 frame,
-            } => {
-                let status = 0x80 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, key, 0]));
-            }
+            },
+        ) => port.push_note(input, frame, channel, key, None),
+        (
+            Some(port),
             PluginEvent::Cc {
                 channel,
                 cc,
                 value,
                 frame,
-            } => {
-                let status = 0xB0 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, cc, value]));
-            }
+            },
+        ) => port.push_midi(input, frame, [0xB0 | (channel & 0x0F), cc, value]),
+        (
+            Some(port),
             PluginEvent::PitchBend {
                 channel,
                 value,
                 frame,
-            } => {
-                // Map -8192..=8191 to MIDI 14-bit unsigned 0..=16383.
-                let unsigned = (i32::from(value) + 8192).clamp(0, 16383) as u16;
-                let lsb = (unsigned & 0x7F) as u8;
-                let msb = ((unsigned >> 7) & 0x7F) as u8;
-                let status = 0xE0 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, lsb, msb]));
-            }
+            },
+        ) => {
+            let unsigned = (i32::from(value) + 8192).clamp(0, 16383) as u16;
+            let lsb = (unsigned & 0x7F) as u8;
+            let msb = ((unsigned >> 7) & 0x7F) as u8;
+            port.push_midi(input, frame, [0xE0 | (channel & 0x0F), lsb, msb]);
+        }
+        (
+            Some(port),
             PluginEvent::ChannelPressure {
                 channel,
                 value,
                 frame,
-            } => {
-                let status = 0xD0 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, value, 0]));
-            }
+            },
+        ) => port.push_midi(input, frame, [0xD0 | (channel & 0x0F), value, 0]),
+        (
+            Some(port),
             PluginEvent::PolyAftertouch {
                 channel,
                 key,
                 value,
                 frame,
-            } => {
-                let status = 0xA0 | (channel & 0x0F);
-                input_events.push(&MidiEvent::new(frame, 0, [status, key, value]));
-            }
-            PluginEvent::ParamValue { id, value, frame } => {
-                push_param_value(input_events, id, f64::from(value), frame);
-            }
+            },
+        ) => port.push_midi(input, frame, [0xA0 | (channel & 0x0F), key, value]),
+        (_, PluginEvent::ParamValue { id, value, frame }) => {
+            push_param_value(input, id, f64::from(value), frame);
         }
+        _ => {}
     }
-    update_param_cache(params, events);
-    output_events.clear();
-
-    // Build the audio buffer wrappers. We always present at least
-    // one input channel: plugins that declare zero input ports
-    // ignore it, and the clack_host AudioPorts type is parameterised
-    // over a non-empty const array.
-    {
-        let mut in_slices: Vec<&mut [f32]> = in_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
-        let in_buffers = input_ports.with_input_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_input_only(
-                in_slices
-                    .iter_mut()
-                    .map(|b| InputChannel::variable(&mut **b)),
-            ),
-        }]);
-        let mut out_slices: Vec<&mut [f32]> =
-            out_bufs.iter_mut().map(|b| &mut b[..frames]).collect();
-        let mut output_buffers = output_ports.with_output_buffers([AudioPortBuffer {
-            latency: 0,
-            channels: AudioPortBufferType::f32_output_only(out_slices.iter_mut().map(|b| &mut **b)),
-        }]);
-
-        let in_events_ref = InputEvents::from_buffer(input_events);
-        let mut out_events_ref = OutputEvents::from_buffer(output_events);
-
-        processor
-            .process(
-                &in_buffers,
-                &mut output_buffers,
-                &in_events_ref,
-                &mut out_events_ref,
-                None,
-                None,
-            )
-            .map_err(|e| PluginHostError::HostFailure(format!("process: {e}")))?;
-    }
-
-    // Re-interleave the plugin's output. If the plugin is mono,
-    // duplicate to both stereo channels. If it has more channels,
-    // take the first two.
-    match out_channels {
-        0 => {
-            for s in interleaved_out.iter_mut() {
-                *s = 0.0;
-            }
-        }
-        1 => {
-            let mono = &out_bufs[0];
-            for i in 0..frames {
-                interleaved_out[2 * i] = mono[i];
-                interleaved_out[2 * i + 1] = mono[i];
-            }
-        }
-        _ => {
-            for i in 0..frames {
-                interleaved_out[2 * i] = out_bufs[0][i];
-                interleaved_out[2 * i + 1] = out_bufs[1][i];
-            }
-        }
-    }
-    // Clear the input events buffer so any pending `set_param`-
-    // injected events are not replayed next block.
-    input_events.clear();
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::plugin_host::PluginEvent;
+
+    #[test]
+    fn audio_ports_preserve_zero_counts_and_silence_auxiliary_channels() {
+        let mut empty = PortStorage::new(&[], 4);
+        let input = empty.input_buffers(4);
+        assert_eq!(input.port_count(), 0);
+        assert_eq!(input.frames_count(), Some(4));
+        let output = empty.output_buffers(4);
+        assert_eq!(output.port_count(), 0);
+
+        let mut storage = PortStorage::new(&[3, 1], 4);
+        for channel in storage.samples.iter_mut().flatten() {
+            channel.fill(1.0);
+        }
+        storage.fill_input(&[0.25, 0.5, -0.75, 0.75], 2);
+        assert_eq!(
+            storage.samples[0][0][..2]
+                .iter()
+                .map(|s| s.to_bits())
+                .collect::<Vec<_>>(),
+            [0.25_f32.to_bits(), (-0.75_f32).to_bits()]
+        );
+        assert_eq!(
+            storage.samples[0][1][..2]
+                .iter()
+                .map(|s| s.to_bits())
+                .collect::<Vec<_>>(),
+            [0.5_f32.to_bits(), 0.75_f32.to_bits()]
+        );
+        assert!(
+            storage.samples[0][2][..2]
+                .iter()
+                .chain(&storage.samples[1][0][..2])
+                .all(|s| s.to_bits() == 0)
+        );
+        let input = storage.input_buffers(2);
+        assert_eq!(input.port_count(), 2);
+        assert_eq!(input.frames_count(), Some(2));
+        assert_eq!(input.as_raw_buffers()[0].channel_count, 3);
+        assert_eq!(input.as_raw_buffers()[1].channel_count, 1);
+
+        let mut output = storage.output_buffers(2);
+        assert_eq!(output.port_count(), 2);
+        assert_eq!(output.as_raw_buffers()[0].channel_count, 3);
+        assert_eq!(output.as_raw_buffers()[1].channel_count, 1);
+        assert!(
+            storage
+                .samples
+                .iter()
+                .flatten()
+                .all(|channel| channel[..2].iter().all(|s| s.to_bits() == 0))
+        );
+        storage.samples[0][0][..2].copy_from_slice(&[0.25, -0.75]);
+        storage.samples[0][1][..2].copy_from_slice(&[0.5, 0.75]);
+        storage.samples[1][0][..2].fill(1.0);
+        let mut result = [0.0; 4];
+        storage.write_output(&mut result);
+        assert_eq!(
+            result.map(f32::to_bits),
+            [0.25_f32, 0.5, -0.75, 0.75].map(f32::to_bits)
+        );
+    }
+
+    #[test]
+    fn note_events_use_the_preferred_supported_dialect_and_declared_index() {
+        let on = PluginEvent::NoteOn {
+            channel: 3,
+            key: 60,
+            velocity: 100,
+            frame: 19,
+        };
+        let off = PluginEvent::NoteOff {
+            channel: 3,
+            key: 60,
+            frame: 37,
+        };
+        let cc = PluginEvent::Cc {
+            channel: 3,
+            cc: 7,
+            value: 50,
+            frame: 40,
+        };
+        let mut buffer = EventBuffer::new();
+        let structured = NoteInput::new(2, NoteDialects::CLAP, Some(NoteDialect::Clap));
+        for event in [on, off, cc] {
+            push_plugin_event(&mut buffer, structured, event);
+        }
+        assert_eq!(buffer.len(), 2);
+        let target = Pckn::new(2_u16, 3_u16, 60_u16, Match::All);
+        let first = buffer.get(0).unwrap();
+        assert_eq!(first.header().time(), 19);
+        let first = first.as_event::<NoteOnEvent>().unwrap();
+        assert_eq!(first.pckn(), target);
+        assert_eq!(first.velocity().to_bits(), (100.0_f64 / 127.0).to_bits());
+        let second = buffer.get(1).unwrap();
+        assert_eq!(second.header().time(), 37);
+        assert_eq!(second.as_event::<NoteOffEvent>().unwrap().pckn(), target);
+
+        buffer.clear();
+        let midi = NoteInput::new(
+            1,
+            NoteDialects::CLAP | NoteDialects::MIDI,
+            Some(NoteDialect::Midi),
+        );
+        for event in [on, off, cc] {
+            push_plugin_event(&mut buffer, midi, event);
+        }
+        assert_eq!(buffer.len(), 3);
+        for (event, (frame, bytes)) in buffer.iter().zip([
+            (19, [0x93, 60, 100]),
+            (37, [0x83, 60, 0]),
+            (40, [0xb3, 7, 50]),
+        ]) {
+            assert_eq!(event.header().time(), frame);
+            let midi = event.as_event::<MidiEvent>().unwrap();
+            assert_eq!(midi.port_index(), 1);
+            assert_eq!(midi.data(), bytes);
+        }
+
+        buffer.clear();
+        let unsupported = NoteInput::new(0, NoteDialects::MIDI2, Some(NoteDialect::Midi2));
+        assert!(unsupported.is_none());
+        push_plugin_event(&mut buffer, unsupported, on);
+        assert!(buffer.is_empty());
+        push_plugin_event(
+            &mut buffer,
+            unsupported,
+            PluginEvent::ParamValue {
+                id: 4,
+                value: 0.5,
+                frame: 10,
+            },
+        );
+        assert!(
+            buffer
+                .get(0)
+                .unwrap()
+                .as_event::<ParamValueEvent>()
+                .is_some()
+        );
+    }
 
     #[test]
     fn bounded_state_writer_accepts_exact_limit_and_rejects_growth() {
@@ -1588,7 +1751,11 @@ mod tests {
         // it was flipped to true beforehand.
         let mut host = ClapHost::passthrough();
         host.activate(48_000.0, 64).unwrap();
-        host.gui_open = true;
+        host.gui = Some(ClapGuiSession {
+            floating: false,
+            size: Some((640, 480)),
+            visible: true,
+        });
         assert!(host.gui_is_open(), "fixture must start with gui_open=true");
         host.deactivate();
         assert!(
@@ -1767,33 +1934,6 @@ mod tests {
         );
     }
 
-    /// Real-plugin GUI test guarded by env vars. When a CLAP plugin
-    /// path is provided, opens the host and checks that `has_gui()`
-    /// matches the plugin's advertised cocoa support and (when it
-    /// does have a GUI) that `gui_size()` returns positive dimensions.
-    #[test]
-    #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_PLUGIN_ID"]
-    fn real_clap_host_advertises_gui_when_plugin_supports_cocoa() {
-        let Ok(path) = std::env::var("NEUME_TEST_CLAP_PATH") else {
-            return;
-        };
-        let Ok(id) = std::env::var("NEUME_TEST_CLAP_PLUGIN_ID") else {
-            return;
-        };
-        let mut host = ClapHost::open(path, id).unwrap();
-        host.activate(48_000.0, 64).unwrap();
-        // The two facts must agree: if has_gui() reports true, the
-        // plugin must also report a positive size.
-        if host.has_gui() {
-            let size = host.gui_size();
-            assert!(
-                size.is_some_and(|(w, h)| w > 0 && h > 0),
-                "plugin claims a GUI but gui_size() didn't return a positive size"
-            );
-        }
-        host.deactivate();
-    }
-
     /// Real-plugin smoke test guarded by env vars.
     #[test]
     #[ignore = "requires NEUME_TEST_CLAP_PATH + NEUME_TEST_CLAP_ID"]
@@ -1808,7 +1948,22 @@ mod tests {
         host.activate(48_000.0, 64).unwrap();
         let input = vec![0.0f32; 128];
         let mut output = vec![0.0f32; 128];
-        host.process(&input, &mut output, &[]).unwrap();
+        let events = [
+            PluginEvent::NoteOn {
+                channel: 0,
+                key: 60,
+                velocity: 100,
+                frame: 8,
+            },
+            PluginEvent::NoteOff {
+                channel: 0,
+                key: 60,
+                frame: 32,
+            },
+        ];
+        host.process(&input, &mut output, &events).unwrap();
+        assert!(output.iter().all(|sample| sample.is_finite()));
+        eprintln!("CLAP {} note port: {:?}", host.plugin_id(), host.note_input);
         // Touch param surface; whether the plugin exposes params or
         // not, the call must not panic.
         let _ = host.params();

@@ -213,6 +213,7 @@ const fn window_request_name(request: WindowRequestKind) -> &'static str {
 const fn window_error_name(error: WindowManagerErrorDisposition) -> &'static str {
     match error {
         WindowManagerErrorDisposition::AttachRejected => "attach_rejected",
+        WindowManagerErrorDisposition::DetachRejected => "detach_rejected",
         WindowManagerErrorDisposition::PlatformUnsupported => "platform_unsupported",
     }
 }
