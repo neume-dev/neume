@@ -41,6 +41,16 @@ jobs:
             echo "tag $GITHUB_REF_NAME does not match workspace version $version" >&2
             exit 1
           fi
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$version" == "0.1.0" ]]; then
+            if [[ "$(git rev-list --count "$GITHUB_SHA")" != "1" ]]; then
+              echo "The initial release tag must point to a single root commit." >&2
+              exit 1
+            fi
+            if [[ -n "$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example')" ]]; then
+              echo "The initial release tree contains private or local files." >&2
+              exit 1
+            fi
+          fi
           python_version="$(python3 -c \
             'import tomllib; print(tomllib.load(open("crates/neume-py/pyproject.toml", "rb"))["project"]["version"])')"
           extension_version="$(jq -r .version editors/vscode/package.json)"

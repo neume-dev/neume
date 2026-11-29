@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor/tree-sitter-language"]
 members = [
     "crates/neume-ableton-set",
     "crates/neume-analysis",
@@ -175,6 +176,9 @@ tui-logger           = { version = "0.18", default-features = false }
 tui-popup            = "0.7"
 throbber-widgets-tui = "0.11"
 anyhow               = "1"
+
+[patch.crates-io]
+tree-sitter-language = { path = "vendor/tree-sitter-language" }
 
 [profile.release]
 opt-level     = 3

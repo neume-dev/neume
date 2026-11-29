@@ -6,7 +6,7 @@ Look up a feature to find its reference and the ideas it builds on.
 A page can cover several neighboring features. The order below puts
 each prerequisite ahead of the features that use it.
 
-The map covers 242 concepts across 42 canonical pages.
+The map covers 243 concepts across 43 canonical pages.
 The [crate map](crate-map.md) covers all 52 workspace crates.
 The [graph design](../explanation/documentation-graph.md) gives the grouping rules.
 
@@ -1353,11 +1353,17 @@ Builds on [Semantic score routes](#foreign-score), [OSC input and typed value ad
 [First public release](../reference/roadmap-boundaries.md#first-public-release). Requires external setup.
 Builds on [Device fault recovery and no silent reroute](#audio-recovery).
 
+<a id="browser-render-batches"></a>
+## Portable binary render batches
+
+[Browser render batches](../explanation/scheduling-and-rt-safety.md#browser-render-batches). Implemented.
+Builds on [Schedule and materialization of source voices](#schedule), [Built-in synth and preset registry](#synth).
+
 <a id="web"></a>
 ## Browser companion, workbench, and performance application
 
 [Planned web application](../reference/roadmap-boundaries.md#planned-web-application). Planned.
-Builds on [Application port and revision-checked commands](#application-port).
+Builds on [Application port and revision-checked commands](#application-port), [Portable binary render batches](#browser-render-batches).
 
 <a id="live-extension"></a>
 ## Licensed Ableton Extension handoff

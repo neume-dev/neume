@@ -1,7 +1,9 @@
 //! Walk a tree-sitter parse tree into the neume DSL AST.
 
+use std::ops::ControlFlow;
+
 use thiserror::Error;
-use tree_sitter::{Node, ParseOptions, Parser, Tree};
+use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree};
 
 use neume_bus::PortKind;
 use neume_solve::{AnchorRef, Explore, SearchPlan, ValOrder, VarOrder};
@@ -52,6 +54,28 @@ pub enum WalkError {
     /// Tree-sitter parse failed (returned `None`).
     #[error("tree-sitter parser returned no tree")]
     ParseFailed,
+    /// A tree node refers to bytes outside the supplied source.
+    #[error("syntax node range {range:?} falls outside the {source_bytes}-byte source")]
+    InvalidSourceRange {
+        /// Node byte range.
+        range: std::ops::Range<usize>,
+        /// Length of the source buffer in bytes.
+        source_bytes: usize,
+    },
+    /// The target's deterministic parser work limit was reached.
+    #[error("tree-sitter parser reached its work limit of {limit} progress checks")]
+    ParseWorkLimit {
+        /// Maximum number of parser progress checks per source.
+        limit: u32,
+    },
+    /// The concrete syntax tree exceeded the target's safe walk depth.
+    #[error("syntax nesting exceeds the supported depth of {limit}")]
+    SyntaxDepthLimit {
+        /// Maximum concrete tree depth for the recursive AST walk.
+        limit: u32,
+        /// Source byte offset of the first node beyond the limit.
+        byte: usize,
+    },
     /// Tree-sitter recovered from a syntax error but left ERROR or
     /// MISSING nodes in the tree, signalling unmatched input.
     #[error("syntax error at byte {byte}: {snippet}")]
@@ -65,12 +89,17 @@ pub enum WalkError {
 
 /// UTF-8 slice of `source` covered by `node`.
 fn text<'a>(node: Node<'_>, source: &'a [u8]) -> Result<&'a str, WalkError> {
-    std::str::from_utf8(&source[node.start_byte()..node.end_byte()]).map_err(|_| {
-        WalkError::UnknownNode {
-            position: "non-utf8",
-            kind: node.kind().to_owned(),
-            byte: node.start_byte(),
-        }
+    let range = node.byte_range();
+    let bytes = source
+        .get(range.clone())
+        .ok_or(WalkError::InvalidSourceRange {
+            range,
+            source_bytes: source.len(),
+        })?;
+    std::str::from_utf8(bytes).map_err(|_| WalkError::UnknownNode {
+        position: "non-utf8",
+        kind: node.kind().to_owned(),
+        byte: node.start_byte(),
     })
 }
 
@@ -3296,6 +3325,12 @@ fn walk_sort_expr(node: Node<'_>, source: &[u8]) -> Result<SortExpr, WalkError> 
 /// Walk a tree-sitter `Tree` over the given UTF-8 `source` into a typed
 /// [`Program`].
 pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    check_tree_depth(tree.root_node(), WASM_DEPTH_LIMIT)?;
+    walk_program(tree, source)
+}
+
+fn walk_program(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
     let root = tree.root_node();
     let mut statements = Vec::with_capacity(root.named_child_count());
     for child in named_children(root) {
@@ -3310,21 +3345,21 @@ pub fn walk(tree: &Tree, source: &[u8]) -> Result<Program, WalkError> {
 /// Errors with [`WalkError::SyntaxError`] if tree-sitter recovered from
 /// a syntax error but left an `ERROR` or `MISSING` node in the tree.
 pub fn parse(source: &str) -> Result<Program, WalkError> {
-    // Deep left-associated arrangements can exceed Rust's relatively small
-    // test/worker-thread stack while the concrete tree is converted to the
-    // recursive expression AST. Give large scores a bounded parse worker;
-    // smaller editor buffers retain the allocation-free fast path.
-    const LARGE_SOURCE_BYTES: usize = 16 * 1024;
-    const PARSE_STACK_BYTES: usize = 8 * 1024 * 1024;
-    if source.len() >= LARGE_SOURCE_BYTES {
-        let owned = source.to_owned();
-        return std::thread::Builder::new()
-            .name("neume-parse".to_owned())
-            .stack_size(PARSE_STACK_BYTES)
-            .spawn(move || parse_impl(&owned))
-            .map_err(|_| WalkError::ParseFailed)?
-            .join()
-            .map_err(|_| WalkError::ParseFailed)?;
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    {
+        // Larger native scores get a dedicated stack for the recursive AST walk.
+        const LARGE_SOURCE_BYTES: usize = 16 * 1024;
+        const PARSE_STACK_BYTES: usize = 8 * 1024 * 1024;
+        if source.len() >= LARGE_SOURCE_BYTES {
+            let owned = source.to_owned();
+            return std::thread::Builder::new()
+                .name("neume-parse".to_owned())
+                .stack_size(PARSE_STACK_BYTES)
+                .spawn(move || parse_impl(&owned))
+                .map_err(|_| WalkError::ParseFailed)?
+                .join()
+                .map_err(|_| WalkError::ParseFailed)?;
+        }
     }
     parse_impl(source)
 }
@@ -3332,10 +3367,8 @@ pub fn parse(source: &str) -> Result<Program, WalkError> {
 fn parse_impl(source: &str) -> Result<Program, WalkError> {
     // Empty / whitespace-only sources are syntactically the empty
     // program. The neume tree-sitter grammar's external scanner
-    // currently has a pathology on truly-empty input that the
-    // wall-clock watchdog below would catch, but at the cost of a
-    // 500ms stall on every empty buffer the TUI hands the editor
-    // mid-edit. Short-circuit the obvious case.
+    // can stall on empty input. The editor frequently sees this case
+    // while a buffer is being replaced.
     if source.trim().is_empty() {
         return Ok(Program::default());
     }
@@ -3343,24 +3376,7 @@ fn parse_impl(source: &str) -> Result<Program, WalkError> {
     parser
         .set_language(&neume_grammar::LANGUAGE.into())
         .map_err(|_| WalkError::LanguageInstall)?;
-    // Cap tree-sitter's exploration: certain malformed inputs (e.g.
-    // `route blah blah blah blah` without a `->`) put the LR parser
-    // into an error-recovery state that fans out across hundreds of
-    // alternatives per byte and leaks gigabytes before terminating.
-    // A wall-clock budget cancels any single parse that exceeds the
-    // budget; well-formed sources finish in microseconds.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog = move |_state: &tree_sitter::ParseState| -> std::ops::ControlFlow<()> {
-        if std::time::Instant::now() >= deadline {
-            std::ops::ControlFlow::Break(())
-        } else {
-            std::ops::ControlFlow::Continue(())
-        }
-    };
-    let opts = ParseOptions::new().progress_callback(&mut watchdog);
-    let tree = parser
-        .parse_with_options(&mut |off, _pos| &source.as_bytes()[off..], None, Some(opts))
-        .ok_or(WalkError::ParseFailed)?;
+    let tree = parse_tree_with_budget(&mut parser, source)?;
     if let Some(err) = first_error(tree.root_node()) {
         let start = err.start_byte();
         let end = err.end_byte().min(start + 60).min(source.len());
@@ -3370,36 +3386,121 @@ fn parse_impl(source: &str) -> Result<Program, WalkError> {
             snippet,
         });
     }
-    walk(&tree, source.as_bytes())
+    walk_program(&tree, source.as_bytes())
+}
+
+// These limits apply before the WASM host enters a recursive AST or
+// highlight walk. The work cap does not depend on a clock or threads.
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
+const WASM_PROGRESS_LIMIT: u32 = 20_000;
+// The unoptimized recursive AST walker needs a substantial frame per
+// expression. This ceiling leaves stack space on the default freestanding
+// linker configuration, including when callers pass an external Tree.
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
+const WASM_DEPTH_LIMIT: u32 = 19;
+
+pub(crate) fn parse_tree_with_budget(parser: &mut Parser, source: &str) -> Result<Tree, WalkError> {
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    {
+        let tree = parse_tree_with_work_limit(parser, source, WASM_PROGRESS_LIMIT)?;
+        check_tree_depth(tree.root_node(), WASM_DEPTH_LIMIT)?;
+        Ok(tree)
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        let mut progress = |_: &ParseState| {
+            if std::time::Instant::now() >= deadline {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        };
+        parse_tree_with_progress(parser, source, &mut progress).ok_or(WalkError::ParseFailed)
+    }
+}
+
+fn parse_tree_with_progress(
+    parser: &mut Parser,
+    source: &str,
+    progress: &mut impl FnMut(&ParseState) -> ControlFlow<()>,
+) -> Option<Tree> {
+    let options = ParseOptions::new().progress_callback(progress);
+    parser.parse_with_options(
+        &mut |off, _pos| &source.as_bytes()[off..],
+        None,
+        Some(options),
+    )
+}
+
+#[cfg(any(test, all(target_family = "wasm", target_os = "unknown")))]
+fn parse_tree_with_work_limit(
+    parser: &mut Parser,
+    source: &str,
+    limit: u32,
+) -> Result<Tree, WalkError> {
+    let mut remaining = limit;
+    let mut progress = |_: &ParseState| {
+        remaining = remaining.saturating_sub(1);
+        if remaining == 0 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let tree = parse_tree_with_progress(parser, source, &mut progress);
+    let missing = if remaining == 0 {
+        WalkError::ParseWorkLimit { limit }
+    } else {
+        WalkError::ParseFailed
+    };
+    tree.ok_or(missing)
+}
+
+#[cfg(any(test, all(target_family = "wasm", target_os = "unknown")))]
+fn check_tree_depth(root: Node<'_>, limit: u32) -> Result<(), WalkError> {
+    if let Some((node, _)) = preorder(root).find(|(_, depth)| *depth > limit) {
+        return Err(WalkError::SyntaxDepthLimit {
+            limit,
+            byte: node.start_byte(),
+        });
+    }
+    Ok(())
+}
+
+fn preorder(root: Node<'_>) -> impl Iterator<Item = (Node<'_>, u32)> {
+    let mut cursor = root.walk();
+    let mut finished = false;
+    std::iter::from_fn(move || {
+        if finished {
+            return None;
+        }
+        let next = (cursor.node(), cursor.depth());
+        if !cursor.goto_first_child() {
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        Some(next)
+    })
 }
 
 fn first_error(node: Node<'_>) -> Option<Node<'_>> {
-    if node.is_error() || node.is_missing() || node.kind() == "ERROR" {
-        return Some(node);
-    }
-    let mut walker = node.walk();
-    for child in node.children(&mut walker) {
-        if let Some(e) = first_error(child) {
-            return Some(e);
-        }
-    }
-    None
+    preorder(node)
+        .map(|(node, _)| node)
+        .find(|node| node.is_error() || node.is_missing() || node.kind() == "ERROR")
 }
 
 /// Yield every ERROR node in `tree`, in source order.
 pub fn errors(tree: &Tree) -> Vec<Node<'_>> {
-    fn scan<'tree>(node: Node<'tree>, out: &mut Vec<Node<'tree>>) {
-        if node.is_error() || node.kind() == "ERROR" {
-            out.push(node);
-        }
-        let mut walker = node.walk();
-        for child in node.children(&mut walker) {
-            scan(child, out);
-        }
-    }
-    let mut out = Vec::new();
-    scan(tree.root_node(), &mut out);
-    out
+    preorder(tree.root_node())
+        .map(|(node, _)| node)
+        .filter(|node| node.is_error() || node.kind() == "ERROR")
+        .collect()
 }
 
 #[cfg(test)]
@@ -3411,6 +3512,58 @@ mod tests {
         Stmt, TransformBody, ZoomSelector,
     };
     use neume_bus::PortKind;
+
+    #[test]
+    fn walk_rejects_a_tree_whose_byte_ranges_outlive_its_source() {
+        let mut parser = Parser::new();
+        parser
+            .set_language(&neume_grammar::LANGUAGE.into())
+            .unwrap();
+        let tree = parse_tree_with_budget(&mut parser, "let note = \"60\"\n").unwrap();
+        let error = walk(&tree, b"let").unwrap_err();
+        assert!(matches!(
+            error,
+            WalkError::InvalidSourceRange {
+                source_bytes: 3,
+                ..
+            }
+        ));
+        let diagnostic = crate::diagnostic::Diagnostic::from_walk_error(&error, "let", "score.neu");
+        assert_eq!(diagnostic.code.0, "E_PARSE");
+    }
+
+    #[test]
+    fn deterministic_work_limit_returns_a_typed_cancelled_parse() {
+        let source = include_str!("../../../examples/compositions/microhouse_d_dorian.neu");
+        let mut parser = Parser::new();
+        parser
+            .set_language(&neume_grammar::LANGUAGE.into())
+            .unwrap();
+        let error = parse_tree_with_work_limit(&mut parser, source, 1).unwrap_err();
+        assert!(matches!(error, WalkError::ParseWorkLimit { limit: 1 }));
+        let diagnostic =
+            crate::diagnostic::Diagnostic::from_walk_error(&error, source, "score.neu");
+        assert_eq!(diagnostic.code.0, "E_PARSE_LIMIT");
+    }
+
+    #[test]
+    fn depth_limit_reports_the_first_source_node_beyond_the_bound() {
+        let source = "voice phrase on default = \"60\" >> \"64\"\n";
+        let mut parser = Parser::new();
+        parser
+            .set_language(&neume_grammar::LANGUAGE.into())
+            .unwrap();
+        let tree = parse_tree_with_budget(&mut parser, source).unwrap();
+        check_tree_depth(tree.root_node(), 32).unwrap();
+        let error = check_tree_depth(tree.root_node(), 1).unwrap_err();
+        assert!(matches!(
+            error,
+            WalkError::SyntaxDepthLimit { limit: 1, byte: 0 }
+        ));
+        let diagnostic =
+            crate::diagnostic::Diagnostic::from_walk_error(&error, source, "score.neu");
+        assert_eq!(diagnostic.code.0, "E_PARSE_LIMIT");
+    }
 
     fn first_stmt(src: &str) -> Stmt {
         let prog = parse(src).unwrap_or_else(|e| panic!("parse failed for {src:?}: {e}"));

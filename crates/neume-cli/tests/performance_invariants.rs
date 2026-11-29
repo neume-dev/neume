@@ -10,6 +10,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use neume_engine::mix_topology::{
+    GroupControls, GroupMembership, PreparedGroupTopology, TrackGroupState,
+};
 use neume_engine::{Destination, DispatchedEvent, SchedEvent, Transport};
 use neume_live::{LiveRevisionClassification, LiveRevisionTiming};
 use neume_package::{
@@ -140,8 +143,51 @@ fn route_synth_event(synth: &mut DefaultSynth, event: &DispatchedEvent) {
     }
 }
 
+fn check_group_control_allocation() {
+    let tracks = ["lead", "pad"];
+    let bus_members = ["lead".to_owned()];
+    let vca_members = ["bus".to_owned(), "pad".to_owned()];
+    let groups = [
+        GroupMembership {
+            name: "bus",
+            members: &bus_members,
+            submix: true,
+        },
+        GroupMembership {
+            name: "vca",
+            members: &vca_members,
+            submix: false,
+        },
+    ];
+    let topology = PreparedGroupTopology::prepare(&tracks.into_iter(), &groups.into_iter())
+        .expect("valid group names");
+    let mut state = vec![TrackGroupState::default(); tracks.len()];
+    let mut controls = [GroupControls::default(); 2];
+
+    let group_control_allocations = allocations_during(|| {
+        for block in 0..256_u16 {
+            controls[0].mute = block.is_multiple_of(2);
+            controls[1].volume_db = -f32::from(block) / 16.0;
+            controls[1].pan = f32::from(block) / 256.0;
+            controls[1].solo = block.is_multiple_of(3);
+            topology.apply_controls(|index| controls[index], &mut state);
+            std::hint::black_box(&state);
+        }
+    });
+    assert_eq!(
+        group_control_allocations,
+        AllocationSnapshot {
+            allocations: 0,
+            reallocations: 0,
+            allocated_bytes: 0,
+        },
+        "prepared group control changes must not allocate"
+    );
+}
+
 #[test]
 fn realtime_workloads_preserve_allocation_and_capacity_contracts() {
+    check_group_control_allocation();
     let (registry, package_ids) = package_fixture();
     let resolution_allocations = allocations_during(|| {
         for id in &package_ids {

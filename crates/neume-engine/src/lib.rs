@@ -10,7 +10,11 @@
 pub mod click;
 pub mod clip_player;
 pub mod effect;
+pub mod frame_timeline;
 pub mod kernel;
+pub mod mix_bus;
+pub mod mix_topology;
+pub mod render_batch;
 pub mod scheduler;
 pub mod signal_events;
 pub mod synth;

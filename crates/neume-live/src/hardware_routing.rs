@@ -2,32 +2,21 @@
 //!
 //! Audio profiles retain persistent hardware roles and typed audio bus names.
 //! The session and mixer retain tracks, groups, sends, and master buffers. This
-//! module performs the one control-side join between those owners. It does not
-//! copy mixer state or create another routing graph.
+//! module resolves that control-side join and writes the rendered channels
+//! into the hardware buffer.
 
 use std::collections::{BTreeMap, HashSet};
 
 use neume_bus::PortKind;
+use neume_engine::mix_bus::MixBus;
 use neume_rt::{
     AudioBusChannel, AudioChannelMapError, AudioChannelPolarity, AudioDirection,
     HardwareInputChannelMap, HardwareInputChannelRoute, PreparedAudioEndpoint,
 };
 
+use crate::routing::MixDown;
 use crate::session::Session;
 use crate::track::TrackKind;
-
-/// Stable live mixer source selected by a typed profile bus.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResolvedHardwareOutputSource {
-    /// Named ordinary MIDI or audio track.
-    Track(usize),
-    /// Named submix group.
-    Group(usize),
-    /// Named send return.
-    Send(usize),
-    /// Final limited master, including the click when enabled.
-    Master,
-}
 
 /// One resolved logical-bus channel routed to one physical output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +24,7 @@ pub struct ResolvedHardwareOutputRoute {
     /// Zero-based physical channel.
     pub physical_channel: u16,
     /// Existing mixer owner that supplies the sample.
-    pub source: ResolvedHardwareOutputSource,
+    pub source: MixBus,
     /// Mono fold-down or stereo side.
     pub bus_channel: AudioBusChannel,
     /// Physical-boundary polarity.
@@ -60,6 +49,55 @@ impl ResolvedHardwareOutputMap {
     #[must_use]
     pub fn routes(&self) -> &[ResolvedHardwareOutputRoute] {
         &self.routes
+    }
+
+    /// Write the most recently rendered mixer buses into the physical layout.
+    ///
+    /// `master_output` is the final stereo signal and may include the click.
+    /// Channels without routes are cleared to silence.
+    pub fn write_from_mixer(
+        &self,
+        mixer: &MixDown,
+        session: &Session,
+        master_output: &[f32],
+        frames: u32,
+        output: &mut [f32],
+    ) {
+        let physical_channels = usize::from(self.physical_channels());
+        let frames = (frames as usize).min(output.len() / physical_channels);
+        output.fill(0.0);
+        let any_solo =
+            session.tracks.iter().any(|track| track.solo) || session.groups.iter().any(|g| g.solo);
+        for route in self.routes() {
+            let source = match route.source {
+                MixBus::Master => None,
+                source => mixer.post_fader_source(session, source, any_solo),
+            };
+            for frame in 0..frames {
+                let (left, right) = if route.source == MixBus::Master {
+                    let base = frame * 2;
+                    (
+                        master_output.get(base).copied().unwrap_or(0.0),
+                        master_output.get(base + 1).copied().unwrap_or(0.0),
+                    )
+                } else if let Some((buffer, left_gain, right_gain)) = source {
+                    let base = frame * 2;
+                    (
+                        buffer.get(base).copied().unwrap_or(0.0) * left_gain,
+                        buffer.get(base + 1).copied().unwrap_or(0.0) * right_gain,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                let sample = match route.bus_channel {
+                    AudioBusChannel::Mono => 0.5 * (left + right),
+                    AudioBusChannel::Left => left,
+                    AudioBusChannel::Right => right,
+                };
+                output[frame * physical_channels + usize::from(route.physical_channel)] =
+                    route.polarity.apply(sample);
+            }
+        }
     }
 }
 
@@ -414,12 +452,9 @@ pub fn resolve_hardware_input_map(
     Ok(Some(ResolvedHardwareInputMap { buses, channel_map }))
 }
 
-fn resolve_output_source(
-    session: &Session,
-    bus: &str,
-) -> Result<ResolvedHardwareOutputSource, HardwareRoutingError> {
+fn resolve_output_source(session: &Session, bus: &str) -> Result<MixBus, HardwareRoutingError> {
     if bus == "master" {
-        return Ok(ResolvedHardwareOutputSource::Master);
+        return Ok(MixBus::Master);
     }
     if let Some(name) = bus.strip_prefix("track/") {
         return session
@@ -428,7 +463,7 @@ fn resolve_output_source(
             .position(|track| {
                 track.name == name && matches!(track.kind, TrackKind::Midi | TrackKind::Audio)
             })
-            .map(ResolvedHardwareOutputSource::Track)
+            .map(MixBus::Track)
             .ok_or_else(|| HardwareRoutingError::MissingOutputOwner {
                 bus: bus.to_owned(),
             });
@@ -438,7 +473,7 @@ fn resolve_output_source(
             .groups
             .iter()
             .position(|group| group.name == name && group.submix)
-            .map(ResolvedHardwareOutputSource::Group)
+            .map(MixBus::Group)
             .ok_or_else(|| HardwareRoutingError::MissingOutputOwner {
                 bus: bus.to_owned(),
             });
@@ -448,7 +483,7 @@ fn resolve_output_source(
             .tracks
             .iter()
             .position(|track| track.name == name && track.kind == TrackKind::Send)
-            .map(ResolvedHardwareOutputSource::Send)
+            .map(MixBus::Send)
             .ok_or_else(|| HardwareRoutingError::MissingOutputOwner {
                 bus: bus.to_owned(),
             });
@@ -580,22 +615,10 @@ mod tests {
             .unwrap();
         assert_eq!(map.physical_channels(), 8);
         assert_eq!(map.routes().len(), 7);
-        assert!(matches!(
-            map.routes()[0].source,
-            ResolvedHardwareOutputSource::Track(0)
-        ));
-        assert!(matches!(
-            map.routes()[1].source,
-            ResolvedHardwareOutputSource::Group(0)
-        ));
-        assert!(matches!(
-            map.routes()[3].source,
-            ResolvedHardwareOutputSource::Send(1)
-        ));
-        assert!(matches!(
-            map.routes()[5].source,
-            ResolvedHardwareOutputSource::Master
-        ));
+        assert!(matches!(map.routes()[0].source, MixBus::Track(0)));
+        assert!(matches!(map.routes()[1].source, MixBus::Group(0)));
+        assert!(matches!(map.routes()[3].source, MixBus::Send(1)));
+        assert!(matches!(map.routes()[5].source, MixBus::Master));
     }
 
     #[test]

@@ -45,6 +45,7 @@ use neume_devices::{
 };
 use neume_engine::clip_player::ClipSource;
 use neume_engine::effect::EffectSlot;
+use neume_engine::mix_topology::GroupError;
 use neume_engine::synth::{
     SynthProgramAssignment, SynthProgramPrepareError, dispatch_synth_event, prepare_default_synth,
 };
@@ -279,7 +280,7 @@ pub enum SessionLoadPrepareError {
     StateTransfer(#[from] StateTransferError),
     /// Candidate group membership is missing or cyclic.
     #[error(transparent)]
-    Group(#[from] crate::session::GroupError),
+    Group(#[from] GroupError),
     /// Candidate routes do not resolve completely.
     #[error(transparent)]
     Route(#[from] SessionRouteError),
@@ -7938,6 +7939,8 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // Set when a command mutates any track's insert-effect chain so the
     // end-of-block rebuild reinstantiates the affected `EffectChain`s.
     let mut effects_changed = false;
+    let mut group_topology_changed = false;
+    let mut group_controls_changed = false;
     let mut full_session_committed = false;
     let mut deferred_session_load = world.deferred_session_load.take();
     loop {
@@ -8002,14 +8005,20 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                 .set_quantum(f64::from(*beats_per_bar) * 4.0 / f64::from((*beat_unit).max(1))),
             _ => {}
         }
-        if matches!(
-            cmd,
+        match &cmd {
             Command::AddEffect { .. }
-                | Command::RemoveEffect { .. }
-                | Command::SetEffectEnabled { .. }
-                | Command::ClearEffects { .. }
-        ) {
-            effects_changed = true;
+            | Command::RemoveEffect { .. }
+            | Command::SetEffectEnabled { .. }
+            | Command::ClearEffects { .. } => effects_changed = true,
+            Command::AddGroup { .. } => group_topology_changed = true,
+            Command::RemoveGroup { index } => {
+                group_topology_changed |= *index < world.session.groups.len();
+            }
+            Command::SetGroupVolume { .. }
+            | Command::SetGroupPan { .. }
+            | Command::ToggleGroupMute { .. }
+            | Command::ToggleGroupSolo { .. } => group_controls_changed = true,
+            _ => {}
         }
         // Plugin-host mutations need a mutable borrow into
         // `world.plugins`, which would clash with `apply_command`'s
@@ -8267,12 +8276,16 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             ),
         }
     }
-    if !full_session_committed
-        && (world.session.tracks.len() != track_count_before
+    if !full_session_committed {
+        if world.session.tracks.len() != track_count_before
             || world.session.groups.len() != group_count_before
-            || effects_changed)
-    {
-        world.mixdown.rebuild(&world.session);
+            || group_topology_changed
+            || effects_changed
+        {
+            world.mixdown.rebuild(&world.session);
+        } else if group_controls_changed {
+            world.mixdown.refresh_group_controls(&world.session);
+        }
     }
 
     apply_due_schedule_swaps(world, deps, engine_for_audio, window.start_tick);
@@ -9027,9 +9040,9 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
     // sink's reused scratch) and `world.out_buf` is a preallocated
     // field.
     if let Some(map) = world.hardware_output_map.as_ref() {
-        world.mixdown.write_hardware_output(
+        map.write_from_mixer(
+            &world.mixdown,
             &world.session,
-            map,
             &world.out_buf[..stereo_len],
             frames,
             out,
@@ -14026,6 +14039,147 @@ mod tests {
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }
+    }
+
+    fn group_audio_world(group: crate::session::Group) -> AudioWorld {
+        let mut world = empty_world();
+        world.session.tracks[0] = Track::audio("track", 0);
+        world.session.add_group(group);
+        world.mixdown.rebuild(&world.session);
+        world.mixdown.activate_audio_clip(
+            0,
+            ClipSource::new(vec![0.25; 64], 1, 48_000).unwrap(),
+            true,
+        );
+        world
+    }
+
+    fn assert_group_mix(world: &mut AudioWorld, deps: &AudioDeps, expected: (f32, f32)) {
+        let window = BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames: 4,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+        audio_tick(world, deps, &mut [0.0; 8], window);
+        for frame in world.mixdown.master_buffer()[..8].chunks_exact(2) {
+            assert_eq!(
+                [frame[0].to_bits(), frame[1].to_bits()],
+                [expected.0.to_bits(), expected.1.to_bits()]
+            );
+        }
+    }
+
+    #[test]
+    fn group_controls_reach_the_next_audio_block_for_vca_and_submix() {
+        use crate::mixer::{db_to_gain, pan_law};
+        use crate::session::Group;
+
+        for group in [
+            Group::vca("controls", vec!["track".into()]),
+            Group::submix("controls", vec!["track".into()]),
+        ] {
+            let (center_l, center_r) = pan_law(0.0);
+            let (input_l, input_r) = if group.submix {
+                (0.25 * center_l, 0.25 * center_r)
+            } else {
+                (0.25, 0.25)
+            };
+            let mut world = group_audio_world(group);
+            let deps = deps_with_window_handle(None, None);
+            deps.transport.play();
+            let tx = &deps.cmd_tx_self;
+            assert_group_mix(&mut world, &deps, (input_l * center_l, input_r * center_r));
+
+            let db = -6.0;
+            let gain = db_to_gain(db);
+            tx.try_send(Command::SetGroupVolume { index: 0, db })
+                .unwrap();
+            assert_group_mix(
+                &mut world,
+                &deps,
+                (input_l * (gain * center_l), input_r * (gain * center_r)),
+            );
+
+            tx.try_send(Command::SetGroupPan {
+                index: 0,
+                pan: -1.0,
+            })
+            .unwrap();
+            let panned = (input_l * gain, 0.0);
+            assert_group_mix(&mut world, &deps, panned);
+
+            tx.try_send(Command::ToggleGroupMute { index: 0 }).unwrap();
+            assert_group_mix(&mut world, &deps, (0.0, 0.0));
+
+            tx.try_send(Command::ToggleGroupSolo { index: 0 }).unwrap();
+            assert_group_mix(&mut world, &deps, panned);
+
+            tx.try_send(Command::ToggleGroupSolo { index: 0 }).unwrap();
+            assert_group_mix(&mut world, &deps, (0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn stopped_group_replacement_rebuilds_membership_when_count_is_unchanged() {
+        use crate::mixer::pan_law;
+        use crate::session::Group;
+
+        let mut muted = Group::vca("previous", vec!["track".into()]);
+        muted.mute = true;
+        let mut world = group_audio_world(muted);
+        let deps = deps_with_window_handle(None, None);
+        assert_group_mix(&mut world, &deps, (0.0, 0.0));
+
+        let mut replacement = Group::vca("replacement", Vec::new());
+        replacement.mute = true;
+        deps.cmd_tx_self
+            .try_send(Command::RemoveGroup { index: 0 })
+            .unwrap();
+        deps.cmd_tx_self
+            .try_send(Command::AddGroup {
+                group: Box::new(replacement),
+            })
+            .unwrap();
+        let (left, right) = pan_law(0.0);
+        assert_group_mix(&mut world, &deps, (0.25 * left, 0.25 * right));
+        assert!(!deps.transport.is_playing());
+    }
+
+    #[test]
+    fn group_control_change_preserves_insert_delay_memory() {
+        use crate::mixer::{db_to_gain, pan_law};
+        use crate::session::Group;
+        use neume_dsp::insert::EffectKind;
+
+        let mut world = group_audio_world(Group::vca("echo", vec!["track".into()]));
+        world.session.tracks[0]
+            .effects
+            .push(EffectSlot::new(EffectKind::Delay(neume_dsp::DelayParams {
+                time_l_s: 4.0 / 48_000.0,
+                time_r_s: 4.0 / 48_000.0,
+                feedback: 0.0,
+                mix: 1.0,
+                ..neume_dsp::DelayParams::default()
+            })));
+        world.mixdown.rebuild(&world.session);
+        let deps = deps_with_window_handle(None, None);
+        deps.transport.play();
+        assert_group_mix(&mut world, &deps, (0.0, 0.0));
+
+        world.mixdown.stop_audio_clip(0);
+        let db = -6.0;
+        deps.cmd_tx_self
+            .try_send(Command::SetGroupVolume { index: 0, db })
+            .unwrap();
+        let gain = db_to_gain(db);
+        let (left, right) = pan_law(0.0);
+        assert_group_mix(
+            &mut world,
+            &deps,
+            (0.25 * (gain * left), 0.25 * (gain * right)),
+        );
     }
 
     #[test]

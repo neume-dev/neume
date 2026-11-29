@@ -235,6 +235,10 @@ compile keeps the draft visible and leaves the previous runtime active.
 | `:midi-route SOURCE [FILTER] -> TARGET` / `:midi-activity` | Bind a MIDI route or show input activity. |
 | `:midi-clock master on PORT` / `:midi-clock slave on PORT` / `:midi-clock off` (alias `:mck`) | MIDI clock master or slave. |
 
+Group gain, pan, mute, and solo take effect on the next audio block. A VCA
+applies gain and pan to its member tracks. A submix applies them to the
+summed bus. Mute and solo follow group membership.
+
 ## Inspectors
 
 | Overlay | Toggle | What it shows |

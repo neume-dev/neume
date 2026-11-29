@@ -5,10 +5,12 @@
 // The implementation is split into focused owner and protocol modules.
 mod application;
 mod jsonrpc;
+mod protocol;
 mod source_document;
 
 pub use application::*;
 pub use jsonrpc::*;
+pub use protocol::*;
 pub use source_document::{
     ApplicationDocumentChunk, ApplicationDocumentRead, ApplicationDocumentSnapshot,
     ApplicationDraftDiagnostic, ApplicationSourceEdit, ApplicationSourceKind,

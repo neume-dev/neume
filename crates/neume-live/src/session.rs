@@ -2,6 +2,9 @@
 
 use neume_core::ticks::{BAR, Meter, Ticks};
 use neume_core::{CycleForm, MidiEvent, Pattern, PitchBendEvent};
+use neume_engine::mix_topology::{
+    GroupControls, GroupError, GroupMembership, PreparedGroupTopology, TrackGroupState,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
@@ -232,47 +235,15 @@ impl Group {
         g.submix = true;
         g
     }
-}
 
-/// Per-track resolved group state computed by
-/// [`Session::resolve_group_state`]. Indexed by absolute track index.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TrackGroupState {
-    /// Cumulative VCA gain in dB contributed by every ancestor VCA
-    /// group of this track (already excludes submix groups, whose
-    /// fader applies at the summed-bus stage instead).
-    pub vca_gain_db: f32,
-    /// Cumulative VCA pan from ancestor VCA groups (clamped to
-    /// `[-1, 1]` after summation).
-    pub vca_pan: f32,
-    /// `true` if any ancestor group has `mute = true`.
-    pub ancestor_mute: bool,
-    /// `true` if any ancestor group has `solo = true`.
-    pub ancestor_solo: bool,
-    /// `Some(group_index)` if the track is a direct or transitive
-    /// member of a submix group; the group's index in
-    /// [`Session::groups`]. `None` if the track does not belong to
-    /// any submix group (it then routes direct-to-master as usual).
-    pub submix_owner: Option<usize>,
-}
-
-/// Group-resolution failures.
-#[derive(Debug, thiserror::Error)]
-pub enum GroupError {
-    /// A group's member name does not match any track or group.
-    #[error("group `{group}` references unknown member `{member}`")]
-    UnknownMember {
-        /// Group that named the missing member.
-        group: String,
-        /// Missing member name.
-        member: String,
-    },
-    /// A cycle was detected in the group membership graph.
-    #[error("circular group membership starting at `{start}`")]
-    CircularGroup {
-        /// First group in the detected cycle.
-        start: String,
-    },
+    pub(crate) fn controls(&self) -> GroupControls {
+        GroupControls {
+            volume_db: self.volume_db,
+            pan: self.pan,
+            mute: self.mute,
+            solo: self.solo,
+        }
+    }
 }
 
 /// Stable assignment from a profile-owned named input bus to an audio track.
@@ -735,107 +706,23 @@ impl Session {
         self.groups.iter().position(|g| g.name == name)
     }
 
-    /// Resolve every group's transitive track membership and any
-    /// per-track VCA / submix state. Returns one entry per track, in
-    /// session-track order. Fails with `GroupError::CircularGroup` on
-    /// a cycle and `GroupError::UnknownMember` on a dangling name.
-    ///
-    /// The audio thread calls this on every [`crate::runtime::Command::AddGroup`]
-    /// / [`crate::runtime::Command::RemoveGroup`] (and on session load).
+    /// Resolve group membership into mixer state in session-track order.
     pub fn resolve_group_state(&self) -> Result<Vec<TrackGroupState>, GroupError> {
-        let mut state: Vec<TrackGroupState> = (0..self.tracks.len())
-            .map(|_| TrackGroupState {
-                vca_gain_db: 0.0,
-                vca_pan: 0.0,
-                ancestor_mute: false,
-                ancestor_solo: false,
-                submix_owner: None,
-            })
-            .collect();
-        // Walk every group; for each, recursively enumerate the
-        // tracks it transitively contains, accumulating VCA fader /
-        // pan / mute / solo as we go. Detect cycles with a visited
-        // set per traversal.
-        for (gi, g) in self.groups.iter().enumerate() {
-            let mut stack: Vec<String> = Vec::new();
-            self.collect_group_tracks(gi, g, 0.0, 0.0, false, false, &mut state, &mut stack)?;
-        }
+        let topology = self.prepare_group_topology()?;
+        let mut state = vec![TrackGroupState::default(); self.tracks.len()];
+        topology.apply_controls(|index| self.groups[index].controls(), &mut state);
         Ok(state)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn collect_group_tracks(
-        &self,
-        group_index: usize,
-        group: &Group,
-        ancestor_gain_db: f32,
-        ancestor_pan: f32,
-        ancestor_mute: bool,
-        ancestor_solo: bool,
-        state: &mut [TrackGroupState],
-        path: &mut Vec<String>,
-    ) -> Result<(), GroupError> {
-        if path.iter().any(|n| n == &group.name) {
-            return Err(GroupError::CircularGroup {
-                start: group.name.clone(),
-            });
-        }
-        path.push(group.name.clone());
-        // For VCA groups, accumulate gain/pan into the descent.
-        // For submix groups, the group's fader / pan apply once at
-        // the summed-bus stage, not to each member individually --
-        // so we do NOT add them to the ancestor accumulation here.
-        let (next_gain, next_pan) = if group.submix {
-            (ancestor_gain_db, ancestor_pan)
-        } else {
-            (
-                ancestor_gain_db + group.volume_db,
-                (ancestor_pan + group.pan).clamp(-1.0, 1.0),
-            )
-        };
-        let next_mute = ancestor_mute || group.mute;
-        let next_solo = ancestor_solo || group.solo;
-        for member in &group.members {
-            if let Some(track_idx) = self.tracks.iter().position(|t| &t.name == member) {
-                if let Some(st) = state.get_mut(track_idx) {
-                    // For VCA chains, take the maximum (most restrictive)
-                    // gain reduction? No: VCA gains *multiply*. We
-                    // accumulate additively in dB (== multiplicatively
-                    // in linear). Since a track may be reached via
-                    // multiple group paths in pathological setups, we
-                    // sum the contributions (Ableton's behavior is
-                    // single-ownership: a track belongs to one group
-                    // at most). We pick "last writer wins" to model
-                    // single ownership while still being deterministic.
-                    st.vca_gain_db = next_gain;
-                    st.vca_pan = next_pan;
-                    st.ancestor_mute = st.ancestor_mute || next_mute;
-                    st.ancestor_solo = st.ancestor_solo || next_solo;
-                    if group.submix {
-                        st.submix_owner = Some(group_index);
-                    }
-                }
-            } else if let Some(child_index) = self.group_index_by_name(member) {
-                let child = &self.groups[child_index];
-                self.collect_group_tracks(
-                    child_index,
-                    child,
-                    next_gain,
-                    next_pan,
-                    next_mute,
-                    next_solo,
-                    state,
-                    path,
-                )?;
-            } else {
-                return Err(GroupError::UnknownMember {
-                    group: group.name.clone(),
-                    member: member.clone(),
-                });
-            }
-        }
-        path.pop();
-        Ok(())
+    pub(crate) fn prepare_group_topology(&self) -> Result<PreparedGroupTopology, GroupError> {
+        PreparedGroupTopology::prepare(
+            &self.tracks.iter().map(|track| track.name.as_str()),
+            &self.groups.iter().map(|group| GroupMembership {
+                name: &group.name,
+                members: &group.members,
+                submix: group.submix,
+            }),
+        )
     }
 
     /// Convenience: count non-empty clip slots.

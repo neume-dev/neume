@@ -7,12 +7,13 @@ use std::collections::BTreeMap;
 use std::io::{self, BufReader, Read, Write};
 use std::sync::Mutex;
 
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
-    APPLICATION_PROTOCOL_VERSION, ApplicationCommandEnvelope, ApplicationDocumentRead,
-    ApplicationError, ApplicationRuntimeBoundary, ApplicationSubscription, LiveApplicationPort,
-    ProtocolVersion,
+    ApplicationCommandEnvelope, ApplicationError, ApplicationNegotiationRequest,
+    ApplicationQueryEnvelope, ApplicationRuntimeBoundary, ApplicationSubscription,
+    ApplicationSubscriptionId, ApplicationSubscriptionRequest, LiveApplicationPort,
 };
 
 /// Origin class supplied by the transport adapter after accepting a client.
@@ -108,7 +109,7 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
                 "error": {
                     "code": error.code(),
                     "message": error.to_string(),
-                    "data": error.revision_data()
+                    "data": error.data()
                 }
             }),
         }
@@ -137,118 +138,81 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
     fn dispatch(&self, method: &str, params: &Value) -> Result<Value, JsonRpcAdapterError> {
         match method {
             "neume/negotiate" => {
-                let offered = serde_json::from_value::<Vec<ProtocolVersion>>(
-                    params.get("versions").cloned().ok_or_else(|| {
-                        JsonRpcAdapterError::InvalidParams("versions are required".to_owned())
-                    })?,
-                )
-                .map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))?;
-                let selected = self.port.negotiate(&offered)?;
-                Ok(serde_json::to_value(selected).expect("protocol version serializes"))
+                let request: ApplicationNegotiationRequest = decode(params)?;
+                encode(self.port.negotiate(&request.versions)?)
             }
             "neume/command" => {
-                let envelope = serde_json::from_value::<ApplicationCommandEnvelope>(
-                    params.get("envelope").cloned().ok_or_else(|| {
-                        JsonRpcAdapterError::InvalidParams(
-                            "command envelope is required".to_owned(),
-                        )
-                    })?,
-                )
-                .map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))?;
-                Ok(serde_json::to_value(self.port.execute(envelope)?)
-                    .expect("command outcome serializes"))
+                let request: ApplicationCommandEnvelope = decode(params)?;
+                encode(self.port.execute(request)?)
             }
-            "neume/query" => self.query(params),
+            "neume/query" => {
+                let request: ApplicationQueryEnvelope = decode(params)?;
+                encode(self.port.query(request)?)
+            }
             "neume/subscribe" => {
-                let version = version_param(params)?;
-                let after_revision = u64_param(params, "after_revision")?;
-                let subscription = self.port.subscribe(version, after_revision)?;
-                let id = subscription.id();
-                let report = subscription.report();
-                self.subscriptions
+                let request: ApplicationSubscriptionRequest = decode(params)?;
+                let mut subscriptions = self
+                    .subscriptions
                     .lock()
-                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?
-                    .insert(id, subscription);
-                Ok(json!({"subscription_id": id, "report": report}))
+                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
+                match self.port.subscribe(request) {
+                    Ok(subscription) => {
+                        let id = subscription.id();
+                        subscriptions.insert(id, subscription);
+                        Ok(
+                            json!({"status": "subscribed", "subscription_id": id, "channel": request.channel}),
+                        )
+                    }
+                    Err(ApplicationError::DeltaGap {
+                        current,
+                        oldest_available,
+                        ..
+                    }) => Ok(json!({
+                        "status": "resync_required",
+                        "current_revision": current,
+                        "oldest_available": oldest_available,
+                    })),
+                    Err(error) => Err(error.into()),
+                }
             }
-            "neume/subscriptionNext" => {
-                let id = u64_param(params, "subscription_id")?;
+            "neume/poll" => {
+                let request: ApplicationSubscriptionId = decode(params)?;
+                LiveApplicationPort::<R>::require_version(request.version)?;
                 let subscriptions = self
                     .subscriptions
                     .lock()
                     .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
-                let subscription = subscriptions
-                    .get(&id)
-                    .ok_or(JsonRpcAdapterError::UnknownSubscription(id))?;
-                let delta = match subscription.try_recv() {
-                    Ok(delta) => Some(delta),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        return Err(JsonRpcAdapterError::UnknownSubscription(id));
-                    }
-                };
-                Ok(json!({"delta": delta, "report": subscription.report()}))
+                let subscription = subscriptions.get(&request.subscription_id).ok_or(
+                    JsonRpcAdapterError::UnknownSubscription(request.subscription_id),
+                )?;
+                self.port.refresh()?;
+                encode(subscription.next_update())
             }
             "neume/unsubscribe" => {
-                let version = version_param(params)?;
-                let id = u64_param(params, "subscription_id")?;
-                let adapter_removed = self
+                let request: ApplicationSubscriptionId = decode(params)?;
+                LiveApplicationPort::<R>::require_version(request.version)?;
+                let mut subscriptions = self
                     .subscriptions
                     .lock()
-                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?
-                    .remove(&id)
-                    .is_some();
-                let port_removed = self.port.unsubscribe(version, id)?;
-                Ok(json!({"removed": adapter_removed || port_removed}))
+                    .map_err(|_| JsonRpcAdapterError::StateUnavailable)?;
+                if !subscriptions.contains_key(&request.subscription_id) {
+                    return Ok(json!({"removed": false}));
+                }
+                self.port.unsubscribe(request)?;
+                subscriptions.remove(&request.subscription_id);
+                Ok(json!({"removed": true}))
             }
             other => Err(JsonRpcAdapterError::MethodNotFound(other.to_owned())),
         }
     }
+}
 
-    fn query(&self, params: &Value) -> Result<Value, JsonRpcAdapterError> {
-        let version = version_param(params)?;
-        let query = params
-            .get("query")
-            .and_then(Value::as_str)
-            .ok_or_else(|| JsonRpcAdapterError::InvalidParams("query is required".to_owned()))?;
-        match query {
-            "snapshot" => Ok(snapshot_json(&self.port.snapshot(version)?)),
-            "capabilities" => Ok(serde_json::to_value(self.port.capabilities())
-                .expect("application capabilities serialize")),
-            "diagnostics" => Ok(serde_json::to_value(self.port.diagnostics(version)?)
-                .expect("application diagnostics serialize")),
-            "document" => Ok(serde_json::to_value(self.port.document(version)?)
-                .expect("application document snapshot serializes")),
-            "document_text" => {
-                let read = params.get("read").cloned().ok_or_else(|| {
-                    JsonRpcAdapterError::InvalidParams("document read is required".to_owned())
-                })?;
-                let read = serde_json::from_value::<ApplicationDocumentRead>(read)
-                    .map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))?;
-                Ok(
-                    serde_json::to_value(self.port.document_text(version, read)?)
-                        .expect("application document chunk serializes"),
-                )
-            }
-            "endpoints" => {
-                let endpoint = self.port.endpoint_snapshot(version)?;
-                Ok(json!({
-                    "revision": endpoint.revision(),
-                    "namespace": endpoint.namespace()
-                }))
-            }
-            "deltas" => {
-                let after_revision = u64_param(params, "after_revision")?;
-                Ok(
-                    serde_json::to_value(self.port.deltas_after(version, after_revision)?)
-                        .expect("application deltas serialize"),
-                )
-            }
-            other => Err(JsonRpcAdapterError::InvalidParams(format!(
-                "unknown query `{other}`"
-            ))),
-        }
-    }
+fn decode<T: DeserializeOwned>(params: &Value) -> Result<T, JsonRpcAdapterError> {
+    T::deserialize(params).map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))
+}
+
+fn encode(value: impl Serialize) -> Result<Value, JsonRpcAdapterError> {
+    serde_json::to_value(value).map_err(|_| JsonRpcAdapterError::Encoding)
 }
 
 fn validate_request(request: &Value) -> Result<(&str, &Value), JsonRpcAdapterError> {
@@ -263,83 +227,6 @@ fn validate_request(request: &Value) -> Result<(&str, &Value), JsonRpcAdapterErr
         .and_then(Value::as_str)
         .ok_or(JsonRpcAdapterError::InvalidRequest)?;
     Ok((method, object.get("params").unwrap_or(&Value::Null)))
-}
-
-fn version_param(params: &Value) -> Result<ProtocolVersion, JsonRpcAdapterError> {
-    serde_json::from_value(
-        params
-            .get("version")
-            .cloned()
-            .ok_or_else(|| JsonRpcAdapterError::InvalidParams("version is required".to_owned()))?,
-    )
-    .map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))
-}
-
-fn u64_param(params: &Value, name: &str) -> Result<u64, JsonRpcAdapterError> {
-    params.get(name).and_then(Value::as_u64).ok_or_else(|| {
-        JsonRpcAdapterError::InvalidParams(format!("{name} must be an unsigned integer"))
-    })
-}
-
-fn snapshot_json(snapshot: &crate::ApplicationSnapshot) -> Value {
-    let loaded = snapshot.loaded.as_ref().map(|loaded| {
-        json!({
-            "label": loaded.label,
-            "source_sha256": loaded.source_sha256,
-            "inspection": loaded.inspection
-        })
-    });
-    json!({
-        "protocol_version": APPLICATION_PROTOCOL_VERSION,
-        "revision": snapshot.revision,
-        "registry": snapshot.registry,
-        "registry_revision": snapshot.registry_revision,
-        "loaded": loaded,
-        "runtime": runtime_snapshot_json(&snapshot.runtime),
-        "endpoint_revision": snapshot.endpoint_revision,
-        "diagnostics": snapshot.diagnostics
-    })
-}
-
-fn runtime_snapshot_json(snapshot: &neume_live::RuntimeSnapshot) -> Value {
-    json!({
-        "playing": snapshot.playing,
-        "transport_tick": snapshot.transport_tick,
-        "bpm": snapshot.bpm,
-        "active_ramp": snapshot.active_ramp.map(|ramp| json!({
-            "target_bpm": ramp.target_bpm,
-            "ticks_remaining": ramp.ticks_remaining
-        })),
-        "voice_count": snapshot.voice_count,
-        "peak_l": snapshot.peak_l,
-        "peak_r": snapshot.peak_r,
-        "block_count": snapshot.block_count,
-        "audio_dropouts": snapshot.audio_dropouts,
-        "audio_cpu_load": snapshot.audio_cpu_load,
-        "schedule_swap_overflow_count": snapshot.schedule_swap_overflow_count,
-        "track_count": snapshot.track_count,
-        "tracks_playing": snapshot.tracks_playing,
-        "master_lufs_momentary": snapshot.master_lufs_momentary,
-        "master_lufs_short_term": snapshot.master_lufs_short_term,
-        "master_lufs_integrated": snapshot.master_lufs_integrated,
-        "master_true_peak_l": snapshot.master_true_peak_l,
-        "master_true_peak_r": snapshot.master_true_peak_r,
-        "master_spectrum": snapshot.master_spectrum.as_deref().map(spectrum_json),
-        "track_lufs_short_term": snapshot.track_lufs_short_term,
-        "track_true_peak": snapshot.track_true_peak,
-        "track_spectrum": snapshot.track_spectrum.iter().map(|frame| {
-            frame.as_deref().map(spectrum_json)
-        }).collect::<Vec<_>>()
-    })
-}
-
-fn spectrum_json(frame: &neume_dsp::SpectrumFrame) -> Value {
-    json!({
-        "bins": frame.bins,
-        "sample_rate": frame.sample_rate,
-        "fft_size": frame.fft_size,
-        "weighting": format!("{:?}", frame.weighting).to_ascii_lowercase()
-    })
 }
 
 /// JSON-RPC edge failure.
@@ -369,6 +256,9 @@ pub enum JsonRpcAdapterError {
     /// Adapter subscription storage was poisoned.
     #[error("JSON-RPC adapter state is unavailable")]
     StateUnavailable,
+    /// A typed application response failed to encode.
+    #[error("application response could not be encoded")]
+    Encoding,
     /// In-process application operation failed.
     #[error(transparent)]
     Application(#[from] ApplicationError),
@@ -381,21 +271,37 @@ impl JsonRpcAdapterError {
             Self::MethodNotFound(_) => -32601,
             Self::InvalidParams(_) => -32602,
             Self::Unauthorized | Self::RemoteClientRejected => -32001,
-            Self::InvalidBearerPolicy | Self::StateUnavailable => -32603,
+            Self::InvalidBearerPolicy | Self::StateUnavailable | Self::Encoding => -32603,
             Self::UnknownSubscription(_) => -32004,
             Self::Application(_) => -32020,
         }
     }
 
-    fn revision_data(&self) -> Option<Value> {
-        let Self::Application(error) = self else {
-            return None;
+    fn data(&self) -> Value {
+        let kind = match self {
+            Self::InvalidBearerPolicy => "invalid_bearer_policy",
+            Self::RemoteClientRejected => "remote_client_rejected",
+            Self::Unauthorized => "unauthorized",
+            Self::InvalidRequest => "invalid_request",
+            Self::InvalidParams(_) => "invalid_params",
+            Self::MethodNotFound(_) => "method_not_found",
+            Self::UnknownSubscription(_) => "unknown_subscription",
+            Self::StateUnavailable => "state_unavailable",
+            Self::Encoding => "response_encoding_failed",
+            Self::Application(error) => error.kind(),
         };
-        if let Some(revision) = error.current_document_revision() {
-            return Some(json!({"current_document_revision": revision}));
+        let mut data = json!({"kind": kind});
+        if let Self::Application(error) = self {
+            if let Some(revision) = error.current_revision() {
+                data["current_application_revision"] = json!(revision);
+            }
+            if let Some(revision) = error.current_document_revision() {
+                data["current_document_revision"] = json!(revision);
+            }
+            if let Some(revision) = error.current_endpoint_revision() {
+                data["current_endpoint_revision"] = json!(revision);
+            }
         }
-        error
-            .current_revision()
-            .map(|revision| json!({"current_revision": revision}))
+        data
     }
 }

@@ -5,13 +5,14 @@
 //! namespace, and runtime snapshot remain values from their existing owners.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use neume_app::ApplicationCompositionRoot;
-use neume_app::document::{CompiledRevision, DocumentError, MAX_SOURCE_BYTES};
+use neume_app::document::{CompiledRevision, DocumentError, MAX_SOURCE_BYTES, MAX_SOURCE_EDITS};
 use neume_bus::{EndpointNamespace, EndpointPath, EndpointValue};
 use neume_core::Ticks;
 use neume_dsl::diagnostic::Diagnostic;
@@ -33,26 +34,23 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::protocol::{
+    APPLICATION_PROTOCOL_VERSION, ApplicationAudio, ApplicationCapabilities,
+    ApplicationChangeRequest, ApplicationChanges, ApplicationCommand, ApplicationCommandEnvelope,
+    ApplicationCommandOutcome, ApplicationEventChannel, ApplicationIdentity,
+    ApplicationNegotiation, ApplicationPage, ApplicationPageRequest, ApplicationQuery,
+    ApplicationQueryEnvelope, ApplicationQueryResult, ApplicationRealization,
+    ApplicationSubscriptionRequest, ApplicationSubscriptionUpdate, ApplicationTransport,
+    DocumentCommand, EndpointCommand, MAX_APPLICATION_PAGE_BYTES, MAX_APPLICATION_PAGE_ITEMS,
+    MAX_PROTOCOL_OFFERS, ProtocolVersion, RealizationDetailKind, TransportCommand,
+};
 use crate::source_document::{
-    ApplicationDocument, ApplicationDocumentChunk, ApplicationDocumentRead,
-    ApplicationDocumentSnapshot, ApplicationSourceEdit, ApplicationSourceKind,
-    MAX_DOCUMENT_READ_BYTES, MAX_SOURCE_LABEL_BYTES, RetainedSource, SourceMutation,
+    ApplicationDocument, ApplicationSourceKind, MAX_DOCUMENT_READ_BYTES, MAX_SOURCE_LABEL_BYTES,
+    RetainedSource, SourceMutation,
 };
 
-/// Application protocol major and minor version implemented by this build.
-pub const APPLICATION_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 /// Maximum accepted in-memory source size.
 pub const MAX_APPLICATION_SOURCE_BYTES: usize = MAX_SOURCE_BYTES;
-
-/// Negotiated application protocol version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProtocolVersion {
-    /// Breaking protocol generation.
-    pub major: u16,
-    /// Additive protocol revision within a major generation.
-    pub minor: u16,
-}
 
 /// Bounded retention and subscriber configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,90 +85,8 @@ impl ApplicationPortConfig {
     }
 }
 
-/// High-level mutation accepted by the live application boundary.
-///
-/// This is deliberately not `neume_live::runtime::Command`. Each variant is a
-/// complete application use case and lowers through typed runtime methods.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ApplicationCommand {
-    /// Load and compile a complete source document.
-    LoadSource {
-        /// Source path or stable editor label used for diagnostics and imports.
-        label: String,
-        /// Complete UTF-8 Neume source.
-        source: String,
-    },
-    /// Replace the current source draft and try compiling it.
-    EditSource {
-        /// Complete UTF-8 Neume source after the edit.
-        source: String,
-    },
-    /// Apply an atomic UTF-8 edit list to a pinned source draft and compile it.
-    ApplySourceEdits {
-        /// Exact document revision used to prepare every byte range.
-        document_revision: u64,
-        /// Nonoverlapping edits relative to that same revision.
-        edits: Vec<ApplicationSourceEdit>,
-    },
-    /// Start transport through the existing bounded runtime admission path.
-    Play,
-    /// Stop transport through the existing bounded runtime admission path.
-    Stop,
-    /// Validate and write one owner-derived endpoint.
-    WriteMappedEndpoint {
-        /// Canonical endpoint identity from the current endpoint projection.
-        path: EndpointPath,
-        /// Transient value validated by the endpoint owner.
-        value: EndpointValue,
-    },
-}
-
-/// Revision-checked command envelope.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ApplicationCommandEnvelope {
-    /// Version selected by prior negotiation.
-    pub version: ProtocolVersion,
-    /// Exact application revision observed by the client.
-    pub expected_revision: u64,
-    /// High-level application operation.
-    pub command: ApplicationCommand,
-}
-
-/// Successful command admission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum ApplicationCommandOutcome {
-    /// The operation is visible at the returned application revision.
-    Applied {
-        /// Application revision after the operation. A byte-for-byte no-op retains it.
-        revision: u64,
-    },
-    /// A prepared full reload awaits its audio-boundary receipt.
-    Pending {
-        /// Still-current application revision.
-        revision: u64,
-    },
-}
-
-/// Query and protocol capabilities of this application boundary.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ApplicationCapabilities {
-    /// Supported protocol versions, newest first.
-    pub versions: Vec<ProtocolVersion>,
-    /// Stable high-level command names.
-    pub commands: Vec<&'static str>,
-    /// Stable query names.
-    pub queries: Vec<&'static str>,
-    /// Maximum per-subscriber pending delta count.
-    pub subscription_capacity: usize,
-    /// Maximum retained catch-up delta count.
-    pub retained_delta_capacity: usize,
-}
-
 /// Diagnostic severity retained by the application query surface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplicationDiagnosticSeverity {
     /// A committed lifecycle hook reported information.
@@ -182,7 +98,8 @@ pub enum ApplicationDiagnosticSeverity {
 }
 
 /// One visible application diagnostic.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApplicationDiagnostic {
     /// Diagnostic severity.
     pub severity: ApplicationDiagnosticSeverity,
@@ -218,51 +135,21 @@ impl ScheduledOwnerProjection {
     }
 }
 
-/// Currently loaded composition with its exact owner values.
-#[derive(Clone, Debug)]
-pub struct LoadedCompositionSnapshot {
-    /// Source path or editor label.
-    pub label: String,
-    /// SHA-256 of the exact UTF-8 source.
-    pub source_sha256: String,
-    /// Parsed and import-resolved program owner.
-    pub program: Arc<Program>,
-    /// Package-aware scheduled owner value.
-    pub schedule: Arc<Schedule>,
-    /// Stable structural, candidate, derivation, and provenance identities.
-    pub inspection: Vec<ScheduledOwnerProjection>,
-}
-
-/// One versioned in-process application snapshot.
-#[derive(Clone, Debug)]
-pub struct ApplicationSnapshot {
-    /// Monotonic application revision used by mutation preconditions.
-    pub revision: u64,
-    /// Registry lineage selected by the one application composition root.
-    pub registry: String,
-    /// Frozen registry revision.
-    pub registry_revision: u64,
-    /// Loaded composition, when one has committed.
-    pub loaded: Option<LoadedCompositionSnapshot>,
-    /// Exact owner-defined runtime health snapshot.
-    pub runtime: RuntimeSnapshot,
-    /// Exact endpoint namespace revision visible to adapters.
-    pub endpoint_revision: u64,
-    /// Current diagnostics in publication order.
-    pub diagnostics: Vec<ApplicationDiagnostic>,
-}
-
 /// Reason one application revision differs from its predecessor.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ApplicationDeltaKind {
     /// A complete source loaded and committed.
     SourceLoaded {
+        /// Exact document revision accepted by the callback.
+        document_revision: u64,
         /// Digest of the active source.
         source_sha256: String,
     },
     /// An edit compiled and committed over the active source.
     SourceEdited {
+        /// Exact document revision accepted by the callback.
+        document_revision: u64,
         /// Digest of the active source.
         source_sha256: String,
     },
@@ -278,11 +165,15 @@ pub enum ApplicationDeltaKind {
     /// Diagnostics changed while last-known-good sound remained active.
     DiagnosticsChanged,
     /// A prepared source was rejected by the runtime before publication.
-    SourceCommitRejected,
+    SourceCommitRejected {
+        /// Exact compiled document rejected by the runtime.
+        document_revision: u64,
+    },
 }
 
 /// Compact version delta retained and delivered to subscribers.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ApplicationDelta {
     /// Revision required before this change.
     pub previous_revision: u64,
@@ -321,8 +212,6 @@ pub trait ApplicationRuntimeBoundary {
 
     /// Exact runtime health owner projection.
     fn snapshot(&self) -> RuntimeSnapshot;
-    /// Bounded control-side copy of the active session owner.
-    fn session_snapshot(&self) -> Result<Session, String>;
     /// Admit transport play without blocking.
     fn try_play(&self) -> bool;
     /// Admit transport stop without blocking.
@@ -349,11 +238,6 @@ impl ApplicationRuntimeBoundary for LiveRuntime {
 
     fn snapshot(&self) -> RuntimeSnapshot {
         self.snapshot()
-    }
-
-    fn session_snapshot(&self) -> Result<Session, String> {
-        self.with_world(|session, _| session.clone())
-            .ok_or_else(|| "live runtime session snapshot is unavailable".to_owned())
     }
 
     fn try_play(&self) -> bool {
@@ -406,7 +290,8 @@ enum SourceChangeKind {
 
 struct CandidateComposition {
     change: SourceChangeKind,
-    loaded: LoadedCompositionSnapshot,
+    source_sha256: String,
+    inspection: Vec<ScheduledOwnerProjection>,
     namespace: EndpointNamespace,
     session: Session,
     plugins: LivePlugins,
@@ -427,7 +312,8 @@ impl CandidateError {
 
 struct PendingComposition<L> {
     change: SourceChangeKind,
-    loaded: LoadedCompositionSnapshot,
+    source_sha256: String,
+    inspection: Vec<ScheduledOwnerProjection>,
     namespace: EndpointNamespace,
     diagnostics: Vec<ApplicationDiagnostic>,
     hooks: HookPlan,
@@ -438,7 +324,7 @@ struct PendingComposition<L> {
 struct ApplicationState<L> {
     revision: u64,
     document: ApplicationDocument,
-    loaded: Option<LoadedCompositionSnapshot>,
+    inspection: Vec<ScheduledOwnerProjection>,
     diagnostics: Vec<ApplicationDiagnostic>,
     pending: Option<PendingComposition<L>>,
     deltas: VecDeque<ApplicationDelta>,
@@ -449,6 +335,8 @@ struct SubscriberState {
     report: Arc<SubscriptionReportState>,
 }
 
+type SubscriberRegistry = Mutex<BTreeMap<u64, SubscriberState>>;
+
 #[derive(Default)]
 struct SubscriptionReportState {
     dropped_updates: AtomicU64,
@@ -456,7 +344,8 @@ struct SubscriptionReportState {
 }
 
 /// Bounded subscription health report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SubscriptionReport {
     /// Deltas dropped because this subscriber's finite queue was full.
     pub dropped_updates: u64,
@@ -469,6 +358,7 @@ pub struct ApplicationSubscription {
     id: u64,
     receiver: Receiver<ApplicationDelta>,
     report: Arc<SubscriptionReportState>,
+    registry: Weak<SubscriberRegistry>,
 }
 
 impl ApplicationSubscription {
@@ -478,9 +368,21 @@ impl ApplicationSubscription {
         self.id
     }
 
-    /// Receive one queued delta without blocking.
-    pub fn try_recv(&self) -> Result<ApplicationDelta, TryRecvError> {
-        self.receiver.try_recv()
+    /// Poll one change without blocking or continuing after a detected gap.
+    pub fn next_update(&self) -> ApplicationSubscriptionUpdate {
+        let report = self.report();
+        if report.dropped_updates > 0 || report.disconnected {
+            return ApplicationSubscriptionUpdate::ResyncRequired {
+                dropped_updates: report.dropped_updates,
+            };
+        }
+        match self.receiver.try_recv() {
+            Ok(delta) => ApplicationSubscriptionUpdate::Change { delta },
+            Err(TryRecvError::Empty) => ApplicationSubscriptionUpdate::Pending {},
+            Err(TryRecvError::Disconnected) => {
+                ApplicationSubscriptionUpdate::ResyncRequired { dropped_updates: 0 }
+            }
+        }
     }
 
     /// Observe bounded-queue drops and disconnect detection.
@@ -489,6 +391,16 @@ impl ApplicationSubscription {
         SubscriptionReport {
             dropped_updates: self.report.dropped_updates.load(Ordering::Acquire),
             disconnected: self.report.disconnected.load(Ordering::Acquire),
+        }
+    }
+}
+
+impl Drop for ApplicationSubscription {
+    fn drop(&mut self) {
+        if let Some(registry) = self.registry.upgrade()
+            && let Ok(mut subscribers) = registry.lock()
+        {
+            subscribers.remove(&self.id);
         }
     }
 }
@@ -503,14 +415,14 @@ pub struct LiveApplicationPort<R: ApplicationRuntimeBoundary> {
     config: ApplicationPortConfig,
     command_gate: Mutex<()>,
     state: Mutex<ApplicationState<R::LoadReceipt>>,
-    subscribers: Mutex<BTreeMap<u64, SubscriberState>>,
+    subscribers: Arc<SubscriberRegistry>,
     next_subscriber_id: AtomicU64,
 }
 
 impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
     /// Attach the application port to one runtime and one endpoint
     /// publication. The runtime is expected to begin in an idle session; the
-    /// first `load_source` command installs the first composition.
+    /// first document open command installs the first composition.
     pub fn new(
         composition: Arc<ApplicationCompositionRoot>,
         runtime: R,
@@ -519,7 +431,6 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         config: ApplicationPortConfig,
     ) -> Result<Self, ApplicationError> {
         let config = config.validate()?;
-        let revision = endpoint_publication.snapshot().revision();
         Ok(Self {
             composition,
             runtime,
@@ -528,14 +439,14 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             config,
             command_gate: Mutex::new(()),
             state: Mutex::new(ApplicationState {
-                revision,
+                revision: 0,
                 document: ApplicationDocument::default(),
-                loaded: None,
+                inspection: Vec::new(),
                 diagnostics: Vec::new(),
                 pending: None,
                 deltas: VecDeque::with_capacity(config.retained_delta_capacity),
             }),
-            subscribers: Mutex::new(BTreeMap::new()),
+            subscribers: Arc::new(Mutex::new(BTreeMap::new())),
             next_subscriber_id: AtomicU64::new(1),
         })
     }
@@ -546,50 +457,40 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         &self.runtime
     }
 
-    /// Negotiate the newest mutually supported protocol version.
+    /// Negotiate the highest supported offered version and report its capabilities.
     pub fn negotiate(
         &self,
         offered: &[ProtocolVersion],
-    ) -> Result<ProtocolVersion, ApplicationError> {
-        offered
-            .iter()
-            .copied()
-            .filter(|version| {
-                version.major == APPLICATION_PROTOCOL_VERSION.major
-                    && version.minor == APPLICATION_PROTOCOL_VERSION.minor
-            })
-            .max()
-            .ok_or(ApplicationError::UnsupportedProtocolVersion)
+    ) -> Result<ApplicationNegotiation, ApplicationError> {
+        if offered.len() > MAX_PROTOCOL_OFFERS {
+            return Err(ApplicationError::InvalidNegotiationOffer);
+        }
+        if !offered.contains(&APPLICATION_PROTOCOL_VERSION) {
+            return Err(ApplicationError::UnsupportedProtocolVersion);
+        }
+        Ok(ApplicationNegotiation {
+            version: APPLICATION_PROTOCOL_VERSION,
+            capabilities: self.capabilities(),
+        })
     }
 
-    /// Return stable high-level capabilities and finite queue limits.
+    /// Report actual user-facing operations and finite queue limits.
     #[must_use]
     pub fn capabilities(&self) -> ApplicationCapabilities {
         ApplicationCapabilities {
-            versions: vec![APPLICATION_PROTOCOL_VERSION],
-            commands: vec![
-                "load_source",
-                "edit_source",
-                "apply_source_edits",
-                "play",
-                "stop",
-                "write_mapped_endpoint",
-            ],
-            queries: vec![
-                "snapshot",
-                "capabilities",
-                "diagnostics",
-                "document",
-                "document_text",
-                "endpoints",
-                "deltas",
-            ],
+            families: crate::protocol::capability_families(),
+            channels: vec![ApplicationEventChannel::Application],
             subscription_capacity: self.config.subscription_capacity,
             retained_delta_capacity: self.config.retained_delta_capacity,
+            maximum_page_items: MAX_APPLICATION_PAGE_ITEMS,
+            maximum_page_bytes: MAX_APPLICATION_PAGE_BYTES,
+            maximum_source_bytes: MAX_SOURCE_BYTES,
+            maximum_source_edits: MAX_SOURCE_EDITS,
+            maximum_document_read_bytes: MAX_DOCUMENT_READ_BYTES,
         }
     }
 
-    /// Execute one revision-checked high-level command.
+    /// Execute one revision-checked command against its owning subsystem.
     pub fn execute(
         &self,
         envelope: ApplicationCommandEnvelope,
@@ -599,9 +500,9 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         self.refresh_pending_locked()?;
         {
             let state = self.lock_state()?;
-            if envelope.expected_revision != state.revision {
+            if envelope.expected_application_revision != state.revision {
                 return Err(ApplicationError::StaleRevision {
-                    expected: envelope.expected_revision,
+                    expected: envelope.expected_application_revision,
                     current: state.revision,
                 });
             }
@@ -610,45 +511,60 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                     revision: state.revision,
                 });
             }
+            next_revision(state.revision)?;
         }
 
-        match envelope.command {
-            ApplicationCommand::LoadSource { label, source } => {
-                self.admit_source(SourceMutation::Load { label, source })
+        let change = match envelope.command {
+            ApplicationCommand::Document(command) => {
+                let mutation = match command {
+                    DocumentCommand::Open { label, source } => {
+                        SourceMutation::Load { label, source }
+                    }
+                    DocumentCommand::Replace {
+                        expected_document_revision,
+                        source,
+                    } => SourceMutation::Replace {
+                        document_revision: expected_document_revision,
+                        source,
+                    },
+                    DocumentCommand::ApplyEdits {
+                        expected_document_revision,
+                        edits,
+                    } => SourceMutation::Apply {
+                        document_revision: expected_document_revision,
+                        edits,
+                    },
+                };
+                return self.admit_source(mutation);
             }
-            ApplicationCommand::EditSource { source } => {
-                self.admit_source(SourceMutation::Replace(source))
-            }
-            ApplicationCommand::ApplySourceEdits {
-                document_revision,
-                edits,
-            } => self.admit_source(SourceMutation::Apply {
-                document_revision,
-                edits,
-            }),
-            ApplicationCommand::Play => {
+            ApplicationCommand::Transport(TransportCommand::Play {}) => {
                 if !self.runtime.try_play() {
                     return Err(ApplicationError::RuntimeSaturated);
                 }
-                let revision = self.commit_delta(ApplicationDeltaKind::Play)?;
-                Ok(ApplicationCommandOutcome::Applied { revision })
+                ApplicationDeltaKind::Play
             }
-            ApplicationCommand::Stop => {
+            ApplicationCommand::Transport(TransportCommand::Stop {}) => {
                 if !self.runtime.try_stop() {
                     return Err(ApplicationError::RuntimeSaturated);
                 }
-                let revision = self.commit_delta(ApplicationDeltaKind::Stop)?;
-                Ok(ApplicationCommandOutcome::Applied { revision })
+                ApplicationDeltaKind::Stop
             }
-            ApplicationCommand::WriteMappedEndpoint { path, value } => {
+            ApplicationCommand::Endpoint(EndpointCommand::Write {
+                expected_endpoint_revision,
+                path,
+                value,
+            }) => {
                 let publication = self.endpoint_publication.snapshot();
+                check_endpoint_revision(expected_endpoint_revision, publication.revision())?;
+                check_page_item(&path)?;
                 self.runtime
                     .write_endpoint(publication.namespace(), &path, &value)
                     .map_err(ApplicationError::Runtime)?;
-                let revision = self.commit_delta(ApplicationDeltaKind::EndpointWritten { path })?;
-                Ok(ApplicationCommandOutcome::Applied { revision })
+                ApplicationDeltaKind::EndpointWritten { path }
             }
-        }
+        };
+        let revision = self.commit_delta(change)?;
+        Ok(ApplicationCommandOutcome::Applied { revision })
     }
 
     /// Poll a pending runtime receipt and publish a terminal application
@@ -658,96 +574,132 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         self.refresh_pending_locked()
     }
 
-    /// Read one complete versioned owner-backed snapshot.
-    pub fn snapshot(
+    /// Read one bounded projection at the selected owner's revision.
+    pub fn query(
         &self,
-        version: ProtocolVersion,
-    ) -> Result<ApplicationSnapshot, ApplicationError> {
-        Self::require_version(version)?;
+        envelope: ApplicationQueryEnvelope,
+    ) -> Result<ApplicationQueryResult, ApplicationError> {
+        Self::require_version(envelope.version)?;
         let _gate = self.lock_gate()?;
         self.refresh_pending_locked()?;
         let state = self.lock_state()?;
-        let packages = self.composition.packages();
-        let endpoint_revision = self.endpoint_publication.snapshot().revision();
-        Ok(ApplicationSnapshot {
-            revision: state.revision,
-            registry: packages.id().as_str().to_owned(),
-            registry_revision: packages.revision(),
-            loaded: state.loaded.clone(),
-            runtime: self.runtime.snapshot(),
-            endpoint_revision,
-            diagnostics: state.diagnostics.clone(),
-        })
-    }
-
-    /// Read bounded metadata for the current, compiled, and sounding source.
-    pub fn document(
-        &self,
-        version: ProtocolVersion,
-    ) -> Result<ApplicationDocumentSnapshot, ApplicationError> {
-        Self::require_version(version)?;
-        let _gate = self.lock_gate()?;
-        self.refresh_pending_locked()?;
-        let state = self.lock_state()?;
-        Ok(state.document.snapshot(state.revision))
-    }
-
-    /// Read one bounded UTF-8 chunk pinned to a retained source revision.
-    pub fn document_text(
-        &self,
-        version: ProtocolVersion,
-        request: ApplicationDocumentRead,
-    ) -> Result<ApplicationDocumentChunk, ApplicationError> {
-        Self::require_version(version)?;
-        let _gate = self.lock_gate()?;
-        self.refresh_pending_locked()?;
-        self.lock_state()?.document.read(request)
-    }
-
-    /// Return current diagnostics without copying semantic values.
-    pub fn diagnostics(
-        &self,
-        version: ProtocolVersion,
-    ) -> Result<Vec<ApplicationDiagnostic>, ApplicationError> {
-        Ok(self.snapshot(version)?.diagnostics)
-    }
-
-    /// Return the exact immutable endpoint publication visible to adapters.
-    pub fn endpoint_snapshot(
-        &self,
-        version: ProtocolVersion,
-    ) -> Result<Arc<neume_live::EndpointRevision>, ApplicationError> {
-        Self::require_version(version)?;
-        let _gate = self.lock_gate()?;
-        self.refresh_pending_locked()?;
-        Ok(self.endpoint_publication.snapshot())
-    }
-
-    /// Return retained deltas newer than `after_revision`.
-    pub fn deltas_after(
-        &self,
-        version: ProtocolVersion,
-        after_revision: u64,
-    ) -> Result<Vec<ApplicationDelta>, ApplicationError> {
-        Self::require_version(version)?;
-        let _gate = self.lock_gate()?;
-        self.refresh_pending_locked()?;
-        let state = self.lock_state()?;
-        retained_deltas_after(&state, after_revision)
+        match envelope.query {
+            ApplicationQuery::Application => {
+                let packages = self.composition.packages();
+                Ok(ApplicationQueryResult::Application(ApplicationIdentity {
+                    revision: state.revision,
+                    endpoint_revision: self.endpoint_publication.snapshot().revision(),
+                    registry: packages.id().as_str().to_owned(),
+                    registry_revision: packages.revision(),
+                }))
+            }
+            ApplicationQuery::Document => Ok(ApplicationQueryResult::Document(Box::new(
+                state.document.snapshot(state.revision),
+            ))),
+            ApplicationQuery::DocumentText(read) => Ok(ApplicationQueryResult::DocumentText(
+                state.document.read(read)?,
+            )),
+            ApplicationQuery::Transport => {
+                let snapshot = self.runtime.snapshot();
+                Ok(ApplicationQueryResult::Transport(ApplicationTransport {
+                    revision: state.revision,
+                    playing: snapshot.playing,
+                    tick: snapshot.transport_tick,
+                    bpm: snapshot.bpm.is_finite().then_some(snapshot.bpm),
+                }))
+            }
+            ApplicationQuery::Audio => {
+                let snapshot = self.runtime.snapshot();
+                Ok(ApplicationQueryResult::Audio(ApplicationAudio {
+                    block_count: snapshot.block_count,
+                    dropouts: snapshot.audio_dropouts,
+                    stereo_peak: [snapshot.peak_l, snapshot.peak_r]
+                        .map(|peak| peak.is_finite().then_some(peak)),
+                    cpu_load: snapshot
+                        .audio_cpu_load
+                        .is_finite()
+                        .then_some(snapshot.audio_cpu_load),
+                }))
+            }
+            ApplicationQuery::Endpoints(page) => {
+                let publication = self.endpoint_publication.snapshot();
+                check_endpoint_revision(page.expected_revision, publication.revision())?;
+                Ok(ApplicationQueryResult::Endpoints(owner_page(
+                    publication.namespace().endpoints(),
+                    page,
+                    Clone::clone,
+                )?))
+            }
+            ApplicationQuery::Diagnostics(page) => {
+                if page.expected_revision != state.revision {
+                    return Err(ApplicationError::StaleRevision {
+                        expected: page.expected_revision,
+                        current: state.revision,
+                    });
+                }
+                Ok(ApplicationQueryResult::Diagnostics(owner_page(
+                    &state.diagnostics,
+                    page,
+                    Clone::clone,
+                )?))
+            }
+            ApplicationQuery::Realizations(page) => {
+                check_sounding_revision(&state.document, page.expected_revision)?;
+                Ok(ApplicationQueryResult::Realizations(owner_page(
+                    &state.inspection,
+                    page,
+                    |item| ApplicationRealization {
+                        binding: item.binding.clone(),
+                        position: item.position,
+                        offset_ticks: item.offset_ticks,
+                        plan_id: item.plan_id,
+                        realization: item.realization.clone(),
+                    },
+                )?))
+            }
+            ApplicationQuery::RealizationDetails(request) => {
+                check_sounding_revision(&state.document, request.page.expected_revision)?;
+                let item = state.inspection.get(request.realization_index).ok_or(
+                    ApplicationError::UnknownRealization(request.realization_index),
+                )?;
+                match request.kind {
+                    RealizationDetailKind::Derivation => {
+                        Ok(ApplicationQueryResult::RealizationDerivation(owner_page(
+                            &item.derivation,
+                            request.page,
+                            Clone::clone,
+                        )?))
+                    }
+                    RealizationDetailKind::Provenance => {
+                        Ok(ApplicationQueryResult::RealizationProvenance(owner_page(
+                            &item.output_provenance,
+                            request.page,
+                            Clone::clone,
+                        )?))
+                    }
+                }
+            }
+            ApplicationQuery::Changes(request) => Ok(ApplicationQueryResult::Changes(
+                read_changes(&state, request)?,
+            )),
+        }
     }
 
     /// Register one bounded subscriber and seed it with retained deltas.
     pub fn subscribe(
         &self,
-        version: ProtocolVersion,
-        after_revision: u64,
+        request: ApplicationSubscriptionRequest,
     ) -> Result<ApplicationSubscription, ApplicationError> {
-        Self::require_version(version)?;
+        Self::require_version(request.version)?;
         let _gate = self.lock_gate()?;
         self.refresh_pending_locked()?;
         let retained = {
             let state = self.lock_state()?;
-            retained_deltas_after(&state, after_revision)?
+            match request.channel {
+                ApplicationEventChannel::Application => {
+                    retained_deltas_after(&state, request.after_revision)?
+                }
+            }
         };
         if retained.len() > self.config.subscription_capacity {
             return Err(ApplicationError::SubscriptionBacklogTooLarge {
@@ -764,7 +716,10 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                 limit: self.config.maximum_subscribers,
             });
         }
-        let id = self.next_subscriber_id.fetch_add(1, Ordering::Relaxed);
+        let id = self
+            .next_subscriber_id
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| ApplicationError::RevisionExhausted)?;
         let (sender, receiver) = sync_channel(self.config.subscription_capacity);
         for delta in retained {
             sender
@@ -783,21 +738,21 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             id,
             receiver,
             report,
+            registry: Arc::downgrade(&self.subscribers),
         })
     }
 
     /// Remove one process-local subscriber and release its bounded queue slot.
     pub fn unsubscribe(
         &self,
-        version: ProtocolVersion,
-        subscription_id: u64,
+        request: crate::ApplicationSubscriptionId,
     ) -> Result<bool, ApplicationError> {
-        Self::require_version(version)?;
+        Self::require_version(request.version)?;
         Ok(self
             .subscribers
             .lock()
             .map_err(|_| ApplicationError::StateUnavailable)?
-            .remove(&subscription_id)
+            .remove(&request.subscription_id)
             .is_some())
     }
 
@@ -811,11 +766,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             SourceChangeKind::Edit
         };
         let whole_source = !matches!(&mutation, SourceMutation::Apply { .. });
-        let draft = {
-            let mut state = self.lock_state()?;
-            next_revision(state.revision)?;
-            state.document.start_compile(mutation)
-        };
+        let draft = self.lock_state()?.document.start_compile(mutation);
         let draft = match draft {
             Ok(Some(draft)) => draft,
             Ok(None) => {
@@ -873,7 +824,9 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                 let revision = self.publish_diagnostic(
                     ApplicationDiagnosticSeverity::Error,
                     reason.clone(),
-                    ApplicationDeltaKind::SourceCommitRejected,
+                    ApplicationDeltaKind::SourceCommitRejected {
+                        document_revision: compiled.document().get(),
+                    },
                 )?;
                 return Err(ApplicationError::SourceRejected {
                     revision,
@@ -885,7 +838,8 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             let mut state = self.lock_state()?;
             state.pending = Some(PendingComposition {
                 change: candidate.change,
-                loaded: candidate.loaded,
+                source_sha256: candidate.source_sha256,
+                inspection: candidate.inspection,
                 namespace: candidate.namespace,
                 diagnostics: candidate.diagnostics,
                 hooks: candidate.hooks,
@@ -900,6 +854,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         } else {
             Ok(ApplicationCommandOutcome::Pending {
                 revision: self.lock_state()?.revision,
+                document_revision: compiled.document().get(),
             })
         }
     }
@@ -953,13 +908,8 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         let inspection = project_schedule(&schedule);
         Ok(CandidateComposition {
             change,
-            loaded: LoadedCompositionSnapshot {
-                label: label.to_owned(),
-                source_sha256: draft.digest.to_string(),
-                program: Arc::new(program),
-                schedule: Arc::new(schedule),
-                inspection,
-            },
+            source_sha256: draft.digest.to_string(),
+            inspection,
             namespace,
             session,
             plugins,
@@ -994,15 +944,18 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                         .document
                         .mark_sounding(pending.compiled, runtime_revision)?;
                     state.revision = revision;
+                    let document_revision = pending.compiled.document().get();
                     let change = match pending.change {
                         SourceChangeKind::Load => ApplicationDeltaKind::SourceLoaded {
-                            source_sha256: pending.loaded.source_sha256.clone(),
+                            document_revision,
+                            source_sha256: pending.source_sha256,
                         },
                         SourceChangeKind::Edit => ApplicationDeltaKind::SourceEdited {
-                            source_sha256: pending.loaded.source_sha256.clone(),
+                            document_revision,
+                            source_sha256: pending.source_sha256,
                         },
                     };
-                    state.loaded = Some(pending.loaded);
+                    state.inspection = pending.inspection;
                     state.diagnostics = pending.diagnostics;
                     pending.hooks.emit(|phase, message| {
                         state.diagnostics.push(ApplicationDiagnostic {
@@ -1027,14 +980,17 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                 Ok(Some(delta))
             }
             RuntimeLoadStatus::Rejected { reason } => {
-                {
-                    let mut state = self.lock_state()?;
-                    state.pending = None;
-                }
+                let pending = self
+                    .lock_state()?
+                    .pending
+                    .take()
+                    .expect("polled pending receipt remains installed");
                 let revision = self.publish_diagnostic(
                     ApplicationDiagnosticSeverity::Error,
                     reason,
-                    ApplicationDeltaKind::SourceCommitRejected,
+                    ApplicationDeltaKind::SourceCommitRejected {
+                        document_revision: pending.compiled.document().get(),
+                    },
                 )?;
                 let delta = self
                     .lock_state()?
@@ -1115,7 +1071,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         Ok(())
     }
 
-    fn require_version(version: ProtocolVersion) -> Result<(), ApplicationError> {
+    pub(crate) fn require_version(version: ProtocolVersion) -> Result<(), ApplicationError> {
         if version == APPLICATION_PROTOCOL_VERSION {
             Ok(())
         } else {
@@ -1208,6 +1164,19 @@ fn retained_deltas_after<L>(
     state: &ApplicationState<L>,
     after_revision: u64,
 ) -> Result<Vec<ApplicationDelta>, ApplicationError> {
+    check_change_predecessor(state, after_revision)?;
+    Ok(state
+        .deltas
+        .iter()
+        .filter(|delta| delta.revision > after_revision)
+        .cloned()
+        .collect())
+}
+
+fn check_change_predecessor<L>(
+    state: &ApplicationState<L>,
+    after_revision: u64,
+) -> Result<(), ApplicationError> {
     if after_revision > state.revision {
         return Err(ApplicationError::FutureRevision {
             requested: after_revision,
@@ -1220,14 +1189,151 @@ fn retained_deltas_after<L>(
         return Err(ApplicationError::DeltaGap {
             requested: after_revision,
             oldest_available: oldest.previous_revision,
+            current: state.revision,
         });
     }
-    Ok(state
-        .deltas
-        .iter()
-        .filter(|delta| delta.revision > after_revision)
-        .cloned()
-        .collect())
+    Ok(())
+}
+
+fn read_changes<L>(
+    state: &ApplicationState<L>,
+    request: ApplicationChangeRequest,
+) -> Result<ApplicationChanges, ApplicationError> {
+    check_page_limit(request.limit)?;
+    match request.channel {
+        ApplicationEventChannel::Application => {}
+    }
+    match check_change_predecessor(state, request.after_revision) {
+        Err(ApplicationError::DeltaGap {
+            oldest_available,
+            current,
+            ..
+        }) => Ok(ApplicationChanges::ResyncRequired {
+            current_revision: current,
+            oldest_available,
+        }),
+        Err(error) => Err(error),
+        Ok(()) => Ok(ApplicationChanges::Available {
+            current_revision: state.revision,
+            changes: bounded_records(
+                state
+                    .deltas
+                    .iter()
+                    .filter(|delta| delta.revision > request.after_revision)
+                    .cloned(),
+                request.limit,
+            )?,
+        }),
+    }
+}
+
+fn check_endpoint_revision(expected: u64, current: u64) -> Result<(), ApplicationError> {
+    if expected != current {
+        return Err(ApplicationError::StaleEndpointRevision { expected, current });
+    }
+    Ok(())
+}
+
+fn check_sounding_revision(
+    document: &ApplicationDocument,
+    expected: u64,
+) -> Result<(), ApplicationError> {
+    let current =
+        document
+            .sounding_revision()
+            .ok_or(ApplicationError::SourceVersionUnavailable(
+                ApplicationSourceKind::Sounding,
+            ))?;
+    if expected != current {
+        return Err(ApplicationError::StaleDocumentRevision { expected, current });
+    }
+    Ok(())
+}
+
+fn owner_page<S, T: Serialize>(
+    entries: &[S],
+    request: ApplicationPageRequest,
+    project: impl Fn(&S) -> T,
+) -> Result<ApplicationPage<T>, ApplicationError> {
+    check_page_limit(request.limit)?;
+    let remaining = entries
+        .get(request.offset..)
+        .ok_or(ApplicationError::InvalidPageOffset {
+            offset: request.offset,
+            length: entries.len(),
+        })?;
+    let items = bounded_records(remaining.iter().map(project), request.limit)?;
+    let end = request.offset + items.len();
+    Ok(ApplicationPage {
+        revision: request.expected_revision,
+        offset: request.offset,
+        next_offset: (end < entries.len()).then_some(end),
+        items,
+    })
+}
+
+fn check_page_limit(limit: usize) -> Result<(), ApplicationError> {
+    if !(1..=MAX_APPLICATION_PAGE_ITEMS).contains(&limit) {
+        return Err(ApplicationError::InvalidPageLimit);
+    }
+    Ok(())
+}
+
+fn check_page_item<T: Serialize>(record: &T) -> Result<(), ApplicationError> {
+    // Leave space for the fixed delta metadata around the endpoint path.
+    if record_size(record, MAX_APPLICATION_PAGE_BYTES - 128)?.is_none() {
+        return Err(ApplicationError::ProjectionItemTooLarge);
+    }
+    Ok(())
+}
+
+fn bounded_records<T: Serialize>(
+    records: impl Iterator<Item = T>,
+    limit: usize,
+) -> Result<Vec<T>, ApplicationError> {
+    let mut result = Vec::new();
+    let mut remaining = MAX_APPLICATION_PAGE_BYTES - 2;
+    for record in records.take(limit) {
+        let separator = usize::from(!result.is_empty());
+        let Some(size) = record_size(&record, remaining.saturating_sub(separator))? else {
+            if result.is_empty() {
+                return Err(ApplicationError::ProjectionItemTooLarge);
+            }
+            break;
+        };
+        remaining -= size + separator;
+        result.push(record);
+    }
+    Ok(result)
+}
+
+fn record_size<T: Serialize>(record: &T, limit: usize) -> Result<Option<usize>, ApplicationError> {
+    let mut budget = EncodedRecordBudget { remaining: limit };
+    match serde_json::to_writer(&mut budget, record) {
+        Ok(()) => Ok(Some(limit - budget.remaining)),
+        Err(error) if error.is_io() => Ok(None),
+        Err(_) => Err(ApplicationError::ProjectionEncoding),
+    }
+}
+
+struct EncodedRecordBudget {
+    remaining: usize,
+}
+
+impl Write for EncodedRecordBudget {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.remaining {
+            return Err(io::Error::other(
+                "application record exceeds the query byte budget",
+            ));
+        }
+        self.remaining -= bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 fn retain_delta(
@@ -1266,6 +1372,9 @@ pub enum ApplicationError {
     /// Client and server have no compatible protocol version.
     #[error("unsupported live application protocol version")]
     UnsupportedProtocolVersion,
+    /// A negotiation offer exceeded the finite protocol limit.
+    #[error("protocol negotiation accepts at most {MAX_PROTOCOL_OFFERS} offered versions")]
+    InvalidNegotiationOffer,
     /// The client wrote against an obsolete application revision.
     #[error("stale application revision {expected}; current revision is {current}")]
     StaleRevision {
@@ -1296,6 +1405,14 @@ pub enum ApplicationError {
         /// Source revision currently retained for the requested view.
         current: u64,
     },
+    /// The endpoint namespace changed after the client read its descriptors.
+    #[error("stale endpoint revision {expected}; current endpoint revision is {current}")]
+    StaleEndpointRevision {
+        /// Endpoint revision supplied by the client.
+        expected: u64,
+        /// Currently published endpoint revision.
+        current: u64,
+    },
     /// The shared source owner rejected a document mutation or range.
     #[error(transparent)]
     Document(#[from] DocumentError),
@@ -1305,6 +1422,26 @@ pub enum ApplicationError {
     /// UTF-8 source text reads use a small bounded response.
     #[error("document read limit must be within 4..={MAX_DOCUMENT_READ_BYTES} bytes")]
     InvalidDocumentReadSize,
+    /// A record page request exceeded the negotiated limit.
+    #[error("page limit must be within 1..={MAX_APPLICATION_PAGE_ITEMS} records")]
+    InvalidPageLimit,
+    /// The requested index was outside the owner's records.
+    #[error("page offset {offset} exceeds the owner length {length}")]
+    InvalidPageOffset {
+        /// Starting offset supplied by the client.
+        offset: usize,
+        /// Number of available records.
+        length: usize,
+    },
+    /// A single owner record cannot fit within the bounded query response.
+    #[error("a projection record exceeds the {MAX_APPLICATION_PAGE_BYTES}-byte page budget")]
+    ProjectionItemTooLarge,
+    /// An owner projection could not be encoded for the protocol.
+    #[error("owner projection failed to encode")]
+    ProjectionEncoding,
+    /// The requested realization index is unavailable in the sounding document.
+    #[error("no sounding realization at index {0}")]
+    UnknownRealization(usize),
     /// Parse, import, schedule, session, plugin, or endpoint preparation failed.
     #[error("source revision {revision} was rejected: {diagnostic}")]
     SourceRejected {
@@ -1328,6 +1465,8 @@ pub enum ApplicationError {
         requested: u64,
         /// Oldest predecessor still retained.
         oldest_available: u64,
+        /// Current application revision for resynchronization.
+        current: u64,
     },
     /// A query named a revision newer than the application.
     #[error("revision {requested} is newer than current revision {current}")]
@@ -1363,11 +1502,62 @@ pub enum ApplicationError {
 }
 
 impl ApplicationError {
+    /// Stable machine-readable kind used by protocol adapters.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::InvalidConfiguration => "invalid_configuration",
+            Self::UnsupportedProtocolVersion => "unsupported_protocol_version",
+            Self::InvalidNegotiationOffer => "invalid_negotiation_offer",
+            Self::StaleRevision { .. } => "stale_application_revision",
+            Self::StaleEndpointRevision { .. } => "stale_endpoint_revision",
+            Self::StaleDocumentRevision { .. } | Self::Document(DocumentError::Stale { .. }) => {
+                "stale_document_revision"
+            }
+            Self::LoadPending { .. } => "load_pending",
+            Self::NoLoadedComposition => "no_document",
+            Self::InvalidSourceLabel => "invalid_source_label",
+            Self::Document(DocumentError::TooManyEdits) => "too_many_source_edits",
+            Self::Document(DocumentError::SourceTooLarge) => "source_too_large",
+            Self::Document(DocumentError::InvalidRange { .. }) => "invalid_source_range",
+            Self::Document(DocumentError::OverlappingEdits(_)) => "overlapping_source_edits",
+            Self::Document(DocumentError::RevisionExhausted) | Self::RevisionExhausted => {
+                "revision_exhausted"
+            }
+            Self::SourceVersionUnavailable(_) => "source_version_unavailable",
+            Self::InvalidDocumentReadSize => "invalid_document_read_size",
+            Self::InvalidPageLimit => "invalid_page_limit",
+            Self::InvalidPageOffset { .. } => "invalid_page_offset",
+            Self::ProjectionItemTooLarge => "projection_item_too_large",
+            Self::ProjectionEncoding => "projection_encoding_failed",
+            Self::UnknownRealization(_) => "unknown_realization",
+            Self::SourceRejected { .. } => "source_rejected",
+            Self::RuntimeSaturated => "runtime_saturated",
+            Self::Runtime(_) => "runtime_rejected",
+            Self::DeltaGap { .. } => "resync_required",
+            Self::FutureRevision { .. } => "future_application_revision",
+            Self::SubscriptionBacklogTooLarge { .. } => "subscription_backlog_too_large",
+            Self::SubscriberLimit { .. } => "subscriber_limit",
+            Self::EndpointPublication(_) => "endpoint_publication_failed",
+            Self::StateUnavailable => "state_unavailable",
+        }
+    }
+
+    /// Current endpoint owner revision carried by a stale endpoint error.
+    #[must_use]
+    pub const fn current_endpoint_revision(&self) -> Option<u64> {
+        match self {
+            Self::StaleEndpointRevision { current, .. } => Some(*current),
+            _ => None,
+        }
+    }
+
     /// Current retained source revision carried by stale document errors.
     #[must_use]
     pub const fn current_document_revision(&self) -> Option<u64> {
         match self {
             Self::StaleDocumentRevision { current, .. } => Some(*current),
+            Self::Document(DocumentError::Stale { actual, .. }) => Some(actual.get()),
             _ => None,
         }
     }
@@ -1377,9 +1567,9 @@ impl ApplicationError {
     #[must_use]
     pub const fn current_revision(&self) -> Option<u64> {
         match self {
-            Self::StaleRevision { current, .. } | Self::FutureRevision { current, .. } => {
-                Some(*current)
-            }
+            Self::StaleRevision { current, .. }
+            | Self::FutureRevision { current, .. }
+            | Self::DeltaGap { current, .. } => Some(*current),
             Self::LoadPending { revision } | Self::SourceRejected { revision, .. } => {
                 Some(*revision)
             }

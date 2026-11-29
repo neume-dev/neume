@@ -99,6 +99,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
       - name: Check the portable engine and application on WebAssembly
         env:
           CC_wasm32_unknown_unknown: clang
@@ -112,6 +116,23 @@ jobs:
             exit 1
           fi
           cargo check --locked -p neume-engine -p neume-app --target wasm32-unknown-unknown
+          cargo run --locked -p neume-app --example semantic_wasm_smoke
+          cargo run --locked -p neume-engine --example scheduled_audio_smoke
+          cargo build --locked -p neume-app --example semantic_wasm_smoke --target wasm32-unknown-unknown
+          cargo build --locked -p neume-engine --example scheduled_audio_smoke --target wasm32-unknown-unknown
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          for (const example of ['semantic_wasm_smoke', 'scheduled_audio_smoke']) {
+            const source = readFileSync(`target/wasm32-unknown-unknown/debug/examples/${example}.wasm`);
+            const module = new WebAssembly.Module(source);
+            assert.deepEqual(WebAssembly.Module.imports(module), [], example);
+            const instance = new WebAssembly.Instance(module);
+            const lowPage = new Uint8Array(instance.exports.memory.buffer, 0, 65536).slice();
+            assert.equal(instance.exports.main(0, 0), 0, example);
+            assert.deepEqual(new Uint8Array(instance.exports.memory.buffer, 0, 65536), lowPage, example);
+          }
+          JS
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-machete@0.9.2

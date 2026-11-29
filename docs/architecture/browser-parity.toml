@@ -653,3 +653,10 @@ concepts = [
     "hook-execution",
     "web",
 ]
+
+[workflows.render-batches]
+parity = "exact-browser"
+workflow = "Send validated absolute-frame note and control batches to the portable render runtime."
+owner = "crates/neume-engine/src/render_batch.rs"
+work = ["WEB-041", "WEB-051", "WEB-056"]
+concepts = ["browser-render-batches"]

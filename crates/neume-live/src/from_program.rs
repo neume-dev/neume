@@ -31,14 +31,14 @@ use neume_dsl::ast::{
 use neume_dsl::bus_projection::{ResolvedBus, effect_parameter_value};
 use neume_dsl::schedule::{CueBody, SolverCueCommand};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt};
+use neume_engine::mix_topology::GroupError;
 
 use crate::anytime_runtime::AnytimeVoice;
 use crate::clip::Clip;
 use crate::kernel_runtime::RuntimeKernel;
 use crate::session::{
-    ArrangementSection, DeviceBinding, Group, GroupError, InputRoute, InputSource,
-    MidiClockSessionConfig, SendRoute, Session, SessionTempoMap, SessionTempoPoint,
-    SessionTempoRamp,
+    ArrangementSection, DeviceBinding, Group, InputRoute, InputSource, MidiClockSessionConfig,
+    SendRoute, Session, SessionTempoMap, SessionTempoPoint, SessionTempoRamp,
 };
 use crate::track::{DrumMods, SendMode, SendSlot, Track};
 use neume_dsp::insert::{EffectBuildError, EffectKind, effect_kind_from_dsl};

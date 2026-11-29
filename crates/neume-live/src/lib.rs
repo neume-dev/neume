@@ -69,8 +69,8 @@ pub use endpoint_publication::{EndpointPublication, EndpointPublicationError, En
 pub use from_program::{FromProgramError, from_program, from_program_with_scheduler};
 pub use hardware_routing::{
     HardwareRoutingError, ResolvedHardwareInputBus, ResolvedHardwareInputMap,
-    ResolvedHardwareOutputMap, ResolvedHardwareOutputRoute, ResolvedHardwareOutputSource,
-    has_explicit_channel_map, resolve_hardware_input_map, resolve_hardware_output_map,
+    ResolvedHardwareOutputMap, ResolvedHardwareOutputRoute, has_explicit_channel_map,
+    resolve_hardware_input_map, resolve_hardware_output_map,
 };
 pub use kernel_runtime::RuntimeKernel;
 pub use launcher::LauncherStateTransferReport;

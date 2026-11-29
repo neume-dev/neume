@@ -14,6 +14,7 @@ we make about them. [Neume architecture](../../book/src/explanation/architecture
 | [Categorical claims audit](categorical-claims-audit.md) | The exact scopes of categorical and algebraic evidence |
 | [Browser parity inventory](browser-parity.md) | Capability assignments for the future browser and companion workflows |
 | [Strudel capability baseline](strudel-parity.md) | Reviewed public behavior and the Neume evidence required for browser parity |
+| [Browser render batches](browser-render-abi.md) | Scheduled event layout and render fixtures shared by native Rust and WebAssembly |
 
 ## Application boundaries
 

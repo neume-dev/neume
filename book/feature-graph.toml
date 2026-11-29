@@ -1573,9 +1573,16 @@ page = "reference/roadmap-boundaries.md::First public release"
 [concepts."web"]
 title = "Browser companion, workbench, and performance application"
 status = "planned"
-needs = ["application-port"]
+needs = ["application-port", "browser-render-batches"]
 source = "docs/architecture/README.md::The browser application is in design."
 page = "reference/roadmap-boundaries.md::Planned web application"
+
+[concepts."browser-render-batches"]
+title = "Portable binary render batches"
+status = "available"
+needs = ["schedule", "synth"]
+source = "crates/neume-engine/src/render_batch.rs::pub struct RenderBatch"
+page = "explanation/scheduling-and-rt-safety.md::Browser render batches"
 
 [concepts."live-extension"]
 title = "Licensed Ableton Extension handoff"
@@ -1875,6 +1882,11 @@ members = ["midi-clock"]
 reason = "External hosts get an explicit control or score interface with scoped test evidence."
 source = "crates/neume-live/src/osc_input.rs::pub struct OscControlInput"
 members = ["pure-data", "supercollider", "stage-acceptance", "web", "live-extension"]
+
+[contexts."browser-rendering"]
+reason = "The browser workbench uses prepared frame batches to hand scheduled events to the render runtime."
+source = "docs/architecture/browser-render-abi.md"
+members = ["browser-render-batches", "web"]
 
 [contexts."link-provider"]
 reason = "One separately built provider supports tempo/phase sync and its documented audio exchange."

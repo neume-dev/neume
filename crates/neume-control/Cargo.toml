@@ -18,7 +18,6 @@ neume-app = { path = "../neume-app" }
 neume-bus = { path = "../neume-bus" }
 neume-core = { path = "../neume-core" }
 neume-dsl = { path = "../neume-dsl" }
-neume-dsp = { path = "../neume-dsp" }
 neume-jsonrpc = { path = "../neume-jsonrpc" }
 neume-live = { path = "../neume-live" }
 neume-realize = { path = "../neume-realize" }

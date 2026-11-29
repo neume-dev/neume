@@ -604,7 +604,13 @@ fn lifecycle_and_losses_are_explicit() {
         profile
             .lifecycle
             .server_restart_attach_mode
-            .contains("reports loss visibly")
+            .contains("reported lost")
+    );
+    assert!(
+        profile
+            .lifecycle
+            .server_restart_attach_mode
+            .contains("fresh registration")
     );
     assert!(
         profile

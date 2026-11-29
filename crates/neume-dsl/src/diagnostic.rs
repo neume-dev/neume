@@ -120,6 +120,17 @@ impl Diagnostic {
                 None,
                 "tree-sitter parser returned no tree".to_string(),
             ),
+            WalkError::InvalidSourceRange { .. } => {
+                (DiagnosticCode("E_PARSE"), None, err.to_string())
+            }
+            WalkError::ParseWorkLimit { .. } => {
+                (DiagnosticCode("E_PARSE_LIMIT"), None, err.to_string())
+            }
+            WalkError::SyntaxDepthLimit { byte, .. } => (
+                DiagnosticCode("E_PARSE_LIMIT"),
+                Some(*byte),
+                err.to_string(),
+            ),
         };
         let mut d = Self::scaffold(code, primary_message, path);
         d.set_byte(byte, source);

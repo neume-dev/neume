@@ -172,6 +172,14 @@ cargo test --release -p neume-cli \
 These thresholds detect coarse regressions on shared runners. They are not a
 substitute for device-level latency and dropout measurement.
 
+## Browser render batches
+
+A portable render batch carries prepared events for absolute sample frames.
+The decoder validates target handles, coverage, order, and a checksum.
+After admission it can select the events for a block from the existing
+packet. A native and WebAssembly fixture verifies audible onset timing
+for each built-in synth path. [Render batch wire format](https://github.com/neume-dev/neume/blob/main/docs/architecture/browser-render-abi.md)
+
 ## See also
 
 - [Reference: TUI](../reference/tui.md) for the inspectors that monitor the runtime.

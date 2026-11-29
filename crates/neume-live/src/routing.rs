@@ -40,14 +40,14 @@
 use std::collections::HashMap;
 
 use neume_engine::clip_player::{ClipPlayer, ClipSource};
-use neume_rt::AudioBusChannel;
+use neume_engine::mix_bus::MixBus;
+use neume_engine::mix_topology::{PreparedGroupTopology, TrackGroupState};
 use neume_synth::DefaultSynth;
 
 use crate::clip::Clip;
-use crate::hardware_routing::{ResolvedHardwareOutputMap, ResolvedHardwareOutputSource};
 use crate::mixer::{db_to_gain, pan_law};
-use crate::session::{Session, TrackGroupState};
-use crate::stems::{ResolvedStemSource, StemCapture, StemStage};
+use crate::session::Session;
+use crate::stems::{StemCapture, StemStage};
 use crate::track::{SendMode, Track, TrackKind};
 use neume_engine::effect::{EffectChain, EffectChainTransferPlan};
 use neume_engine::synth::StereoSynthBuffers;
@@ -250,10 +250,10 @@ pub struct MixDown {
     /// `Session.groups`. Empty for VCA groups; used by submix groups
     /// to accumulate post-fader member signals.
     group_bus: Vec<Vec<f32>>,
-    /// Resolved per-track VCA / submix state for the current
-    /// session, recomputed on every [`Self::rebuild`]. Indexed by
-    /// absolute track index. Falls back to neutral state on
-    /// resolution failure so audio keeps flowing.
+    /// Membership in current track and group order, prepared on rebuild.
+    group_topology: Option<PreparedGroupTopology>,
+    /// Resolved per-track controls and bus ownership. Falls back to
+    /// neutral state on membership errors so audio keeps flowing.
     group_state: Vec<TrackGroupState>,
     /// EBU R128 loudness + true-peak meter on the post-master,
     /// pre-limiter signal. Updated every block.
@@ -307,6 +307,7 @@ impl MixDown {
             master_limiter,
             track_peaks: Vec::new(),
             group_bus: Vec::new(),
+            group_topology: None,
             group_state: Vec::new(),
             master_loudness,
             master_spectrum,
@@ -367,17 +368,10 @@ impl MixDown {
         // reports the same condition as a hard error so the user
         // sees it in the source-level diagnostics, but the audio
         // thread must never panic.)
-        self.group_state = session.resolve_group_state().unwrap_or_else(|_| {
-            (0..n)
-                .map(|_| TrackGroupState {
-                    vca_gain_db: 0.0,
-                    vca_pan: 0.0,
-                    ancestor_mute: false,
-                    ancestor_solo: false,
-                    submix_owner: None,
-                })
-                .collect()
-        });
+        self.group_topology = session.prepare_group_topology().ok();
+        self.group_state.clear();
+        self.group_state.resize(n, TrackGroupState::default());
+        self.refresh_group_controls(session);
         self.track_loudness.clear();
         self.track_loudness
             .resize_with(n, || neume_dsp::LoudnessMeter::new(self.sample_rate));
@@ -387,6 +381,16 @@ impl MixDown {
         });
         self.latest_track_spectrum.clear();
         self.latest_track_spectrum.resize_with(n, || None);
+    }
+
+    /// Apply fader, pan, mute, and solo to the current membership.
+    pub(crate) fn refresh_group_controls(&mut self, session: &Session) {
+        if let Some(topology) = &self.group_topology {
+            topology.apply_controls(
+                |index| session.groups[index].controls(),
+                &mut self.group_state,
+            );
+        }
     }
 
     /// Install and start an audio-clip voice on `track_idx` from
@@ -842,8 +846,8 @@ impl MixDown {
 
         // 3. Determine solo state once. A track is "solo-active" if
         //    its own solo flag is set OR any of its ancestor groups
-        //    has solo set; the latter propagates through
-        //    [`Session::resolve_group_state`].
+        //    has solo set. The prepared membership caches ancestor
+        //    solo flags for the track pass.
         let any_solo =
             session.tracks.iter().any(|t| t.solo) || session.groups.iter().any(|g| g.solo);
 
@@ -899,17 +903,7 @@ impl MixDown {
                     continue;
                 }
             }
-            let gstate = self
-                .group_state
-                .get(idx)
-                .cloned()
-                .unwrap_or(TrackGroupState {
-                    vca_gain_db: 0.0,
-                    vca_pan: 0.0,
-                    ancestor_mute: false,
-                    ancestor_solo: false,
-                    submix_owner: None,
-                });
+            let gstate = self.group_state.get(idx).cloned().unwrap_or_default();
             // Solo-in-place: a non-solo track is silenced when any
             // solo is active anywhere (track OR group).
             let track_is_solo = track.solo || gstate.ancestor_solo;
@@ -921,7 +915,7 @@ impl MixDown {
             self.chains[idx].process_buffer(&mut self.track_bufs[idx][..stereo_len]);
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_copy(
-                    ResolvedStemSource::Track(idx),
+                    MixBus::Track(idx),
                     StemStage::TrackPostEffectsPreFader,
                     &self.track_bufs[idx][..stereo_len],
                 );
@@ -956,7 +950,7 @@ impl MixDown {
             let g = db_to_gain(effective_db);
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_scaled(
-                    ResolvedStemSource::Track(idx),
+                    MixBus::Track(idx),
                     StemStage::TrackPostEffectsPostFader,
                     &self.track_bufs[idx][..stereo_len],
                     g * lpan,
@@ -1008,7 +1002,7 @@ impl MixDown {
             }
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_copy(
-                    ResolvedStemSource::Group(gi),
+                    MixBus::Group(gi),
                     StemStage::GroupPreFader,
                     &self.group_bus[gi][..stereo_len],
                 );
@@ -1021,7 +1015,7 @@ impl MixDown {
             let r_gain = g_db * lpan_rpan.1;
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_scaled(
-                    ResolvedStemSource::Group(gi),
+                    MixBus::Group(gi),
                     StemStage::GroupPostFader,
                     &self.group_bus[gi][..stereo_len],
                     l_gain,
@@ -1102,7 +1096,7 @@ impl MixDown {
             }
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_copy(
-                    ResolvedStemSource::Send(idx),
+                    MixBus::Send(idx),
                     StemStage::SendPreEffectsPreFader,
                     &self.track_bufs[idx][..stereo_len],
                 );
@@ -1121,7 +1115,7 @@ impl MixDown {
             }
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_copy(
-                    ResolvedStemSource::Send(idx),
+                    MixBus::Send(idx),
                     StemStage::SendPostEffectsPreFader,
                     &self.track_bufs[idx][..stereo_len],
                 );
@@ -1143,7 +1137,7 @@ impl MixDown {
             let g = db_to_gain(track.volume_db);
             if let Some(capture) = &mut self.offline_stems {
                 capture.capture_scaled(
-                    ResolvedStemSource::Send(idx),
+                    MixBus::Send(idx),
                     StemStage::SendPostEffectsPostFader,
                     &self.track_bufs[idx][..stereo_len],
                     g * lpan,
@@ -1182,7 +1176,7 @@ impl MixDown {
         //    for peak metering).
         if let Some(capture) = &mut self.offline_stems {
             capture.capture_copy(
-                ResolvedStemSource::Master,
+                MixBus::Master,
                 StemStage::MasterPreEffects,
                 &self.master[..stereo_len],
             );
@@ -1218,7 +1212,7 @@ impl MixDown {
         }
         if let Some(capture) = &mut self.offline_stems {
             capture.capture_copy(
-                ResolvedStemSource::Master,
+                MixBus::Master,
                 StemStage::MasterPostEffectsPreLimiter,
                 &self.master[..stereo_len],
             );
@@ -1265,7 +1259,7 @@ impl MixDown {
         self.master_limiter.process_buffer(&mut out[..stereo_len]);
         if let Some(capture) = &mut self.offline_stems {
             capture.capture_copy(
-                ResolvedStemSource::Master,
+                MixBus::Master,
                 StemStage::MasterPostLimiter,
                 &out[..stereo_len],
             );
@@ -1298,67 +1292,15 @@ impl MixDown {
         &self.master
     }
 
-    /// Route the most recently rendered named mixer buffers into an explicit
-    /// physical interleaved layout.
-    ///
-    /// `master_output` is the final stereo master delivered by the caller. It
-    /// may include post-mixer signals such as the click. Every destination is
-    /// cleared before the bounded copy, so physical channels absent from
-    /// `map` are silent. The control-side resolver has already checked owner
-    /// identity, mono/stereo shape, physical bounds, and duplicate channels.
-    pub fn write_hardware_output(
-        &self,
-        session: &Session,
-        map: &ResolvedHardwareOutputMap,
-        master_output: &[f32],
-        frames: u32,
-        output: &mut [f32],
-    ) {
-        let physical_channels = usize::from(map.physical_channels());
-        let frames = (frames as usize).min(output.len() / physical_channels);
-        output.fill(0.0);
-        let any_solo =
-            session.tracks.iter().any(|track| track.solo) || session.groups.iter().any(|g| g.solo);
-        for route in map.routes() {
-            let source = match route.source {
-                ResolvedHardwareOutputSource::Master => None,
-                source => self.mapped_source(session, source, any_solo),
-            };
-            for frame in 0..frames {
-                let (left, right) = if route.source == ResolvedHardwareOutputSource::Master {
-                    let base = frame * 2;
-                    (
-                        master_output.get(base).copied().unwrap_or(0.0),
-                        master_output.get(base + 1).copied().unwrap_or(0.0),
-                    )
-                } else if let Some((buffer, left_gain, right_gain)) = source {
-                    let base = frame * 2;
-                    (
-                        buffer.get(base).copied().unwrap_or(0.0) * left_gain,
-                        buffer.get(base + 1).copied().unwrap_or(0.0) * right_gain,
-                    )
-                } else {
-                    (0.0, 0.0)
-                };
-                let sample = match route.bus_channel {
-                    AudioBusChannel::Mono => 0.5 * (left + right),
-                    AudioBusChannel::Left => left,
-                    AudioBusChannel::Right => right,
-                };
-                output[frame * physical_channels + usize::from(route.physical_channel)] =
-                    route.polarity.apply(sample);
-            }
-        }
-    }
-
-    fn mapped_source<'a>(
+    /// Borrow the pre-fader buffer and post-fader gains for a non-master source.
+    pub(crate) fn post_fader_source<'a>(
         &'a self,
         session: &Session,
-        source: ResolvedHardwareOutputSource,
+        source: MixBus,
         any_solo: bool,
     ) -> Option<(&'a [f32], f32, f32)> {
         match source {
-            ResolvedHardwareOutputSource::Track(index) => {
+            MixBus::Track(index) => {
                 let track = session.tracks.get(index)?;
                 let group = self.group_state.get(index)?;
                 let track_is_solo = track.solo || group.ancestor_solo;
@@ -1371,7 +1313,7 @@ impl MixDown {
                 let (left, right) = pan_law(pan);
                 Some((self.track_bufs.get(index)?, gain * left, gain * right))
             }
-            ResolvedHardwareOutputSource::Group(index) => {
+            MixBus::Group(index) => {
                 let group = session.groups.get(index)?;
                 if group.mute && !group.solo {
                     return None;
@@ -1380,7 +1322,7 @@ impl MixDown {
                 let (left, right) = pan_law(group.pan);
                 Some((self.group_bus.get(index)?, gain * left, gain * right))
             }
-            ResolvedHardwareOutputSource::Send(index) => {
+            MixBus::Send(index) => {
                 let track = session.tracks.get(index)?;
                 if is_silenced(track, any_solo) {
                     return None;
@@ -1389,7 +1331,7 @@ impl MixDown {
                 let (left, right) = pan_law(track.pan);
                 Some((self.track_bufs.get(index)?, gain * left, gain * right))
             }
-            ResolvedHardwareOutputSource::Master => None,
+            MixBus::Master => None,
         }
     }
 
@@ -1650,8 +1592,8 @@ mod tests {
     use neume_dsp::insert::EffectKind;
     use neume_engine::effect::EffectSlot;
     use neume_rt::{
-        AudioChannelBinding, AudioChannelPolarity, AudioChannelRole, AudioDeviceIdentity,
-        AudioDirection, AudioSampleFormat, PreparedAudioEndpoint,
+        AudioBusChannel, AudioChannelBinding, AudioChannelPolarity, AudioChannelRole,
+        AudioDeviceIdentity, AudioDirection, AudioSampleFormat, PreparedAudioEndpoint,
     };
 
     fn track_midi(name: &str, ch: u8) -> Track {
@@ -2745,7 +2687,7 @@ mod tests {
         mix.track_bufs[send][..4].copy_from_slice(&[7.0, 8.0, 17.0, 18.0]);
         let master = [9.0, 10.0, 19.0, 20.0];
         let mut physical = [99.0; 16];
-        mix.write_hardware_output(&session, &map, &master, 2, &mut physical);
+        map.write_from_mixer(&mix, &session, &master, 2, &mut physical);
 
         let center = std::f32::consts::FRAC_1_SQRT_2;
         let expected = [

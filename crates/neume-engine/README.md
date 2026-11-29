@@ -19,6 +19,7 @@ effects.
   offsets for routed synth events.
 - Authored insert chains with prepared state transfer and automatable send
   effects.
+- Group membership resolution for VCA controls and submix ownership.
 
 ## Use
 
@@ -29,8 +30,8 @@ cargo check -p neume-engine --target wasm32-unknown-unknown
 
 ## Boundaries
 
-The host supplies frame counts, sample rates, and buffers. Session topology,
-tracks, sends, groups, and stem selection still enter through
+The host supplies frame counts, sample rates, and buffers. Authored tracks,
+sends, groups, and stem selection enter through
 [`neume-live`](../neume-live). Device discovery, operating-system audio, MIDI
 and OSC I/O, and plugin hosting belong to [`neume-rt`](../neume-rt/README.md).
 

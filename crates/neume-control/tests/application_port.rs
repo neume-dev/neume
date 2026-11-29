@@ -3,14 +3,23 @@
 use std::io::{BufReader, Cursor};
 use std::sync::{Arc, Mutex};
 
-use neume_bus::{EndpointNamespace, EndpointPath, EndpointValue};
+use neume_bus::{
+    EndpointAccess, EndpointDescriptor, EndpointNamespace, EndpointPath, EndpointValue,
+    EndpointValueKind,
+};
 use neume_control::{
-    APPLICATION_PROTOCOL_VERSION, ApplicationCommand, ApplicationCommandEnvelope,
-    ApplicationCommandOutcome, ApplicationDocumentChunk, ApplicationDocumentRead,
-    ApplicationDocumentSnapshot, ApplicationError, ApplicationPortConfig,
+    APPLICATION_PROTOCOL_VERSION, ApplicationChangeRequest, ApplicationChanges, ApplicationCommand,
+    ApplicationCommandEnvelope, ApplicationCommandOutcome, ApplicationDeltaKind,
+    ApplicationDiagnostic, ApplicationDocumentChunk, ApplicationDocumentRead,
+    ApplicationDocumentSnapshot, ApplicationError, ApplicationEventChannel, ApplicationFamily,
+    ApplicationFamilySupport, ApplicationNegotiation, ApplicationPageRequest,
+    ApplicationPortConfig, ApplicationQuery, ApplicationQueryEnvelope, ApplicationQueryResult,
     ApplicationRuntimeBoundary, ApplicationSourceEdit, ApplicationSourceKind,
-    JsonRpcApplicationAdapter, LiveApplicationPort, LocalAuthPolicy, LocalClientOrigin,
-    LocalRequestContext, MAX_DOCUMENT_READ_BYTES, RuntimeLoadStatus, project_schedule,
+    ApplicationSubscriptionRequest, ApplicationSubscriptionUpdate, DocumentCommand,
+    EndpointCommand, JsonRpcApplicationAdapter, LiveApplicationPort, LocalAuthPolicy,
+    LocalClientOrigin, LocalRequestContext, MAX_APPLICATION_PAGE_BYTES, MAX_APPLICATION_PAGE_ITEMS,
+    MAX_DOCUMENT_READ_BYTES, ProtocolVersion, RealizationDetailKind, RealizationDetailRequest,
+    RuntimeLoadStatus, TransportCommand, project_schedule,
 };
 use neume_live::{EndpointPublication, LivePlugins, RuntimeSnapshot, Session};
 use neume_rt::AudioDeviceCatalog;
@@ -71,10 +80,6 @@ impl ApplicationRuntimeBoundary for FakeRuntime {
 
     fn snapshot(&self) -> RuntimeSnapshot {
         self.state.lock().unwrap().snapshot.clone()
-    }
-
-    fn session_snapshot(&self) -> Result<Session, String> {
-        Ok(self.state.lock().unwrap().session.clone())
     }
 
     fn try_play(&self) -> bool {
@@ -167,7 +172,7 @@ fn command(
 ) -> ApplicationCommandOutcome {
     app.execute(ApplicationCommandEnvelope {
         version: APPLICATION_PROTOCOL_VERSION,
-        expected_revision: revision,
+        expected_application_revision: revision,
         command,
     })
     .unwrap()
@@ -180,39 +185,145 @@ fn applied_revision(outcome: ApplicationCommandOutcome) -> u64 {
     }
 }
 
+fn query(
+    app: &LiveApplicationPort<FakeRuntime>,
+    query: ApplicationQuery,
+) -> Result<ApplicationQueryResult, ApplicationError> {
+    app.query(ApplicationQueryEnvelope {
+        version: APPLICATION_PROTOCOL_VERSION,
+        query,
+    })
+}
+
+fn document(app: &LiveApplicationPort<FakeRuntime>) -> ApplicationDocumentSnapshot {
+    let ApplicationQueryResult::Document(document) =
+        query(app, ApplicationQuery::Document).unwrap()
+    else {
+        panic!("expected document view")
+    };
+    *document
+}
+
+fn diagnostics(
+    app: &LiveApplicationPort<FakeRuntime>,
+    revision: u64,
+) -> Vec<ApplicationDiagnostic> {
+    let ApplicationQueryResult::Diagnostics(page) =
+        query(app, ApplicationQuery::Diagnostics(page(revision))).unwrap()
+    else {
+        panic!("expected diagnostics")
+    };
+    page.items
+}
+
+fn page(expected_revision: u64) -> ApplicationPageRequest {
+    ApplicationPageRequest {
+        expected_revision,
+        offset: 0,
+        limit: MAX_APPLICATION_PAGE_ITEMS,
+    }
+}
+
+fn open(source: &str) -> ApplicationCommand {
+    ApplicationCommand::Document(DocumentCommand::Open {
+        label: "client.neu".into(),
+        source: source.into(),
+    })
+}
+
+fn replace(app: &LiveApplicationPort<FakeRuntime>, source: &str) -> ApplicationCommand {
+    let expected_document_revision = document(app).draft.unwrap().document_revision;
+    ApplicationCommand::Document(DocumentCommand::Replace {
+        expected_document_revision,
+        source: source.into(),
+    })
+}
+
+fn play() -> ApplicationCommand {
+    ApplicationCommand::Transport(TransportCommand::Play {})
+}
+
+fn stop() -> ApplicationCommand {
+    ApplicationCommand::Transport(TransportCommand::Stop {})
+}
+
 #[test]
 fn independent_client_loads_plays_inspects_edits_maps_and_stops() {
     let app = application(ApplicationPortConfig::default());
-    assert_eq!(
-        app.negotiate(&[
-            neume_control::ProtocolVersion { major: 9, minor: 0 },
+    let negotiated = app
+        .negotiate(&[
+            ProtocolVersion { major: 9, minor: 0 },
             APPLICATION_PROTOCOL_VERSION,
         ])
-        .unwrap(),
-        APPLICATION_PROTOCOL_VERSION
+        .unwrap();
+    assert_eq!(negotiated.version, APPLICATION_PROTOCOL_VERSION);
+    assert_eq!(
+        negotiated.capabilities.channels,
+        [ApplicationEventChannel::Application]
+    );
+    assert!(
+        negotiated
+            .capabilities
+            .families
+            .iter()
+            .any(|family| family.family == ApplicationFamily::Mixer
+                && family.support == ApplicationFamilySupport::Unavailable)
     );
 
-    let revision = applied_revision(command(
-        &app,
-        0,
-        ApplicationCommand::LoadSource {
-            label: "client.neu".to_owned(),
-            source: SOURCE_ONE.to_owned(),
-        },
-    ));
+    let revision = applied_revision(command(&app, 0, open(SOURCE_ONE)));
     assert_eq!(revision, 1);
-    let revision = applied_revision(command(&app, revision, ApplicationCommand::Play));
+    let revision = applied_revision(command(&app, revision, play()));
     assert_eq!(revision, 2);
-
-    let first = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert!(first.runtime.playing);
-    let loaded = first.loaded.as_ref().unwrap();
-    assert_eq!(loaded.inspection.len(), 1);
+    let ApplicationQueryResult::Transport(transport) =
+        query(&app, ApplicationQuery::Transport).unwrap()
+    else {
+        panic!("expected transport")
+    };
+    assert!(transport.playing);
+    assert_eq!(transport.revision, revision);
+    let first = document(&app).sounding.unwrap();
+    let ApplicationQueryResult::Realizations(realizations) = query(
+        &app,
+        ApplicationQuery::Realizations(page(first.document_revision)),
+    )
+    .unwrap() else {
+        panic!("expected realizations")
+    };
+    let ApplicationQueryResult::RealizationDerivation(derivation) = query(
+        &app,
+        ApplicationQuery::RealizationDetails(RealizationDetailRequest {
+            realization_index: 0,
+            kind: RealizationDetailKind::Derivation,
+            page: page(first.document_revision),
+        }),
+    )
+    .unwrap() else {
+        panic!("expected realization derivation")
+    };
+    let ApplicationQueryResult::RealizationProvenance(provenance) = query(
+        &app,
+        ApplicationQuery::RealizationDetails(RealizationDetailRequest {
+            realization_index: 0,
+            kind: RealizationDetailKind::Provenance,
+            page: page(first.document_revision),
+        }),
+    )
+    .unwrap() else {
+        panic!("expected realization provenance")
+    };
+    assert_eq!(realizations.items.len(), 1);
+    let program = neume_dsl::parse(SOURCE_ONE).unwrap();
     let direct = neume_standard::standard()
         .unwrap()
-        .schedule(loaded.program.as_ref())
+        .schedule(&program)
         .unwrap();
-    assert_eq!(loaded.inspection, project_schedule(&direct));
+    let direct_projection = project_schedule(&direct);
+    assert_eq!(
+        realizations.items[0].realization,
+        direct_projection[0].realization
+    );
+    assert_eq!(derivation.items, direct_projection[0].derivation);
+    assert_eq!(provenance.items, direct_projection[0].output_provenance);
     let selected = direct.materializations["plan"].segments()[0]
         .plan()
         .realization();
@@ -222,65 +333,84 @@ fn independent_client_loads_plays_inspects_edits_maps_and_stops() {
         neume_cli::inspect::InspectDetail::Concise,
     )
     .unwrap();
-    assert!(cli.contains(&loaded.inspection[0].realization.id.to_string()));
-    assert!(cli.contains(&loaded.inspection[0].candidate_diagram_id().to_string()));
+    assert!(cli.contains(&realizations.items[0].realization.id.to_string()));
+    assert!(cli.contains(&realizations.items[0].realization.diagram_id.to_string()));
     let mut tui = neume_tui::structure_view::StructureViewState::default();
     tui.refresh_from_schedule(Some(&direct));
-    assert_eq!(tui.realization(), Some(&loaded.inspection[0].realization));
-    assert_eq!(tui.derivation(), loaded.inspection[0].derivation.as_slice());
-    assert_eq!(
-        first.runtime.track_count,
-        app.runtime().snapshot().track_count
-    );
+    assert_eq!(tui.realization(), Some(&realizations.items[0].realization));
+    assert_eq!(tui.derivation(), derivation.items.as_slice());
+    assert_eq!(app.runtime().snapshot().track_count, 1);
 
-    let revision = applied_revision(command(
-        &app,
-        revision,
-        ApplicationCommand::EditSource {
-            source: SOURCE_TWO.to_owned(),
-        },
-    ));
+    let revision = applied_revision(command(&app, revision, replace(&app, SOURCE_TWO)));
     assert_eq!(revision, 3);
-    let second = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    let loaded = second.loaded.as_ref().unwrap();
+    let second = document(&app).sounding.unwrap();
+    assert_ne!(first.source_sha256, second.source_sha256);
+    assert!(matches!(
+        query(
+            &app,
+            ApplicationQuery::Realizations(page(first.document_revision))
+        ),
+        Err(ApplicationError::StaleDocumentRevision { .. })
+    ));
+    let ApplicationQueryResult::Realizations(realizations) = query(
+        &app,
+        ApplicationQuery::Realizations(page(second.document_revision)),
+    )
+    .unwrap() else {
+        panic!("expected realizations")
+    };
+    let program = neume_dsl::parse(SOURCE_TWO).unwrap();
     let direct = neume_standard::standard()
         .unwrap()
-        .schedule(loaded.program.as_ref())
+        .schedule(&program)
         .unwrap();
-    assert_eq!(loaded.inspection, project_schedule(&direct));
-    assert_ne!(
-        first.loaded.unwrap().source_sha256,
-        loaded.source_sha256,
-        "the two exact application revisions retain distinct source identity"
+    assert_eq!(
+        realizations.items[0].realization,
+        project_schedule(&direct)[0].realization
     );
 
+    let ApplicationQueryResult::Application(identity) =
+        query(&app, ApplicationQuery::Application).unwrap()
+    else {
+        panic!("expected application revisions")
+    };
     let path: EndpointPath = "/tracks/pads/volume_db".parse().unwrap();
-    let revision = applied_revision(command(
-        &app,
-        revision,
-        ApplicationCommand::WriteMappedEndpoint {
+    let write = |expected_endpoint_revision| {
+        ApplicationCommand::Endpoint(EndpointCommand::Write {
+            expected_endpoint_revision,
             path: path.clone(),
             value: EndpointValue::Float(-9.0),
-        },
-    ));
-    assert_eq!(revision, 4);
-    assert_eq!(app.runtime().endpoint_writes().len(), 1);
-    assert_eq!(app.runtime().endpoint_writes()[0].0, path);
-
-    let revision = applied_revision(command(&app, revision, ApplicationCommand::Stop));
-    assert_eq!(revision, 5);
-    assert!(
-        !app.snapshot(APPLICATION_PROTOCOL_VERSION)
-            .unwrap()
-            .runtime
-            .playing
-    );
-
+        })
+    };
     let stale = app
         .execute(ApplicationCommandEnvelope {
             version: APPLICATION_PROTOCOL_VERSION,
-            expected_revision: 4,
-            command: ApplicationCommand::Play,
+            expected_application_revision: revision,
+            command: write(identity.endpoint_revision - 1),
+        })
+        .unwrap_err();
+    assert_eq!(
+        stale.current_endpoint_revision(),
+        Some(identity.endpoint_revision)
+    );
+    assert!(app.runtime().endpoint_writes().is_empty());
+    let revision = applied_revision(command(&app, revision, write(identity.endpoint_revision)));
+    assert_eq!(revision, 4);
+    assert_eq!(app.runtime().endpoint_writes().len(), 1);
+    assert_eq!(app.runtime().endpoint_writes()[0].0, path);
+    let revision = applied_revision(command(&app, revision, stop()));
+    assert_eq!(revision, 5);
+    let ApplicationQueryResult::Transport(transport) =
+        query(&app, ApplicationQuery::Transport).unwrap()
+    else {
+        panic!("expected transport")
+    };
+    assert!(!transport.playing);
+    let stale = app
+        .execute(ApplicationCommandEnvelope {
+            version: APPLICATION_PROTOCOL_VERSION,
+            expected_application_revision: 4,
+            command: play(),
         })
         .unwrap_err();
     assert!(matches!(
@@ -295,34 +425,22 @@ fn independent_client_loads_plays_inspects_edits_maps_and_stops() {
 #[test]
 fn invalid_edit_keeps_last_known_good_and_publishes_diagnostics() {
     let app = application(ApplicationPortConfig::default());
-    let revision = applied_revision(command(
-        &app,
-        0,
-        ApplicationCommand::LoadSource {
-            label: "client.neu".to_owned(),
-            source: SOURCE_ONE.to_owned(),
-        },
-    ));
-    let before = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let revision = applied_revision(command(&app, 0, open(SOURCE_ONE)));
+    let before = document(&app);
     let error = app
         .execute(ApplicationCommandEnvelope {
             version: APPLICATION_PROTOCOL_VERSION,
-            expected_revision: revision,
-            command: ApplicationCommand::EditSource {
-                source: "voice broken on keys = \"60\" |>".to_owned(),
-            },
+            expected_application_revision: revision,
+            command: replace(&app, "voice broken on keys = \"60\" |>"),
         })
         .unwrap_err();
     assert!(matches!(
         error,
         ApplicationError::SourceRejected { revision: 2, .. }
     ));
-    let after = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert_eq!(
-        before.loaded.unwrap().source_sha256,
-        after.loaded.unwrap().source_sha256
-    );
-    assert_eq!(after.diagnostics.len(), 1);
+    let after = document(&app);
+    assert_eq!(before.sounding, after.sounding);
+    assert_eq!(diagnostics(&app, after.revision).len(), 1);
 }
 
 #[test]
@@ -332,33 +450,25 @@ fn lifecycle_notices_follow_only_accepted_application_receipts() {
         "@on_load\n    let notice = perform report('loaded')\n\n@on_compile\n    let notice = perform report('compiled')\n\n{SOURCE_ONE}"
     );
     app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Pending);
-    assert!(matches!(
-        command(
-            &app,
-            0,
-            ApplicationCommand::LoadSource {
-                label: "client.neu".to_owned(),
-                source: source.clone(),
-            }
-        ),
-        ApplicationCommandOutcome::Pending { .. }
-    ));
-    let pending = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert!(pending.loaded.is_none());
-    assert!(pending.diagnostics.is_empty());
-    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert!(document.draft.is_some());
-    assert_eq!(document.draft, document.compiled);
-    assert!(document.sounding.is_none());
+    let pending = command(&app, 0, open(&source));
+    let draft = document(&app);
+    assert_eq!(
+        pending,
+        ApplicationCommandOutcome::Pending {
+            revision: 0,
+            document_revision: draft.draft.as_ref().unwrap().document_revision
+        }
+    );
+    assert!(diagnostics(&app, draft.revision).is_empty());
+    assert_eq!(draft.draft, draft.compiled);
+    assert!(draft.sounding.is_none());
 
     app.runtime().state.lock().unwrap().load_status_override = None;
-    let loaded = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert_eq!(document.compiled, document.sounding);
-    assert_eq!(document.sounding_runtime_revision, Some(1));
+    let loaded = document(&app);
+    assert_eq!(loaded.compiled, loaded.sounding);
+    assert_eq!(loaded.sounding_runtime_revision, Some(1));
     assert_eq!(
-        loaded
-            .diagnostics
+        diagnostics(&app, loaded.revision)
             .iter()
             .map(|diagnostic| diagnostic.message.as_str())
             .collect::<Vec<_>>(),
@@ -367,75 +477,75 @@ fn lifecycle_notices_follow_only_accepted_application_receipts() {
     let revision = applied_revision(command(
         &app,
         loaded.revision,
-        ApplicationCommand::EditSource {
-            source: source.replace("Cmaj7", "Dm7"),
-        },
+        replace(&app, &source.replace("Cmaj7", "Dm7")),
     ));
-    let edited = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert_eq!(edited.diagnostics.len(), 1);
-    assert_eq!(edited.diagnostics[0].message, "@on_compile: compiled");
+    let edited = document(&app);
+    let messages = diagnostics(&app, revision);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].message, "@on_compile: compiled");
 
     app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Pending);
-    assert!(matches!(
-        command(
-            &app,
-            revision,
-            ApplicationCommand::EditSource {
-                source: source.replace("compiled", "discarded"),
-            }
-        ),
-        ApplicationCommandOutcome::Pending { .. }
-    ));
+    let ApplicationCommandOutcome::Pending {
+        document_revision, ..
+    } = command(
+        &app,
+        revision,
+        replace(&app, &source.replace("compiled", "discarded")),
+    )
+    else {
+        panic!("expected runtime receipt")
+    };
     app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Rejected {
         reason: "rejected by runtime".into(),
     });
-    let rejected = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert_eq!(rejected.diagnostics.len(), 1);
-    assert_eq!(rejected.diagnostics[0].message, "rejected by runtime");
+    let rejected_delta = app.refresh().unwrap().unwrap();
     assert_eq!(
-        rejected.loaded.unwrap().source_sha256,
-        edited.loaded.unwrap().source_sha256
+        rejected_delta.change,
+        ApplicationDeltaKind::SourceCommitRejected { document_revision }
     );
-    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
-    assert_eq!(document.draft, document.compiled);
-    assert_ne!(document.compiled, document.sounding);
-    assert_eq!(document.sounding_runtime_revision, Some(2));
+    let rejected = document(&app);
+    let messages = diagnostics(&app, rejected.revision);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].message, "rejected by runtime");
+    assert_eq!(rejected.sounding, edited.sounding);
+    assert_eq!(rejected.draft, rejected.compiled);
+    assert_ne!(rejected.compiled, rejected.sounding);
+    assert_eq!(rejected.sounding_runtime_revision, Some(2));
 }
 
 #[test]
 fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
     let app = application(ApplicationPortConfig::default());
     let source = format!("# β🎼\n{SOURCE_ONE}");
-    let revision = applied_revision(command(
-        &app,
-        0,
-        ApplicationCommand::LoadSource {
-            label: "client.neu".into(),
-            source: source.clone(),
-        },
-    ));
-    let before = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let revision = applied_revision(command(&app, 0, open(&source)));
+    let before = document(&app);
     let document_revision = before.draft.as_ref().unwrap().document_revision;
     let apply = |expected_revision, document_revision, edits| {
         app.execute(ApplicationCommandEnvelope {
             version: APPLICATION_PROTOCOL_VERSION,
-            expected_revision,
-            command: ApplicationCommand::ApplySourceEdits {
-                document_revision,
+            expected_application_revision: expected_revision,
+            command: ApplicationCommand::Document(DocumentCommand::ApplyEdits {
+                expected_document_revision: document_revision,
                 edits,
-            },
+            }),
         })
     };
     let read = |kind, document_revision, offset, limit_bytes| {
-        app.document_text(
-            APPLICATION_PROTOCOL_VERSION,
-            ApplicationDocumentRead {
+        query(
+            &app,
+            ApplicationQuery::DocumentText(ApplicationDocumentRead {
                 source: kind,
                 document_revision,
                 offset,
                 limit_bytes,
-            },
+            }),
         )
+        .map(|result| {
+            let ApplicationQueryResult::DocumentText(chunk) = result else {
+                panic!("expected document text")
+            };
+            chunk
+        })
     };
     let chunk = read(ApplicationSourceKind::Draft, document_revision, 2, 4).unwrap();
     assert_eq!(chunk.text, "β");
@@ -467,6 +577,18 @@ fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
         apply(revision, document_revision - 1, Vec::new()),
         Err(ApplicationError::StaleDocumentRevision { .. })
     ));
+    let stale_replacement = ApplicationCommand::Document(DocumentCommand::Replace {
+        expected_document_revision: document_revision - 1,
+        source: SOURCE_TWO.into(),
+    });
+    let stale = app
+        .execute(ApplicationCommandEnvelope {
+            version: APPLICATION_PROTOCOL_VERSION,
+            expected_application_revision: revision,
+            command: stale_replacement,
+        })
+        .unwrap_err();
+    assert_eq!(stale.current_document_revision(), Some(document_revision));
     assert!(matches!(
         apply(
             revision,
@@ -506,7 +628,7 @@ fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
             neume_app::document::DocumentError::TooManyEdits
         ))
     ));
-    assert_eq!(app.document(APPLICATION_PROTOCOL_VERSION).unwrap(), before);
+    assert_eq!(document(&app), before);
 
     let bad_tail = "\nvoice broken on pads = \"60\" |>\n";
     let rejected = apply(
@@ -520,7 +642,7 @@ fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
     )
     .unwrap_err();
     assert!(matches!(rejected, ApplicationError::SourceRejected { .. }));
-    let invalid = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let invalid = document(&app);
     let invalid_revision = invalid.draft.as_ref().unwrap().document_revision;
     assert!(invalid_revision > document_revision);
     assert!(invalid.modified);
@@ -568,7 +690,7 @@ fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
         ],
     )
     .unwrap();
-    let repaired = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let repaired = document(&app);
     assert_eq!(repaired.revision, applied_revision(applied));
     assert!(repaired.diagnostic.is_none());
     assert_eq!(repaired.draft, repaired.compiled);
@@ -598,24 +720,179 @@ fn slow_subscriber_is_finite_and_reports_every_drop() {
         retained_delta_capacity: 16,
         maximum_subscribers: 2,
     });
-    let subscription = app.subscribe(APPLICATION_PROTOCOL_VERSION, 0).unwrap();
-    let revision = applied_revision(command(
-        &app,
-        0,
-        ApplicationCommand::LoadSource {
-            label: "client.neu".to_owned(),
-            source: SOURCE_ONE.to_owned(),
-        },
-    ));
-    let revision = applied_revision(command(&app, revision, ApplicationCommand::Play));
-    let _ = command(&app, revision, ApplicationCommand::Stop);
+    let subscription = app
+        .subscribe(ApplicationSubscriptionRequest {
+            version: APPLICATION_PROTOCOL_VERSION,
+            channel: ApplicationEventChannel::Application,
+            after_revision: 0,
+        })
+        .unwrap();
+    let revision = applied_revision(command(&app, 0, open(SOURCE_ONE)));
+    let revision = applied_revision(command(&app, revision, play()));
+    let _ = command(&app, revision, stop());
 
     assert_eq!(subscription.report().dropped_updates, 2);
-    let retained = subscription.try_recv().unwrap();
-    assert_eq!(retained.revision, 1);
+    assert_eq!(
+        subscription.next_update(),
+        ApplicationSubscriptionUpdate::ResyncRequired { dropped_updates: 2 }
+    );
+}
+
+#[test]
+fn dropping_a_subscription_releases_an_idle_slot() {
+    let app = application(ApplicationPortConfig {
+        maximum_subscribers: 1,
+        ..ApplicationPortConfig::default()
+    });
+    let request = ApplicationSubscriptionRequest {
+        version: APPLICATION_PROTOCOL_VERSION,
+        channel: ApplicationEventChannel::Application,
+        after_revision: 0,
+    };
+    let first = app.subscribe(request).unwrap();
     assert!(matches!(
-        subscription.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
+        app.subscribe(request),
+        Err(ApplicationError::SubscriberLimit { limit: 1 })
+    ));
+    drop(first);
+    assert!(app.subscribe(request).is_ok());
+}
+
+#[test]
+fn change_windows_and_subscriptions_recover_from_eviction() {
+    let app = application(ApplicationPortConfig {
+        subscription_capacity: 2,
+        retained_delta_capacity: 2,
+        maximum_subscribers: 2,
+    });
+    let first = applied_revision(command(&app, 0, open(SOURCE_ONE)));
+    let second = applied_revision(command(&app, first, play()));
+    let last = applied_revision(command(&app, second, stop()));
+    let changes = |after_revision| {
+        let ApplicationQueryResult::Changes(changes) = query(
+            &app,
+            ApplicationQuery::Changes(ApplicationChangeRequest {
+                channel: ApplicationEventChannel::Application,
+                after_revision,
+                limit: 1,
+            }),
+        )
+        .unwrap() else {
+            panic!("expected change window")
+        };
+        changes
+    };
+    assert_eq!(
+        changes(0),
+        ApplicationChanges::ResyncRequired {
+            current_revision: last,
+            oldest_available: first
+        }
+    );
+    for (after, revision) in [(first, second), (second, last)] {
+        let ApplicationChanges::Available {
+            current_revision,
+            changes,
+        } = changes(after)
+        else {
+            panic!("expected retained delta")
+        };
+        assert_eq!(current_revision, last);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            (changes[0].previous_revision, changes[0].revision),
+            (after, revision)
+        );
+    }
+    let subscriber = app
+        .subscribe(ApplicationSubscriptionRequest {
+            version: APPLICATION_PROTOCOL_VERSION,
+            channel: ApplicationEventChannel::Application,
+            after_revision: last,
+        })
+        .unwrap();
+    assert_eq!(
+        subscriber.next_update(),
+        ApplicationSubscriptionUpdate::Pending {}
+    );
+    let next = applied_revision(command(&app, last, play()));
+    let ApplicationSubscriptionUpdate::Change { delta } = subscriber.next_update() else {
+        panic!("expected resumed delta")
+    };
+    assert_eq!((delta.previous_revision, delta.revision), (last, next));
+}
+
+#[test]
+fn endpoint_pages_use_an_independent_revision_and_bound_encoded_bytes() {
+    let descriptor = |path: &str, bytes| {
+        EndpointDescriptor::new(
+            path.parse().unwrap(),
+            "x".repeat(bytes),
+            EndpointValueKind::Float,
+            EndpointAccess::ReadWrite,
+        )
+        .unwrap()
+    };
+    let namespace = EndpointNamespace::new(vec![
+        descriptor("/b", MAX_APPLICATION_PAGE_BYTES / 2),
+        descriptor("/a", MAX_APPLICATION_PAGE_BYTES / 2),
+        descriptor("/c", MAX_APPLICATION_PAGE_BYTES + 1),
+    ])
+    .unwrap();
+    let publication = Arc::new(EndpointPublication::new(EndpointNamespace::default()));
+    publication.publish(19, namespace).unwrap();
+    let app = LiveApplicationPort::new(
+        Arc::new(neume_standard::standard().unwrap().clone()),
+        FakeRuntime::new(),
+        catalog(),
+        publication,
+        ApplicationPortConfig::default(),
+    )
+    .unwrap();
+    let ApplicationQueryResult::Application(identity) =
+        query(&app, ApplicationQuery::Application).unwrap()
+    else {
+        panic!("expected application identity")
+    };
+    assert_eq!((identity.revision, identity.endpoint_revision), (0, 19));
+    for (offset, expected_path) in [(0, "/a"), (1, "/b")] {
+        let request = ApplicationPageRequest { offset, ..page(19) };
+        let ApplicationQueryResult::Endpoints(result) =
+            query(&app, ApplicationQuery::Endpoints(request)).unwrap()
+        else {
+            panic!("expected endpoint page")
+        };
+        assert_eq!(result.items.len(), 1);
+        assert_eq!(result.items[0].path().to_string(), expected_path);
+        assert_eq!(result.next_offset, Some(offset + 1));
+        assert!(serde_json::to_vec(&result.items).unwrap().len() <= MAX_APPLICATION_PAGE_BYTES);
+    }
+    assert!(matches!(
+        query(
+            &app,
+            ApplicationQuery::Endpoints(ApplicationPageRequest {
+                offset: 2,
+                ..page(19)
+            })
+        ),
+        Err(ApplicationError::ProjectionItemTooLarge)
+    ));
+    assert!(matches!(
+        query(
+            &app,
+            ApplicationQuery::Endpoints(ApplicationPageRequest {
+                limit: MAX_APPLICATION_PAGE_ITEMS + 1,
+                ..page(19)
+            })
+        ),
+        Err(ApplicationError::InvalidPageLimit)
+    ));
+    assert!(matches!(
+        query(&app, ApplicationQuery::Endpoints(page(18))),
+        Err(ApplicationError::StaleEndpointRevision {
+            expected: 18,
+            current: 19
+        })
     ));
 }
 
@@ -672,38 +949,40 @@ fn jsonrpc_edge_authenticates_locally_and_uses_shared_framing() {
             bearer: Some("secret"),
         },
     );
-    assert_eq!(accepted["result"], json!(APPLICATION_PROTOCOL_VERSION));
+    assert_eq!(
+        accepted["result"]["version"],
+        json!(APPLICATION_PROTOCOL_VERSION)
+    );
+    let negotiated: ApplicationNegotiation =
+        serde_json::from_value(accepted["result"].clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(negotiated).unwrap(),
+        accepted["result"]
+    );
 }
 
 #[test]
 fn jsonrpc_document_contract_checks_revisions_and_dto_fields() {
     let app = application(ApplicationPortConfig::default());
-    let revision = applied_revision(command(
-        &app,
-        0,
-        ApplicationCommand::LoadSource {
-            label: "client.neu".into(),
-            source: SOURCE_ONE.into(),
-        },
-    ));
+    let revision = applied_revision(command(&app, 0, open(SOURCE_ONE)));
     let adapter = JsonRpcApplicationAdapter::new(&app, LocalAuthPolicy::new("secret").unwrap());
     let context = LocalRequestContext {
         origin: LocalClientOrigin::LocalProcess,
         bearer: Some("secret"),
     };
-    let query = |name, read| {
+    let query = |name, read: Value| {
         framed_request(
             &adapter,
             &json!({
                 "jsonrpc": "2.0", "id": 1, "method": "neume/query",
-                "params": {"version": APPLICATION_PROTOCOL_VERSION, "query": name, "read": read},
+                "params": {"version": APPLICATION_PROTOCOL_VERSION, "query": if read.is_null() { json!({"view": name}) } else { json!({"view": name, "request": read}) }},
             }),
             context,
         )
     };
     let response = query("document", Value::Null);
     let snapshot: ApplicationDocumentSnapshot =
-        serde_json::from_value(response["result"].clone()).unwrap();
+        serde_json::from_value(response["result"]["data"].clone()).unwrap();
     assert_eq!(snapshot.revision, revision);
     let document_revision = snapshot.draft.unwrap().document_revision;
     let request = ApplicationDocumentRead {
@@ -714,7 +993,7 @@ fn jsonrpc_document_contract_checks_revisions_and_dto_fields() {
     };
     let response = query("document_text", json!(request));
     let chunk: ApplicationDocumentChunk =
-        serde_json::from_value(response["result"].clone()).unwrap();
+        serde_json::from_value(response["result"]["data"].clone()).unwrap();
     assert_eq!(chunk.text, SOURCE_ONE[..16]);
     assert_eq!(chunk.next_offset, Some(16));
     let mut malformed = json!(request);
@@ -725,10 +1004,12 @@ fn jsonrpc_document_contract_checks_revisions_and_dto_fields() {
         &adapter,
         &json!({
             "jsonrpc": "2.0", "id": 1, "method": "neume/command",
-            "params": {"envelope": {
-                "version": APPLICATION_PROTOCOL_VERSION, "expected_revision": revision,
-                "command": {"command":"apply_source_edits", "document_revision": document_revision - 1, "edits": []},
-            }},
+            "params": {
+                "version": APPLICATION_PROTOCOL_VERSION, "expected_application_revision": revision,
+                "command": {"family":"document", "request": {
+                    "operation": "apply_edits", "expected_document_revision": document_revision - 1, "edits": []
+                }},
+            },
         }),
         context,
     );
@@ -736,10 +1017,70 @@ fn jsonrpc_document_contract_checks_revisions_and_dto_fields() {
         stale["error"]["data"]["current_document_revision"],
         document_revision
     );
+    assert_eq!(stale["error"]["data"]["kind"], "stale_document_revision");
+    assert_eq!(document(&app).revision, revision);
+}
+
+#[test]
+fn generation_one_and_malformed_generation_two_requests_are_rejected() {
+    let app = application(ApplicationPortConfig::default());
+    let adapter = JsonRpcApplicationAdapter::new(&app, LocalAuthPolicy::new("secret").unwrap());
+    let context = LocalRequestContext {
+        origin: LocalClientOrigin::LocalProcess,
+        bearer: Some("secret"),
+    };
+    let request = |method, params| {
+        framed_request(
+            &adapter,
+            &json!({
+                "jsonrpc":"2.0", "id":1, "method":method, "params":params,
+            }),
+            context,
+        )
+    };
+    let legacy = ProtocolVersion { major: 1, minor: 0 };
+    let unsupported = request("neume/negotiate", json!({"versions":[legacy]}));
     assert_eq!(
-        app.document(APPLICATION_PROTOCOL_VERSION).unwrap().revision,
-        revision
+        unsupported["error"]["data"]["kind"],
+        "unsupported_protocol_version"
     );
+    let old_command = request(
+        "neume/command",
+        json!({"envelope":{"version":legacy,"expected_revision":0,"command":{"command":"play"}}}),
+    );
+    assert_eq!(old_command["error"]["code"], -32602);
+    let mut command = json!(ApplicationCommandEnvelope {
+        version: legacy,
+        expected_application_revision: 0,
+        command: play(),
+    });
+    let unsupported = request("neume/command", command.clone());
+    assert_eq!(
+        unsupported["error"]["data"]["kind"],
+        "unsupported_protocol_version"
+    );
+    command["version"] = json!(APPLICATION_PROTOCOL_VERSION);
+    command["command"]["request"]["raw"] = json!("Play");
+    assert_eq!(request("neume/command", command)["error"]["code"], -32602);
+    let unsupported_family = request(
+        "neume/command",
+        json!({
+            "version": APPLICATION_PROTOCOL_VERSION, "expected_application_revision": 0,
+            "command": {"family":"mixer", "request":{"operation":"set_gain"}},
+        }),
+    );
+    assert_eq!(unsupported_family["error"]["code"], -32602);
+    let old_snapshot = request(
+        "neume/query",
+        json!({"version":APPLICATION_PROTOCOL_VERSION,"query":{"view":"snapshot"}}),
+    );
+    assert_eq!(old_snapshot["error"]["code"], -32602);
+    let old_poll = request("neume/subscriptionNext", json!({"subscription_id":1}));
+    assert_eq!(old_poll["error"]["code"], -32601);
+    let poll_without_version = request("neume/poll", json!({"subscription_id":1}));
+    assert_eq!(poll_without_version["error"]["code"], -32602);
+    assert_eq!(document(&app).revision, 0);
+    assert!(!app.runtime().snapshot().playing);
 }
 
 #[test]
@@ -763,6 +1104,7 @@ fn jsonrpc_unsubscribe_releases_the_bounded_client_slot() {
                 "method": "neume/subscribe",
                 "params": {
                     "version": APPLICATION_PROTOCOL_VERSION,
+                    "channel": "application",
                     "after_revision": 0
                 }
             }),
@@ -792,11 +1134,80 @@ fn jsonrpc_unsubscribe_releases_the_bounded_client_slot() {
 }
 
 #[test]
+fn jsonrpc_poll_settles_the_source_receipt_for_its_subscriber() {
+    let app = application(ApplicationPortConfig::default());
+    let adapter = JsonRpcApplicationAdapter::new(&app, LocalAuthPolicy::new("secret").unwrap());
+    let other = JsonRpcApplicationAdapter::new(&app, LocalAuthPolicy::new("other").unwrap());
+    let context = LocalRequestContext {
+        origin: LocalClientOrigin::Loopback,
+        bearer: Some("secret"),
+    };
+    let rpc = |method, params: Value| {
+        framed_request(
+            &adapter,
+            &json!({
+                "jsonrpc": "2.0", "id": 1, "method": method, "params": params,
+            }),
+            context,
+        )
+    };
+    let subscription = rpc(
+        "neume/subscribe",
+        json!(ApplicationSubscriptionRequest {
+            version: APPLICATION_PROTOCOL_VERSION,
+            channel: ApplicationEventChannel::Application,
+            after_revision: 0,
+        }),
+    );
+    let id = subscription["result"]["subscription_id"].as_u64().unwrap();
+    let cursor = json!({"version": APPLICATION_PROTOCOL_VERSION, "subscription_id": id});
+    let cursor_on_other_adapter = framed_request(
+        &other,
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "neume/unsubscribe", "params": cursor,
+        }),
+        LocalRequestContext {
+            origin: LocalClientOrigin::Loopback,
+            bearer: Some("other"),
+        },
+    );
+    assert_eq!(cursor_on_other_adapter["result"]["removed"], false);
+
+    app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Pending);
+    let pending = rpc(
+        "neume/command",
+        json!(ApplicationCommandEnvelope {
+            version: APPLICATION_PROTOCOL_VERSION,
+            expected_application_revision: 0,
+            command: open(SOURCE_ONE),
+        }),
+    );
+    assert_eq!(pending["result"]["status"], "pending");
+    let document_revision = pending["result"]["document_revision"].as_u64().unwrap();
+    assert_eq!(
+        rpc("neume/poll", cursor.clone())["result"]["status"],
+        "pending"
+    );
+    app.runtime().state.lock().unwrap().load_status_override = None;
+    let settled = rpc("neume/poll", cursor.clone());
+    assert_eq!(settled["result"]["status"], "change");
+    assert_eq!(
+        settled["result"]["delta"]["change"]["kind"],
+        "source_loaded"
+    );
+    assert_eq!(
+        settled["result"]["delta"]["change"]["document_revision"],
+        document_revision
+    );
+    assert_eq!(rpc("neume/poll", cursor)["result"]["status"], "pending");
+}
+
+#[test]
 fn public_command_json_has_no_callback_command_variants() {
     let value = serde_json::to_string(&ApplicationCommandEnvelope {
         version: APPLICATION_PROTOCOL_VERSION,
-        expected_revision: 0,
-        command: ApplicationCommand::Play,
+        expected_application_revision: 0,
+        command: play(),
     })
     .unwrap();
     for internal in [
@@ -807,5 +1218,42 @@ fn public_command_json_has_no_callback_command_variants() {
     ] {
         assert!(!value.contains(internal));
     }
-    assert!(value.contains("\"command\":\"play\""));
+    assert!(value.contains("\"operation\":\"play\""));
+}
+
+#[test]
+fn generation_two_command_families_round_trip() {
+    for command in [
+        open(SOURCE_ONE),
+        ApplicationCommand::Document(DocumentCommand::Replace {
+            expected_document_revision: 8,
+            source: SOURCE_TWO.into(),
+        }),
+        ApplicationCommand::Document(DocumentCommand::ApplyEdits {
+            expected_document_revision: 8,
+            edits: vec![ApplicationSourceEdit {
+                start: 1,
+                end: 3,
+                replacement: "β".into(),
+            }],
+        }),
+        play(),
+        stop(),
+        ApplicationCommand::Endpoint(EndpointCommand::Write {
+            expected_endpoint_revision: 42,
+            path: "/tracks/pads/volume_db".parse().unwrap(),
+            value: EndpointValue::Float(-4.0),
+        }),
+    ] {
+        let envelope = ApplicationCommandEnvelope {
+            version: APPLICATION_PROTOCOL_VERSION,
+            expected_application_revision: 9,
+            command,
+        };
+        let encoded = serde_json::to_value(&envelope).unwrap();
+        assert_eq!(
+            serde_json::from_value::<ApplicationCommandEnvelope>(encoded).unwrap(),
+            envelope
+        );
+    }
 }

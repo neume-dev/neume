@@ -7,6 +7,8 @@
 
 use std::collections::BTreeMap;
 
+use neume_engine::mix_bus::MixBus;
+use neume_engine::mix_topology::TrackGroupState;
 use serde::{Deserialize, Serialize};
 
 use crate::session::Session;
@@ -421,17 +423,9 @@ pub enum StemError {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum ResolvedStemSource {
-    Track(usize),
-    Group(usize),
-    Send(usize),
-    Master,
-}
-
 #[derive(Clone, Debug)]
 struct ResolvedStemTap {
-    source: ResolvedStemSource,
+    source: MixBus,
     entry: StemManifestEntry,
 }
 
@@ -521,12 +515,7 @@ impl StemCapture {
         self.mixer_traversals += 1;
     }
 
-    pub(crate) fn capture_copy(
-        &mut self,
-        source: ResolvedStemSource,
-        stage: StemStage,
-        input: &[f32],
-    ) {
+    pub(crate) fn capture_copy(&mut self, source: MixBus, stage: StemStage, input: &[f32]) {
         let len = self.active_len.min(input.len());
         let range = self.offset..self.offset + len;
         for (tap, output) in self.taps.iter().zip(&mut self.samples) {
@@ -538,7 +527,7 @@ impl StemCapture {
 
     pub(crate) fn capture_scaled(
         &mut self,
-        source: ResolvedStemSource,
+        source: MixBus,
         stage: StemStage,
         input: &[f32],
         left_gain: f32,
@@ -560,11 +549,7 @@ impl StemCapture {
     }
 
     pub(crate) fn finish_block(&mut self, final_output: &[f32]) {
-        self.capture_copy(
-            ResolvedStemSource::Master,
-            StemStage::MasterFinalOutput,
-            final_output,
-        );
+        self.capture_copy(MixBus::Master, StemStage::MasterFinalOutput, final_output);
         self.offset += self.active_len;
         self.active_len = 0;
     }
@@ -607,10 +592,7 @@ impl StemCapture {
     }
 }
 
-fn resolve_source(
-    session: &Session,
-    request: &StemRequest,
-) -> Result<ResolvedStemSource, StemError> {
+fn resolve_source(session: &Session, request: &StemRequest) -> Result<MixBus, StemError> {
     let actual = request.source.kind_name();
     let expected = request.stage.source_kind();
     if actual != expected {
@@ -631,7 +613,7 @@ fn resolve_source(
                     actual_kind: format!("{kind:?}"),
                 });
             }
-            Ok(ResolvedStemSource::Track(index))
+            Ok(MixBus::Track(index))
         }
         StemSource::Group { name } => {
             let index =
@@ -644,7 +626,7 @@ fn resolve_source(
             if !session.groups[index].submix {
                 return Err(StemError::VcaGroupHasNoBus { name: name.clone() });
             }
-            Ok(ResolvedStemSource::Group(index))
+            Ok(MixBus::Group(index))
         }
         StemSource::Send { name } => {
             let index = track_index(session, "send", name)?;
@@ -656,9 +638,9 @@ fn resolve_source(
                     actual_kind: format!("{kind:?}"),
                 });
             }
-            Ok(ResolvedStemSource::Send(index))
+            Ok(MixBus::Send(index))
         }
-        StemSource::Master => Ok(ResolvedStemSource::Master),
+        StemSource::Master => Ok(MixBus::Master),
     }
 }
 
@@ -675,8 +657,8 @@ fn track_index(session: &Session, kind: &'static str, name: &str) -> Result<usiz
 
 fn contribution_orders(
     session: &Session,
-    group_state: &[crate::session::TrackGroupState],
-) -> BTreeMap<(ResolvedStemSource, StemDestination), u32> {
+    group_state: &[TrackGroupState],
+) -> BTreeMap<(MixBus, StemDestination), u32> {
     let mut orders = BTreeMap::new();
     let mut master_order = 0_u32;
     for (index, track) in session.tracks.iter().enumerate() {
@@ -688,15 +670,12 @@ fn contribution_orders(
                 name: session.groups[group_index].name.clone(),
             };
             orders.insert(
-                (ResolvedStemSource::Track(index), destination),
+                (MixBus::Track(index), destination),
                 u32::try_from(index).unwrap_or(u32::MAX),
             );
         } else {
             orders.insert(
-                (
-                    ResolvedStemSource::Track(index),
-                    StemDestination::MasterPreEffects,
-                ),
+                (MixBus::Track(index), StemDestination::MasterPreEffects),
                 master_order,
             );
             master_order = master_order.saturating_add(1);
@@ -705,10 +684,7 @@ fn contribution_orders(
     for (index, group) in session.groups.iter().enumerate() {
         if group.submix {
             orders.insert(
-                (
-                    ResolvedStemSource::Group(index),
-                    StemDestination::MasterPreEffects,
-                ),
+                (MixBus::Group(index), StemDestination::MasterPreEffects),
                 master_order,
             );
             master_order = master_order.saturating_add(1);
@@ -717,10 +693,7 @@ fn contribution_orders(
     for (index, track) in session.tracks.iter().enumerate() {
         if track.kind == TrackKind::Send {
             orders.insert(
-                (
-                    ResolvedStemSource::Send(index),
-                    StemDestination::MasterPreEffects,
-                ),
+                (MixBus::Send(index), StemDestination::MasterPreEffects),
                 master_order,
             );
             master_order = master_order.saturating_add(1);
@@ -731,13 +704,13 @@ fn contribution_orders(
 
 fn recombination_role(
     session: &Session,
-    group_state: &[crate::session::TrackGroupState],
-    orders: &BTreeMap<(ResolvedStemSource, StemDestination), u32>,
-    source: &ResolvedStemSource,
+    group_state: &[TrackGroupState],
+    orders: &BTreeMap<(MixBus, StemDestination), u32>,
+    source: &MixBus,
     stage: StemStage,
 ) -> StemRecombinationRole {
     let destination = match (source, stage) {
-        (ResolvedStemSource::Track(index), StemStage::TrackPostEffectsPostFader) => group_state
+        (MixBus::Track(index), StemStage::TrackPostEffectsPostFader) => group_state
             .get(*index)
             .and_then(|state| state.submix_owner)
             .map_or(StemDestination::MasterPreEffects, |group_index| {
@@ -745,8 +718,8 @@ fn recombination_role(
                     name: session.groups[group_index].name.clone(),
                 }
             }),
-        (ResolvedStemSource::Group(_), StemStage::GroupPostFader)
-        | (ResolvedStemSource::Send(_), StemStage::SendPostEffectsPostFader) => {
+        (MixBus::Group(_), StemStage::GroupPostFader)
+        | (MixBus::Send(_), StemStage::SendPostEffectsPostFader) => {
             StemDestination::MasterPreEffects
         }
         _ => return StemRecombinationRole::DiagnosticOnly,

@@ -150,7 +150,10 @@ pub(crate) enum SourceMutation {
         label: String,
         source: String,
     },
-    Replace(String),
+    Replace {
+        document_revision: u64,
+        source: String,
+    },
     Apply {
         document_revision: u64,
         edits: Vec<ApplicationSourceEdit>,
@@ -173,9 +176,14 @@ impl ApplicationDocument {
                 self.session.load(source, None)?;
                 Arc::from(label)
             }
-            SourceMutation::Replace(source) => {
+            SourceMutation::Replace {
+                document_revision,
+                source,
+            } => {
                 let label = self.draft_label()?;
-                self.session.replace(self.session.revision(), source)?;
+                let base = self.session.revision();
+                check_document_revision(document_revision, base)?;
+                self.session.replace(base, source)?;
                 label
             }
             SourceMutation::Apply {
@@ -276,6 +284,10 @@ impl ApplicationDocument {
                     col: diagnostic.col,
                 }),
         }
+    }
+
+    pub(crate) fn sounding_revision(&self) -> Option<u64> {
+        self.session.sounding_revision().map(DocumentRevision::get)
     }
 
     pub(crate) fn read(

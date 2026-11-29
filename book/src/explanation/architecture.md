@@ -138,6 +138,34 @@ without package-name dispatch in universal crates. The external-package
 fixture verifies that the same boundaries remain open to application-owned
 packages.
 
+## Portable semantic boundary
+
+The `neume-app` WebAssembly fixture executes the same source and Rust
+application operations as its native run. It parses and highlights
+the Microhouse and Night Axis scores, both larger than 16 KiB, checks
+the exact schedule and trace of a weighted voice, and verifies that a
+failed edit retains the sounding revision. The freestanding module
+runs under Node with zero host imports and leaves the first page of
+linear memory unchanged. [Fixture and commands](https://github.com/neume-dev/neume/tree/main/crates/neume-app#webassembly-semantic-smoke)
+
+Native parsing keeps its wall-clock watchdog and uses a dedicated stack
+for larger scores. The WebAssembly parser uses Tree-sitter's progress
+callback with a 20,000-check budget and admits syntax trees up to depth
+19 before the recursive AST and highlight walks. The depth limit leaves
+stack space for the unoptimized walker under the default WebAssembly
+linker configuration. Reaching either WebAssembly limit produces
+`E_PARSE_LIMIT`. Both targets use the same generated grammar and typed
+walker.
+
+The workspace retains one Tree-sitter C runtime shared with Panproto.
+The freestanding build uses the upstream Rust-backed allocator through
+a compatibility patch for Tree-sitter 0.26. [Allocator provenance](https://github.com/neume-dev/neume/blob/main/vendor/tree-sitter-language/README.neume.md)
+
+The fixture proves the source, revision, diagnostic, and scheduling
+paths it executes. The browser application also needs host adapters
+for project storage, imports, foreign grammars, worker-based realization,
+and audio output. [Feature availability](../reference/roadmap-boundaries.md)
+
 ## Current package coverage
 
 The checked-in cross-theory acceptance matrix executes ten surfaces for seven

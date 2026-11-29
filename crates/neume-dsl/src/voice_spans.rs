@@ -58,7 +58,7 @@
 
 use std::collections::BTreeMap;
 
-use tree_sitter::{Node, ParseOptions, Parser, Tree};
+use tree_sitter::{Node, Parser, Tree};
 
 use neume_core::SourceSpan;
 
@@ -111,8 +111,7 @@ pub fn voice_spans(source: &str) -> Vec<(String, SourceSpan)> {
 /// Set up a tree-sitter parser with `neume_grammar::LANGUAGE` and
 /// parse `source`. Returns `None` on linkage failure (the language
 /// pointer is invalid for this tree-sitter ABI) or on a parser
-/// timeout/cancellation: both of which are degenerate cases that
-/// indicate misconfiguration, not user input we should crash on.
+/// resource limit.
 fn parse_to_tree(source: &str) -> Option<Tree> {
     let mut parser = Parser::new();
     if parser
@@ -121,21 +120,7 @@ fn parse_to_tree(source: &str) -> Option<Tree> {
     {
         return None;
     }
-    // Cap tree-sitter exploration with a wall-clock deadline. Error
-    // recovery on certain malformed inputs (mid-edit buffers) can
-    // otherwise fan out across hundreds of alternatives per byte and
-    // leak gigabytes. Well-formed parses finish in microseconds.
-    let bytes = source.as_bytes();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let mut watchdog = move |_state: &tree_sitter::ParseState| -> std::ops::ControlFlow<()> {
-        if std::time::Instant::now() >= deadline {
-            std::ops::ControlFlow::Break(())
-        } else {
-            std::ops::ControlFlow::Continue(())
-        }
-    };
-    let opts = ParseOptions::new().progress_callback(&mut watchdog);
-    parser.parse_with_options(&mut |off, _pos| &bytes[off..], None, Some(opts))
+    crate::walk::parse_tree_with_budget(&mut parser, source).ok()
 }
 
 /// Depth-first walk over `node`'s subtree. Pushes a `(name, span)`
