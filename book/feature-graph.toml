@@ -1574,7 +1574,7 @@ page = "reference/roadmap-boundaries.md::First public release"
 title = "Browser companion, workbench, and performance application"
 status = "planned"
 needs = ["application-port", "browser-render-batches"]
-source = "docs/architecture/README.md::The browser application is in design."
+source = "docs/architecture/README.md::Browser workbench development uses the portable runtime"
 page = "reference/roadmap-boundaries.md::Planned web application"
 
 [concepts."browser-render-batches"]

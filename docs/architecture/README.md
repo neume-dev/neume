@@ -15,6 +15,7 @@ we make about them. [Neume architecture](../../book/src/explanation/architecture
 | [Browser parity inventory](browser-parity.md) | Capability assignments for the future browser and companion workflows |
 | [Strudel capability baseline](strudel-parity.md) | Reviewed public behavior and the Neume evidence required for browser parity |
 | [Browser render batches](browser-render-abi.md) | Scheduled event layout and render fixtures shared by native Rust and WebAssembly |
+| [Browser project storage](browser-storage.md) | Atomic revision publication and browser storage adapter evidence |
 
 ## Application boundaries
 
@@ -25,7 +26,8 @@ An integration uses these owners through the API or protocol its host
 supports. [Application control](../../book/src/reference/application-control.md) ·
 [OSC control input](../../book/src/reference/osc-control-input.md)
 
-The browser application is in design. The native prerelease ships the
-CLI and TUI applications with their documented companion artifacts.
+Browser workbench development uses the portable runtime and the browser
+fixtures linked above. The native prerelease ships the CLI and TUI
+applications with their documented companion artifacts.
 The Ableton Extensions SDK audit and actual Live Set acceptance have
 their own evidence requirements. [Feature availability](../../book/src/reference/roadmap-boundaries.md)

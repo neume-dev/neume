@@ -31,10 +31,12 @@ respective runtime requirements.
 
 ## Planned web application
 
-The browser foundation has checked capability inventories and a portable
-timing kernel. The CLI and TUI remain the authoring and performance
-applications while browser editing, playback, storage, and conformance
-are built. [Browser foundation milestone](https://github.com/neume-dev/neume/milestone/3)
+The browser foundation includes checked capability inventories, portable
+imports and scheduling, and a Chromium AudioWorklet fixture that renders
+all six synth paths. A separate browser fixture exercises atomic project
+revision commits using both OPFS and chunked IndexedDB storage. The CLI
+and TUI remain the authoring and performance applications. The browser
+workbench and its cross-browser acceptance remain open. [Browser foundation milestone](https://github.com/neume-dev/neume/milestone/3)
 
 ## First public release
 
