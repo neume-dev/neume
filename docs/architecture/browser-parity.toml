@@ -1,0 +1,655 @@
+# Browser work assignments for Neume's documented native product.
+# Aliases, keyboard chords, inspector titles, engine and feature details live in their owners.
+version = 1
+
+[workflows.source-semantics]
+parity = "exact-browser"
+workflow = "Evaluate the same source, pattern terms, defaults, and repeatable choices with the portable compiler."
+owner = "crates/neume-dsl/src/lib.rs"
+work = ["WEB-039", "WEB-040", "WEB-055"]
+concepts = [
+    "active-degrees",
+    "album-declaration",
+    "atoms",
+    "bindings",
+    "bus-declaration",
+    "click-count-in",
+    "compound-expressions",
+    "constraint-declaration",
+    "controller-surface",
+    "cue-declaration",
+    "device-declaration",
+    "drum-aliases",
+    "event-pattern",
+    "grammar",
+    "group-declaration",
+    "hooks",
+    "improv-kernel",
+    "input-declaration",
+    "insert-declaration",
+    "instrument-declaration",
+    "layout",
+    "loop-declaration",
+    "macro-declaration",
+    "metadata",
+    "midi-clock-directives",
+    "mini",
+    "mini-grouping",
+    "modulation",
+    "modules",
+    "note-literals",
+    "parallel",
+    "param-declaration",
+    "pattern-streams",
+    "pipe",
+    "precedence",
+    "records",
+    "roles",
+    "scanner",
+    "scene-declaration",
+    "section-declaration",
+    "send-declaration",
+    "sequential",
+    "sort-expressions",
+    "source",
+    "tempo-automation",
+    "theory-declaration",
+    "timing-grid",
+    "transform-declaration",
+    "voice-declaration",
+    "weighted-choice",
+    "zoom-declaration",
+]
+
+[workflows.structural-musical-models]
+parity = "exact-browser"
+workflow = "Reuse the registered models, semantics, checks, realization and provenance before displaying the same owner values."
+owner = "crates/neume-app/src/lib.rs"
+work = ["WEB-015", "WEB-016", "WEB-040", "WEB-055"]
+concepts = [
+    "activation-evidence",
+    "analysis",
+    "cli-genres",
+    "complementary-roles",
+    "constraint-search",
+    "context",
+    "contracts",
+    "cycle-generation",
+    "density-transitions",
+    "diagram",
+    "effect-families",
+    "effect-values",
+    "generator-inspection",
+    "genre-merge",
+    "genre-policies",
+    "genres",
+    "handlers",
+    "identity",
+    "modal-frames",
+    "olog",
+    "ornaments",
+    "panproto-codecs",
+    "phase-map",
+    "projections",
+    "realization-policy",
+    "recipe-merge",
+    "recipes",
+    "schedule",
+    "search",
+    "standard-registry",
+    "stochastic",
+    "structural-diagnostics",
+    "structural-types",
+    "transform-composition",
+    "transform-functions",
+    "transform-laws",
+    "transform-registry",
+    "tui-olog",
+    "typed-transforms",
+    "voice-check",
+]
+commands = [
+    "constraints",
+    "denote",
+    "genres",
+    "olog",
+    "recipes",
+    "schedule",
+    "theory",
+    "theory-overrides",
+]
+widgets = [
+    "ast_inspector",
+    "genre_tree",
+    "structure_inspector",
+    "transform_chain",
+]
+focus = [
+    "ast",
+    "transform-chain",
+]
+
+[workflows.tuning-and-gestures]
+parity = "exact-browser"
+workflow = "Reuse exact curves, tunings, approximation evidence, and output capabilities."
+owner = "crates/neume-core/src/pitch_gesture.rs"
+work = ["WEB-039", "WEB-043", "WEB-049", "WEB-051"]
+concepts = [
+    "gesture",
+    "gesture-approximation",
+    "gesture-curve",
+    "gesture-evidence",
+    "gesture-targets",
+    "tunings",
+]
+
+[workflows.source-editor]
+parity = "equivalent-browser"
+workflow = "Use a browser editor with shared diagnostics, revisions, completion, source history and playback spans."
+owner = "crates/neume-tui/src/app.rs"
+work = ["WEB-002", "WEB-011", "WEB-012", "WEB-013", "WEB-014"]
+concepts = [
+    "editor-completion",
+    "editor-format",
+    "editor-navigation",
+    "editor-package-help",
+    "editor-project-metadata",
+    "editor-sync",
+    "editor-tokens",
+    "hover",
+    "live-replacement",
+    "lsp",
+    "playback-highlight",
+    "source-revisions",
+    "source-tools",
+    "tui-composition",
+    "tui-undo",
+]
+commands = [
+    "autoreparse",
+    "checkpoint",
+    "errors",
+    "parse",
+    "redo",
+    "swap-policy",
+    "undo",
+    "undo-buffer",
+    "undo-list",
+    "watch",
+]
+keys = [
+    "DIAGNOSTIC",
+    "PACKAGE_COMPLETION",
+    "REPARSE",
+]
+widgets = [
+    "completion_popup",
+    "diagnostic_pane",
+    "source_pane",
+    "undo_list",
+]
+focus = [
+    "source",
+]
+
+[workflows.workbench-navigation]
+parity = "equivalent-browser"
+workflow = "Preserve all operations through workbench panels and a keyboard-accessible action palette. Terminal chords, aliases and pane focus stay local to the shell."
+owner = "crates/neume-tui/src/keymap.rs"
+work = ["WEB-011", "WEB-017", "WEB-028", "WEB-029", "WEB-032"]
+concepts = [
+    "accessibility",
+    "tui",
+    "tui-accessibility",
+    "tui-commands",
+    "tui-keys",
+    "tui-modes",
+]
+commands = [
+    "help",
+    "quit",
+    "quit!",
+    "run",
+    "tutorial",
+]
+keys = [
+    "COMMAND_BAR",
+    "FOCUS",
+    "HELP",
+    "MODE",
+]
+widgets = [
+    "command_bar",
+    "help_overlay",
+    "title",
+    "tutorial_overlay",
+]
+focus = [
+    "command-bar",
+]
+
+[workflows.document-and-project-storage]
+parity = "equivalent-browser"
+workflow = "Use the browser repository or the authorized companion filesystem while preserving source, lock, asset, and snapshot checks."
+owner = "crates/neume-project/src/lib.rs"
+work = ["WEB-002", "WEB-008", "WEB-018", "WEB-025", "WEB-057"]
+concepts = [
+    "bundle",
+    "bundle-inspect",
+    "bundle-requirements",
+    "bundle-unpack",
+    "history",
+    "project-diff",
+    "project-lock",
+    "project-lsp",
+    "project-spec",
+    "project-tools",
+    "project-verification",
+    "recorded-take",
+    "runtime-snapshot",
+]
+commands = [
+    "history",
+    "load-project",
+    "load-snapshot",
+    "open",
+    "open!",
+    "save",
+    "save-project",
+    "save-snapshot",
+]
+keys = [
+    "RELOAD",
+    "SAVE",
+]
+
+[workflows.transport-and-session]
+parity = "exact-browser"
+workflow = "Run equivalent scheduling and transport commands through one owner, with browser audio or exclusive companion authority."
+owner = "crates/neume-live/src/session.rs"
+work = ["WEB-019", "WEB-020", "WEB-041", "WEB-047", "WEB-051"]
+concepts = [
+    "live-session",
+    "performance-replay",
+    "tui-session",
+]
+commands = [
+    "bpm",
+    "click",
+    "count-in",
+    "eval",
+    "ff",
+    "goto",
+    "launch",
+    "meter",
+    "panic",
+    "play",
+    "quantize",
+    "rewind",
+    "seek",
+    "stop",
+    "stop-track",
+    "tap",
+    "tracks",
+]
+keys = [
+    "COUNT_IN",
+    "PANIC",
+    "PLAY_STOP",
+]
+widgets = [
+    "session_grid",
+    "timeline",
+    "transport_bar",
+]
+focus = [
+    "grid",
+    "timeline",
+]
+
+[workflows.routing-and-mix]
+parity = "exact-browser"
+workflow = "Apply shared mixer, automation, insert, send, and group operations to the active audio authority."
+owner = "crates/neume-live/src/routing.rs"
+work = ["WEB-021", "WEB-041", "WEB-046", "WEB-059", "WEB-061"]
+concepts = [
+    "bit-crusher",
+    "bus-projection",
+    "bus-targets",
+    "coarse-pitch",
+    "compressor",
+    "computed-projections",
+    "delay",
+    "dsp-effects",
+    "effect-chains",
+    "effect-parameters",
+    "equalizer",
+    "formant",
+    "groups",
+    "limiter",
+    "loudness",
+    "parameter-routing",
+    "reverb",
+    "saturator",
+    "sends",
+    "spectrum",
+]
+commands = [
+    "automation",
+    "group",
+    "groups",
+    "mods",
+    "mute",
+    "pan",
+    "send",
+    "send-add",
+    "send-enable",
+    "send-mode",
+    "send-remove",
+    "sends",
+    "solo",
+    "vol",
+]
+keys = [
+    "EFFECT_PICKER",
+]
+widgets = [
+    "effect_picker",
+]
+focus = [
+    "mixer",
+]
+
+[workflows.instruments-and-synths]
+parity = "exact-browser"
+workflow = "Run every built-in synth engine using shared typed descriptors and conformance examples."
+owner = "crates/neume-synth/src/patch.rs"
+work = ["WEB-022", "WEB-042", "WEB-043", "WEB-044", "WEB-045", "WEB-051"]
+concepts = [
+    "synth",
+    "synth-drum",
+    "synth-fm",
+    "synth-subtractive",
+    "synth-wavetable",
+]
+commands = [
+    "synth-program",
+]
+keys = [
+    "INSTRUMENT_PICKER",
+    "PRESET_PICKER",
+]
+widgets = [
+    "instrument_picker",
+    "preset_picker",
+]
+synth_engines = [
+    "drum",
+    "fm",
+    "sample",
+    "subtractive",
+    "wavetable",
+]
+
+[workflows.cue-and-control-state]
+parity = "exact-browser"
+workflow = "Read and perform cues, macros, tempo metadata, and state through the application owner."
+owner = "crates/neume-live/src/param_runtime.rs"
+work = ["WEB-020", "WEB-025", "WEB-047", "WEB-059"]
+commands = [
+    "cue",
+    "cues",
+    "macros",
+    "meta",
+]
+widgets = [
+    "handler_pane",
+]
+focus = [
+    "handler",
+]
+
+[workflows.runtime-status-and-metres]
+parity = "equivalent-browser"
+workflow = "Present diagnostics, status, waveform, spectrum, loudness, and MIDI evidence in interactive and text forms."
+owner = "crates/neume-live/src/monitors.rs"
+work = ["WEB-026", "WEB-027", "WEB-032"]
+concepts = [
+    "cli-json",
+    "cli-monitoring",
+    "tui-inspection",
+]
+commands = [
+    "monitor",
+    "scope",
+]
+keys = [
+    "LOG",
+    "LUFS",
+    "MIDI_MONITOR",
+    "SCOPE",
+    "SPECTRUM",
+]
+widgets = [
+    "log_pane",
+    "lufs",
+    "meter_strip",
+    "midi_monitor",
+    "scope",
+    "spectrum",
+    "status_bar",
+]
+
+[workflows.semantic-language-views]
+parity = "exact-browser"
+workflow = "Translate only through shared typed routes, preserving capability ambiguities and complement diagnostics."
+owner = "crates/neume-foreign/src/lib.rs"
+work = ["WEB-013", "WEB-018", "WEB-040", "WEB-055"]
+concepts = [
+    "foreign-ambiguity",
+    "foreign-automation",
+    "foreign-documents",
+    "foreign-evidence",
+    "foreign-harmony",
+    "foreign-pattern",
+    "foreign-routing",
+    "foreign-score",
+    "foreign-transform",
+    "foreign-tuning",
+]
+commands = [
+    "language",
+]
+keys = [
+    "LANGUAGE_VIEW",
+]
+widgets = [
+    "language_view_picker",
+]
+
+[workflows.exports]
+parity = "exact-browser"
+workflow = "Run the existing writers and frozen-stem render with the same supported fields, losses, and timing."
+owner = "crates/neume-output/src/lib.rs"
+work = ["WEB-018", "WEB-050", "WEB-051"]
+concepts = [
+    "control-pattern",
+    "lilypond",
+    "midi-file",
+    "mpe-file",
+    "musicxml",
+    "reaper",
+    "stem-manifest",
+    "stem-recombination",
+    "stems",
+    "wav",
+]
+commands = [
+    "export",
+]
+
+[workflows.input-recording]
+parity = "equivalent-browser"
+workflow = "Capture permitted inputs, finalize a take, and restore it from the owning project or companion store."
+owner = "crates/neume-rt/src/audio_in.rs"
+work = ["WEB-024", "WEB-025", "WEB-050"]
+concepts = [
+    "audio-arm",
+    "audio-take",
+]
+commands = [
+    "rec",
+]
+
+[workflows.host-stream-selection]
+parity = "companion"
+workflow = "Apply persistent physical profiles and exact recovery through the companion. Browser permission supplies a separate browser workflow."
+owner = "crates/neume-rt/src/audio_profile.rs"
+work = ["WEB-006", "WEB-024", "WEB-049", "WEB-061"]
+concepts = [
+    "audio-catalog",
+    "audio-channels",
+    "audio-fallback",
+    "audio-measurements",
+    "audio-profile",
+    "audio-recovery",
+    "audio-reopen",
+    "duplex-clock",
+    "profile-resolution",
+]
+commands = [
+    "audio-profile",
+]
+
+[workflows.external-midi-devices-and-clocks]
+parity = "companion"
+workflow = "Use the native owner for exact MIDI ports, hardware profiles, clock roles, and routing. Browser MIDI capabilities can supply a browser equivalent where supported."
+owner = "crates/neume-rt/src/midi_clock.rs"
+work = ["WEB-006", "WEB-023", "WEB-049", "WEB-061"]
+concepts = [
+    "device-profile",
+    "midi-clock",
+    "midi-input",
+    "midi-output",
+    "profile-composition",
+    "udi",
+]
+commands = [
+    "midi-activity",
+    "midi-clock",
+    "midi-input",
+    "midi-route",
+]
+
+[workflows.native-plugins]
+parity = "inherently-native"
+workflow = "Keep plugin discovery, native editors, control and opaque state on the companion. The web view displays and operates their projections."
+owner = "crates/neume-rt/src/discovery.rs"
+work = ["WEB-006", "WEB-022", "WEB-061"]
+concepts = [
+    "plugin-state",
+    "plugins",
+]
+commands = [
+    "gui",
+    "plugin-list",
+    "plugin-map",
+    "plugin-midi-map",
+    "plugin-param",
+    "plugin-unmap",
+]
+keys = [
+    "PLUGIN_PANE",
+]
+widgets = [
+    "plugin_pane",
+]
+
+[workflows.extensions]
+parity = "companion"
+workflow = "Use trusted project content and the existing native Wasm extension host or Rust package assembly for compatible workflows."
+owner = "crates/neume-ext/src/lib.rs"
+work = ["WEB-006", "WEB-008", "WEB-018", "WEB-063"]
+concepts = [
+    "cli-extensions",
+    "extension-scaffolds",
+    "native-packages",
+    "wasm-activation",
+]
+
+[workflows.native-network-and-host-edges]
+parity = "companion"
+workflow = "Connect OSC and external engine endpoints through the native process. The Link provider remains separately licensed."
+owner = "crates/neume-live/src/osc_input.rs"
+work = ["WEB-006", "WEB-023", "WEB-030", "WEB-049", "WEB-063"]
+concepts = [
+    "ableton-link",
+    "endpoint-publication",
+    "endpoints",
+    "link-audio",
+    "live-clips",
+    "live-compatibility",
+    "live-extension",
+    "live-sdk-preflight",
+    "live-transport",
+    "osc-authorization",
+    "osc-bundles",
+    "osc-input",
+    "oscquery",
+    "pure-data",
+    "supercollider",
+]
+
+[workflows.application-protocol]
+parity = "exact-browser"
+workflow = "Preserve the app port's revisioned commands, snapshots, diagnostics and bounded subscriptions across browser and companion adapters."
+owner = "crates/neume-control/src/application.rs"
+work = ["WEB-003", "WEB-004", "WEB-010"]
+concepts = [
+    "application-port",
+    "subscriptions",
+]
+
+[workflows.transport-framing]
+parity = "companion"
+workflow = "Project the same commands to the companion transport and keep local-only credential and process trust at its boundary."
+owner = "crates/neume-control/src/jsonrpc.rs"
+work = ["WEB-004", "WEB-007", "WEB-010"]
+concepts = [
+    "application-jsonrpc",
+]
+
+[workflows.shipped-tool-interfaces]
+parity = "outside-workflow"
+workflow = "The shell executable, package distribution and Python bindings remain their own tools. Musical operations stay classified in the groups that own them."
+owner = "book/src/reference/release-artifacts.md"
+work = ["WEB-034", "WEB-035", "WEB-036"]
+concepts = [
+    "book-publication",
+    "checksums",
+    "cli",
+    "exit-codes",
+    "manpages",
+    "native-archives",
+    "public-crates",
+    "python",
+    "python-evidence",
+    "python-export",
+    "python-pattern",
+    "python-transform",
+    "release-channels",
+    "shell-completions",
+    "stage-acceptance",
+    "vsix",
+    "wheels",
+]
+
+[workflows.implementation-boundaries]
+parity = "outside-workflow"
+workflow = "Track the browser product and unshipped lifecycle execution independently from the native product parity inventory."
+owner = "book/src/reference/roadmap-boundaries.md"
+work = ["WEB-034", "WEB-037"]
+concepts = [
+    "hook-execution",
+    "web",
+]

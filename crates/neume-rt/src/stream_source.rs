@@ -27,7 +27,7 @@ use neume_core::time_pattern::{StreamQuery, TimePattern};
 use neume_core::{MidiEvent, QueryPattern, ticks::Ticks};
 
 use crate::engine::Engine;
-use crate::scheduler::{Destination, SchedEvent, Scheduler};
+use neume_engine::scheduler::{Destination, SchedEvent, Scheduler};
 
 /// Maximum number of `step_ticks > 0` iterations per `advance`. Acts
 /// as a defence against pathological queries returning very small
@@ -190,7 +190,7 @@ mod tests {
     use neume_core::time_pattern::StreamStep;
     use neume_core::{Event, Pattern, TickRange, ticks::QUARTER};
 
-    use crate::transport::Transport;
+    use neume_engine::transport::Transport;
 
     /// A stream that emits one C4 quarter-note every QUARTER ticks.
     fn quarter_pulse() -> StreamSource {

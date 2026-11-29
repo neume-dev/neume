@@ -7,7 +7,7 @@
     "source_url": "https://github.com/supercollider/supercollider.git",
     "source_tag": "Version-3.14.1",
     "source_commit": "426edf6d8742e1cc3bd85b51ca0c4e595d37a903",
-    "verification": "official_release_pinned_external_execution_unavailable"
+    "verification": "official_release_pinned"
   },
   "commands": {
     "start": "sclang examples/integrations/supercollider/adapter/neume-supercollider.scd start",
@@ -135,7 +135,7 @@
     "start": "sclang owns the private scsynth process and installs SynthDefs plus fixed nodes after boot",
     "attach": "sclang registers with an existing UDP server and never quits that external process",
     "server_restart_start_mode": "ServerQuit reports loss and schedules one reconnect through the same Server object",
-    "server_restart_attach_mode": "ServerQuit reports loss visibly and requires neume reconnect after the external server returns",
+    "server_restart_attach_mode": "An unresponsive server is reported lost. A fresh registration and explicit reconnect restore its graph",
     "neume_restart": "fixed loopback ports preserve the authored mapping and sclang keeps listening",
     "shutdown": "neume shutdown frees mapped OSCdefs and nodes and quits scsynth only in start mode"
   },
@@ -163,7 +163,7 @@
   ],
   "artifacts": {
     "support_code": "neume-supercollider.scd",
-    "support_code_sha256": "a4b4be93868186258a46697942f97fc45939de79548cec7568722b96a1388a7c",
+    "support_code_sha256": "7b2848e8233f078fb5c2cb1497837b2e076d8fcb760e404aa801d0d395949611",
     "score": "../score.neu",
     "score_sha256": "dfa0970f17df443c24573e6807735a47f87fbafda383cf145edce515a2f1d0db"
   }

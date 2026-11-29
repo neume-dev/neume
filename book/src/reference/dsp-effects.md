@@ -155,7 +155,7 @@ fx drums : limiter ceiling_db=-1
 The order in source is the order in which the inserts process audio.
 Use a send when several tracks should share an effect. The runtime
 owns the insert chain and its order.
-[`EffectChain`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/effect.rs)
+[`EffectChain`](https://github.com/neume-dev/neume/blob/main/crates/neume-engine/src/effect.rs)
 
 ## See also
 

@@ -191,11 +191,11 @@ fn build_controls(
 /// change at its tick; a point carrying a ramp additionally samples one
 /// change per beat across the ramp span so the ramp renders as a
 /// staircase of `Tempo` metas. The per-beat BPM is read from a
-/// [`neume_rt::tempo_map::TempoMap`] built from the same timeline, so
+/// [`neume_engine::tempo_map::TempoMap`] built from the same timeline, so
 /// the offline metas trace the exact curve the live runtime plays.
 fn flatten_tempo(sched: &neume_dsl::Schedule) -> Vec<neume_output::TempoChange> {
     use neume_core::Ease;
-    use neume_rt::tempo_map::{RampSegment, TempoMap, TempoPoint};
+    use neume_engine::tempo_map::{RampSegment, TempoMap, TempoPoint};
 
     fn curve_from_token(token: &str) -> Ease {
         match token {
@@ -313,12 +313,25 @@ pub fn run(args: &ExportArgs) -> Result<(), CliError> {
 /// MusicXML part, or RPP track per voice); otherwise a single voice is
 /// selected and exported.
 fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
-    let (sched, render_trace, bpm, ppq) = build_schedule(source, args)?;
+    use neume_dsl::lifecycle::HookPhase;
+
+    let (program, traced) = build_schedule(source, args)?;
+    let sched = traced.schedule;
+    let bpm = args.bpm.unwrap_or(sched.bpm);
+    let ppq = args.ppq.unwrap_or(sched.ppq);
     let voice_count = sched.voices.len();
     if voice_count == 0 {
         return Err(CliError::NoVoices);
     }
-    let report = if args.track_name.is_empty() && voice_count > 1 {
+    let stage_hooks = || {
+        crate::source::stage_hooks(
+            &program,
+            source,
+            &args.input,
+            &[HookPhase::Compile, HookPhase::Export],
+        )
+    };
+    let (report, hooks) = if args.track_name.is_empty() && voice_count > 1 {
         let requested = sched.voices.keys().cloned().collect::<Vec<_>>();
         let report = build_export_report(args.format, requested.clone())?;
         if report.support_status == ExportSupportStatus::Unsupported {
@@ -327,18 +340,22 @@ fn run_neu(source: &str, args: &ExportArgs) -> Result<(), CliError> {
                 available: requested,
             });
         }
+        let hooks = stage_hooks()?;
         emit_multi(&sched, args, bpm, ppq)?;
-        report
+        (report, hooks)
     } else {
         let (pattern, track_name, min_end_tick, meta) = load_single(&sched, args, bpm, ppq)?;
         let report = build_export_report(args.format, vec![track_name.clone()])?;
+        let hooks = stage_hooks()?;
         emit(&pattern, args, bpm, ppq, &track_name, min_end_tick, &meta)?;
-        report
+        (report, hooks)
     };
     if let Some(directory) = &args.provenance {
-        commit_provenance(source, args, bpm, ppq, &render_trace, directory)?;
+        commit_provenance(source, args, bpm, ppq, &traced.trace, directory)?;
     }
-    print_export_report(&report)
+    print_export_report(&report)?;
+    crate::source::emit_hooks(hooks);
+    Ok(())
 }
 
 fn build_export_report(format: Format, requested: Vec<String>) -> Result<ExportReport, CliError> {
@@ -479,13 +496,11 @@ const fn format_name(format: Format) -> &'static str {
     }
 }
 
-/// Parse, resolve imports for, and schedule a `.neu` source, returning
-/// the schedule together with the effective BPM and PPQ (honouring any
-/// `--bpm`/`--ppq` overrides).
+/// Parse, resolve imports for, and schedule a `.neu` source.
 fn build_schedule(
     source: &str,
     args: &ExportArgs,
-) -> Result<(neume_dsl::Schedule, neume_dsl::RenderTrace, f64, u32), CliError> {
+) -> Result<(neume_dsl::Program, neume_dsl::TracedSchedule), CliError> {
     let prog = crate::source::parse_source(source, &args.input)?;
     // This runs only for a real `.neu` file (stdin JSON takes the other
     // branch), so `import` statements resolve against the file's parent
@@ -496,10 +511,7 @@ fn build_schedule(
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let prog = crate::source::resolve_program(&prog, &base)?;
     let traced = crate::source::render_schedule_traced(&prog, source, &args.input)?;
-    let sched = traced.schedule;
-    let bpm = args.bpm.unwrap_or(sched.bpm);
-    let ppq = args.ppq.unwrap_or(sched.ppq);
-    Ok((sched, traced.trace, bpm, ppq))
+    Ok((prog, traced))
 }
 
 /// Select and materialise a single voice from `sched`. With an empty

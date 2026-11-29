@@ -15,6 +15,7 @@
 use std::path::PathBuf;
 
 use clap::Args;
+use neume_dsl::lifecycle::HookPhase;
 
 use crate::CliError;
 
@@ -45,6 +46,12 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
             neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
             other => CliError::FromProgram(other.to_string()),
         })?;
+    let hooks = crate::source::stage_hooks(
+        &program,
+        &loaded.source,
+        &loaded.path,
+        &[HookPhase::Compile, HookPhase::Save],
+    )?;
     let mut plugins = neume_live::live_plugins::from_program(&program, &mut session);
 
     let source_file = args.file.to_string_lossy().to_string();
@@ -67,6 +74,7 @@ pub fn run(args: &SaveProjectArgs) -> Result<(), CliError> {
         p
     });
     project.save(&out_path).map_err(map_project_err)?;
+    crate::source::emit_hooks(hooks);
     println!(
         "neume project save: wrote {} ({} track state(s))",
         out_path.display(),

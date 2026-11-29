@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex};
 use neume_bus::{EndpointNamespace, EndpointPath, EndpointValue};
 use neume_control::{
     APPLICATION_PROTOCOL_VERSION, ApplicationCommand, ApplicationCommandEnvelope,
-    ApplicationCommandOutcome, ApplicationError, ApplicationPortConfig, ApplicationRuntimeBoundary,
+    ApplicationCommandOutcome, ApplicationDocumentChunk, ApplicationDocumentRead,
+    ApplicationDocumentSnapshot, ApplicationError, ApplicationPortConfig,
+    ApplicationRuntimeBoundary, ApplicationSourceEdit, ApplicationSourceKind,
     JsonRpcApplicationAdapter, LiveApplicationPort, LocalAuthPolicy, LocalClientOrigin,
-    LocalRequestContext, RuntimeLoadStatus, project_schedule,
+    LocalRequestContext, MAX_DOCUMENT_READ_BYTES, RuntimeLoadStatus, project_schedule,
 };
 use neume_live::{EndpointPublication, LivePlugins, RuntimeSnapshot, Session};
 use neume_rt::AudioDeviceCatalog;
@@ -36,6 +38,7 @@ struct FakeState {
     snapshot: RuntimeSnapshot,
     endpoint_writes: Vec<(EndpointPath, EndpointValue)>,
     next_runtime_revision: u64,
+    load_status_override: Option<RuntimeLoadStatus>,
 }
 
 struct FakeRuntime {
@@ -53,6 +56,7 @@ impl FakeRuntime {
                 },
                 endpoint_writes: Vec::new(),
                 next_runtime_revision: 1,
+                load_status_override: None,
             }),
         }
     }
@@ -127,7 +131,12 @@ impl ApplicationRuntimeBoundary for FakeRuntime {
     }
 
     fn load_status(&self, receipt: &Self::LoadReceipt) -> RuntimeLoadStatus {
-        receipt.0.clone()
+        self.state
+            .lock()
+            .unwrap()
+            .load_status_override
+            .clone()
+            .unwrap_or_else(|| receipt.0.clone())
     }
 }
 
@@ -317,6 +326,272 @@ fn invalid_edit_keeps_last_known_good_and_publishes_diagnostics() {
 }
 
 #[test]
+fn lifecycle_notices_follow_only_accepted_application_receipts() {
+    let app = application(ApplicationPortConfig::default());
+    let source = format!(
+        "@on_load\n    let notice = perform report('loaded')\n\n@on_compile\n    let notice = perform report('compiled')\n\n{SOURCE_ONE}"
+    );
+    app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Pending);
+    assert!(matches!(
+        command(
+            &app,
+            0,
+            ApplicationCommand::LoadSource {
+                label: "client.neu".to_owned(),
+                source: source.clone(),
+            }
+        ),
+        ApplicationCommandOutcome::Pending { .. }
+    ));
+    let pending = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert!(pending.loaded.is_none());
+    assert!(pending.diagnostics.is_empty());
+    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert!(document.draft.is_some());
+    assert_eq!(document.draft, document.compiled);
+    assert!(document.sounding.is_none());
+
+    app.runtime().state.lock().unwrap().load_status_override = None;
+    let loaded = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert_eq!(document.compiled, document.sounding);
+    assert_eq!(document.sounding_runtime_revision, Some(1));
+    assert_eq!(
+        loaded
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.message.as_str())
+            .collect::<Vec<_>>(),
+        ["@on_compile: compiled", "@on_load: loaded"]
+    );
+    let revision = applied_revision(command(
+        &app,
+        loaded.revision,
+        ApplicationCommand::EditSource {
+            source: source.replace("Cmaj7", "Dm7"),
+        },
+    ));
+    let edited = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert_eq!(edited.diagnostics.len(), 1);
+    assert_eq!(edited.diagnostics[0].message, "@on_compile: compiled");
+
+    app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Pending);
+    assert!(matches!(
+        command(
+            &app,
+            revision,
+            ApplicationCommand::EditSource {
+                source: source.replace("compiled", "discarded"),
+            }
+        ),
+        ApplicationCommandOutcome::Pending { .. }
+    ));
+    app.runtime().state.lock().unwrap().load_status_override = Some(RuntimeLoadStatus::Rejected {
+        reason: "rejected by runtime".into(),
+    });
+    let rejected = app.snapshot(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert_eq!(rejected.diagnostics.len(), 1);
+    assert_eq!(rejected.diagnostics[0].message, "rejected by runtime");
+    assert_eq!(
+        rejected.loaded.unwrap().source_sha256,
+        edited.loaded.unwrap().source_sha256
+    );
+    let document = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert_eq!(document.draft, document.compiled);
+    assert_ne!(document.compiled, document.sounding);
+    assert_eq!(document.sounding_runtime_revision, Some(2));
+}
+
+#[test]
+fn invalid_draft_is_readable_and_can_be_repaired_by_an_exact_batch() {
+    let app = application(ApplicationPortConfig::default());
+    let source = format!("# β🎼\n{SOURCE_ONE}");
+    let revision = applied_revision(command(
+        &app,
+        0,
+        ApplicationCommand::LoadSource {
+            label: "client.neu".into(),
+            source: source.clone(),
+        },
+    ));
+    let before = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let document_revision = before.draft.as_ref().unwrap().document_revision;
+    let apply = |expected_revision, document_revision, edits| {
+        app.execute(ApplicationCommandEnvelope {
+            version: APPLICATION_PROTOCOL_VERSION,
+            expected_revision,
+            command: ApplicationCommand::ApplySourceEdits {
+                document_revision,
+                edits,
+            },
+        })
+    };
+    let read = |kind, document_revision, offset, limit_bytes| {
+        app.document_text(
+            APPLICATION_PROTOCOL_VERSION,
+            ApplicationDocumentRead {
+                source: kind,
+                document_revision,
+                offset,
+                limit_bytes,
+            },
+        )
+    };
+    let chunk = read(ApplicationSourceKind::Draft, document_revision, 2, 4).unwrap();
+    assert_eq!(chunk.text, "β");
+    assert_eq!(chunk.next_offset, Some(4));
+    let chunk = read(ApplicationSourceKind::Draft, document_revision, 4, 4).unwrap();
+    assert_eq!(chunk.text, "🎼");
+    assert_eq!(chunk.next_offset, Some(8));
+    assert!(matches!(
+        read(
+            ApplicationSourceKind::Draft,
+            document_revision,
+            0,
+            MAX_DOCUMENT_READ_BYTES + 1
+        ),
+        Err(ApplicationError::InvalidDocumentReadSize)
+    ));
+    assert!(matches!(
+        read(ApplicationSourceKind::Draft, document_revision, 3, 4),
+        Err(ApplicationError::Document(
+            neume_app::document::DocumentError::InvalidRange { .. }
+        ))
+    ));
+
+    assert!(matches!(
+        apply(revision - 1, document_revision, Vec::new()),
+        Err(ApplicationError::StaleRevision { .. })
+    ));
+    assert!(matches!(
+        apply(revision, document_revision - 1, Vec::new()),
+        Err(ApplicationError::StaleDocumentRevision { .. })
+    ));
+    assert!(matches!(
+        apply(
+            revision,
+            document_revision,
+            vec![ApplicationSourceEdit {
+                start: 3,
+                end: 4,
+                replacement: String::new()
+            }]
+        ),
+        Err(ApplicationError::Document(
+            neume_app::document::DocumentError::InvalidRange { .. }
+        ))
+    ));
+    let insert = ApplicationSourceEdit {
+        start: 0,
+        end: 0,
+        replacement: "#\n".into(),
+    };
+    assert!(matches!(
+        apply(
+            revision,
+            document_revision,
+            vec![insert.clone(), insert.clone()]
+        ),
+        Err(ApplicationError::Document(
+            neume_app::document::DocumentError::OverlappingEdits(0)
+        ))
+    ));
+    assert!(matches!(
+        apply(
+            revision,
+            document_revision,
+            vec![insert; neume_app::document::MAX_SOURCE_EDITS + 1]
+        ),
+        Err(ApplicationError::Document(
+            neume_app::document::DocumentError::TooManyEdits
+        ))
+    ));
+    assert_eq!(app.document(APPLICATION_PROTOCOL_VERSION).unwrap(), before);
+
+    let bad_tail = "\nvoice broken on pads = \"60\" |>\n";
+    let rejected = apply(
+        revision,
+        document_revision,
+        vec![ApplicationSourceEdit {
+            start: source.len(),
+            end: source.len(),
+            replacement: bad_tail.into(),
+        }],
+    )
+    .unwrap_err();
+    assert!(matches!(rejected, ApplicationError::SourceRejected { .. }));
+    let invalid = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    let invalid_revision = invalid.draft.as_ref().unwrap().document_revision;
+    assert!(invalid_revision > document_revision);
+    assert!(invalid.modified);
+    assert_eq!(invalid.compiled, before.compiled);
+    assert_eq!(invalid.sounding, before.sounding);
+    assert_eq!(invalid.diagnostic.as_ref().unwrap().code, "E_PARSE");
+    assert_eq!(
+        read(
+            ApplicationSourceKind::Draft,
+            invalid_revision,
+            0,
+            MAX_DOCUMENT_READ_BYTES
+        )
+        .unwrap()
+        .text,
+        format!("{source}{bad_tail}")
+    );
+    assert_eq!(
+        read(
+            ApplicationSourceKind::Sounding,
+            document_revision,
+            0,
+            MAX_DOCUMENT_READ_BYTES
+        )
+        .unwrap()
+        .text,
+        source
+    );
+
+    let note = source.find("Cmaj7").unwrap();
+    let applied = apply(
+        invalid.revision,
+        invalid_revision,
+        vec![
+            ApplicationSourceEdit {
+                start: source.len(),
+                end: source.len() + bad_tail.len(),
+                replacement: String::new(),
+            },
+            ApplicationSourceEdit {
+                start: note,
+                end: note + 5,
+                replacement: "Dm7".into(),
+            },
+        ],
+    )
+    .unwrap();
+    let repaired = app.document(APPLICATION_PROTOCOL_VERSION).unwrap();
+    assert_eq!(repaired.revision, applied_revision(applied));
+    assert!(repaired.diagnostic.is_none());
+    assert_eq!(repaired.draft, repaired.compiled);
+    assert_eq!(repaired.draft, repaired.sounding);
+    let final_revision = repaired.draft.as_ref().unwrap().document_revision;
+    assert_eq!(
+        read(
+            ApplicationSourceKind::Compiled,
+            final_revision,
+            0,
+            MAX_DOCUMENT_READ_BYTES
+        )
+        .unwrap()
+        .text,
+        source.replace("Cmaj7", "Dm7")
+    );
+    assert_eq!(
+        applied_revision(apply(repaired.revision, final_revision, Vec::new()).unwrap()),
+        repaired.revision
+    );
+}
+
+#[test]
 fn slow_subscriber_is_finite_and_reports_every_drop() {
     let app = application(ApplicationPortConfig {
         subscription_capacity: 1,
@@ -398,6 +673,73 @@ fn jsonrpc_edge_authenticates_locally_and_uses_shared_framing() {
         },
     );
     assert_eq!(accepted["result"], json!(APPLICATION_PROTOCOL_VERSION));
+}
+
+#[test]
+fn jsonrpc_document_contract_checks_revisions_and_dto_fields() {
+    let app = application(ApplicationPortConfig::default());
+    let revision = applied_revision(command(
+        &app,
+        0,
+        ApplicationCommand::LoadSource {
+            label: "client.neu".into(),
+            source: SOURCE_ONE.into(),
+        },
+    ));
+    let adapter = JsonRpcApplicationAdapter::new(&app, LocalAuthPolicy::new("secret").unwrap());
+    let context = LocalRequestContext {
+        origin: LocalClientOrigin::LocalProcess,
+        bearer: Some("secret"),
+    };
+    let query = |name, read| {
+        framed_request(
+            &adapter,
+            &json!({
+                "jsonrpc": "2.0", "id": 1, "method": "neume/query",
+                "params": {"version": APPLICATION_PROTOCOL_VERSION, "query": name, "read": read},
+            }),
+            context,
+        )
+    };
+    let response = query("document", Value::Null);
+    let snapshot: ApplicationDocumentSnapshot =
+        serde_json::from_value(response["result"].clone()).unwrap();
+    assert_eq!(snapshot.revision, revision);
+    let document_revision = snapshot.draft.unwrap().document_revision;
+    let request = ApplicationDocumentRead {
+        source: ApplicationSourceKind::Draft,
+        document_revision,
+        offset: 0,
+        limit_bytes: 16,
+    };
+    let response = query("document_text", json!(request));
+    let chunk: ApplicationDocumentChunk =
+        serde_json::from_value(response["result"].clone()).unwrap();
+    assert_eq!(chunk.text, SOURCE_ONE[..16]);
+    assert_eq!(chunk.next_offset, Some(16));
+    let mut malformed = json!(request);
+    malformed["unknown"] = json!(true);
+    assert_eq!(query("document_text", malformed)["error"]["code"], -32602);
+
+    let stale = framed_request(
+        &adapter,
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "neume/command",
+            "params": {"envelope": {
+                "version": APPLICATION_PROTOCOL_VERSION, "expected_revision": revision,
+                "command": {"command":"apply_source_edits", "document_revision": document_revision - 1, "edits": []},
+            }},
+        }),
+        context,
+    );
+    assert_eq!(
+        stale["error"]["data"]["current_document_revision"],
+        document_revision
+    );
+    assert_eq!(
+        app.document(APPLICATION_PROTOCOL_VERSION).unwrap().revision,
+        revision
+    );
 }
 
 #[test]

@@ -24,8 +24,9 @@
 //! `values_stay_in_range`.
 
 use neume_core::ticks::{BAR, Ticks};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 /// One emission: `(tick_in_bar, value)`.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -53,10 +54,7 @@ pub fn random_walk(
         return Vec::new();
     }
     let period = period.max(1);
-    let mut rng = match seed {
-        Some(s) => ChaCha8Rng::seed_from_u64(s),
-        None => ChaCha8Rng::seed_from_u64(rand::rng().random()),
-    };
+    let mut rng = transform_rng(seed);
     let mut out: Vec<RandomWalkPoint> = Vec::new();
     let mut value: f64 = range / 2.0;
     let mut tick: Ticks = 0;

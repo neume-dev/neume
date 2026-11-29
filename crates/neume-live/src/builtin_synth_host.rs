@@ -10,26 +10,20 @@
 //! reaches the audio thread the same way it does for a VST3 plugin:
 //! the param runtime samples each evaluator per block and emits a
 //! `PluginEvent::ParamValue { id, value }`, and `set_param` writes
-//! into the channel's [`Patch`] field.
+//! into the channel's patch field.
 
 use std::sync::Arc;
 
+use neume_engine::synth::TrackSynth;
 use neume_rt::plugin_host::{
     MidiMappingSummary, ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam,
     PluginParamFlags,
 };
 use neume_synth::patch::PatchField;
-use neume_synth::{DefaultSynth, presets};
 
-/// Built-in synth as a per-track plugin host. Each instance owns a
-/// fresh [`DefaultSynth`]; the engine renders one stereo block per
-/// `process` call.
+/// Adapter from native plugin events to one portable track instrument.
 pub struct BuiltinSynthHost {
-    synth: Option<DefaultSynth>,
-    preset_name: String,
-    channel: u8,
-    sample_rate: f32,
-    activated: bool,
+    instrument: TrackSynth,
     /// Lock-free per-parameter value cache. `process` mirrors the
     /// synth's live patch fields here every block so control-side
     /// display reads the last-processed value through
@@ -39,7 +33,7 @@ pub struct BuiltinSynthHost {
 
 impl BuiltinSynthHost {
     /// Construct a host bound to `preset_name` (a registered
-    /// [`presets::lookup`] name) on MIDI channel `channel`. The synth
+    /// [`neume_synth::presets::lookup`] name) on MIDI channel `channel`. The synth
     /// is allocated lazily inside [`activate`](PluginHost::activate)
     /// because that is the call where the sample rate is fixed.
     ///
@@ -48,16 +42,8 @@ impl BuiltinSynthHost {
     /// Returns `Err(preset_name)` when `preset_name` is not a
     /// registered preset.
     pub fn new(preset_name: impl Into<String>, channel: u8) -> Result<Self, String> {
-        let preset_name = preset_name.into();
-        if presets::lookup(&preset_name).is_none() {
-            return Err(preset_name);
-        }
         Ok(Self {
-            synth: None,
-            preset_name,
-            channel: channel.min(15),
-            sample_rate: 0.0,
-            activated: false,
+            instrument: TrackSynth::new(preset_name, channel)?,
             param_cache: Arc::new(ParamValueCache::default()),
         })
     }
@@ -65,13 +51,13 @@ impl BuiltinSynthHost {
     /// MIDI channel this host routes events on.
     #[must_use]
     pub fn channel(&self) -> u8 {
-        self.channel
+        self.instrument.channel()
     }
 
     /// Currently loaded preset name.
     #[must_use]
     pub fn preset(&self) -> &str {
-        &self.preset_name
+        self.instrument.preset()
     }
 
     fn param_id_for(field: PatchField) -> u32 {
@@ -84,17 +70,6 @@ impl BuiltinSynthHost {
     fn field_for_id(id: u32) -> Option<PatchField> {
         PatchField::ALL.get(id as usize).copied()
     }
-
-    fn current_value(&self, field: PatchField) -> f32 {
-        if let Some(s) = &self.synth {
-            s.patch_field(self.channel, field)
-        } else {
-            // Pre-activation snapshot: return the preset's default.
-            presets::lookup(&self.preset_name)
-                .expect("preset validated at construction")
-                .field(field)
-        }
-    }
 }
 
 impl PluginHost for BuiltinSynthHost {
@@ -103,20 +78,9 @@ impl PluginHost for BuiltinSynthHost {
         sample_rate: f32,
         _max_block_size: usize,
     ) -> Result<(), PluginHostError> {
-        self.sample_rate = sample_rate.max(8_000.0);
-        let mut synth = DefaultSynth::new(self.sample_rate);
-        synth
-            .set_program(self.channel, &self.preset_name)
-            .map_err(|unknown| {
-                PluginHostError::ActivationFailed(format!("unknown synth preset `{unknown}`"))
-            })?;
-        // Per-track hosts embed inside the engine's larger signal chain;
-        // the master reverb send and limiter live one layer up. Without
-        // this bypass each host runs its own reverb + limiter and the
-        // mix accumulates reverb tails across every bus.
-        synth.set_bypass_master_chain(true);
-        self.synth = Some(synth);
-        self.activated = true;
+        self.instrument.activate(sample_rate).map_err(|unknown| {
+            PluginHostError::ActivationFailed(format!("unknown synth preset `{unknown}`"))
+        })?;
         self.param_cache = Arc::new(ParamValueCache::new(
             self.params().into_iter().map(|p| (p.id, p.value)),
         ));
@@ -129,73 +93,65 @@ impl PluginHost for BuiltinSynthHost {
         output: &mut [f32],
         events: &[PluginEvent],
     ) -> Result<(), PluginHostError> {
-        let Some(synth) = self.synth.as_mut() else {
-            for sample in output.iter_mut() {
-                *sample = 0.0;
-            }
-            return Ok(());
-        };
-        let frames = (output.len() / 2) as u32;
-        for ev in events {
-            match *ev {
-                PluginEvent::NoteOn {
-                    channel,
-                    key,
-                    velocity,
-                    frame,
-                } => {
-                    synth.note_on(channel, key, velocity, frame);
-                }
-                PluginEvent::NoteOff {
-                    channel,
-                    key,
-                    frame,
-                } => {
-                    synth.note_off(channel, key, frame);
-                }
-                PluginEvent::Cc {
-                    channel,
-                    cc,
-                    value,
-                    frame,
-                } => {
-                    synth.cc(channel, cc, value, frame);
-                }
-                PluginEvent::PitchBend {
-                    channel,
-                    value,
-                    frame,
-                } => {
-                    synth.pitch_bend(channel, value, frame);
-                }
-                PluginEvent::ChannelPressure { .. } | PluginEvent::PolyAftertouch { .. } => {
-                    // The built-in synth does not respond to aftertouch.
-                }
-                PluginEvent::ParamValue { id, value, .. } => {
-                    if let Some(field) = Self::field_for_id(id) {
-                        synth.set_patch_field(self.channel, field, value);
+        let active = self.instrument.render(output, |synth, patch_channel| {
+            for ev in events {
+                match *ev {
+                    PluginEvent::NoteOn {
+                        channel,
+                        key,
+                        velocity,
+                        frame,
+                    } => {
+                        synth.note_on(channel, key, velocity, frame);
+                    }
+                    PluginEvent::NoteOff {
+                        channel,
+                        key,
+                        frame,
+                    } => {
+                        synth.note_off(channel, key, frame);
+                    }
+                    PluginEvent::Cc {
+                        channel,
+                        cc,
+                        value,
+                        frame,
+                    } => {
+                        synth.cc(channel, cc, value, frame);
+                    }
+                    PluginEvent::PitchBend {
+                        channel,
+                        value,
+                        frame,
+                    } => {
+                        synth.pitch_bend(channel, value, frame);
+                    }
+                    PluginEvent::ChannelPressure { .. } | PluginEvent::PolyAftertouch { .. } => {
+                        // The built-in synth does not respond to aftertouch.
+                    }
+                    PluginEvent::ParamValue { id, value, .. } => {
+                        if let Some(field) = Self::field_for_id(id) {
+                            synth.set_patch_field(patch_channel, field, value);
+                        }
                     }
                 }
             }
-        }
-        for sample in output.iter_mut() {
-            *sample = 0.0;
-        }
-        synth.render_block(output, frames);
+        });
         // Mirror the synth's live patch fields into the lock-free cache
         // so control-side display reads the last-processed value without
         // the audio-world lock. Plain relaxed atomic stores, no
         // allocation.
-        for (i, field) in PatchField::ALL.iter().enumerate() {
-            self.param_cache
-                .store(i as u32, synth.patch_field(self.channel, *field));
+        if active {
+            for (i, field) in PatchField::ALL.iter().enumerate() {
+                self.param_cache
+                    .store(i as u32, self.instrument.patch_field(*field));
+            }
         }
         Ok(())
     }
 
     fn deactivate(&mut self) {
-        self.synth = None;
-        self.activated = false;
+        self.instrument.deactivate();
         self.param_cache = Arc::new(ParamValueCache::default());
     }
 
@@ -210,10 +166,8 @@ impl PluginHost for BuiltinSynthHost {
                     name: field.canonical_name().to_owned(),
                     min,
                     max,
-                    default: presets::lookup(&self.preset_name)
-                        .expect("preset validated at construction")
-                        .field(*field),
-                    value: self.current_value(*field),
+                    default: self.instrument.preset_value(*field),
+                    value: self.instrument.patch_field(*field),
                     flags: PluginParamFlags {
                         is_automatable: true,
                         ..PluginParamFlags::default()
@@ -229,15 +183,14 @@ impl PluginHost for BuiltinSynthHost {
                 "built-in synth has no parameter with id {id}"
             )));
         };
-        if let Some(synth) = self.synth.as_mut() {
-            synth.set_patch_field(self.channel, field, value);
-        }
-        self.param_cache.store(id, self.current_value(field));
+        self.instrument.set_patch_field(field, value);
+        self.param_cache
+            .store(id, self.instrument.patch_field(field));
         Ok(())
     }
 
     fn get_param(&self, id: u32) -> Option<f32> {
-        Self::field_for_id(id).map(|f| self.current_value(f))
+        Self::field_for_id(id).map(|field| self.instrument.patch_field(field))
     }
 
     fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
@@ -253,7 +206,7 @@ impl PluginHost for BuiltinSynthHost {
     }
 
     fn plugin_name(&self) -> &str {
-        &self.preset_name
+        self.instrument.preset()
     }
 
     fn plugin_vendor(&self) -> &'static str {

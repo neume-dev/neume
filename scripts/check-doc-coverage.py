@@ -114,18 +114,23 @@ def check_cli_subcommands(cli_reference):
                             f"CLI reference omits {route}")
 
 
-def check_tui_commands():
+def tui_command_registrations():
     command_dir = ROOT / "crates/neume-tui/src/commands"
-    commands = set()
+    registrations = {}
     for path in sorted(command_dir.glob("*.rs")):
         rust = path.read_text(encoding="utf-8")
         for name, aliases in TUI_REGISTRATION.findall(rust):
-            commands.add(name)
-            commands.update(re.findall(r'"([^"\n]+)"', aliases))
+            registrations[name] = re.findall(r'"([^"\n]+)"', aliases)
         for aliases in TUI_ALIAS_GROUP.findall(rust):
-            commands.update(re.findall(r'"([^"\n]+)"', aliases))
-    require(commands, "empty TUI command inventory")
+            name, *aliases = re.findall(r'"([^"\n]+)"', aliases)
+            registrations[name] = aliases
+    require(registrations, "empty TUI command inventory")
+    return registrations
+
+
+def check_tui_commands():
     tui_reference = (SOURCE / "reference/tui.md").read_text(encoding="utf-8")
+    commands = {name for command, aliases in tui_command_registrations().items() for name in (command, *aliases)}
     for command in sorted(commands):
         require(re.search(rf"`:{re.escape(command)}(?=[ `])", tui_reference),
                 f"TUI reference omits :{command}")

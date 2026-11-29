@@ -89,14 +89,42 @@ The executable creates two independent provider peers around two distinct
 `AblLink` objects. One peer publishes sixteen 125-frame signed interleaved
 stereo buffers. The other discovers the persistent channel ID, subscribes to
 that exact ID, and validates every sample, channel shape, sequence value, and
-local beat mapping. Success output has this shape:
+local beat mapping. The received 48 kHz packets feed Neume's bounded audio
+bridge, which renders 44.1 kHz stereo in 64-, 96-, and 80-frame blocks. The
+smoke checks channel order and the rendered ramp's progression. Success
+includes both lines. `startup_packets` counts the probes sent to confirm
+delivery before measuring the stream.
 
 ```text
-PASS link_audio buffers=16 channel=705b276e7e506770 peer=5f734f50614c2560 latency_min_us=1051 latency_max_us=2434 jitter_us=1383 dropouts=0 overflows=0
+PASS link_audio buffers=16 channel=7e764d2d7a2d6626 peer=75797a7d5f354c61 latency_min_us=1236 latency_max_us=2300 jitter_us=1064 dropouts=0 overflows=0 startup_packets=1
+PASS link_audio_bridge input_hz=48000 output_hz=44100 input_frames=2000 output_frames=1504 blocks=19 fill_frames=429 correction_ppm=2000 underruns=0 overruns=0
 ```
 
-This is real localhost transport evidence. It is not two-host, sample-rate
-mismatch, network interruption, or independent-application evidence.
+The remaining acceptance includes two physical hosts, sustained independent
+clocks, network interruption, and an independent Link Audio application.
+
+## Play a stopped structural edit over Link
+
+Run this example on a local network without other active Link peers. Choose a
+strict stereo Neume profile on an idle output device. A silent loopback
+device works because the example verifies the samples after transmission.
+
+```console
+cargo run --locked --manifest-path providers/ableton-link/Cargo.toml \
+  --example stopped_link_performance -- PROFILE.toml
+```
+
+The example starts the production live runtime, selects Link as its beat
+authority, and subscribes to its master channel by persistent ID. While both
+peers are stopped, Neume loads a new clip on a new track and waits for the
+callback's committed session revision. It leaves the audio tap and the
+peer subscription in place through that edit. The peer then verifies the
+shared tempo, receives nonzero audio from the new clip with mapped begin
+and end beats, and observes the shared stop.
+
+The example captures Link time before rendering each live device callback and
+commits its samples with that same capture. It uses the callback time as the
+packet boundary. Measuring device presentation time requires a separate run.
 
 ## Install the smoke executable
 
@@ -115,7 +143,8 @@ composition time through the existing provider port:
 use std::sync::Arc;
 
 use neume_ableton_link_provider::RustyLinkProvider;
-use neume_rt::{LinkProvider, LinkSync, PulseClock, Transport};
+use neume_engine::Transport;
+use neume_rt::{LinkProvider, LinkSync, PulseClock};
 
 let provider: Arc<dyn LinkProvider> =
     Arc::new(RustyLinkProvider::new(120.0)?);

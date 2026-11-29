@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crate::event::{Event, MidiEvent};
 use crate::pattern::Pattern;
-use crate::ticks::Ticks;
+use crate::ticks::{Ticks, gcd};
 use crate::time_pattern::{StreamStep, TimePattern};
 use crate::timeline::TickRange;
 
@@ -219,12 +219,20 @@ impl<E: Event> QueryPattern<E> {
     }
 
     /// Slow time by the positive rational factor `num / den`.
+    ///
+    /// Each absolute onset and end is rounded down to a tick after scaling.
+    /// Durations are their difference, so a transformed end remains on the
+    /// same boundary as any onset at that original tick. A declared period
+    /// is scaled over enough source cycles to give an integral repeat
+    /// interval, or is cleared if that interval exceeds the tick range.
     #[must_use]
     pub fn slow(self, num: i64, den: i64) -> Self {
         self.scale_time(num, den)
     }
 
     /// Speed time by the positive rational factor `num / den`.
+    ///
+    /// See [`Self::slow`] for endpoint rounding and declared periods.
     #[must_use]
     pub fn fast(self, num: i64, den: i64) -> Self {
         self.scale_time(den, num)
@@ -358,25 +366,30 @@ impl<E: Event> QueryPattern<E> {
         if num <= 0 || den <= 0 {
             return self;
         }
+        let divisor = gcd(num, den);
+        let (num, den) = (num / divisor, den / divisor);
         let period = self
             .period
-            .map(|p| scale_tick(p, num, den))
-            .filter(|p| *p > 0);
+            .and_then(|period| (period / gcd(period, den)).checked_mul(num));
         Self::from_query(
             move |span| {
                 let source = TickRange::new(
-                    inverse_floor(span.start, num, den),
+                    inverse_ceil(span.start, num, den),
                     inverse_ceil(span.end, num, den),
                 );
                 self.query(source)
                     .into_iter()
-                    .map(|event| {
-                        event.with_timing(
-                            scale_tick(event.start_tick(), num, den),
-                            scale_tick(event.duration_ticks(), num, den).max(0),
-                        )
+                    .filter_map(|event| {
+                        let original_start = i128::from(event.start_tick());
+                        let start = scale_tick(original_start, num, den);
+                        if !span.contains(start) {
+                            return None;
+                        }
+                        let original_end = original_start + i128::from(event.duration_ticks());
+                        let end = scale_tick(original_end, num, den);
+                        let retimed = event.with_timing(start, end.saturating_sub(start).max(0));
+                        (retimed.start_tick() == start).then_some(retimed)
                     })
-                    .filter(|event| span.contains(event.start_tick()))
                     .collect()
             },
             period,
@@ -467,7 +480,7 @@ fn events_from_pattern<E: Event>(
     span: TickRange,
     period: Option<Ticks>,
 ) -> Vec<E> {
-    if span.length() == 0 {
+    if span.start >= span.end {
         return Vec::new();
     }
     let Some(period) = period else {
@@ -483,11 +496,15 @@ fn events_from_pattern<E: Event>(
         pattern
             .events()
             .iter()
-            .filter(|event| {
+            .filter_map(|event| {
                 let absolute = event.start_tick().saturating_add(cycle_start);
-                fragment.contains(absolute)
+                if !fragment.contains(absolute) {
+                    return None;
+                }
+                let shifted = event.shift(cycle_start);
+                // Events whose type clamps negative ticks must not appear at zero.
+                (shifted.start_tick() == absolute).then_some(shifted)
             })
-            .map(|event| event.shift(cycle_start))
             .collect()
     })
 }
@@ -496,7 +513,7 @@ fn query_cycle_fragments<E, F>(span: TickRange, cycle: Ticks, mut query: F) -> V
 where
     F: FnMut(i64, TickRange) -> Vec<E>,
 {
-    if span.length() == 0 || cycle <= 0 {
+    if span.start >= span.end || cycle <= 0 {
         return Vec::new();
     }
     let first = span.start.div_euclid(cycle);
@@ -541,12 +558,8 @@ fn shifted_range(span: TickRange, delta: Ticks) -> TickRange {
     )
 }
 
-fn scale_tick(value: Ticks, num: i64, den: i64) -> Ticks {
-    clamp_i128(i128::from(value) * i128::from(num) / i128::from(den))
-}
-
-fn inverse_floor(value: Ticks, num: i64, den: i64) -> Ticks {
-    clamp_i128((i128::from(value) * i128::from(den)).div_euclid(i128::from(num)))
+fn scale_tick(value: i128, num: i64, den: i64) -> Ticks {
+    clamp_i128((value * i128::from(num)).div_euclid(i128::from(den)))
 }
 
 fn inverse_ceil(value: Ticks, num: i64, den: i64) -> Ticks {
@@ -615,6 +628,31 @@ mod tests {
             split.extend(query.query(TickRange::new(middle, end)));
             prop_assert_eq!(split, query.query(TickRange::new(start, end)));
         }
+
+        #[test]
+        fn fractional_scaling_is_local_across_rounded_boundaries(
+            period in 1_i64..30,
+            numerator in 1_i64..8,
+            denominator in 1_i64..8,
+            start in -20_i64..90,
+            left in 0_i64..80,
+            right in 0_i64..80,
+        ) {
+            let query = QueryPattern::pure(event(period / 2, 60), period)
+                .slow(numerator, denominator);
+            let middle = start + left;
+            let end = middle + right;
+            let mut split = query.query(TickRange::new(start, middle));
+            split.extend(query.query(TickRange::new(middle, end)));
+            prop_assert_eq!(split, query.query(TickRange::new(start, end)));
+        }
+    }
+
+    #[test]
+    fn repeating_midi_does_not_clamp_pre_zero_occurrences_into_the_query() {
+        let query = QueryPattern::pure(event(2, 60), 3);
+        assert!(query.query(TickRange::new(-2, 1)).is_empty());
+        assert_eq!(signature(&query, TickRange::new(-2, 3)), [(2, 60, 5)]);
     }
 
     #[test]
@@ -717,6 +755,34 @@ mod tests {
             signature(&ostinato().fast(2, 1), TickRange::new(0, 240)),
             vec![(0, 60, 5), (60, 62, 5)]
         );
+    }
+
+    #[test]
+    fn fractional_scaling_rounds_absolute_ends_and_onsets_together() {
+        let finite = Pattern::from_events(
+            [
+                MidiEvent::new(1, 1, 60, 100, 0).unwrap(),
+                MidiEvent::new(2, 2, 62, 100, 0).unwrap(),
+            ],
+            "adjacent",
+        );
+        let scaled = QueryPattern::from_pattern(&finite, None).fast(2, 1);
+        let notes = scaled.query(TickRange::new(0, 2));
+        assert_eq!(notes.len(), 2);
+        assert_eq!((notes[0].start_tick(), notes[0].end_tick()), (0, 1));
+        assert_eq!((notes[1].start_tick(), notes[1].end_tick()), (1, 2));
+        assert_eq!(scaled.query(TickRange::new(1, 2)), notes[1..]);
+    }
+
+    #[test]
+    fn fractional_scaling_preserves_the_integral_repeat_interval() {
+        let scaled = QueryPattern::pure(event(0, 60), 3).slow(2, 4);
+        assert_eq!(scaled.period(), Some(3));
+        assert_eq!(
+            signature(&scaled, TickRange::new(0, 6)),
+            [(0, 60, 5), (1, 60, 5), (3, 60, 5), (4, 60, 5)]
+        );
+        assert_eq!(ostinato().slow(Ticks::MAX, 1).period(), None);
     }
 
     #[test]

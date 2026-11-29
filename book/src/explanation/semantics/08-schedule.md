@@ -134,7 +134,7 @@ When the tempo changes between $\mathrm{tick}_{\mathrm{cur}}$ and $\mathrm{tick}
 
 ## The scheduler's drain
 
-The scheduler at [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs) drains events whose start tick falls in a given range:
+The scheduler at [`crates/neume-engine/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-engine/src/scheduler.rs) drains events whose start tick falls in a given range:
 
 $$
 \mathrm{drain}(s, [t_0, t_1)) = \{e \in s : t_0 \le e.\mathrm{start} < t_1\}.
@@ -161,4 +161,4 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neu
 - [Reference: composition operators](../../reference/composition-operators.md)
 - [Reference: transform catalogue](../../reference/transforms.md)
 - [Explanation: scheduling and real-time safety](../scheduling-and-rt-safety.md)
-- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs), [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs).
+- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs), [`crates/neume-engine/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-engine/src/scheduler.rs).

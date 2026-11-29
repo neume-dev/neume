@@ -81,6 +81,8 @@ sclang examples/integrations/supercollider/adapter/neume-supercollider.scd start
 The support file checks `Main.version`, opens UDP `9012`, boots a private
 loopback `scsynth` on UDP `57111`, sends three definitions, creates group
 `2000`, and installs nodes `2101`, `2102`, and `2103`.
+Set `NEUME_SC_OUTPUT_DEVICE` before launching `sclang` to choose the private
+server's output device.
 
 You should hear three SuperCollider layers and the built-in Neume voice. They
 are separate application audio outputs, so select compatible device settings
@@ -171,7 +173,8 @@ Stop the SuperCollider edge:
 ```
 
 It frees mapped `OSCdef` objects and nodes. It quits `scsynth` only in start
-mode. Press Enter in the Neume terminal to stop the live edge.
+mode. In the Neume terminal, type `status` for transport, peak, and OSC write
+counters. Press Enter on an empty line to stop the live edge.
 
 ## Understand the mapping limits
 
@@ -202,11 +205,11 @@ pin, project lock, score lowering, routes, synth and node mapping, frequencies,
 canonical endpoints, OSCQuery metadata, lifecycle policy, loss matrix,
 artifact digests, and real packets through the existing OSC sender.
 
-On November 29, 2026, a loopback test on Apple Silicon ran the official
-SuperCollider `3.14.1` binaries in start and attach mode and confirmed the
-three muted synths in group 2000. For a complete acceptance run, use both
-modes, listen to all four voices, operate all five controls, and exercise both
-restart paths.
+To exercise the real binaries, run the supervised smoke in both modes. It
+checks playback, the control writes, a nonzero server signal, and recovery
+after a private or external `scsynth` restart. You can use a silent loopback
+output for this check. On the system you perform with, also listen to the
+four voices through the intended output.
 
 For the full mapping tables, operational checks, official SuperCollider source
 links, and expected external evidence, read the [integration

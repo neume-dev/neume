@@ -11,10 +11,37 @@
 
 use std::path::Path;
 
+use neume_dsl::lifecycle::{HookPhase, HookPlan};
+
 use crate::CliError;
 
 pub(crate) fn emit_diagnostic(diagnostic: &neume_dsl::diagnostic::Diagnostic) {
     crate::DiagnosticEmitter::current().source(diagnostic);
+}
+
+pub(crate) fn stage_hooks(
+    program: &neume_dsl::Program,
+    source: &str,
+    path: &str,
+    phases: &[HookPhase],
+) -> Result<HookPlan, CliError> {
+    HookPlan::stage(program, phases).map_err(|error| {
+        emit_diagnostic(&neume_dsl::diagnostic::Diagnostic::from_hook_error(
+            &error, source, path,
+        ));
+        CliError::LifecycleHook(error)
+    })
+}
+
+pub(crate) fn emit_hooks(plan: HookPlan) {
+    let emitter = crate::DiagnosticEmitter::current();
+    plan.emit(|phase, message| {
+        emitter.status_with_details(
+            "lifecycle_hook",
+            format!("{phase}: {message}"),
+            &serde_json::json!({ "phase": phase.directive(), "message": message }),
+        );
+    });
 }
 
 /// Render one source diagnostic as a stable versioned JSON record.

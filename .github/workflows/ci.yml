@@ -43,6 +43,13 @@ jobs:
           node-version: "22"
           package-manager-cache: false
       - run: cargo fmt --all --check
+      - name: Check private planning and local files are absent
+        run: |
+          private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example')"
+          if [[ -n "$private_paths" ]]; then
+            printf 'Remove private or local paths from the Git index.\n%s\n' "$private_paths"
+            exit 1
+          fi
       - name: Test repository scripts
         run: |
           for suite in scripts/tests release/readiness/tests release/rehearsal ops/stage-soak/tests bridges/downstream/tests; do
@@ -52,6 +59,8 @@ jobs:
         run: npm test --prefix editors/vscode
       - name: Check the documentation feature graph
         run: python3 scripts/check-doc-coverage.py
+      - name: Check browser parity assignments
+        run: python3 scripts/check-browser-parity.py
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: shellcheck@0.11.0
@@ -80,6 +89,7 @@ jobs:
         with:
           toolchain: 1.97.0
           components: clippy
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           cache-bin: false
@@ -89,6 +99,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Check the portable engine and application on WebAssembly
+        env:
+          CC_wasm32_unknown_unknown: clang
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: |
+          cargo tree --locked -p neume-engine -p neume-app --target wasm32-unknown-unknown \
+            --edges normal,build --prefix none > "$RUNNER_TEMP/portable-dependencies"
+          if rg '^(neume-(rt|live)|cpal|midir|alsa|rosc|mdns-sd|libloading|vst3|clack-host|getrandom) v' \
+            "$RUNNER_TEMP/portable-dependencies"; then
+            echo "A native runtime or system entropy dependency entered the portable graph."
+            exit 1
+          fi
+          cargo check --locked -p neume-engine -p neume-app --target wasm32-unknown-unknown
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
         with:
           tool: cargo-machete@0.9.2

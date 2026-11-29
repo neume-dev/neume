@@ -25,8 +25,8 @@ use neume_core::ticks::Ticks;
 
 use crate::audio_catalog::display_name_matches;
 use crate::audio_profile::{AudioSampleFormat, PreparedAudioEndpoint};
-use crate::transport::Transport;
 use crate::{CallbackLatencyMeter, CallbackLatencySnapshot, CallbackLatencyTelemetry};
+use neume_engine::transport::Transport;
 
 /// Active audio output stream.
 ///

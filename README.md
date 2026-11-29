@@ -98,7 +98,7 @@ we've exercised and which workflows still need external acceptance.
 
 ## Workspace map
 
-Development is organized across 51 workspace crates:
+Development is organized across 52 workspace crates:
 
 ### Structural and algebraic foundations
 
@@ -166,8 +166,9 @@ Development is organized across 51 workspace crates:
 - `crates/neume-bundle`: checked deterministic transport for exact owner
   documents, locked distributable content, and external host requirements.
 - `crates/neume-bus`: typed routing and colored-operad substitution.
-- `crates/neume-rt`: sample-accurate transport, scheduling, I/O, and plugin
-  hosting.
+- `crates/neume-engine`: portable transport, scheduling, built-in synthesis,
+  audio effects, click synthesis, and clip playback.
+- `crates/neume-rt`: real-time I/O, native clock integration, and plugin hosting.
 - `crates/neume-dsp`: built-in real-time audio effects and meters.
 - `crates/neume-synth`: built-in polyphonic synthesizer and drum engine.
 - `crates/neume-live`: tracks, scenes, clips, mixer, and launch runtime.

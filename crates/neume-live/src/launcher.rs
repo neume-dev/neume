@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
+use neume_engine::SchedEvent;
 use neume_rt::Engine;
 use neume_rt::PulseSource;
-use neume_rt::SchedEvent;
 use neume_solve::Edit;
 
 use crate::anytime_runtime::AnytimeRuntimeError;
@@ -51,7 +51,7 @@ pub enum LaunchError {
 
 /// An audio-clip playback edit produced by the launcher and drained by
 /// the audio renderer after each [`Launcher::flush`]. The renderer
-/// installs or drops the per-track [`neume_rt::clip_player::ClipPlayer`]
+/// installs or drops the per-track [`neume_engine::clip_player::ClipPlayer`]
 /// voice these describe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioClipEvent {
@@ -990,12 +990,12 @@ fn unique_scene_names<'a>(
 }
 
 /// PPQ used for the launch grid. PPQ itself is fixed across the
-/// workspace at [`neume_rt::transport::DEFAULT_PPQ`]; the session is
+/// workspace at [`neume_engine::transport::DEFAULT_PPQ`]; the session is
 /// taken so callers pass it uniformly and so the meter (which the
 /// caller reads from the same session) rides alongside the PPQ into
 /// the grid math.
 fn default_ppq(_session: &Session) -> u32 {
-    neume_rt::transport::DEFAULT_PPQ
+    neume_engine::transport::DEFAULT_PPQ
 }
 
 fn schedule_clip(
@@ -1122,9 +1122,9 @@ fn is_unplayable_audio(track: &Track, scene_idx: usize) -> bool {
     )
 }
 
-fn route_destination(track: &Track) -> neume_rt::Destination {
+fn route_destination(track: &Track) -> neume_engine::Destination {
     if track.output.is_empty() {
-        neume_rt::Destination::EMPTY
+        neume_engine::Destination::EMPTY
     } else {
         track.output
     }
@@ -1137,7 +1137,8 @@ mod tests {
     use crate::session::LaunchQuantize;
     use crate::track::Track;
     use neume_core::{MidiEvent, Pattern};
-    use neume_rt::{Engine, SchedEvent, Transport};
+    use neume_engine::{SchedEvent, Transport};
+    use neume_rt::Engine;
 
     fn test_session() -> Session {
         let mut s = Session::new("p");
@@ -1556,7 +1557,7 @@ mod tests {
         })];
         s.add_track(t);
 
-        let ppq = neume_rt::transport::DEFAULT_PPQ;
+        let ppq = neume_engine::transport::DEFAULT_PPQ;
         let bar_ticks = s.bar_ticks(ppq);
         assert_eq!(bar_ticks, 3 * QUARTER, "3/4 bar is three quarter-beats");
         let fire_at = 4 * bar_ticks;

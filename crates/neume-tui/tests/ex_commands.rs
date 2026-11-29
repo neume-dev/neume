@@ -42,7 +42,8 @@ fn quit_q_alias_sets_quit_flag() {
 #[test]
 fn quit_refuses_when_modified() {
     let mut h = fresh_with_voice();
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
     h.run_command("quit");
     assert!(
         !h.app_mut().should_quit,
@@ -60,7 +61,8 @@ fn quit_refuses_when_modified() {
 #[test]
 fn quit_bang_quits_regardless_of_modified() {
     let mut h = fresh_with_voice();
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
     h.run_command("quit!");
     assert!(h.app_mut().should_quit);
 }
@@ -68,7 +70,8 @@ fn quit_bang_quits_regardless_of_modified() {
 #[test]
 fn quit_bang_q_alias_quits_regardless_of_modified() {
     let mut h = fresh_with_voice();
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
     h.run_command("q!");
     assert!(h.app_mut().should_quit);
 }
@@ -76,7 +79,6 @@ fn quit_bang_q_alias_quits_regardless_of_modified() {
 #[test]
 fn quit_still_quits_when_unmodified() {
     let mut h = fresh_with_voice();
-    h.app_mut().modified = false;
     h.run_command("quit");
     assert!(h.app_mut().should_quit);
 }

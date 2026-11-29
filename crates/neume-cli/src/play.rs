@@ -29,6 +29,7 @@ use neume_live::{
 use serde_json::{Value, json};
 
 use crate::CliError;
+use neume_dsl::lifecycle::HookPhase;
 
 /// Arguments for `neume play`.
 #[derive(Args, Debug)]
@@ -256,6 +257,12 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
         })?;
 
     let mode = resolve_mode(&session, args)?;
+    let phases = if args.render_to.is_some() {
+        &[HookPhase::Compile, HookPhase::Load, HookPhase::Export][..]
+    } else {
+        &[HookPhase::Compile, HookPhase::Load][..]
+    };
+    let hooks = crate::source::stage_hooks(&program, &loaded.source, &loaded.path, phases)?;
     // Apply --no-loop / --loop to the in-memory session before
     // moving it into the runtime. For scene-loop overrides we flip
     // each clip's `loop_ticks` so the launcher's self-requeue does
@@ -390,7 +397,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
 
     // Branch: offline render to a WAV file, or open the live device.
     if let Some(wav_path) = args.render_to.clone() {
-        return run_render_to_wav(
+        run_render_to_wav(
             session,
             plugins,
             &options,
@@ -405,7 +412,9 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             quiet,
             verbose,
             project_loaded.as_ref(),
-        );
+        )?;
+        crate::source::emit_hooks(hooks);
+        return Ok(());
     }
 
     options.audio_profile = Some(load_application_audio_profile(args)?.ok_or_else(|| {
@@ -433,6 +442,7 @@ pub fn run_with_output(args: &PlayArgs, quiet: bool, verbose: bool) -> Result<()
             );
         }
     }
+    crate::source::emit_hooks(hooks);
 
     let audio_report = runtime.audio_report();
     let output = &audio_report.negotiated.output;

@@ -245,7 +245,7 @@ fn fingerprint(app: &App) -> String {
             format!("{:?}", app.snapshot.mode),
             app.snapshot.effective_playing().to_string(),
             app.snapshot.messages.len().to_string(),
-            app.modified.to_string(),
+            app.modified().to_string(),
         ]
     )
 }

@@ -74,16 +74,40 @@ tempo at bar 16 ramp to 130 over 8 bars curve 'ease_in_out'
 
 ## Lifecycle hooks
 
-The grammar preserves four named lifecycle blocks. Each has an
-indented statement body.
+Use a lifecycle hook to report a milestone or require a condition before
+the host accepts an operation. Each block has its own local `let` bindings.
+The source order of blocks and bindings determines evaluation order.
 
 ```neume
-{{#include ../../../examples/small/directives/hooks_demo.neu}}
+@on_compile
+    let notice = perform report('composition compiled')
+
+@on_export
+    let checked = perform require(1 < 2, 'check failed')
 ```
 
-You can parse, inspect, and unparse these declarations today. Their
-bodies are reserved for lifecycle execution. Loading, saving,
-compiling, and exporting currently leave the bodies unevaluated.
+`perform report('text')` stages a notice. `perform require(condition,
+'text')` rejects the operation when its boolean condition is false. Use
+single quotes for text. Hooks are local to the composition being opened
+or processed.
+
+| Hook | When it runs |
+| --- | --- |
+| `@on_compile` | The host compiles a composition for an operation or accepts a revised editor source. For a running session, notices wait for the runtime to adopt the revision. |
+| `@on_load` | The host explicitly opens a composition or loads it for playback, after its compile hook. |
+| `@on_save` | The editor saves a composition or a host saves its project state. |
+| `@on_export` | The host writes an export from the composition, including a requested offline render. |
+
+When an operation includes several phases, compilation runs first. Notices
+appear after success in TUI messages, CLI diagnostics, or application control
+diagnostics. A failing requirement preserves an existing output and discards
+notices for the whole operation. Parse, check, lint, and format commands
+inspect hook declarations without running them. Hooks can report and check
+conditions. File, transport, and plugin commands are outside the hook vocabulary.
+
+The Python `render` helper also evaluates compile and export hooks when
+rendering a `Program` or a `Schedule` derived from it. Exporting a detached
+`Pattern` has no composition scope.
 
 ## See also
 

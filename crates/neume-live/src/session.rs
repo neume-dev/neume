@@ -500,7 +500,7 @@ fn cycle_for_meter(meter: Meter, ppq: u32) -> CycleForm {
     })
 }
 
-/// Serializable form of a [`neume_rt::TempoMap`] carried on a Session.
+/// Serializable form of a [`neume_engine::TempoMap`] carried on a Session.
 ///
 /// We avoid a direct dependency on `neume_rt` here by mirroring the
 /// shape; the live runtime translates this into a real `TempoMap` when

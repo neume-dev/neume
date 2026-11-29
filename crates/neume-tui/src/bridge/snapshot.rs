@@ -54,7 +54,7 @@ impl Default for TransportGrid {
         Self {
             beats_per_bar: 4,
             beat_unit: 4,
-            ppq: neume_rt::DEFAULT_PPQ,
+            ppq: neume_engine::DEFAULT_PPQ,
         }
     }
 }
@@ -216,7 +216,7 @@ impl Snapshot {
             if self.runtime.bpm > 0.0 {
                 self.runtime.bpm
             } else {
-                neume_rt::DEFAULT_BPM
+                neume_engine::DEFAULT_BPM
             }
         })
     }
@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(s.mode, Mode::Composition);
         assert!(!s.runtime.playing);
         assert!(s.runtime.bpm.abs() < f64::EPSILON);
-        assert!((s.effective_bpm() - neume_rt::DEFAULT_BPM).abs() < f64::EPSILON);
+        assert!((s.effective_bpm() - neume_engine::DEFAULT_BPM).abs() < f64::EPSILON);
     }
 
     #[test]

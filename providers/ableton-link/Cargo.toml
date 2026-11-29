@@ -16,6 +16,10 @@ crossbeam-queue = "=0.3.12"
 neume-rt = { path = "../../crates/neume-rt" }
 rusty_link = { version = "=0.4.9", path = "vendor/rusty-link" }
 
+[dev-dependencies]
+neume-dsl = { path = "../../crates/neume-dsl" }
+neume-live = { path = "../../crates/neume-live" }
+
 [lints.rust]
 missing_docs = "warn"
 unsafe_code = "deny"

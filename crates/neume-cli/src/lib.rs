@@ -209,6 +209,9 @@ pub enum CliError {
     /// The supplied source did not parse as valid neume DSL.
     #[error("source contains parse errors")]
     ParseFailure,
+    /// A lifecycle precondition or command blocked the source operation.
+    #[error(transparent)]
+    LifecycleHook(#[from] neume_dsl::lifecycle::HookError),
     /// An `import` in the `.neu` source could not be resolved (missing
     /// module file, unparsable module, or a circular import chain).
     #[error("import resolution error: {0}")]
@@ -292,6 +295,7 @@ impl CliError {
             Self::Midi(_) => "midi",
             Self::MusicXml(_) => "musicxml",
             Self::ParseFailure => "parse_failure",
+            Self::LifecycleHook(_) => "lifecycle_hook",
             Self::ImportResolution(_) => "import_resolution",
             Self::UnknownGenre { .. } => "unknown_genre",
             Self::UnknownRecipe { .. } => "unknown_recipe",

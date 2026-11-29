@@ -19,11 +19,12 @@ target language grammar and elaboration contract.
 Neume is prerelease. This ADR defines a clean replacement, not a migration or
 compatibility layer.
 
-> **Implementation status.** DSL-002 through DSL-010 are implemented. The
-> removed harmony declaration and dedicated PLR expression have no parser,
-> AST, scheduler, or modernization path. The blocks below specify the design
-> surface. See the [grammar reference](../../book/src/reference/grammar.md)
-> and executable book examples for the syntax available today.
+> **Implementation status.** The typed structural carrier and package
+> boundary are implemented. The legacy harmony declaration and dedicated PLR
+> expression were removed. The broader grammar replacement below describes
+> the target language. Dedicated productions, including directives and buses,
+> remain part of the released surface. The [grammar reference](../../book/src/reference/grammar.md)
+> and executable book examples define the currently supported syntax.
 
 ## Decision
 

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clap::Args;
+use neume_dsl::lifecycle::HookPhase;
 use neume_live::{
     LaunchQuantize, LiveRuntime, RuntimeOptions,
     live_plugins::from_program as live_plugins_from_program,
@@ -63,7 +64,8 @@ fn worker(
     audio_profile_path: &Path,
 ) -> Result<(), CliError> {
     let window_events = handle.clone();
-    let program = crate::source::load_program(file)?.program;
+    let loaded = crate::source::load_program(file)?;
+    let program = loaded.program;
     let session_name = file
         .file_stem()
         .and_then(|s| s.to_str())
@@ -75,6 +77,12 @@ fn worker(
             other => CliError::FromProgram(other.to_string()),
         })?;
     let track_idx = resolve_track(&session, track)?;
+    let hooks = crate::source::stage_hooks(
+        &program,
+        &loaded.source,
+        &loaded.path,
+        &[HookPhase::Compile, HookPhase::Load],
+    )?;
     let plugins = live_plugins_from_program(&program, &mut session);
     let options = RuntimeOptions {
         auto_start_arrangement: !session.arrangement.is_empty(),
@@ -83,6 +91,7 @@ fn worker(
     };
     let runtime = LiveRuntime::start_with_plugins_and_windows(session, plugins, &options, handle)
         .map_err(|e| CliError::Runtime(e.to_string()))?;
+    crate::source::emit_hooks(hooks);
     crate::runtime_projection::drain(&runtime);
 
     DiagnosticEmitter::current().status_with_details(

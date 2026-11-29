@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use neume_core::{TickRange, Ticks, Warp};
 
-use crate::{Scheduler, StreamSource, TempoMap};
+use crate::StreamSource;
+use neume_engine::{Scheduler, TempoMap};
 
 /// Largest non-negative tick represented by a rational clock transfer.
 ///
@@ -309,7 +310,7 @@ mod tests {
     use neume_core::time_pattern::StreamStep;
     use neume_core::{Ease, MidiEvent, QUARTER};
 
-    use crate::TempoPoint;
+    use neume_engine::TempoPoint;
 
     fn pulse(destination: &str) -> StreamSource {
         StreamSource::from_query(

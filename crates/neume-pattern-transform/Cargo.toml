@@ -26,5 +26,8 @@ rand       = { workspace = true }
 rand_chacha = { workspace = true }
 thiserror  = { workspace = true }
 
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rand = { workspace = true, features = ["thread_rng"] }
+
 [dev-dependencies]
 proptest = { workspace = true }

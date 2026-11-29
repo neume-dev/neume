@@ -1,0 +1,5 @@
+* text=auto eol=lf
+
+*.mid -text
+*.wav -text
+*.wasm -text

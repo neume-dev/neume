@@ -10,8 +10,9 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 
 use crate::{
-    APPLICATION_PROTOCOL_VERSION, ApplicationCommandEnvelope, ApplicationError,
-    ApplicationRuntimeBoundary, ApplicationSubscription, LiveApplicationPort, ProtocolVersion,
+    APPLICATION_PROTOCOL_VERSION, ApplicationCommandEnvelope, ApplicationDocumentRead,
+    ApplicationError, ApplicationRuntimeBoundary, ApplicationSubscription, LiveApplicationPort,
+    ProtocolVersion,
 };
 
 /// Origin class supplied by the transport adapter after accepting a client.
@@ -107,9 +108,7 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
                 "error": {
                     "code": error.code(),
                     "message": error.to_string(),
-                    "data": error.current_revision().map(|revision| json!({
-                        "current_revision": revision
-                    }))
+                    "data": error.revision_data()
                 }
             }),
         }
@@ -218,6 +217,19 @@ impl<'a, R: ApplicationRuntimeBoundary> JsonRpcApplicationAdapter<'a, R> {
                 .expect("application capabilities serialize")),
             "diagnostics" => Ok(serde_json::to_value(self.port.diagnostics(version)?)
                 .expect("application diagnostics serialize")),
+            "document" => Ok(serde_json::to_value(self.port.document(version)?)
+                .expect("application document snapshot serializes")),
+            "document_text" => {
+                let read = params.get("read").cloned().ok_or_else(|| {
+                    JsonRpcAdapterError::InvalidParams("document read is required".to_owned())
+                })?;
+                let read = serde_json::from_value::<ApplicationDocumentRead>(read)
+                    .map_err(|error| JsonRpcAdapterError::InvalidParams(error.to_string()))?;
+                Ok(
+                    serde_json::to_value(self.port.document_text(version, read)?)
+                        .expect("application document chunk serializes"),
+                )
+            }
             "endpoints" => {
                 let endpoint = self.port.endpoint_snapshot(version)?;
                 Ok(json!({
@@ -375,10 +387,15 @@ impl JsonRpcAdapterError {
         }
     }
 
-    const fn current_revision(&self) -> Option<u64> {
-        match self {
-            Self::Application(error) => error.current_revision(),
-            _ => None,
+    fn revision_data(&self) -> Option<Value> {
+        let Self::Application(error) = self else {
+            return None;
+        };
+        if let Some(revision) = error.current_document_revision() {
+            return Some(json!({"current_document_revision": revision}));
         }
+        error
+            .current_revision()
+            .map(|revision| json!({"current_revision": revision}))
     }
 }

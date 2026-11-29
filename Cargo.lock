@@ -1724,6 +1724,7 @@ dependencies = [
  "neume-dsl",
  "neume-package",
  "neume-pattern-transform",
+ "sha2",
  "thiserror 2.0.20",
 ]
 
@@ -1818,6 +1819,7 @@ dependencies = [
  "neume-cyclic",
  "neume-dsl",
  "neume-dsp",
+ "neume-engine",
  "neume-ext",
  "neume-foreign",
  "neume-genres",
@@ -1954,6 +1956,7 @@ dependencies = [
  "neume-bus",
  "neume-cat",
  "neume-core",
+ "neume-dsp",
  "neume-effect",
  "neume-genres",
  "neume-grammar",
@@ -2002,6 +2005,22 @@ dependencies = [
  "proptest",
  "rand 0.10.2",
  "rand_chacha 0.10.0",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "neume-engine"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "crossbeam-channel",
+ "neume-core",
+ "neume-dsp",
+ "neume-structure",
+ "neume-synth",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
@@ -2157,6 +2176,7 @@ dependencies = [
  "neume-devices",
  "neume-dsl",
  "neume-dsp",
+ "neume-engine",
  "neume-output",
  "neume-rt",
  "neume-solve",
@@ -2357,8 +2377,8 @@ dependencies = [
  "neume-bus",
  "neume-cat",
  "neume-core",
+ "neume-engine",
  "neume-stoch",
- "neume-structure",
  "neume-synth",
  "objc2",
  "objc2-app-kit",
@@ -2525,11 +2545,13 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "crossterm",
+ "neume-app",
  "neume-cli",
  "neume-constraint",
  "neume-core",
  "neume-dsl",
  "neume-dsp",
+ "neume-engine",
  "neume-foreign",
  "neume-genres",
  "neume-grammar",

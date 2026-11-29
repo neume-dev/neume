@@ -89,8 +89,6 @@ fn status(ctx: &mut CommandContext<'_>) -> Result<(), anyhow::Error> {
 /// the user-editable buffer; the user can `:save` and `:parse` to
 /// apply.
 fn set_lines(ctx: &mut CommandContext<'_>, lines: &[String]) {
-    use tui_textarea::TextArea;
-
     let buffer = ctx.app.source.lines().to_vec();
     let mut out: Vec<String> = Vec::with_capacity(buffer.len() + lines.len());
     let mut inserted = false;
@@ -123,7 +121,7 @@ fn set_lines(ctx: &mut CommandContext<'_>, lines: &[String]) {
         }
     }
 
-    ctx.app.source = TextArea::new(out);
+    ctx.app.replace_source_text(&out.join("\n"));
     let msg = if lines.is_empty() {
         "midi-clock: cleared (restart runtime to apply)".to_owned()
     } else {

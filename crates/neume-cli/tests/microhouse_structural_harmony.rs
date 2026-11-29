@@ -130,7 +130,7 @@ fn production_session_uses_the_package_aware_composition_boundary() {
         .iter()
         .find(|track| track.name == "pad")
         .expect("pad track");
-    let neume_live::EffectKind::Compressor(compressor) =
+    let neume_dsp::insert::EffectKind::Compressor(compressor) =
         &pad.effects.first().expect("pad swell compressor").kind
     else {
         panic!("pad's first insert is not a compressor");

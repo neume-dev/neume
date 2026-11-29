@@ -11,6 +11,12 @@ Cargo.lock.*
 /editors/vscode/server/
 /notes/
 /plans/
+/.agents/
+/.aws/
+/.codex/
+/.env
+/.env.*
+!/.env.example
 **/.pytest_cache/
 .claude/
 /examples/work

@@ -7,9 +7,9 @@
 //! 120 BPM.
 
 use neume_core::Ease;
+use neume_engine::tempo_map::{TempoMap, TempoPoint};
 use neume_live::session::{SessionTempoMap, SessionTempoPoint, SessionTempoRamp};
 use neume_live::{Session, Track};
-use neume_rt::tempo_map::{TempoMap, TempoPoint};
 
 const PPQ: u32 = 480;
 const BAR_TICKS: i64 = PPQ as i64 * 4;

@@ -167,8 +167,11 @@ bool tree_sitter_neume_external_scanner_scan(void *payload, TSLexer *lexer,
         return false;
     }
 
-    // Only fire on a real newline. Other layout tokens propagate from
-    // the line-start scan below.
+    // A Windows line ending is one layout boundary. Leave a lone CR to
+    // the grammar's whitespace rule.
+    if (lexer->lookahead == '\r') {
+        lexer->advance(lexer, true);
+    }
     if (lexer->lookahead != '\n') {
         return false;
     }
@@ -183,6 +186,8 @@ bool tree_sitter_neume_external_scanner_scan(void *payload, TSLexer *lexer,
             lexer->advance(lexer, true);
         } else if (lexer->lookahead == '\t') {
             col = (col / 8 + 1) * 8;
+            lexer->advance(lexer, true);
+        } else if (lexer->lookahead == '\r') {
             lexer->advance(lexer, true);
         } else if (lexer->lookahead == '\n') {
             col = 0;

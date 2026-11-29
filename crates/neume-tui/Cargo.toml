@@ -21,6 +21,8 @@ path = "src/main.rs"
 path = "src/lib.rs"
 
 [dependencies]
+neume-app = { path = "../neume-app" }
+neume-engine = { path = "../neume-engine" }
 neume-constraint = { path = "../neume-constraint" }
 neume-core   = { path = "../neume-core" }
 neume-dsl    = { path = "../neume-dsl" }

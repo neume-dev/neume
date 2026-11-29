@@ -130,9 +130,13 @@ fn read_input(file: &str) -> Result<Vec<u8>, CliError> {
 /// Run the convert subcommand through a valid typed semantic route and write
 /// the target carrier to stdout or `--output`.
 pub fn run(args: &ConvertArgs) -> Result<(), CliError> {
+    use neume_dsl::lifecycle::HookPhase;
+    use neume_foreign::routes::ScoreSource;
+
     let src = read_input(&args.file)?;
     let from = args.from.language();
     let to = args.to.language();
+    let mut hook_source = None;
     let document = if from == neume_foreign::Language::Smf {
         neume_foreign::routes::ForeignDocument::binary(from, src)
     } else {
@@ -142,7 +146,36 @@ pub fn run(args: &ConvertArgs) -> Result<(), CliError> {
                 from.protocol_name()
             ))
         })?;
-        neume_foreign::routes::ForeignDocument::text(from, source)
+        let carrier = if from == neume_foreign::Language::Neume
+            && to != from
+            && let Ok(program) = neume_dsl::parse(&source)
+        {
+            // Lifecycle declarations belong to the source host. Preserve the
+            // exact remaining syntax before handing the carrier to a route.
+            let hooks = program
+                .statements
+                .iter()
+                .filter_map(|statement| match statement {
+                    neume_dsl::Stmt::HookDecl { span, .. } => Some(*span),
+                    _ => None,
+                });
+            let mut projected = String::new();
+            let mut next_byte = 0;
+            for span in hooks {
+                projected.push_str(&source[next_byte..span.start as usize]);
+                next_byte = span.end as usize;
+            }
+            if next_byte != 0 {
+                projected.push_str(&source[next_byte..]);
+                hook_source = Some((program, source));
+                projected
+            } else {
+                source
+            }
+        } else {
+            source
+        };
+        neume_foreign::routes::ForeignDocument::text(from, carrier)
     };
     let policy = neume_foreign::routes::TranslationPolicy {
         allow_lossy: args.allow_lossy,
@@ -167,13 +200,27 @@ pub fn run(args: &ConvertArgs) -> Result<(), CliError> {
                 to.protocol_name()
             ))
         })?;
+    let hooks = hook_source
+        .as_ref()
+        .map(|(program, source)| {
+            crate::source::stage_hooks(
+                program,
+                source,
+                &args.file,
+                &[HookPhase::Compile, HookPhase::Export],
+            )
+        })
+        .transpose()?;
     let bytes = match emitted.source() {
-        neume_foreign::routes::ScoreSource::Text(source) => source.as_bytes(),
-        neume_foreign::routes::ScoreSource::Binary(source) => source.as_slice(),
+        ScoreSource::Text(source) => source.as_bytes(),
+        ScoreSource::Binary(source) => source.as_slice(),
     };
     match &args.output {
         Some(path) => std::fs::write(path, bytes)?,
         None => std::io::stdout().write_all(bytes)?,
+    }
+    if let Some(hooks) = hooks {
+        crate::source::emit_hooks(hooks);
     }
     Ok(())
 }

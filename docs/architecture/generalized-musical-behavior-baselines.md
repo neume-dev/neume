@@ -169,7 +169,7 @@ The enforceable callback budget is:
 [`rt04_no_alloc.rs`](../../crates/neume-synth/tests/rt04_no_alloc.rs) provides the
 counting-allocator proof for steady-state synthesis and engine-kind changes at
 48 kHz with 256 frames. It tests allocation behavior, not elapsed time.
-[`scheduler.rs`](../../crates/neume-rt/src/scheduler.rs) and
+[`scheduler.rs`](../../crates/neume-engine/src/scheduler.rs) and
 [`engine.rs`](../../crates/neume-rt/src/engine.rs) provide allocation-free
 dispatch into retained caller storage.
 

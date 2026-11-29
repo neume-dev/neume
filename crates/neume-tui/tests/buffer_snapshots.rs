@@ -21,12 +21,12 @@ use ringbuf::HeapRb;
 use ringbuf::traits::{Producer, Split};
 
 use neume_core::ticks::Ticks;
+use neume_engine::scheduler::SchedEvent;
 use neume_live::{
     ActiveRampSnapshot, EditRecord, MonitorEvent, RuntimeSnapshot, UndoableCommand,
     VisibilityCommand,
 };
 use neume_rt::discovery::{PluginCategory, PluginDescriptor, PluginFormat, PresetDescriptor};
-use neume_rt::scheduler::SchedEvent;
 use neume_tui::App;
 use neume_tui::bridge::snapshot::StatusMessage;
 use neume_tui::theme::Theme;

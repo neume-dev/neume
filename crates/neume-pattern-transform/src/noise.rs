@@ -1,16 +1,16 @@
 //! Uniform-noise transform: deterministic per-event jitter on one axis.
 
 use neume_core::{MidiEvent, Pattern};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 use crate::common::{PatternTransformTarget, clamp_velocity};
 
 /// Apply uniform jitter of `+/- amplitude` units along `target`.
 ///
-/// `seed = None` means the generator is keyed by `rand::rng()`'s
-/// non-deterministic source; otherwise `ChaCha8Rng` is seeded from
-/// the supplied integer, yielding reproducible jitter.
+/// Supply a seed for reproducible jitter. With no seed, native hosts use
+/// system entropy and WebAssembly uses a deterministic seed of zero.
 ///
 /// The transformation preserves event count and per-event identity;
 /// only the targeted axis changes.
@@ -25,14 +25,11 @@ pub fn uniform_noise(
         return pattern.clone();
     }
 
-    let mut rng: Box<dyn RngLike> = match seed {
-        Some(s) => Box::new(ChaChaRng(ChaCha8Rng::seed_from_u64(s))),
-        None => Box::new(ThreadRng(rand::rng())),
-    };
+    let mut rng = transform_rng(seed);
 
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
-        let jitter = rng.uniform(-amplitude, amplitude);
+        let jitter = rng.random_range(-amplitude..=amplitude);
         let new_event = match target {
             PatternTransformTarget::Onset => {
                 (*ev).with_start_tick(ev.start_tick() + jitter.round() as i64)
@@ -50,24 +47,6 @@ pub fn uniform_noise(
     }
 
     Pattern::from_events(out, pattern.name.clone())
-}
-
-trait RngLike {
-    fn uniform(&mut self, lo: f64, hi: f64) -> f64;
-}
-
-struct ChaChaRng(ChaCha8Rng);
-impl RngLike for ChaChaRng {
-    fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
-        self.0.random_range(lo..=hi)
-    }
-}
-
-struct ThreadRng(rand::rngs::ThreadRng);
-impl RngLike for ThreadRng {
-    fn uniform(&mut self, lo: f64, hi: f64) -> f64 {
-        self.0.random_range(lo..=hi)
-    }
 }
 
 #[cfg(test)]

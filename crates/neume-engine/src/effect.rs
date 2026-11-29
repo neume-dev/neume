@@ -1,155 +1,10 @@
-//! Per-track effect chain: serialisable parameter slot + runtime
-//! processor that instantiates the matching `neume_dsp` effect.
+//! Portable per-track inserts and prepared transfer of processor state.
 
-use neume_dsp::automate::Automatable;
-use neume_dsp::{
-    CompressorParams, DelayParams, EqEightParams, LimiterParams, ReverbParams, SaturatorParams,
+use neume_dsp::automate::{
+    Automatable, AutomatableKwarg, BuildAutomatableError, build_automatable,
 };
-use neume_rt::PluginHost;
+use neume_dsp::insert::EffectKind;
 use serde::{Deserialize, Serialize};
-
-/// Sample rate used to instantiate a DSP effect purely to read back
-/// its parameter struct in [`effect_kind_from_dsl`]. The stored
-/// parameters are sample-rate independent (times in seconds, gains in
-/// dB, frequencies in Hz), so any positive rate reads back the same
-/// values; the live chain reinstantiates each effect at the real
-/// device rate through [`EffectChain::from_slots`].
-const CONVERT_SAMPLE_RATE: f32 = 48_000.0;
-
-/// Failure modes for [`effect_kind_from_dsl`].
-#[derive(Debug, Clone, thiserror::Error)]
-pub enum EffectBuildError {
-    /// The effect kind tag is not one of the six insert-effect kinds.
-    /// Send-return-only kinds (`bit_crush`, `coarse_pitch`, `formant`)
-    /// and unknown tags both land here.
-    #[error(
-        "`{0}` is not an insert effect kind (use one of: eq, compressor, reverb, delay, saturator, limiter)"
-    )]
-    UnknownKind(String),
-    /// A keyword argument did not resolve to any parameter on the
-    /// named effect.
-    #[error("insert effect `{kind}` has no parameter `{param}`")]
-    UnknownParam {
-        /// Effect kind tag.
-        kind: String,
-        /// Unrecognised parameter name.
-        param: String,
-    },
-}
-
-/// Apply each `(name, value)` kwarg to `effect` via its automatable
-/// surface, rejecting the first name that does not resolve.
-fn apply_kwargs(
-    kind: &str,
-    effect: &mut dyn Automatable,
-    kwargs: &[(&str, f32)],
-) -> Result<(), EffectBuildError> {
-    for (key, value) in kwargs {
-        if !effect.set_field(key, *value) {
-            return Err(EffectBuildError::UnknownParam {
-                kind: kind.to_owned(),
-                param: (*key).to_owned(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Convert a DSL `fx <track> : <kind> kw=v ...` effect declaration into
-/// a typed [`EffectKind`]. Kwarg names are resolved through the same
-/// [`Automatable`] alias table the send-return path uses, so `decay`,
-/// `Decay`, and `decay_s` all address the reverb decay field.
-///
-/// Only the six insert-effect kinds are accepted; send-return-only
-/// kinds and unknown tags produce [`EffectBuildError::UnknownKind`],
-/// and an unresolved kwarg produces [`EffectBuildError::UnknownParam`].
-///
-/// # Errors
-///
-/// See [`EffectBuildError`].
-pub fn effect_kind_from_dsl(
-    kind: &str,
-    kwargs: &[(&str, f32)],
-) -> Result<EffectKind, EffectBuildError> {
-    let tag = kind.trim().to_ascii_lowercase();
-    match tag.as_str() {
-        "reverb" => {
-            let mut e = neume_dsp::Reverb::new(CONVERT_SAMPLE_RATE);
-            e.set_params(ReverbParams {
-                predelay_ms: 12.0,
-                size: 0.65,
-                decay_s: 1.8,
-                damping: 0.45,
-                width: 1.0,
-                mix: 1.0,
-            });
-            apply_kwargs("reverb", &mut e, kwargs)?;
-            Ok(EffectKind::Reverb(*e.params()))
-        }
-        "delay" => {
-            let mut e = neume_dsp::Delay::new(CONVERT_SAMPLE_RATE);
-            e.set_params(DelayParams {
-                time_l_s: 0.375,
-                time_r_s: 0.500,
-                feedback: 0.4,
-                cross_feed: 0.15,
-                lp_hz: 8_000.0,
-                hp_hz: 80.0,
-                mix: 0.5,
-            });
-            apply_kwargs("delay", &mut e, kwargs)?;
-            Ok(EffectKind::Delay(*e.params()))
-        }
-        "compressor" => {
-            let mut e = neume_dsp::Compressor::new(CONVERT_SAMPLE_RATE);
-            e.set_params(CompressorParams::default());
-            apply_kwargs("compressor", &mut e, kwargs)?;
-            Ok(EffectKind::Compressor(*e.params()))
-        }
-        "limiter" => {
-            let mut e = neume_dsp::Limiter::new(CONVERT_SAMPLE_RATE);
-            e.set_params(LimiterParams {
-                ceiling_db: -1.0,
-                lookahead_ms: 2.0,
-                release_ms: 80.0,
-            });
-            apply_kwargs("limiter", &mut e, kwargs)?;
-            Ok(EffectKind::Limiter(*e.params()))
-        }
-        "saturator" => {
-            let mut e = neume_dsp::Saturator::new();
-            e.set_params(SaturatorParams::default());
-            apply_kwargs("saturator", &mut e, kwargs)?;
-            Ok(EffectKind::Saturator(*e.params()))
-        }
-        "eq" | "eq_eight" | "eqeight" => {
-            let mut e =
-                neume_dsp::EqEight::from_params(CONVERT_SAMPLE_RATE, &EqEightParams::default());
-            apply_kwargs("eq", &mut e, kwargs)?;
-            Ok(EffectKind::Eq(e.params_snapshot()))
-        }
-        other => Err(EffectBuildError::UnknownKind(other.to_owned())),
-    }
-}
-
-/// One stored effect's parameters, tagged by kind. Serialisable as
-/// part of a `Session`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum EffectKind {
-    /// EQ Eight.
-    Eq(EqEightParams),
-    /// Feedforward compressor.
-    Compressor(CompressorParams),
-    /// FDN reverb.
-    Reverb(ReverbParams),
-    /// Stereo delay with cross-feed.
-    Delay(DelayParams),
-    /// Waveshaping saturator.
-    Saturator(SaturatorParams),
-    /// Lookahead peak limiter.
-    Limiter(LimiterParams),
-}
 
 /// One slot in the per-track effect chain. The `enabled` flag is
 /// independent from the effect's own bypass / mix controls so a user
@@ -162,6 +17,56 @@ pub struct EffectSlot {
     pub enabled: bool,
     /// Tagged parameter set.
     pub kind: EffectKind,
+}
+
+/// Prepared state for one automatable send effect.
+pub struct SendEffectProcessor {
+    effect: Box<dyn Automatable>,
+    sample_rate: f32,
+}
+
+impl SendEffectProcessor {
+    /// Build the selected effect and apply its typed parameter settings.
+    pub fn build(
+        kind: &str,
+        sample_rate: f32,
+        kwargs: &[AutomatableKwarg<'_>],
+    ) -> Result<Self, BuildAutomatableError> {
+        let effect = build_automatable(kind, sample_rate.max(8_000.0), kwargs)?;
+        Ok(Self {
+            effect,
+            sample_rate,
+        })
+    }
+
+    /// Prepare for the selected output rate on the control thread.
+    pub fn activate(&mut self, sample_rate: f32) {
+        let rate = sample_rate.max(8_000.0);
+        if (rate - self.sample_rate).abs() > 1e-3 {
+            self.effect.activate(rate);
+            self.sample_rate = rate;
+        }
+    }
+
+    /// Borrow the effect's original parameter interface.
+    #[must_use]
+    pub fn parameters(&self) -> &dyn Automatable {
+        self.effect.as_ref()
+    }
+
+    /// Borrow the effect for host-driven parameter changes.
+    pub fn parameters_mut(&mut self) -> &mut dyn Automatable {
+        self.effect.as_mut()
+    }
+
+    /// Copy the interleaved stereo input, zero-pad any remainder, and
+    /// process the output buffer without preparing new state.
+    pub fn render(&mut self, input: &[f32], output: &mut [f32]) {
+        let len = output.len().min(input.len());
+        output[..len].copy_from_slice(&input[..len]);
+        output[len..].fill(0.0);
+        self.effect.process_interleaved(output);
+    }
 }
 
 impl EffectSlot {
@@ -205,6 +110,8 @@ struct EffectNode {
     name: String,
 }
 
+type FrameProcessor = Box<dyn FnMut(&mut f32, &mut f32) + Send>;
+
 enum EffectInstance {
     Eq(Box<neume_dsp::EqEight>),
     Compressor(Box<neume_dsp::Compressor>),
@@ -212,31 +119,27 @@ enum EffectInstance {
     Delay(Box<neume_dsp::Delay>),
     Saturator(Box<neume_dsp::Saturator>),
     Limiter(Box<neume_dsp::Limiter>),
-    /// CLAP plugin host slot. The boxed [`PluginHost`] must already
-    /// be activated at the same sample rate as the enclosing chain.
-    Clap(Box<dyn PluginHost>),
-    /// VST3 plugin host slot. Same activation contract as `Clap`.
-    Vst3(Box<dyn PluginHost>),
+    External(FrameProcessor),
 }
 
 /// Counts produced by one prepared effect-chain state transfer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct EffectChainTransferReport {
+pub struct EffectChainTransferReport {
     /// Runtime nodes whose identity, occurrence, and complete slot
     /// description matched and whose DSP state moved to the candidate.
-    pub(crate) preserved: usize,
+    pub preserved: usize,
     /// Candidate nodes that retained their fresh state because their
     /// source occurrence was new or changed.
-    pub(crate) reset: usize,
+    pub reset: usize,
     /// Source nodes with no compatible candidate occurrence. Their
     /// destruction is deferred in the plan's retirement storage.
-    pub(crate) dropped: usize,
+    pub dropped: usize,
 }
 
 /// A concrete, one-use node transfer prepared from serialised effect
 /// slots. All identity matching and allocation happen in
 /// [`EffectChainTransferPlan::prepare`].
-pub(crate) struct EffectChainTransferPlan {
+pub struct EffectChainTransferPlan {
     /// Candidate slot index to compatible source slot index.
     source_for_candidate: Vec<Option<usize>>,
     source_authored_len: usize,
@@ -252,7 +155,7 @@ impl EffectChainTransferPlan {
     /// the complete slot value to agree before preserving runtime
     /// state. A parameter or enabled-state edit therefore resets that
     /// occurrence to the candidate's freshly built node.
-    pub(crate) fn prepare(source: &[EffectSlot], candidate: &[EffectSlot]) -> Self {
+    pub fn prepare(source: &[EffectSlot], candidate: &[EffectSlot]) -> Self {
         let mut source_for_candidate = Vec::with_capacity(candidate.len());
         let mut preserved = 0usize;
 
@@ -287,19 +190,20 @@ impl EffectChainTransferPlan {
         }
     }
 
+    /// Counts fixed by preparation, available before the callback commits.
     #[must_use]
-    pub(crate) fn report(&self) -> EffectChainTransferReport {
+    pub fn report(&self) -> EffectChainTransferReport {
         self.report
     }
 
     /// Move compatible nodes into `candidate` without allocating,
     /// growing a vector, constructing an effect, or destroying a node.
     /// Displaced and unmatched nodes remain owned by this plan for
-    /// teardown after the callback returns. Runtime-only CLAP and VST3
-    /// suffix nodes added with `push_clap` or `push_vst3` are outside
+    /// teardown after the callback returns. Runtime-only suffix nodes added
+    /// with [`EffectChain::push_processor`] are outside
     /// the authored [`EffectSlot`] witness and remain in their original
     /// chain. Their owning plugin runtime transfers them separately.
-    pub(crate) fn apply(
+    pub fn apply(
         &mut self,
         source: &mut EffectChain,
         candidate: &mut EffectChain,
@@ -406,37 +310,25 @@ impl EffectChain {
         }));
     }
 
-    /// Append an already-activated CLAP plugin host as an effect
-    /// slot. The host's `activate` must have been called at the
-    /// chain's sample rate before this; the chain feeds 1-frame
-    /// stereo blocks through `process` on each
-    /// [`EffectChain::process_frame`] call.
-    ///
-    /// Per-frame block calls keep dispatch simple but can be slow for
-    /// plugins that prefer larger blocks.
-    pub fn push_clap(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
+    /// Append a host-supplied stereo frame processor after the authored slots.
+    /// Its state stays with this chain during an authored-slot transfer.
+    /// Prepare its resources on the control thread. Processing must be
+    /// bounded, allocation-free, and suitable for an audio callback.
+    pub fn push_processor(
+        &mut self,
+        name: impl Into<String>,
+        process: impl FnMut(&mut f32, &mut f32) + Send + 'static,
+    ) {
         self.nodes.push(Some(EffectNode {
             enabled: true,
-            instance: EffectInstance::Clap(host),
-            name: name.into(),
-        }));
-    }
-
-    /// Append an already-activated VST3 plugin host as an effect
-    /// slot. Same activation contract and frame-dispatch caveat as
-    /// [`EffectChain::push_clap`].
-    pub fn push_vst3(&mut self, name: impl Into<String>, host: Box<dyn PluginHost>) {
-        self.nodes.push(Some(EffectNode {
-            enabled: true,
-            instance: EffectInstance::Vst3(host),
+            instance: EffectInstance::External(Box::new(process)),
             name: name.into(),
         }));
     }
 
     /// Display names of the effect slots in chain order. DSP slots
     /// carry their [`EffectSlot::name`]; plugin-host slots carry the
-    /// name supplied at [`EffectChain::push_clap`] /
-    /// [`EffectChain::push_vst3`].
+    /// name supplied at [`EffectChain::push_processor`].
     #[must_use]
     pub fn names(&self) -> Vec<&str> {
         self.nodes
@@ -471,18 +363,7 @@ impl EffectChain {
                 EffectInstance::Delay(d) => d.process_frame(left, right),
                 EffectInstance::Saturator(s) => s.process_frame(left, right),
                 EffectInstance::Limiter(l) => l.process_frame(left, right),
-                EffectInstance::Clap(h) | EffectInstance::Vst3(h) => {
-                    // Plugin hosts expose a block API; in frame mode
-                    // we feed a 1-frame stereo block. Errors silently
-                    // pass through so a dead plugin slot does not
-                    // break the chain.
-                    let input = [*left, *right];
-                    let mut output = [0.0f32; 2];
-                    if h.process(&input, &mut output, &[]).is_ok() {
-                        *left = output[0];
-                        *right = output[1];
-                    }
-                }
+                EffectInstance::External(process) => process(left, right),
             }
         }
     }
@@ -512,7 +393,7 @@ impl EffectChain {
                 EffectInstance::Delay(value) => std::ptr::from_ref(value.as_ref()).addr(),
                 EffectInstance::Saturator(value) => std::ptr::from_ref(value.as_ref()).addr(),
                 EffectInstance::Limiter(value) => std::ptr::from_ref(value.as_ref()).addr(),
-                EffectInstance::Clap(value) | EffectInstance::Vst3(value) => {
+                EffectInstance::External(value) => {
                     std::ptr::from_ref(value.as_ref()).cast::<()>().addr()
                 }
             })
@@ -523,6 +404,10 @@ impl EffectChain {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use neume_dsp::insert::{EffectBuildError, effect_kind_from_dsl};
+    use neume_dsp::{
+        CompressorParams, DelayParams, EqEightParams, LimiterParams, ReverbParams, SaturatorParams,
+    };
 
     #[test]
     fn slot_name_matches_kind() {
@@ -652,19 +537,15 @@ mod tests {
     }
 
     #[test]
-    fn runtime_plugin_suffix_stays_outside_authored_slot_transfer() {
+    fn external_processors_stay_outside_authored_slot_transfer() {
         let slot = EffectSlot::new(EffectKind::Saturator(SaturatorParams::default()));
         let slots = vec![slot];
         let mut source = EffectChain::from_slots(48_000.0, &slots);
-        let mut source_host = neume_rt::ClapHost::passthrough();
-        source_host.activate(48_000.0, 64).unwrap();
-        source.push_clap("source plugin", Box::new(source_host));
+        source.push_processor("source processor", |left, _| *left += 0.25);
         let source_addresses = source.instance_addresses();
 
         let mut candidate = EffectChain::from_slots(48_000.0, &slots);
-        let mut candidate_host = neume_rt::ClapHost::passthrough();
-        candidate_host.activate(48_000.0, 64).unwrap();
-        candidate.push_clap("candidate plugin", Box::new(candidate_host));
+        candidate.push_processor("candidate processor", |left, _| *left += 0.5);
         let candidate_addresses = candidate.instance_addresses();
 
         let mut transfer = EffectChainTransferPlan::prepare(&slots, &slots);
@@ -679,32 +560,12 @@ mod tests {
         );
         assert_eq!(transfer.retired_len(), 1);
         assert_eq!(transfer.retired.capacity(), retired_capacity);
-    }
-
-    #[test]
-    fn chain_with_clap_passthrough_does_not_panic() {
-        let mut host = neume_rt::ClapHost::passthrough();
-        host.activate(48_000.0, 64).unwrap();
-        let mut chain = EffectChain::new(48_000.0);
-        chain.push_clap("Clap Pass", Box::new(host));
-        assert_eq!(chain.names(), vec!["Clap Pass"]);
-        let mut l = 0.25_f32;
-        let mut r = -0.5_f32;
-        chain.process_frame(&mut l, &mut r);
-        assert!((l - 0.25).abs() < 1e-6);
-        assert!((r + 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn chain_with_vst3_passthrough_does_not_panic() {
-        let mut host = neume_rt::Vst3Host::passthrough();
-        host.activate(48_000.0, 64).unwrap();
-        let mut chain = EffectChain::new(48_000.0);
-        chain.push_vst3("Vst3 Pass", Box::new(host));
-        let mut buf = vec![0.1f32, -0.2, 0.3, -0.4];
-        chain.process_buffer(&mut buf);
-        assert!((buf[0] - 0.1).abs() < 1e-6);
-        assert!((buf[3] + 0.4).abs() < 1e-6);
+        let mut source_frame = [0.0; 2];
+        source.process_buffer(&mut source_frame);
+        assert_eq!(source_frame.map(f32::to_bits), [0.25_f32.to_bits(), 0]);
+        let mut candidate_frame = [0.0; 2];
+        candidate.process_buffer(&mut candidate_frame);
+        assert_eq!(candidate_frame.map(f32::to_bits), [0.5_f32.to_bits(), 0]);
     }
 
     #[test]

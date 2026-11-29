@@ -49,7 +49,7 @@ Two forms:
 
 ```text
 bus NAME [@ KEY=VAL,...] : TARGET
-bus NAME = EXPR
+bus NAME = SOURCE [|> STEP ...]
 ```
 
 The first binds the bus to an external or explicitly configured target
@@ -59,11 +59,12 @@ manual attributes). The optional `@ KEY=VAL,...` attribute block sets channel
 for ordinary built-in synths and kits. Targets: see
 [Reference: bus targets](./bus-targets.md).
 
-The second form is the *projection*: the bus is the output of an expression (typically a transform chain over another bus, e.g. `bus master = drums |> humanize(4, 3)`).
+The second form is a projection from an earlier bus. It can add pattern
+transforms and audio inserts. [Projection form](bus-targets.md#projection-form)
 
 ```neume
-bus hardware : midi 'IAC Driver Bus 1'
-bus master = drums |> bus_comp
+bus keys : synth 'default'
+bus shaped = keys |> compressor(ratio=4) |> limiter
 ```
 
 ## voice
@@ -418,8 +419,8 @@ The first two forms define an inline macro expanded at parse time. The third dec
   BODY
 ```
 
-These forms preserve a hook body in the parsed program. See
-[Lifecycle hooks](./directives.md#lifecycle-hooks) for execution status.
+The host evaluates the applicable blocks when it accepts a compile, load,
+save, or export. [Lifecycle hooks](directives.md#lifecycle-hooks)
 
 ## fx
 

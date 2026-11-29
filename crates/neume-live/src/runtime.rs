@@ -43,9 +43,15 @@ use neume_core::{Ease as RtEase, ticks::Ticks};
 use neume_devices::{
     DeviceDescriptors, DeviceProfile, DeviceRegistry, RegistryError, resolve_profile,
 };
-use neume_rt::tempo_map::{
+use neume_engine::clip_player::ClipSource;
+use neume_engine::effect::EffectSlot;
+use neume_engine::synth::{
+    SynthProgramAssignment, SynthProgramPrepareError, dispatch_synth_event, prepare_default_synth,
+};
+use neume_engine::tempo_map::{
     RampSegment as RtRampSegment, TempoMap as RtTempoMap, TempoPoint as RtTempoPoint,
 };
+use neume_engine::{PreparedTempoMap, SchedEvent, Transport};
 use neume_rt::{
     AsyncBridgeConsumer, AsyncBridgeProducer, AsyncBridgeSnapshot, AsyncBridgeTelemetry,
     AudioError, AudioFaultKind, AudioInError, AudioInput, AudioInvocationOverrides,
@@ -56,10 +62,9 @@ use neume_rt::{
     ClockDriftSnapshot, ClockOutScheduler, DuplexClockError, DuplexClockMode, DuplexClockPlan,
     Engine, LinkProviderError, LinkSync, LoopRecorder, MidiError, MidiInError, MidiInput,
     MidiInputDrain, MidiInputEvent, MidiInputEventClock, MidiInputMessage, MidiSink, OscSink,
-    PluginEvent, PreparedAudioIo, PreparedTempoMap, PulseClock, RoundTripCalibration, Transport,
-    WindowId, WindowManagerHandle, WindowRequest, bounded_async_audio_bridge,
-    clip_player::ClipSource, ensure_recovery_processing_compatible, enumerate_audio_devices,
-    midi_clock::ClockInSnapshot, resolve_and_negotiate, scheduler::SchedEvent,
+    PluginEvent, PreparedAudioIo, PulseClock, RoundTripCalibration, WindowId, WindowManagerHandle,
+    WindowRequest, bounded_async_audio_bridge, ensure_recovery_processing_compatible,
+    enumerate_audio_devices, midi_clock::ClockInSnapshot, resolve_and_negotiate,
 };
 use neume_synth::{DefaultSynth, TuningTable};
 
@@ -101,46 +106,19 @@ use crate::undo::{
 };
 use neume_rt::plugin_host::PluginParam;
 
-/// Construct the built-in synth completely on the control side. Session
-/// programs and tunings are installed before the owner can reach the callback,
-/// so startup and full reload never need a pre-admission command sequence.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("track `{track}` selects unknown synth preset `{preset}` on MIDI channel {channel}")]
-pub struct SynthProgramPrepareError {
-    /// Candidate track carrying the invalid output tag.
-    pub track: String,
-    /// Zero-based MIDI channel.
-    pub channel: u8,
-    /// Unknown preset key.
-    pub preset: String,
-}
-
 fn prepare_session_synth(
     session: &Session,
     sample_rate: f32,
 ) -> Result<DefaultSynth, SynthProgramPrepareError> {
-    let mut synth = DefaultSynth::new(sample_rate);
-    for track in &session.tracks {
-        if let Some(rest) = track.output.strip_prefix("synth:") {
-            let preset = rest.split('#').next().unwrap_or(rest);
-            synth
-                .set_program(track.midi_channel, preset)
-                .map_err(|preset| SynthProgramPrepareError {
-                    track: track.name.clone(),
-                    channel: track.midi_channel,
-                    preset,
-                })?;
-        }
-    }
-    let tuning = session
-        .tuning
-        .as_deref()
-        .and_then(TuningTable::named)
-        .map(Arc::new);
-    for channel in 0..16 {
-        synth.set_channel_tuning(channel, tuning.as_ref().map(Arc::clone));
-    }
-    Ok(synth)
+    let programs = session.tracks.iter().filter_map(|track| {
+        let rest = track.output.strip_prefix("synth:")?;
+        Some(SynthProgramAssignment {
+            track: &track.name,
+            channel: track.midi_channel,
+            preset: rest.split('#').next().unwrap_or(rest),
+        })
+    });
+    prepare_default_synth(sample_rate, session.tuning.as_deref(), programs)
 }
 
 /// Errors raised when constructing or driving the live runtime.
@@ -761,6 +739,41 @@ impl Default for RuntimeOptions {
     }
 }
 
+/// One live output block supplied to an optional real-time audio tap.
+pub struct LiveAudioBlock<'a> {
+    window: BlockWindow,
+    output: &'a mut [f32],
+    render: &'a mut dyn FnMut(&mut [f32]),
+    rendered: bool,
+}
+
+impl LiveAudioBlock<'_> {
+    /// Timing and frame count prepared by the output driver.
+    #[must_use]
+    pub const fn window(&self) -> BlockWindow {
+        self.window
+    }
+
+    /// Render once and borrow the interleaved output without copying it.
+    /// The channel count follows the live output configuration.
+    #[must_use]
+    pub fn render(&mut self) -> &[f32] {
+        if !self.rendered {
+            self.rendered = true;
+            (self.render)(self.output);
+        }
+        self.output
+    }
+}
+
+/// Optional real-time tap around the existing live output render.
+///
+/// A tap can capture its own clock immediately before [`LiveAudioBlock::render`]
+/// and consume the samples immediately afterward. It must keep bounded work
+/// and avoid allocation, blocking, and I/O on the audio callback. The host
+/// renders the block itself if the tap has not already done so.
+pub type LiveAudioOutputTap = Box<dyn FnMut(&mut LiveAudioBlock<'_>) + Send>;
+
 fn derive_audio_source_intent(session: &Session) -> AudioSourceIntent {
     AudioSourceIntent {
         // The live mixdown contract renders interleaved stereo before the
@@ -1189,7 +1202,7 @@ pub enum Command {
         /// Track row.
         track: usize,
         /// Fully-specified insert effect slot.
-        slot: Box<crate::effect::EffectSlot>,
+        slot: Box<EffectSlot>,
     },
     /// Remove the insert effect at `index` on `track`. Higher-indexed
     /// slots shift down by one.
@@ -1954,7 +1967,7 @@ struct AudioWorld {
     ///
     /// The callback fills this through the scheduler's allocation-free
     /// dispatch API.
-    dispatch_scratch: Vec<neume_rt::scheduler::DispatchedEvent>,
+    dispatch_scratch: Vec<neume_engine::scheduler::DispatchedEvent>,
     /// Preallocated improv-kernel event storage reused by the callback.
     kernel_event_scratch: Vec<SchedEvent>,
     mixdown: MixDown,
@@ -2022,6 +2035,7 @@ struct AudioWorld {
     /// the runtime is running without monitors enrolled. Installed
     /// by [`LiveRuntime::install_monitor_taps`] from the control side.
     monitor_taps: Option<MonitorTaps>,
+    audio_output_tap: Option<LiveAudioOutputTap>,
     /// Extra routes installed by `:midi-route` / `--midi-route` on top
     /// of `session.routes`. Concatenated with the session's routes
     /// each block.
@@ -2323,7 +2337,7 @@ struct PreparedTrackSwap {
 struct PreparedNoteOff {
     channel: u8,
     key: u8,
-    destination: neume_rt::Destination,
+    destination: neume_engine::Destination,
 }
 
 /// Owning values retired by the audio callback and dropped by the dedicated
@@ -2775,9 +2789,9 @@ fn apply_manual_click_state(
 ) -> crate::project::ClickState {
     let mut click = crate::project::ClickState {
         enabled: candidate_enabled,
-        volume_db: neume_rt::ClickSynth::DEFAULT_VOLUME_DB,
-        regular_hz: neume_rt::ClickSynth::DEFAULT_FREQUENCY_HZ,
-        accent_hz: neume_rt::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
+        volume_db: neume_engine::ClickSynth::DEFAULT_VOLUME_DB,
+        regular_hz: neume_engine::ClickSynth::DEFAULT_FREQUENCY_HZ,
+        accent_hz: neume_engine::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
         accent_beat: 1,
     };
     let Some(current) = current else {
@@ -2923,8 +2937,20 @@ enum PendingRevisionOutcome {
     FullReload(Arc<SessionLoadReceiptInner>),
 }
 
+/// Outcome of a sparse edit after every audio-boundary step resolves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SparseRevisionStatus {
+    /// At least one audio-boundary step is still queued.
+    Pending,
+    /// All scheduled steps have committed.
+    Committed,
+    /// A full session replacement retired the remaining steps.
+    Superseded,
+}
+
+/// Read-only receipt for an admitted sparse edit.
 #[derive(Debug)]
-struct SparseRevisionReceipt {
+pub struct SparseRevisionReceipt {
     status: AtomicU8,
     runtime_revision: AtomicU64,
     boundary_tick: AtomicI64,
@@ -2940,6 +2966,16 @@ impl SparseRevisionReceipt {
             boundary_tick: AtomicI64::new(0),
             completed_steps: AtomicUsize::new(0),
             expected_steps,
+        }
+    }
+
+    /// Read the current outcome without waiting for the callback.
+    #[must_use]
+    pub fn status(&self) -> SparseRevisionStatus {
+        match self.status.load(Ordering::Acquire) {
+            1 => SparseRevisionStatus::Committed,
+            2 => SparseRevisionStatus::Superseded,
+            _ => SparseRevisionStatus::Pending,
         }
     }
 
@@ -3317,7 +3353,18 @@ impl LiveRuntime {
         plugins: LivePlugins,
         options: &RuntimeOptions,
     ) -> Result<Self, RuntimeError> {
-        Self::start_with_plugins_inner(session, plugins, options, None)
+        Self::start_with_plugins_inner(session, plugins, options, None, None)
+    }
+
+    /// Start with a caller-owned Link provider on the runtime's existing pulse
+    /// boundary. Select it with [`Self::enable_link`] once the host is ready.
+    pub fn start_with_link(
+        session: Session,
+        plugins: LivePlugins,
+        options: &RuntimeOptions,
+        link: Arc<LinkSync>,
+    ) -> Result<Self, RuntimeError> {
+        Self::start_with_plugins_inner(session, plugins, options, None, Some(link))
     }
 
     fn start_with_plugins_inner(
@@ -3325,6 +3372,7 @@ impl LiveRuntime {
         mut plugins: LivePlugins,
         options: &RuntimeOptions,
         window_handle: Option<WindowManagerHandle>,
+        link: Option<Arc<LinkSync>>,
     ) -> Result<Self, RuntimeError> {
         // Resolve every authored and invocation field against one factual
         // catalog before constructing transport, MIDI, plugins, or streams.
@@ -3384,7 +3432,7 @@ impl LiveRuntime {
             || session_tempo
                 .points()
                 .next()
-                .is_some_and(|p| (p.bpm - neume_rt::DEFAULT_BPM).abs() > 1e-9)
+                .is_some_and(|p| (p.bpm - neume_engine::DEFAULT_BPM).abs() > 1e-9)
         {
             transport.set_tempo_map(session_tempo);
         }
@@ -3479,7 +3527,7 @@ impl LiveRuntime {
         // deliberately has no provider, but timing consumers still see the
         // same selectable pulse coproduct and an application can supply a
         // separately licensed provider at its composition boundary.
-        let link = Arc::new(LinkSync::unavailable(transport.bpm()));
+        let link = link.unwrap_or_else(|| Arc::new(LinkSync::unavailable(transport.bpm())));
         let pulse = Arc::new(PulseClock::with_link(transport.clone(), link));
         let mut launcher = Launcher::with_pulse(pulse.clone());
         let session_for_audio = session;
@@ -3637,6 +3685,7 @@ impl LiveRuntime {
             send_effect_scratch: scratch.send_effect_scratch,
             pending_plugin_silence: false,
             monitor_taps: None,
+            audio_output_tap: None,
             extra_routes: options.extra_midi_routes.clone(),
             plugin_gui_windows: std::collections::HashMap::new(),
             plugin_gui_epoch: 0,
@@ -3998,7 +4047,7 @@ impl LiveRuntime {
         options: &RuntimeOptions,
         window_handle: WindowManagerHandle,
     ) -> Result<Self, RuntimeError> {
-        Self::start_with_plugins_inner(session, plugins, options, Some(window_handle))
+        Self::start_with_plugins_inner(session, plugins, options, Some(window_handle), None)
     }
 
     /// `true` when the runtime was started with a main-thread window
@@ -4333,7 +4382,7 @@ impl LiveRuntime {
 
     /// Stage a sparse schedule edit without replacing the live session.
     pub fn apply_delta(&self, delta: &ScheduleDelta, policy: SwapPolicy) {
-        self.apply_delta_observed(delta, policy, None, None);
+        let _ = self.apply_delta_observed(delta, policy, None, None);
     }
 
     /// Stage a sparse schedule edit carrying live-revision timing evidence.
@@ -4348,6 +4397,7 @@ impl LiveRuntime {
         timing: LiveRevisionTiming,
     ) -> bool {
         self.apply_delta_observed(delta, policy, Some(timing), None)
+            .is_ok()
     }
 
     /// Stage a sparse edit and correlate its admission and callback commit
@@ -4359,7 +4409,23 @@ impl LiveRuntime {
         policy: SwapPolicy,
         timing: LiveRevisionTiming,
     ) -> bool {
+        self.apply_delta_recorded_with_receipt(revision_id, delta, policy, timing)
+            .is_some()
+    }
+
+    /// Admit a recorded sparse edit and return its completion receipt.
+    /// Returns `None` when the complete edit could not be queued.
+    #[must_use]
+    pub fn apply_delta_recorded_with_receipt(
+        &self,
+        revision_id: RevisionId,
+        delta: &ScheduleDelta,
+        policy: SwapPolicy,
+        timing: LiveRevisionTiming,
+    ) -> Option<Arc<SparseRevisionReceipt>> {
         self.apply_delta_observed(delta, policy, Some(timing), Some(revision_id))
+            .ok()
+            .flatten()
     }
 
     fn apply_delta_observed(
@@ -4368,7 +4434,7 @@ impl LiveRuntime {
         policy: SwapPolicy,
         timing: Option<LiveRevisionTiming>,
         revision_id: Option<RevisionId>,
-    ) -> bool {
+    ) -> Result<Option<Arc<SparseRevisionReceipt>>, ()> {
         // This is intentionally control-thread work. Cloning the affected
         // patterns, applying the structural delta, resolving crossfade
         // endpoints, and ordering the boundary queue must all finish before
@@ -4527,7 +4593,7 @@ impl LiveRuntime {
     /// Append an insert effect slot to `track`'s pre-fader chain. The
     /// audio thread rebuilds the track's effect chain on the next block
     /// so the slot processes immediately.
-    pub fn add_effect(&self, track: usize, slot: crate::effect::EffectSlot) {
+    pub fn add_effect(&self, track: usize, slot: EffectSlot) {
         self.nudge(Command::AddEffect {
             track,
             slot: Box::new(slot),
@@ -5358,6 +5424,19 @@ impl LiveRuntime {
             Err(p) => p.into_inner(),
         };
         guard.monitor_taps.take()
+    }
+
+    /// Replace the optional live output tap between callbacks. Returns the
+    /// previous tap so the caller can drop or reuse it on the control thread.
+    pub fn replace_audio_output_tap(
+        &self,
+        tap: Option<LiveAudioOutputTap>,
+    ) -> Option<LiveAudioOutputTap> {
+        let mut world = match self.world.lock() {
+            Ok(world) => world,
+            Err(error) => error.into_inner(),
+        };
+        std::mem::replace(&mut world.audio_output_tap, tap)
     }
 
     /// Enrol a per-track audio tap on the currently-installed
@@ -6607,7 +6686,7 @@ fn render_offline_inner(
         || session_tempo
             .points()
             .next()
-            .is_some_and(|p| (p.bpm - neume_rt::DEFAULT_BPM).abs() > 1e-9)
+            .is_some_and(|p| (p.bpm - neume_engine::DEFAULT_BPM).abs() > 1e-9)
     {
         transport.set_tempo_map(session_tempo);
     }
@@ -6730,6 +6809,7 @@ fn render_offline_inner(
         send_effect_scratch: scratch.send_effect_scratch,
         pending_plugin_silence: false,
         monitor_taps: None,
+        audio_output_tap: None,
         extra_routes: Vec::new(),
         plugin_gui_windows: std::collections::HashMap::new(),
         plugin_gui_epoch: 0,
@@ -6967,7 +7047,7 @@ fn dispatch_routed_event(
                 .tracks
                 .iter()
                 .find(|t| &t.name == name)
-                .map_or(neume_rt::Destination::EMPTY, |t| t.output);
+                .map_or(neume_engine::Destination::EMPTY, |t| t.output);
             let channel = session
                 .tracks
                 .iter()
@@ -7399,7 +7479,20 @@ fn make_block_fn(
             recovery_cutoff_marked = true;
         }
         if let Ok(mut guard) = world.try_lock() {
-            audio_tick(&mut guard, &deps, out, window);
+            if let Some(mut tap) = guard.audio_output_tap.take() {
+                let mut render = |output: &mut [f32]| audio_tick(&mut guard, &deps, output, window);
+                let mut block = LiveAudioBlock {
+                    window,
+                    output: out,
+                    render: &mut render,
+                    rendered: false,
+                };
+                tap(&mut block);
+                let _ = block.render();
+                guard.audio_output_tap = Some(tap);
+            } else {
+                audio_tick(&mut guard, &deps, out, window);
+            }
             if let Some(ack) = recovery_cutoff_ack.take() {
                 let _ = ack.try_send(());
             }
@@ -7448,7 +7541,7 @@ fn apply_delta_to_world_observed(
         RevisionCommitEvidence,
     ) -> bool,
     mut cancel_pending: impl FnMut(&RevisionId, String),
-) -> bool {
+) -> Result<Option<Arc<SparseRevisionReceipt>>, ()> {
     if delta.is_identity() {
         if let Some(timing) = timing {
             timing.record_rejected_now();
@@ -7456,7 +7549,7 @@ fn apply_delta_to_world_observed(
         if let Some(revision_id) = revision_id {
             record_rejected(revision_id, "identity sparse delta");
         }
-        return false;
+        return Err(());
     }
     let now = transport.tick();
     let mut prepared = prepare_schedule_swaps(
@@ -7477,7 +7570,7 @@ fn apply_delta_to_world_observed(
         if let Some(revision_id) = revision_id {
             record_rejected(revision_id, "sparse delta changed no live track");
         }
-        return false;
+        return Err(());
     }
     if let Some(timing) = timing.as_ref()
         && !timing.record_admitted_now(LiveRevisionClassification::Sparse)
@@ -7485,7 +7578,7 @@ fn apply_delta_to_world_observed(
         if let Some(revision_id) = revision_id {
             record_rejected(revision_id, "sparse timing admission failed");
         }
-        return false;
+        return Err(());
     }
     let revision_receipt = revision_id
         .as_ref()
@@ -7532,7 +7625,7 @@ fn apply_delta_to_world_observed(
         state,
     ) {
         timing.reject_failed_admission();
-        return false;
+        return Err(());
     }
     let rejected = enqueue_prepared_schedule_swaps(world, prepared);
     if rejected > 0 {
@@ -7545,9 +7638,9 @@ fn apply_delta_to_world_observed(
         if let Some(revision_id) = revision_id {
             cancel_pending(&revision_id, "sparse schedule queue is full".to_owned());
         }
-        return false;
+        return Err(());
     }
-    true
+    Ok(revision_receipt)
 }
 
 fn prepare_schedule_swaps(
@@ -8350,7 +8443,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                         channel: plan.channel,
                         cc: plan.cc,
                         value: cc_val,
-                        destination: neume_rt::Destination::from_static("synth:default"),
+                        destination: neume_engine::Destination::from_static("synth:default"),
                     },
                 );
             }
@@ -8445,7 +8538,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
                         .find(|t| &t.name == vname)
                         .map(|t| t.output)
                 })
-                .unwrap_or_else(|| neume_rt::Destination::from_static("synth:default"));
+                .unwrap_or_else(|| neume_engine::Destination::from_static("synth:default"));
             kernel.step(start, end, dest);
             kernel.drain_into(&mut kernel_buf);
         }
@@ -8453,7 +8546,7 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             // Preserve the scheduler's bounded-buffer contract when
             // improv kernels share the same callback-local storage.
             if batch.len() < batch.capacity() {
-                batch.push(neume_rt::scheduler::DispatchedEvent {
+                batch.push(neume_engine::scheduler::DispatchedEvent {
                     frame_offset: 0,
                     tick: start,
                     event: ev,
@@ -8675,43 +8768,13 @@ fn audio_tick(world: &mut AudioWorld, deps: &AudioDeps, out: &mut [f32], window:
             {
                 continue;
             }
-            match &ev.event {
-                SchedEvent::NoteOn {
-                    channel,
-                    key,
-                    velocity,
-                    destination,
-                } => {
-                    // Drum-channel events get the originating track's
-                    // per-voice modifiers (tune / brightness / decay /
-                    // ...) so two voices on the same drum bus can have
-                    // independent sounds. Tonal channels use the
-                    // standard note_on path.
-                    if *channel == neume_synth::DRUM_CHANNEL && *velocity > 0 {
-                        let mods = find_track_for_output(&world.session, destination)
-                            .and_then(|idx| world.session.tracks.get(idx))
-                            .map_or(neume_synth::DrumModifiers::IDENTITY, |t| t.drum_modifiers);
-                        synth.note_on_drum(*channel, *key, *velocity, mods, ev.frame_offset);
-                    } else {
-                        synth.note_on(*channel, *key, *velocity, ev.frame_offset);
-                    }
-                }
-                SchedEvent::NoteOff { channel, key, .. } => {
-                    synth.note_off(*channel, *key, ev.frame_offset);
-                }
-                SchedEvent::Cc {
-                    channel, cc, value, ..
-                } => synth.cc(*channel, *cc, *value, ev.frame_offset),
-                // The built-in synth doesn't handle pitch-bend /
-                // aftertouch / per-key pressure or per-parameter
-                // automation; those variants are routed exclusively to
-                // plugin-instrument hosts on the dedicated plugin path.
-                SchedEvent::PitchBend { .. }
-                | SchedEvent::ChannelPressure { .. }
-                | SchedEvent::PolyAftertouch { .. }
-                | SchedEvent::ParamValue { .. }
-                | SchedEvent::Osc { .. } => {}
-            }
+            dispatch_synth_event(synth, ev, |destination| {
+                find_track_for_output(&world.session, destination)
+                    .and_then(|index| world.session.tracks.get(index))
+                    .map_or(neume_synth::DrumModifiers::IDENTITY, |track| {
+                        track.drum_modifiers
+                    })
+            });
         }
         let track_count = world.session.tracks.len();
         let plugin_outputs: Vec<Option<&[f32]>> = (0..track_count)
@@ -11131,6 +11194,47 @@ mod tests {
     }
 
     #[test]
+    fn sparse_hook_receipt_waits_for_every_crossfade_step() {
+        for supersede in [false, true] {
+            let mut world = empty_world();
+            world.session = two_track_session();
+            let delta = replacement_delta(&world.session, 1, 67);
+            let deps = deps_with_window_handle(None, None);
+            let timing = LiveRevisionTiming::begin();
+            assert!(timing.record_parse_complete_now());
+            assert!(timing.record_schedule_complete_now());
+            assert!(timing.record_delta_prepared_now());
+            let receipt = apply_delta_to_world_observed(
+                &mut world,
+                &deps.transport,
+                &deps.metrics,
+                &delta,
+                SwapPolicy::Crossfade { over: 240 },
+                Some(timing),
+                Some(RevisionId::new("hook-test")),
+                |_, _| panic!("valid crossfade unexpectedly rejected"),
+                |_, _, _, _, _, _| true,
+                |_, _| panic!("prepared crossfade unexpectedly rejected"),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(world.pending_swaps.len(), 2);
+            let first_tick = world.pending_swaps[0].fire_at;
+            let final_tick = world.pending_swaps[1].fire_at;
+            assert_eq!(receipt.status(), SparseRevisionStatus::Pending);
+            apply_due_schedule_swaps(&mut world, &deps, &deps.engine, first_tick);
+            assert_eq!(receipt.status(), SparseRevisionStatus::Pending);
+            if supersede {
+                assert!(retire_pending_schedule_swaps(&mut world, &deps));
+                assert_eq!(receipt.status(), SparseRevisionStatus::Superseded);
+            } else {
+                apply_due_schedule_swaps(&mut world, &deps, &deps.engine, final_tick);
+                assert_eq!(receipt.status(), SparseRevisionStatus::Committed);
+            }
+        }
+    }
+
+    #[test]
     fn sparse_admitted_after_full_preparation_makes_that_full_load_stale() {
         let session = two_track_session();
         let delta = replacement_delta(&session, 1, 67);
@@ -11413,50 +11517,53 @@ mod tests {
             assert!(timing.record_schedule_complete_at(std::time::Duration::from_nanos(2)));
             assert!(timing.record_delta_prepared_at(std::time::Duration::from_nanos(3)));
             let delta = replacement_delta(&world.session, 0, if second % 2 == 0 { 96 } else { 97 });
-            assert!(apply_delta_to_world_observed(
-                &mut world,
-                &transport,
-                &deps.metrics,
-                &delta,
-                SwapPolicy::Cut,
-                Some(timing),
-                Some(revision_id.clone()),
-                |revision_id, reason| {
-                    let mut guard = recorder.lock().unwrap();
-                    let active = guard.as_mut().unwrap();
-                    active.push_event(
-                        tick,
-                        LiveEvidenceEvent::RevisionClassified {
-                            revision_id: revision_id.clone(),
-                            classification: RevisionClassification::RejectedLastKnownGood,
-                        },
-                    );
-                    active.push_event(
-                        tick,
-                        LiveEvidenceEvent::RevisionQueue {
-                            revision_id,
-                            action: RevisionQueueAction::Dropped {
-                                reason: reason.to_owned(),
+            assert!(
+                apply_delta_to_world_observed(
+                    &mut world,
+                    &transport,
+                    &deps.metrics,
+                    &delta,
+                    SwapPolicy::Cut,
+                    Some(timing),
+                    Some(revision_id.clone()),
+                    |revision_id, reason| {
+                        let mut guard = recorder.lock().unwrap();
+                        let active = guard.as_mut().unwrap();
+                        active.push_event(
+                            tick,
+                            LiveEvidenceEvent::RevisionClassified {
+                                revision_id: revision_id.clone(),
+                                classification: RevisionClassification::RejectedLastKnownGood,
                             },
-                        },
-                    );
-                },
-                |revision_id, timing, classification, depth, outcome, state| {
-                    register_pending_revision_in_recorder(
-                        &recorder,
-                        tick,
-                        revision_id,
-                        timing,
-                        classification,
-                        depth,
-                        outcome,
-                        state,
-                    )
-                },
-                |revision_id, reason| {
-                    cancel_pending_revision_in_recorder(&recorder, tick, revision_id, reason);
-                },
-            ));
+                        );
+                        active.push_event(
+                            tick,
+                            LiveEvidenceEvent::RevisionQueue {
+                                revision_id,
+                                action: RevisionQueueAction::Dropped {
+                                    reason: reason.to_owned(),
+                                },
+                            },
+                        );
+                    },
+                    |revision_id, timing, classification, depth, outcome, state| {
+                        register_pending_revision_in_recorder(
+                            &recorder,
+                            tick,
+                            revision_id,
+                            timing,
+                            classification,
+                            depth,
+                            outcome,
+                            state,
+                        )
+                    },
+                    |revision_id, reason| {
+                        cancel_pending_revision_in_recorder(&recorder, tick, revision_id, reason);
+                    },
+                )
+                .is_ok()
+            );
             apply_due_schedule_swaps(&mut world, &deps, &deps.engine, tick);
             world.deferred_teardown.clear();
             recorder
@@ -13911,6 +14018,7 @@ mod tests {
             send_effect_scratch: scratch.send_effect_scratch,
             pending_plugin_silence: false,
             monitor_taps: None,
+            audio_output_tap: None,
             extra_routes: Vec::new(),
             plugin_gui_windows: std::collections::HashMap::new(),
             plugin_gui_epoch: 0,
@@ -13918,6 +14026,39 @@ mod tests {
             plugins_generation: 0,
             deferred_teardown: Vec::with_capacity(MAX_DEFERRED_TEARDOWNS),
         }
+    }
+
+    #[test]
+    fn output_tap_renders_exactly_once_when_it_skips_or_repeats_the_read() {
+        let world = Arc::new(AudioWorldCell::new(empty_world()));
+        let deps = deps_with_window_handle(None, Some(world.clone()));
+        let metrics = deps.metrics.clone();
+        let observed = metrics.clone();
+        let mut visits = 0;
+        world.lock().unwrap().audio_output_tap = Some(Box::new(move |block| {
+            assert_eq!(block.window().frames, 8);
+            assert_eq!(observed.block_count.load(Ordering::Relaxed), visits);
+            if visits == 1 {
+                assert_eq!(block.render(), &[0.0; 16]);
+                assert_eq!(block.render(), &[0.0; 16]);
+                assert_eq!(observed.block_count.load(Ordering::Relaxed), 2);
+            }
+            visits += 1;
+        }));
+        let mut render = make_block_fn(world, deps, None);
+        let window = BlockWindow {
+            start_tick: 0,
+            end_tick: 0,
+            frames: 8,
+            count_in_elapsed: 0,
+            count_in_frames: 0,
+        };
+        let mut output = [1.0; 16];
+        render(&mut output, window);
+        assert_eq!(output.map(f32::to_bits), [0; 16]);
+        assert_eq!(metrics.block_count.load(Ordering::Relaxed), 1);
+        render(&mut output, window);
+        assert_eq!(metrics.block_count.load(Ordering::Relaxed), 2);
     }
 
     #[test]
@@ -14373,9 +14514,9 @@ mod tests {
             launch_quantize: crate::session::LaunchQuantize::Bar,
             click: crate::project::ClickState {
                 enabled: false,
-                volume_db: neume_rt::ClickSynth::DEFAULT_VOLUME_DB,
-                regular_hz: neume_rt::ClickSynth::DEFAULT_FREQUENCY_HZ,
-                accent_hz: neume_rt::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
+                volume_db: neume_engine::ClickSynth::DEFAULT_VOLUME_DB,
+                regular_hz: neume_engine::ClickSynth::DEFAULT_FREQUENCY_HZ,
+                accent_hz: neume_engine::ClickSynth::DEFAULT_ACCENT_FREQUENCY_HZ,
                 accent_beat: 1,
             },
             synth_tuning_ids: std::array::from_fn(|_| None),

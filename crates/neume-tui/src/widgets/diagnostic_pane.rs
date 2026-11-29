@@ -29,7 +29,7 @@ use crate::theme::Role;
 
 /// Render the diagnostic overlay for the current source or loaded program.
 pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    if let Some(diag) = app.source_diagnostic.as_ref() {
+    if let Some(diag) = app.document().diagnostic() {
         draw_source_diagnostic(frame, area, app, diag);
         return;
     }
@@ -276,7 +276,7 @@ mod tests {
 
         let malformed = "voice kick on drums = \"bd\"\nvoice snare on drums = \"";
         assert!(app.load_buffer("scratch.neu", malformed).is_err());
-        assert!(app.source_diagnostic.is_some());
+        assert!(app.document().diagnostic().is_some());
         assert!(std::sync::Arc::ptr_eq(
             &app.loaded.as_ref().unwrap().program,
             &last_good_program,

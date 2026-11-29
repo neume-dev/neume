@@ -21,6 +21,7 @@ members = [
     "crates/neume-devices",
     "crates/neume-dsl",
     "crates/neume-dsp",
+    "crates/neume-engine",
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",
@@ -56,6 +57,8 @@ members = [
 
 [workspace.dependencies.rand]
 version = "0.10"
+default-features = false
+features = ["std"]
 
 [workspace.dependencies.rand_chacha]
 version = "0.10"

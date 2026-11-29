@@ -22,7 +22,8 @@ checks the setup needed for a licensed SDK audit. An accepted Extension
 handoff needs that audit, an Extension artifact, and an actual Live Set
 round trip. Live 13 and the licensed SDK remain open under ABL-001,
 ABL-003, and ABL-004, with acceptance separate from the first native
-prerelease. [Ableton Extensions SDK acceptance](https://github.com/neume-dev/neume/blob/main/integrations/ableton-extensions/README.md)
+prerelease. [Ableton interoperability milestone](https://github.com/neume-dev/neume/milestone/2) ·
+[Ableton Extensions SDK acceptance](https://github.com/neume-dev/neume/blob/main/integrations/ableton-extensions/README.md)
 
 The [Pure Data](../how-to/use-pure-data.md) and
 [SuperCollider](../how-to/use-supercollider.md) guides state their
@@ -30,20 +31,10 @@ respective runtime requirements.
 
 ## Planned web application
 
-The browser application is an implementation plan. Planned work includes
-editing, performance, audio worklets, durable browser storage, a native
-companion, accessibility, and parity tests against the existing
-interfaces. The current authoring and performance applications are the
-[CLI](cli.md) and [TUI](tui.md).
-
-## Pending language execution
-
-The parser retains lifecycle hook bodies for structural inspection and
-round trips. Application lifecycle events currently leave those bodies
-unevaluated. Computed bus projections likewise retain their expression
-in the program, while routing inherits the first resolved source bus.
-Use `fx`, sends, and groups when you need a working signal chain.
-[Lifecycle hooks](directives.md#lifecycle-hooks) · [Projection form](bus-targets.md#projection-form)
+The browser foundation has checked capability inventories and a portable
+timing kernel. The CLI and TUI remain the authoring and performance
+applications while browser editing, playback, storage, and conformance
+are built. [Browser foundation milestone](https://github.com/neume-dev/neume/milestone/3)
 
 ## First public release
 
@@ -54,4 +45,5 @@ supervised eight-hour stage soak, GOV-001 requires monitored contacts and
 the governance and security exercises, and ACC-001 requires accessibility
 reviews of the shipped surfaces. An independent maintainer approves the
 exact candidate before publication. These reviews remain open.
+[Native prerelease milestone](https://github.com/neume-dev/neume/milestone/1) ·
 [Release readiness contract](https://github.com/neume-dev/neume/blob/main/release/readiness/README.md)

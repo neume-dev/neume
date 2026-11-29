@@ -1,4 +1,4 @@
-//! Wrap [`neume_rt::Engine`] / [`neume_rt::Transport`] so the UI side
+//! Wrap [`neume_rt::Engine`] / [`neume_engine::Transport`] so the UI side
 //! can construct a runtime without leaking the underlying mutability.
 //!
 //! The TUI talks to the engine exclusively through the
@@ -8,7 +8,8 @@
 
 use std::sync::Arc;
 
-use neume_rt::{Engine, Transport};
+use neume_engine::Transport;
+use neume_rt::Engine;
 
 /// Build a transport at the default tempo / meter / PPQ.
 #[must_use]

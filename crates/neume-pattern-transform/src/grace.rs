@@ -2,8 +2,9 @@
 
 use neume_core::ticks::{PPQ, Ticks};
 use neume_core::{MidiEvent, Pattern};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 const SIXTYFOURTH: Ticks = PPQ / 16;
 
@@ -34,22 +35,19 @@ pub fn add_grace_notes(
     seed: Option<u64>,
 ) -> Pattern<MidiEvent> {
     let pre = pre_ticks.unwrap_or(SIXTYFOURTH);
-    let mut rng: Box<dyn RngLike> = match seed {
-        Some(s) => Box::new(ChaChaRng(ChaCha8Rng::seed_from_u64(s))),
-        None => Box::new(ThreadRng(rand::rng())),
-    };
+    let mut rng = transform_rng(seed);
 
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len() * 2);
     for ev in pattern.events() {
         out.push(*ev);
-        if rng.unit() >= probability {
+        if rng.random_range(0.0..1.0) >= probability {
             continue;
         }
         let d: i32 = match direction {
             GraceDirection::Above => interval,
             GraceDirection::Below => -interval,
             GraceDirection::Either => {
-                if rng.unit() < 0.5 {
+                if rng.random_range(0.0..1.0) < 0.5 {
                     -interval
                 } else {
                     interval
@@ -64,24 +62,6 @@ pub fn add_grace_notes(
         }
     }
     Pattern::from_events(out, pattern.name.clone())
-}
-
-trait RngLike {
-    fn unit(&mut self) -> f64;
-}
-
-struct ChaChaRng(ChaCha8Rng);
-impl RngLike for ChaChaRng {
-    fn unit(&mut self) -> f64 {
-        self.0.random_range(0.0..1.0)
-    }
-}
-
-struct ThreadRng(rand::rngs::ThreadRng);
-impl RngLike for ThreadRng {
-    fn unit(&mut self) -> f64 {
-        self.0.random_range(0.0..1.0)
-    }
 }
 
 #[cfg(test)]

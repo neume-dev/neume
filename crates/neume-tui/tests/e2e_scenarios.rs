@@ -406,14 +406,14 @@ fn m_s_saves_buffer_to_disk() {
     // Mutate the buffer (cursor sits at 0,0; switch focus to Source
     // and prepend a character).
     app.press(&k(KeyCode::Char('a')));
-    assert!(app.app().modified);
+    assert!(app.app().modified());
     app.press(&k_mod(KeyCode::Char('s'), KeyModifiers::ALT));
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(
         saved.starts_with("avoice"),
         "expected mutated buffer on disk, got: {saved}"
     );
-    assert!(!app.app().modified);
+    assert!(!app.app().modified());
 }
 
 // 25.

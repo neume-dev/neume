@@ -74,7 +74,8 @@ The audio thread plus everything it needs to make sound.
 
 | Crate | One-line role |
 | --- | --- |
-| [`neume-rt`](https://github.com/neume-dev/neume/tree/main/crates/neume-rt) | Sample-accurate real-time runtime: transport, scheduler, audio in / out via cpal, MIDI in / out via midir, OSC out, Link sync, click track, clip player, CLAP + VST3 hosting + plugin discovery + plugin window management. |
+| [`neume-engine`](https://github.com/neume-dev/neume/tree/main/crates/neume-engine) | Transport, tempo maps, bounded event scheduling, click and built-in synthesis, clip playback, and insert and send effects. Builds for native targets and `wasm32-unknown-unknown`. |
+| [`neume-rt`](https://github.com/neume-dev/neume/tree/main/crates/neume-rt) | Native real-time I/O and hosting: audio through CPAL, MIDI through midir, OSC, Link sync, and CLAP and VST3 plugin discovery, hosting, and windows. |
 | [`neume-synth`](https://github.com/neume-dev/neume/tree/main/crates/neume-synth) | The built-in polyphonic multi-timbral synth: subtractive voices, 6-operator FM, sample player, wavetable, GM drum kit + Kick909 / Snare909 / 808 drum patches, plus the preset library. |
 | [`neume-dsp`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsp) | Real-time-safe stereo audio effects: EQ8, compressor, FDN reverb, delay, saturator, limiter, bit-crush, coarse pitch, formant filter, LUFS meter, spectrum, automation, chain. |
 | [`neume-live`](https://github.com/neume-dev/neume/tree/main/crates/neume-live) | Session-view live runtime: tracks × scenes matrix, mixer, launch quantization, undo, project save / load, plugin host wiring, runtime command channel, MIDI clock master / slave. |

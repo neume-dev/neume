@@ -13,6 +13,7 @@
 
 pub mod ast;
 pub mod bridge;
+pub mod bus_projection;
 pub mod constraint_check;
 pub mod denote;
 pub mod desugar;
@@ -23,6 +24,7 @@ pub mod eval;
 pub mod eval_session;
 pub mod handlers;
 pub mod kernel;
+pub mod lifecycle;
 pub mod macros;
 pub mod mini;
 pub mod module_merge;

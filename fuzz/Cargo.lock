@@ -985,6 +985,7 @@ dependencies = [
  "neume-bus",
  "neume-cat",
  "neume-core",
+ "neume-dsp",
  "neume-effect",
  "neume-genres",
  "neume-grammar",
@@ -1031,6 +1032,19 @@ dependencies = [
  "rand_chacha",
  "serde",
  "serde_json",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "neume-engine"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "crossbeam-channel",
+ "neume-core",
+ "neume-dsp",
+ "neume-synth",
+ "serde",
  "thiserror 2.0.20",
 ]
 
@@ -1148,6 +1162,7 @@ dependencies = [
  "neume-devices",
  "neume-dsl",
  "neume-dsp",
+ "neume-engine",
  "neume-output",
  "neume-rt",
  "neume-solve",
@@ -1265,6 +1280,7 @@ dependencies = [
  "midir",
  "neume-bus",
  "neume-core",
+ "neume-engine",
  "neume-synth",
  "objc2",
  "objc2-app-kit",

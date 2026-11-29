@@ -39,6 +39,7 @@ use crate::ast::{
     BarRange, Expr, Program, SectionUnit, SolveChainLevel, SolveChainTemplate, SolveHole, Span,
     Stmt, TempoCurve, TempoKind,
 };
+use crate::bus_projection::{BusProjectionError, ResolvedBus, resolve_buses, stage_call};
 use crate::mini::{MiniDegrees, MiniError, MiniOptions, parse_mini, parse_mini_with_degrees};
 use crate::schedule_boundary::{
     PreparedMaterializations, ScheduledMaterialization, StructuralRealizationBoundary,
@@ -1086,6 +1087,8 @@ pub struct Schedule {
     pub ppq: u32,
     /// Voice name -> rendered `Pattern<MidiEvent>`.
     pub voices: BTreeMap<String, Pattern<MidiEvent>>,
+    /// Resolved targets and processing for each declared bus.
+    pub buses: BTreeMap<String, ResolvedBus>,
     /// Typed structural binding -> immutable validated materialization plan.
     ///
     /// The same plan supplies the pattern binding consumed above and remains
@@ -1199,6 +1202,9 @@ pub struct TracedSchedule {
 /// Errors raised by [`schedule`].
 #[derive(Debug, Error)]
 pub enum ScheduleError {
+    /// A declared bus reference or pipeline could not be resolved.
+    #[error(transparent)]
+    BusProjection(BusProjectionError),
     /// Internal consistency violation in the Term/Handler pipeline.
     /// Surfaces when the canonical `schedule` wrapper observes an
     /// invariant break in [`crate::handlers::DslSchedHandler`].
@@ -4283,6 +4289,33 @@ fn schedule_impl_traced_with_registry(
     // already-expanded expression trees.
     let expanded = crate::macros::expand_macros(&merged)?;
     let prog = &expanded;
+    let buses = resolve_buses(prog).map_err(ScheduleError::BusProjection)?;
+    let transform_names: BTreeSet<&str> = prog
+        .statements
+        .iter()
+        .filter_map(|stmt| {
+            if let Stmt::TransformDecl { name, .. } = stmt {
+                Some(name.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    for (name, bus) in &buses {
+        for step in &bus.transforms {
+            let (operation, _, _) = stage_call(step).expect("validated bus pipe stage");
+            if operation != "compose"
+                && registry.get(operation).is_none()
+                && !transform_names.contains(operation)
+            {
+                return Err(ScheduleError::BusProjection(BusProjectionError {
+                    bus: name.clone(),
+                    detail: format!("unknown pattern transform '{operation}'"),
+                    span: step.span().unwrap_or_default(),
+                }));
+            }
+        }
+    }
     let mut bpm = DEFAULT_BPM;
     let mut ppq = DEFAULT_PPQ;
     let mut bars_per_voice: u32 = 1;
@@ -4350,13 +4383,6 @@ fn schedule_impl_traced_with_registry(
     let transform_trace = RefCell::new(Vec::new());
     let pitch_bends = RefCell::new(BTreeMap::<String, Pattern<PitchBendEvent>>::new());
     let pitch_gesture_evidence = RefCell::new(BTreeMap::<String, Vec<PitchGestureEvidence>>::new());
-    // `bus name @ ch=N : ...` declarations set the zero-based MIDI
-    // channel voices on that bus play on. Building this map up front
-    // (from every `Stmt::BusDecl`'s `ch` attribute) lets the export
-    // scheduler and the live runtime derive the same channel from the
-    // one source, so `bus pads @ ch=3` plays on channel 2 either way.
-    let bus_channels = bus_channel_map(&prog.statements);
-
     for stmt in &prog.statements {
         match stmt {
             Stmt::SolverDecl { name, plan, .. } => {
@@ -4635,10 +4661,12 @@ fn schedule_impl_traced_with_registry(
             Stmt::VoiceDecl {
                 name, bus, body, ..
             } => {
-                let channel = bus_channels
-                    .get(bus)
-                    .copied()
-                    .unwrap_or_else(|| channel_for_bus(bus));
+                let resolved = buses.get(bus);
+                let source_bus = resolved.map_or(bus.as_str(), |route| route.source.as_str());
+                let channel = resolved
+                    .and_then(|route| route.channel)
+                    .unwrap_or_else(|| channel_for_bus(source_bus));
+                let steps = resolved.map_or(&[][..], |route| route.transforms.as_slice());
                 // Top-level `Expr::Automate` voice body materialises
                 // as an AutomationPlan; the voice still gets an
                 // empty pattern entry so downstream tooling sees the
@@ -4658,7 +4686,7 @@ fn schedule_impl_traced_with_registry(
                     voices.insert(name.clone(), Pattern::empty(""));
                     continue;
                 }
-                let bus_class = bus.to_ascii_lowercase();
+                let bus_class = source_bus.to_ascii_lowercase();
                 if channel != 9
                     && !bus_class.contains("drum")
                     && !bus_class.contains("perc")
@@ -4667,7 +4695,10 @@ fn schedule_impl_traced_with_registry(
                     pitched_voices.insert(name.clone());
                 }
                 let seed_occurrence = Cell::new(0);
-                let seed_sites = stochastic_site_spans(body);
+                let mut seed_sites = stochastic_site_spans(body);
+                for step in steps {
+                    seed_sites.extend(stochastic_site_spans(step));
+                }
                 let env = PatternEnv {
                     bindings: &bindings,
                     registry,
@@ -4694,7 +4725,10 @@ fn schedule_impl_traced_with_registry(
                     seed_sites: &seed_sites,
                     seed_occurrence: &seed_occurrence,
                 };
-                let (pattern, _span) = eval_pattern_expr(body, &env)?;
+                let (mut pattern, mut span) = eval_pattern_expr(body, &env)?;
+                for step in steps {
+                    (pattern, span) = apply_transform(&pattern, span, step, &env)?;
+                }
                 if let Expr::Solve {
                     slots,
                     hole,
@@ -4705,6 +4739,15 @@ fn schedule_impl_traced_with_registry(
                     live: Some(live),
                 } = body
                 {
+                    if !steps.is_empty() {
+                        return Err(ScheduleError::BusProjection(BusProjectionError {
+                            bus: bus.clone(),
+                            detail: format!(
+                                "pattern transforms cannot process live solver updates for voice '{name}'"
+                            ),
+                            span: stmt.span(),
+                        }));
+                    }
                     let descriptor = build_live_solver_descriptor(
                         LiveSolverRequest {
                             slots: *slots,
@@ -4844,6 +4887,7 @@ fn schedule_impl_traced_with_registry(
         bpm,
         ppq,
         voices,
+        buses,
         materializations: scheduled_materializations,
         pitch_bends,
         pitch_gesture_evidence,
@@ -5406,37 +5450,12 @@ fn eval_numeric_const(e: &Expr) -> Option<f64> {
 /// attribute. Channel-9 (zero-indexed) is the General MIDI percussion
 /// channel, so buses named `drums`, `perc`, or `percussion` route
 /// there; every other undeclared bus defaults to channel 0. Buses
-/// carrying `@ ch=N` bypass this fallback via [`bus_channel_map`].
+/// carrying `@ ch=N` bypass this fallback.
 fn channel_for_bus(bus: &str) -> u8 {
     match bus {
         "drums" | "perc" | "percussion" => 9,
         _ => 0,
     }
-}
-
-/// Build the bus-name to zero-based-channel map from a program's
-/// `bus name @ ch=N : ...` declarations. Each `ch` attribute in
-/// `1..=16` maps to `N - 1`, mirroring the live runtime's routing
-/// (`neume_live::from_program`), so a bus's export channel and its
-/// live channel derive from the same declaration. Buses without a
-/// `ch` attribute are absent from the map and fall back to
-/// [`channel_for_bus`].
-fn bus_channel_map(statements: &[Stmt]) -> BTreeMap<String, u8> {
-    let mut map = BTreeMap::new();
-    for stmt in statements {
-        let Stmt::BusDecl { name, attrs, .. } = stmt else {
-            continue;
-        };
-        for entry in attrs {
-            if entry.key == "ch"
-                && let crate::ast::AttrValue::Integer(n) = &entry.value
-                && (1..=16).contains(n)
-            {
-                map.insert(name.clone(), (n - 1) as u8);
-            }
-        }
-    }
-    map
 }
 
 fn expect_positive_f64(e: &Expr) -> Option<f64> {

@@ -5,7 +5,7 @@
 //! - **MIDI tracks** take audio from one of the synth's per-MIDI-channel
 //!   stereo outputs.
 //! - **Audio tracks** take audio from their own playback: a launched
-//!   `Clip::Audio` drives a per-track [`neume_rt::clip_player::ClipPlayer`]
+//!   `Clip::Audio` drives a per-track [`neume_engine::clip_player::ClipPlayer`]
 //!   voice that the mix-down renders into the track buffer.
 //! - **Send (return) tracks** take audio from a per-send accumulator
 //!   bus. A return track may itself send to a higher-indexed return
@@ -39,17 +39,18 @@
 
 use std::collections::HashMap;
 
+use neume_engine::clip_player::{ClipPlayer, ClipSource};
 use neume_rt::AudioBusChannel;
-use neume_rt::clip_player::{ClipPlayer, ClipSource};
 use neume_synth::DefaultSynth;
 
 use crate::clip::Clip;
-use crate::effect::{EffectChain, EffectChainTransferPlan};
 use crate::hardware_routing::{ResolvedHardwareOutputMap, ResolvedHardwareOutputSource};
 use crate::mixer::{db_to_gain, pan_law};
 use crate::session::{Session, TrackGroupState};
 use crate::stems::{ResolvedStemSource, StemCapture, StemStage};
 use crate::track::{SendMode, Track, TrackKind};
+use neume_engine::effect::{EffectChain, EffectChainTransferPlan};
+use neume_engine::synth::StereoSynthBuffers;
 
 /// Floor in dB below which a send level is treated as muted, so that
 /// `f32::NEG_INFINITY` and any user-set `-inf dB` value contribute
@@ -215,7 +216,7 @@ pub struct MixDown {
     max_frames: usize,
     /// One stereo buffer per MIDI channel `0..=15`. Filled by
     /// [`DefaultSynth::render_block_per_channel`].
-    channel_bufs: Vec<Vec<f32>>,
+    channel_bufs: StereoSynthBuffers,
     /// One stereo work buffer per track in the session. Sized to
     /// `max_frames * 2`; reset to zero each block.
     track_bufs: Vec<Vec<f32>>,
@@ -296,7 +297,7 @@ impl MixDown {
         Self {
             sample_rate,
             max_frames,
-            channel_bufs: (0..16).map(|_| vec![0.0; stereo_len]).collect(),
+            channel_bufs: StereoSynthBuffers::new(max_frames),
             track_bufs: Vec::new(),
             chains: Vec::new(),
             clip_players: Vec::new(),
@@ -836,12 +837,7 @@ impl MixDown {
         //    whatever the caller seeded (used by routing tests to
         //    drive deterministic signals through the mix path).
         if let Some(s) = synth {
-            let mut channel_refs: Vec<&mut [f32]> = self
-                .channel_bufs
-                .iter_mut()
-                .map(Vec::as_mut_slice)
-                .collect();
-            s.render_block_per_channel(&mut channel_refs, frames);
+            self.channel_bufs.render(s, frames);
         }
 
         // 3. Determine solo state once. A track is "solo-active" if
@@ -882,7 +878,7 @@ impl MixDown {
                             }
                         } else {
                             copy_channel_into(
-                                &self.channel_bufs[ch],
+                                self.channel_bufs.channel(ch),
                                 &mut self.track_bufs[idx],
                                 stereo_len,
                             );
@@ -1644,7 +1640,6 @@ fn tap_sends_higher_only(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effect::{EffectKind, EffectSlot};
     use crate::hardware_routing::resolve_hardware_output_map;
     use crate::session::Group;
     use crate::stems::{
@@ -1652,6 +1647,8 @@ mod tests {
         StemSelection, StemSource,
     };
     use crate::track::SendSlot;
+    use neume_dsp::insert::EffectKind;
+    use neume_engine::effect::EffectSlot;
     use neume_rt::{
         AudioChannelBinding, AudioChannelPolarity, AudioChannelRole, AudioDeviceIdentity,
         AudioDirection, AudioSampleFormat, PreparedAudioEndpoint,
@@ -1667,8 +1664,9 @@ mod tests {
         let mut i = 0;
         let stereo = frames * 2;
         while i + 1 < stereo {
-            mix.channel_bufs[channel][i] = l;
-            mix.channel_bufs[channel][i + 1] = r;
+            let samples = mix.channel_bufs.channel_mut(channel);
+            samples[i] = l;
+            samples[i + 1] = r;
             i += 2;
         }
     }
@@ -2002,7 +2000,6 @@ mod tests {
         // audibly change the master signal relative to the same track
         // with no insert chain. This is the audible-difference check
         // for the `fx <track> : saturator ...` insert path.
-        use crate::effect::{EffectKind, EffectSlot};
         use neume_dsp::{Curve, SaturatorParams};
 
         let render = |with_fx: bool| -> f32 {

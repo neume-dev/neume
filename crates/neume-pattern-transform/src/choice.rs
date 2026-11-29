@@ -23,8 +23,9 @@
 //!   never selected (when other variants have positive weight).
 //!   Verified by `zero_weight_never_selected`.
 
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 /// One weighted variant.
 #[derive(Clone, Debug)]
@@ -56,10 +57,7 @@ pub fn choose<T: Clone>(variants: &[WeightedVariant<T>], seed: Option<u64>) -> O
     if total <= 0.0 {
         return None;
     }
-    let mut rng = match seed {
-        Some(s) => ChaCha8Rng::seed_from_u64(s),
-        None => ChaCha8Rng::seed_from_u64(rand::rng().random()),
-    };
+    let mut rng = transform_rng(seed);
     let r: f64 = rng.random_range(0.0..total);
     let mut acc = 0.0;
     for v in variants {

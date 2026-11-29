@@ -24,8 +24,9 @@
 //! `pitches_stay_in_bounds`.
 
 use neume_core::{MidiEvent, Pattern};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 /// Walk each successive event's pitch by `±step` semitones, reflecting
 /// off `[lo, hi]`. Events are processed in absolute-tick order.
@@ -59,10 +60,7 @@ pub fn note_walk(
         return pattern.clone();
     }
 
-    let mut rng = match seed {
-        Some(s) => ChaCha8Rng::seed_from_u64(s),
-        None => ChaCha8Rng::seed_from_u64(rand::rng().random()),
-    };
+    let mut rng = transform_rng(seed);
 
     let mut by_time: Vec<MidiEvent> = pattern.events().to_vec();
     by_time.sort_by_key(neume_core::MidiEvent::start_tick);

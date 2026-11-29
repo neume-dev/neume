@@ -21,7 +21,7 @@ pub fn draw(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Mode::Composition => "F2 improv",
         Mode::Improv => "F2 compose",
     };
-    let modified = if app.modified { " (modified)" } else { "" };
+    let modified = if app.modified() { " (modified)" } else { "" };
     let label = app.label_for_status();
 
     let line = Line::from(vec![

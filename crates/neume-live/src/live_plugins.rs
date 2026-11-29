@@ -25,7 +25,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use neume_dsl::PortKind;
-use neume_dsl::ast::{BusBody, Stmt};
+use neume_dsl::ast::Stmt;
+use neume_dsl::bus_projection::{effect_parameter_value, resolve_buses};
 use neume_rt::{
     ClapHost, PluginFormat, PluginHost, PluginHostError, Vst3Host, clap_load_entry, vst3_load_entry,
 };
@@ -119,6 +120,8 @@ pub enum LivePluginPrepareError {
 /// One non-fatal load-time message.
 #[derive(Debug, Clone)]
 pub enum Diagnostic {
+    /// The authored bus graph could not be resolved for this session.
+    BusProjectionFailed(String),
     /// A plugin bus failed to instantiate; its track was muted.
     PluginLoadFailed {
         /// Track name (matches `Session.tracks[idx].name`).
@@ -154,6 +157,7 @@ impl Diagnostic {
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
+            Self::BusProjectionFailed(reason) => reason.clone(),
             Self::PluginLoadFailed {
                 track,
                 bus,
@@ -511,47 +515,45 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         .map(|(i, t)| (t.name.clone(), i))
         .collect();
 
-    // bus name -> resolved target. Mirrors the encoding
-    // `from_program::collect_buses` bakes into `track.output`.
-    let mut bus_targets: HashMap<String, BusTarget> = HashMap::new();
-    for stmt in &program.statements {
-        if let Stmt::BusDecl {
-            name,
-            body: BusBody::Target(t),
-            attrs,
-            ..
-        } = stmt
-            && matches!(t.kind, PortKind::Vst3 | PortKind::Clap | PortKind::Synth)
-        {
-            let mut channel: Option<u8> = None;
-            for entry in attrs {
-                if entry.key == "ch"
-                    && let neume_dsl::ast::AttrValue::Integer(n) = &entry.value
-                    && (1..=16).contains(n)
-                {
-                    channel = Some((*n - 1) as u8);
-                }
-            }
-            bus_targets.insert(
-                name.clone(),
+    let resolved_buses = match resolve_buses(program) {
+        Ok(buses) => buses,
+        Err(error) => {
+            plugins
+                .diagnostics
+                .push(Diagnostic::BusProjectionFailed(error.to_string()));
+            return plugins;
+        }
+    };
+    let bus_targets: HashMap<_, _> = resolved_buses
+        .values()
+        .filter(|bus| bus.produces_audio())
+        .map(|bus| {
+            (
+                bus.owner.clone(),
                 BusTarget {
-                    kind: t.kind.clone(),
-                    path: t.value.clone(),
-                    selector: t.plugin.clone().unwrap_or_default(),
-                    preset: t.preset.clone(),
-                    channel,
+                    kind: bus.target.kind.clone(),
+                    path: bus.target.value.clone(),
+                    selector: bus.target.plugin.clone().unwrap_or_default(),
+                    preset: bus.target.preset.clone(),
+                    channel: bus.channel,
                 },
-            );
-        }
-    }
+            )
+        })
+        .collect();
 
-    // Voice name -> bus name (so we can find which bus owns each track).
-    let mut voice_bus: HashMap<String, String> = HashMap::new();
-    for stmt in &program.statements {
-        if let Stmt::VoiceDecl { name, bus, .. } = stmt {
-            voice_bus.insert(name.clone(), bus.clone());
-        }
-    }
+    // Bare aliases and event-only projections share their source instrument.
+    // A projection with a new audio chain has its own host on the same preset.
+    let voice_bus: HashMap<_, _> = program
+        .statements
+        .iter()
+        .filter_map(|stmt| {
+            let Stmt::VoiceDecl { name, bus, .. } = stmt else {
+                return None;
+            };
+            let owner = resolved_buses.get(bus).map_or(bus, |bus| &bus.owner);
+            Some((name.clone(), owner.clone()))
+        })
+        .collect();
 
     // Resolve and open one host per *unique* plugin bus referenced by
     // any track. If two voices share the same bus, they share the
@@ -735,7 +737,7 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
             .kwargs
             .iter()
             .filter_map(|kw| {
-                let value = kwarg_to_f32(&kw.value)?;
+                let value = effect_parameter_value(&kw.value)?;
                 Some(neume_dsp::automate::AutomatableKwarg {
                     key: kw.key.as_str(),
                     value,
@@ -795,8 +797,11 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         // `host` in `param <host>.<param>` is a bus name; resolve it
         // via the placed index map. A direct track-name match also
         // works for tools that emit `param track.foo` literally.
-        placed
+        let owner = resolved_buses
             .get(bus_name)
+            .map_or(bus_name, |bus| bus.owner.as_str());
+        placed
+            .get(owner)
             .copied()
             .or_else(|| track_index.get(bus_name).copied())
     };
@@ -817,24 +822,6 @@ pub fn from_program(program: &neume_dsl::Program, session: &mut Session) -> Live
         plugins.diagnostics.push(Diagnostic::ParamMappingFailed(e));
     }
     plugins
-}
-
-/// Coerce a DSL [`Expr`] to a plain `f32` for effect kwargs. Accepts
-/// numeric literals (with or without an `s` / `ms` / `dB` suffix) and
-/// unary-negated numerics; returns `None` for anything else.
-fn kwarg_to_f32(expr: &neume_dsl::ast::Expr) -> Option<f32> {
-    use neume_dsl::ast::Expr;
-    match expr {
-        Expr::Number { value, unit, .. } => {
-            let v = *value as f32;
-            Some(match unit.as_str() {
-                "ms" => v / 1000.0,
-                _ => v,
-            })
-        }
-        Expr::Unary { op, operand } if op == "-" => Some(-kwarg_to_f32(operand)?),
-        _ => None,
-    }
 }
 
 /// One unit of host-opening work for [`from_program`]: track index,

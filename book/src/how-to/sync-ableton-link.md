@@ -93,7 +93,8 @@ A downstream GPL-compatible application owns the provider and supplies it to
 use std::sync::Arc;
 
 use neume_ableton_link_provider::RustyLinkProvider;
-use neume_rt::{LinkProvider, LinkSync, PulseClock, Transport};
+use neume_engine::Transport;
+use neume_rt::{LinkProvider, LinkSync, PulseClock};
 
 let provider: Arc<dyn LinkProvider> =
     Arc::new(RustyLinkProvider::new(128.0)?);
@@ -144,8 +145,11 @@ The publisher renders sixteen preallocated signed stereo buffers against
 captured Link session states. The subscriber discovers its persistent channel
 ID, selects that exact ID, copies callback data through a fixed packet pool,
 and validates samples plus local begin and end beat mappings. A successful run
-ends with a `PASS link_audio` line containing measured latency, jitter,
-dropouts, and queue overflows.
+prints `PASS link_audio` with measured latency, jitter, dropouts, and queue
+overflows. The received 48 kHz stereo feeds the existing bounded audio
+bridge at 44.1 kHz over 64-, 96-, and 80-frame output blocks. The
+`PASS link_audio_bridge` line shows how many frames made it through, the
+rate correction, and the underrun and overrun counts.
 
 Display names are never identity. Renaming a peer or channel does not change
 the selected target. If the selected ID disappears, it stays selected and is
@@ -155,9 +159,25 @@ Incoming block sizes or sample rates must use the existing asynchronous audio
 bridge. Call `LinkAudioFormat::adaptation_config` to derive its
 `AsyncBridgeConfig`; do not add a Link-specific resampler.
 
-The localhost smoke does not establish two-host behavior, rate mismatch,
-network recovery, or interoperability with an independent application. Those
-tests remain required before claiming full Link Audio acceptance.
+Full Link Audio acceptance also requires two physical hosts, sustained
+independent clocks, network recovery, and an independent Link Audio
+application.
+
+## Test a structural edit followed by playback
+
+Use a strict stereo profile for an idle audio output. Run the example with
+no other Link applications connected to your local network.
+
+```console
+cargo run --locked --manifest-path providers/ableton-link/Cargo.toml \
+  --example stopped_link_performance -- PROFILE.toml
+```
+
+The live runtime starts stopped. It commits a session edit that adds a new
+track while the other peer stays subscribed to the same master channel.
+The peer then reads the new tempo, receives sounding audio with mapped beat
+boundaries, and observes the transport stop. The example provides one way
+to supply a Link provider and an output tap to a downstream live runtime.
 
 ## Keep the MIT boundary clean
 

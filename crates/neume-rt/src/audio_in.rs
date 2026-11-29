@@ -39,12 +39,12 @@ use cpal::{BufferSize, Sample, SampleFormat, Stream, StreamConfig};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
-use crate::clip_player::{ClipError, ClipSource};
 use crate::{
     AsyncBridgeProducer, AudioChannelMapError, AudioDirection, AudioSampleFormat,
     CallbackLatencyMeter, CallbackLatencySnapshot, CallbackLatencyTelemetry,
     HardwareInputChannelMap, PreparedAudioEndpoint,
 };
+use neume_engine::clip_player::{ClipError, ClipSource};
 
 /// Errors raised by audio input setup.
 #[derive(Debug, thiserror::Error)]

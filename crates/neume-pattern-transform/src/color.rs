@@ -19,8 +19,9 @@
 //!   Verified by `event_count_preserved`.
 
 use neume_core::{MidiEvent, Pattern};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 /// Probabilistically replace each event's pitch with one from `notes`.
 ///
@@ -36,10 +37,7 @@ pub fn color(
     if notes.is_empty() || chance <= 0.0 {
         return pattern.clone();
     }
-    let mut rng = match seed {
-        Some(s) => ChaCha8Rng::seed_from_u64(s),
-        None => ChaCha8Rng::seed_from_u64(rand::rng().random()),
-    };
+    let mut rng = transform_rng(seed);
     let mut out: Vec<MidiEvent> = Vec::with_capacity(pattern.len());
     for ev in pattern.events() {
         let r: f64 = rng.random_range(0.0..1.0);

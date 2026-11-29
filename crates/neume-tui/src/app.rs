@@ -48,10 +48,13 @@ use crate::widgets::preset_picker::{
     PresetPicker, bus_at_cursor, resolve_vst3_class_id, rewrite_bus_preset,
 };
 use crate::widgets::scope::{Scope, ScopeSource};
+use neume_app::document::{CompiledRevision, DiskChange, DocumentSession, SourceCheckpoint};
 use neume_core::ticks::BAR;
+use neume_dsl::lifecycle::{HookPhase, HookPlan};
 use neume_dsl::{BusBody, EvalMusic, EvalSession, PortKind, Stmt};
 use neume_history::session::SessionHistory;
 use neume_live::monitors::{MonitorReaders, pair as monitor_pair};
+use neume_live::runtime::{SparseRevisionReceipt, SparseRevisionStatus};
 use neume_live::{LiveRuntime, RuntimeOptions};
 use neume_rt::discovery::{PluginDescriptor, PresetDescriptor, enumerate_presets_for};
 
@@ -170,11 +173,21 @@ struct StagedSessionUi {
     checkpoint_label: Option<String>,
     follow_up: Option<SessionLoadFollowUp>,
     consumes_recording: bool,
+    hooks: HookPlan,
+    compiled_revision: Option<CompiledRevision>,
 }
 
 struct PendingSessionLoad {
     receipt: SessionLoadReceiptHandle,
     staged: StagedSessionUi,
+}
+
+struct PendingCompileHooks {
+    receipt: Arc<SparseRevisionReceipt>,
+    hooks: HookPlan,
+    latest_noop: HookPlan,
+    compiled_revision: CompiledRevision,
+    latest_noop_revision: Option<CompiledRevision>,
 }
 
 fn launch_quantize_label(quantize: neume_live::LaunchQuantize) -> &'static str {
@@ -234,12 +247,6 @@ pub struct App {
     pub path: Option<PathBuf>,
     /// Loaded program (parsed + scheduled) the snapshot mirrors.
     pub loaded: Option<LoadedProgram>,
-    /// Parse diagnostic for the current editor source when it could not
-    /// produce a [`LoadedProgram`]. This is separate from
-    /// [`Self::loaded`] so a last-known-good program and runtime can
-    /// remain active while the author repairs a temporarily malformed
-    /// buffer.
-    pub source_diagnostic: Option<neume_dsl::diagnostic::Diagnostic>,
     /// Snapshot rendered each frame.
     pub snapshot: Snapshot,
     /// Composition mode state.
@@ -318,6 +325,7 @@ pub struct App {
     /// The candidate UI projection remains private until this reports a
     /// complete commit.
     pending_session_load: Option<PendingSessionLoad>,
+    pending_compile_hooks: Vec<PendingCompileHooks>,
     /// Finalised takes retained until their candidate session commits.
     finished_recordings: VecDeque<neume_live::FinishedRecording>,
     /// Application-selected explicit audio profile. The TUI reloads and
@@ -340,17 +348,13 @@ pub struct App {
     /// Explicit live sparse-swap policy. `None` preserves the existing default
     /// of following the newly scheduled session's launch quantization.
     pub live_swap_policy: Option<neume_live::SwapPolicy>,
-    /// Bound path whose external change conflicts with a modified editor.
-    /// Cleared by save, reload, or disabling the watch.
-    pub source_watch_conflict: Option<PathBuf>,
-    /// Monotonic identity of the current editor contents.
-    source_generation: u64,
+    /// Revisioned source document state shared with other applications.
+    document: DocumentSession,
+    displayed_revision: Option<CompiledRevision>,
     /// Most recent generation that reached the existing reparse pipeline.
     last_reparse_generation: Option<u64>,
     /// Newest scheduled automatic reparse. A later edit replaces this value.
     pending_source_reparse: Option<PendingSourceReparse>,
-    /// Last source text observed on disk for the bound path.
-    watched_disk_source: Option<String>,
     /// Last bounded file-watch poll on the existing TUI tick.
     last_source_watch_poll: Instant,
     /// Main-thread window-manager handle. `None` for the test harness
@@ -365,8 +369,6 @@ pub struct App {
     pub completion_registry: Option<neume_package::RegistrySnapshot>,
     /// Typed contextual package-completion menu and selection outbox.
     pub source_completion: SourceCompletionState,
-    /// `true` if the source buffer has unsaved changes since load.
-    pub modified: bool,
     /// Cached result of `neume_rt::discovery::enumerate_plugins()`.
     /// Populated lazily the first time a picker that needs it opens,
     /// and reused by every picker so we never scan the user's plugin
@@ -450,20 +452,10 @@ pub struct App {
     pub midi_monitor: MidiMonitor,
     /// `true` to render the MIDI monitor overlay.
     pub show_midi_monitor: bool,
-    /// Source-buffer history ring: each entry is a `(label,
-    /// source_text)` snapshot taken on every successful `:reparse` /
-    /// `:save` / explicit `:checkpoint`. Capped at
-    /// [`SOURCE_HISTORY_CAPACITY`]; `:undo-buffer` pops the most
-    /// recent entry and restores it into the editor.
-    pub source_history: std::collections::VecDeque<(String, String)>,
     /// Modal state for the `:undo-list` overlay. `None` when the
     /// modal is closed.
     pub undo_list: Option<crate::widgets::undo_list::UndoListState>,
 }
-
-/// Maximum number of source-buffer snapshots [`App::source_history`]
-/// retains.
-pub const SOURCE_HISTORY_CAPACITY: usize = 32;
 
 /// Maximum number of submitted command lines retained for recall.
 pub const COMMAND_HISTORY_CAPACITY: usize = 64;
@@ -512,7 +504,6 @@ impl App {
             source,
             path: None,
             loaded: None,
-            source_diagnostic: None,
             snapshot: Snapshot::default(),
             composition: CompositionMode::new(),
             structure_view: StructureViewState::default(),
@@ -545,6 +536,7 @@ impl App {
             command_rx: rx,
             runtime: None,
             pending_session_load: None,
+            pending_compile_hooks: Vec::new(),
             finished_recordings: VecDeque::new(),
             audio_profile_path: None,
             audio_overrides: neume_rt::AudioInvocationOverrides::default(),
@@ -553,17 +545,15 @@ impl App {
             auto_reparse_delay: None,
             watch_source_file: false,
             live_swap_policy: None,
-            source_watch_conflict: None,
-            source_generation: 0,
+            document: DocumentSession::default(),
+            displayed_revision: None,
             last_reparse_generation: None,
             pending_source_reparse: None,
-            watched_disk_source: None,
             last_source_watch_poll: Instant::now(),
             window_manager: None,
             registry: CommandRegistry::with_defaults(),
             completion_registry: None,
             source_completion: SourceCompletionState::default(),
-            modified: false,
             plugin_cache: Vec::new(),
             plugin_cache_loaded: false,
             plugin_discovery_rx: None,
@@ -589,7 +579,6 @@ impl App {
             show_scope: false,
             midi_monitor: MidiMonitor::new(),
             show_midi_monitor: false,
-            source_history: std::collections::VecDeque::new(),
             undo_list: None,
         }
     }
@@ -687,6 +676,8 @@ impl App {
             checkpoint_label,
             follow_up,
             consumes_recording: false,
+            hooks: HookPlan::default(),
+            compiled_revision: None,
         }
     }
 
@@ -795,16 +786,21 @@ impl App {
             let (program, schedule) = match program {
                 StagedProgramUi::Loaded(loaded) => {
                     let loaded = *loaded;
-                    self.source_diagnostic = None;
                     self.snapshot.loaded = Some(loaded.clone());
-                    self.show_diagnostic =
-                        loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
-                    self.refresh_source_spans(&loaded.source);
+                    if staged
+                        .compiled_revision
+                        .is_none_or(|compiled| compiled.document() == self.document.revision())
+                    {
+                        self.document.set_diagnostic(self.document.revision(), None);
+                        self.show_diagnostic =
+                            loaded.diagnostic.is_some() || !loaded.constraint_violations.is_empty();
+                        self.refresh_source_spans(&loaded.source);
+                    }
                     self.loaded = Some(loaded.clone());
                     (loaded.program, loaded.schedule)
                 }
                 StagedProgramUi::Program { program, schedule } => {
-                    self.source_diagnostic = None;
+                    self.document.set_diagnostic(self.document.revision(), None);
                     self.snapshot.loaded = None;
                     self.loaded = None;
                     self.show_diagnostic = false;
@@ -861,7 +857,64 @@ impl App {
                 } => self.apply_loaded_project(&project, &actual_source_sha, &project_path),
             }
         }
+        if let Some(revision) = staged.compiled_revision {
+            self.displayed_revision = Some(revision);
+            if committed {
+                self.document.mark_sounding(revision);
+            }
+        }
         self.snapshot.push_message(staged.success_message, false);
+        self.emit_hooks(staged.hooks);
+    }
+
+    fn poll_compile_hooks(&mut self) {
+        let mut plans = Vec::new();
+        let document = &mut self.document;
+        self.pending_compile_hooks
+            .retain_mut(|pending| match pending.receipt.status() {
+                SparseRevisionStatus::Pending => true,
+                SparseRevisionStatus::Committed => {
+                    document.mark_sounding(
+                        pending
+                            .latest_noop_revision
+                            .unwrap_or(pending.compiled_revision),
+                    );
+                    plans.push(std::mem::take(&mut pending.hooks));
+                    plans.push(std::mem::take(&mut pending.latest_noop));
+                    false
+                }
+                SparseRevisionStatus::Superseded => false,
+            });
+        for plan in plans {
+            self.emit_hooks(plan);
+        }
+    }
+
+    pub(crate) fn emit_hooks(&mut self, hooks: HookPlan) {
+        hooks.emit(|phase, message| {
+            self.snapshot
+                .push_message(format!("{phase}: {message}"), false);
+        });
+    }
+
+    fn stage_loaded_hooks(
+        loaded: &LoadedProgram,
+        phases: &[HookPhase],
+    ) -> Result<HookPlan, anyhow::Error> {
+        Self::stage_hooks(&loaded.program, &loaded.source, &loaded.path, phases)
+    }
+
+    pub(crate) fn stage_hooks(
+        program: &neume_dsl::Program,
+        source: &str,
+        path: &str,
+        phases: &[HookPhase],
+    ) -> Result<HookPlan, anyhow::Error> {
+        HookPlan::stage(program, phases).map_err(|error| {
+            let diagnostic =
+                neume_dsl::diagnostic::Diagnostic::from_hook_error(&error, source, path);
+            anyhow::Error::new(error).context(LoadDiagnostic(diagnostic))
+        })
     }
 
     /// Commit the evaluator's current program state to its on-disk
@@ -1343,6 +1396,9 @@ impl App {
         // Drop the prior runtime before starting a new one so the audio
         // device is released first.
         self.runtime = None;
+        self.poll_compile_hooks();
+        self.pending_compile_hooks.clear();
+        self.pending_session_load = None;
         let arrangement_len = session.arrangement.len();
         let plugin_count = plugins.instruments.iter().filter(|p| p.is_some()).count();
         // Default behaviour matches `neume play`: if the file is an
@@ -1388,6 +1444,9 @@ impl App {
                     false,
                 );
                 self.runtime = Some(rt);
+                if let Some(revision) = self.displayed_revision {
+                    self.document.mark_sounding(revision);
+                }
                 self.install_monitors();
             }
             Err(err) => {
@@ -1419,6 +1478,9 @@ impl App {
     /// Stop the live runtime.
     pub fn stop_runtime(&mut self) {
         if self.runtime.take().is_some() {
+            self.poll_compile_hooks();
+            self.pending_compile_hooks.clear();
+            self.pending_session_load = None;
             self.snapshot.push_message("runtime: stopped", false);
         }
     }
@@ -1428,7 +1490,7 @@ impl App {
     pub fn open(&mut self, path: impl AsRef<Path>) -> Result<(), AppError> {
         let path = path.as_ref().to_path_buf();
         let source = read_source_file(&path)?;
-        self.install_source_buffer(Some(path.clone()), &source);
+        self.install_source_buffer(Some(path.clone()), &source)?;
         let loaded = match load_source(&path.to_string_lossy(), &source) {
             Ok(loaded) => loaded,
             Err(error) => {
@@ -1436,13 +1498,12 @@ impl App {
                 return Err(AppError::Bridge(error));
             }
         };
-        self.set_loaded(Some(path), loaded);
-        Ok(())
+        self.set_loaded(Some(path), loaded)
     }
 
     /// Replace the in-memory program with the one loaded from `source`.
     pub fn load_buffer(&mut self, label: &str, source: &str) -> Result<(), AppError> {
-        self.install_source_buffer(None, source);
+        self.install_source_buffer(None, source)?;
         let loaded = match load_source(label, source) {
             Ok(loaded) => loaded,
             Err(error) => {
@@ -1450,42 +1511,54 @@ impl App {
                 return Err(AppError::Bridge(error));
             }
         };
-        self.set_loaded(None, loaded);
-        Ok(())
+        self.set_loaded(None, loaded)
     }
 
     /// Install source text as the active editable document without
     /// requiring it to parse. This is the editor/semantic boundary:
     /// source state advances immediately, while [`Self::loaded`] keeps
     /// representing the last program that compiled successfully.
-    fn install_source_buffer(&mut self, path: Option<PathBuf>, source: &str) {
-        self.source = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
+    fn install_source_buffer(
+        &mut self,
+        path: Option<PathBuf>,
+        source: &str,
+    ) -> Result<(), AppError> {
+        if source.len() > neume_app::document::MAX_SOURCE_BYTES {
+            return Err(AppError::Bridge(anyhow!(
+                neume_app::document::DocumentError::SourceTooLarge
+            )));
+        }
+        let editor = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
+        self.document
+            .load(editor.lines().join("\n"), path.as_ref().map(|_| source))
+            .map_err(|error| AppError::Bridge(anyhow!(error)))?;
+        self.show_document_in_editor(path, editor);
+        Ok(())
+    }
+
+    fn show_document_in_editor(&mut self, path: Option<PathBuf>, editor: TextArea<'static>) {
+        self.source = editor;
         self.translation_route = None;
         self.ast_scroll = 0;
         if path.is_none() {
             self.watch_source_file = false;
         }
         self.path = path;
-        self.modified = false;
-        self.source_generation = self
-            .source_generation
-            .checked_add(1)
-            .expect("source generation exhausted");
         self.pending_source_reparse = None;
         self.last_reparse_generation = None;
         self.last_live_revision_id = None;
-        self.watched_disk_source = self.path.as_ref().map(|_| source.to_owned());
-        self.source_watch_conflict = None;
         let editor_source = self.current_source();
         self.refresh_source_spans(&editor_source);
-        self.checkpoint_source("load");
+        self.document.checkpoint("load");
     }
 
     fn capture_source_diagnostic(&mut self, error: &anyhow::Error) {
-        self.source_diagnostic = error
+        let diagnostic = error
             .downcast_ref::<LoadDiagnostic>()
             .map(|load| load.0.clone());
-        self.show_diagnostic = self.source_diagnostic.is_some();
+        self.document
+            .set_diagnostic(self.document.revision(), diagnostic);
+        self.show_diagnostic = self.document.diagnostic().is_some();
     }
 
     fn refresh_source_spans(&mut self, source: &str) {
@@ -1534,9 +1607,24 @@ impl App {
         }
     }
 
-    fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) {
-        self.install_source_buffer(path, &loaded.source);
-        self.source_diagnostic = None;
+    fn set_loaded(&mut self, path: Option<PathBuf>, loaded: LoadedProgram) -> Result<(), AppError> {
+        let hooks = if loaded.schedule_error.is_some() {
+            HookPlan::default()
+        } else {
+            match Self::stage_loaded_hooks(&loaded, &[HookPhase::Compile, HookPhase::Load]) {
+                Ok(hooks) => hooks,
+                Err(error) => {
+                    self.capture_source_diagnostic(&error);
+                    return Err(AppError::Bridge(error));
+                }
+            }
+        };
+        self.install_source_buffer(path, &loaded.source)?;
+        let revision = self.document.request_compile();
+        let compiled_revision = self
+            .document
+            .finish_compile(revision, loaded.schedule_error.is_none());
+        self.document.set_diagnostic(self.document.revision(), None);
         self.session_history = None;
         if let Some(source_path) = self.path.as_ref() {
             let store_path = history_path_for_source(source_path);
@@ -1554,13 +1642,13 @@ impl App {
                     .push_message(format!("history: {error}"), true),
             }
         }
-        self.modified = false;
         if self.runtime.is_some() {
             if let Some(error) = &loaded.schedule_error {
-                self.source_diagnostic.clone_from(&loaded.diagnostic);
-                self.show_diagnostic = self.source_diagnostic.is_some();
+                self.document
+                    .set_diagnostic(self.document.revision(), loaded.diagnostic.clone());
+                self.show_diagnostic = self.document.diagnostic().is_some();
                 self.snapshot.push_message(error.clone(), true);
-                return;
+                return Ok(());
             }
             let label = self.label_for_status();
             let (session, plugins) =
@@ -1571,18 +1659,20 @@ impl App {
                             format!("runtime reload preparation failed: {error}"),
                             true,
                         );
-                        return;
+                        return Ok(());
                     }
                 };
-            let staged = self.stage_session_ui(
+            let mut staged = self.stage_session_ui(
                 session,
                 Some(loaded),
                 format!("loaded {label}"),
                 Some("load".to_owned()),
                 None,
             );
+            staged.hooks = hooks;
+            staged.compiled_revision = compiled_revision;
             self.admit_session_load(plugins, None, None, staged);
-            return;
+            return Ok(());
         }
         if let Err(error) = self.eval_session.load_program((*loaded.program).clone()) {
             self.snapshot
@@ -1620,15 +1710,18 @@ impl App {
                 let session = Arc::new(session);
                 self.snapshot.session = Some(Arc::clone(&session));
                 self.snapshot.track_states = track_states_from_session(&session);
+                self.emit_hooks(hooks);
             }
             Err(err) => {
                 self.snapshot.push_message(err.to_string(), true);
             }
         }
         self.loaded = Some(loaded);
+        self.displayed_revision = compiled_revision;
         // Initial buffer state is itself a checkpoint so the user can
         // `:undo-buffer` all the way back to the as-loaded contents.
         self.start_runtime();
+        Ok(())
     }
 
     /// Pull the buffer text out of the editor.
@@ -1636,12 +1729,45 @@ impl App {
         self.source.lines().join("\n")
     }
 
-    fn advance_source_generation(&mut self) -> u64 {
-        self.source_generation = self
-            .source_generation
-            .checked_add(1)
-            .expect("source generation exhausted");
-        self.source_generation
+    /// Whether the editor has unsaved changes.
+    pub fn modified(&self) -> bool {
+        self.document.modified()
+    }
+
+    /// Shared source revisions, history, and diagnostics for this editor.
+    pub const fn document(&self) -> &DocumentSession {
+        &self.document
+    }
+
+    /// Path of the external edit that conflicts with the editor.
+    pub fn source_watch_conflict(&self) -> Option<&Path> {
+        self.path
+            .as_deref()
+            .filter(|_| self.document.has_disk_conflict())
+    }
+
+    /// Source checkpoints retained by the shared document session.
+    pub fn source_history(&self) -> &VecDeque<SourceCheckpoint> {
+        self.document.history().items()
+    }
+
+    fn source_generation(&self) -> u64 {
+        self.document.revision().get()
+    }
+
+    /// Replace the visible editor text and notify document automation.
+    pub fn replace_source_text(&mut self, source: &str) {
+        self.source = TextArea::from(source.split('\n').map(str::to_owned).collect::<Vec<_>>());
+        self.note_source_edit();
+    }
+
+    fn adopt_editor_text(&mut self) -> Result<bool, AppError> {
+        let revision = self.document.revision();
+        let next = self
+            .document
+            .replace(revision, self.current_source())
+            .map_err(|error| AppError::Bridge(anyhow!(error)))?;
+        Ok(next != revision)
     }
 
     fn queue_source_reparse_at(
@@ -1651,18 +1777,33 @@ impl App {
         now: Instant,
     ) {
         self.pending_source_reparse = Some(PendingSourceReparse {
-            generation: self.source_generation,
+            generation: self.source_generation(),
             due_at: now + delay,
             trigger,
         });
     }
 
     fn note_source_edit_at(&mut self, now: Instant) {
-        self.modified = true;
-        self.advance_source_generation();
+        match self.adopt_editor_text() {
+            Ok(true) => self.schedule_editor_reparse(now),
+            Ok(false) => {}
+            Err(error) => {
+                self.source = TextArea::from(
+                    self.document
+                        .source()
+                        .split('\n')
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>(),
+                );
+                self.snapshot.push_message(error.to_string(), true);
+            }
+        }
+    }
+
+    fn schedule_editor_reparse(&mut self, now: Instant) {
         if let Some(delay) = self
             .auto_reparse_delay
-            .filter(|_| self.source_watch_conflict.is_none())
+            .filter(|_| !self.document.has_disk_conflict())
         {
             self.queue_source_reparse_at(SourceReparseTrigger::BufferEdit, delay, now);
         }
@@ -1678,7 +1819,7 @@ impl App {
     pub fn set_auto_reparse_delay(&mut self, delay: Option<Duration>) {
         self.auto_reparse_delay = delay;
         if let Some(delay) = delay {
-            if self.modified && self.source_watch_conflict.is_none() {
+            if self.modified() && !self.document.has_disk_conflict() {
                 self.queue_source_reparse_at(
                     SourceReparseTrigger::BufferEdit,
                     delay,
@@ -1708,8 +1849,8 @@ impl App {
             let path = self.path.as_ref().ok_or_else(|| {
                 AppError::Bridge(anyhow!("no path bound; save or open a source file first"))
             })?;
-            if self.watched_disk_source.is_none() {
-                self.watched_disk_source = Some(read_source_file(path)?);
+            if !self.document.has_disk_baseline() {
+                self.document.watch_baseline(&read_source_file(path)?);
             }
             self.watch_source_file = true;
             self.last_source_watch_poll = now;
@@ -1717,7 +1858,7 @@ impl App {
                 .push_message(format!("watching {}", path.display()), false);
         } else {
             self.watch_source_file = false;
-            self.source_watch_conflict = None;
+            self.document.clear_disk_conflict();
             if self
                 .pending_source_reparse
                 .is_some_and(|pending| pending.trigger == SourceReparseTrigger::ExternalFile)
@@ -1777,7 +1918,7 @@ impl App {
             return;
         }
         self.pending_source_reparse = None;
-        if pending.generation != self.source_generation {
+        if pending.generation != self.source_generation() {
             return;
         }
         if let Err(error) = self.reparse_generation(pending.generation) {
@@ -1799,24 +1940,31 @@ impl App {
                 return false;
             }
         };
-        if self.watched_disk_source.as_deref() == Some(source.as_str()) {
-            return true;
+        let editor = TextArea::from(source.lines().map(str::to_owned).collect::<Vec<_>>());
+        match self
+            .document
+            .observe_disk(&source, editor.lines().join("\n"))
+        {
+            Ok(DiskChange::Unchanged) => return true,
+            Ok(DiskChange::Conflict) => {
+                self.pending_source_reparse = None;
+                self.snapshot.push_message(
+                    format!(
+                        "external change conflict for {}; editor and sounding revision retained",
+                        path.display()
+                    ),
+                    true,
+                );
+                return true;
+            }
+            Ok(DiskChange::Reloaded(_)) => {}
+            Err(error) => {
+                self.snapshot
+                    .push_message(format!("source watch: {error}"), true);
+                return false;
+            }
         }
-        self.watched_disk_source = Some(source.clone());
-        if self.modified {
-            self.source_watch_conflict = Some(path.clone());
-            self.pending_source_reparse = None;
-            self.snapshot.push_message(
-                format!(
-                    "external change conflict for {}; editor and sounding revision retained",
-                    path.display()
-                ),
-                true,
-            );
-            return true;
-        }
-
-        self.install_source_buffer(Some(path.clone()), &source);
+        self.show_document_in_editor(Some(path.clone()), editor);
         let delay = self
             .auto_reparse_delay
             .unwrap_or(DEFAULT_SOURCE_REPARSE_DEBOUNCE);
@@ -1828,37 +1976,32 @@ impl App {
         true
     }
 
-    /// Push a snapshot of the current buffer text onto the source
-    /// history ring with the given label. Deduplicates against the
-    /// most recent entry: an unchanged buffer does not produce a new
-    /// snapshot. Caps the ring at [`SOURCE_HISTORY_CAPACITY`].
+    /// Retain a bounded snapshot of the current source with the supplied label.
     pub fn checkpoint_source(&mut self, label: impl Into<String>) {
-        let source = self.current_source();
-        if self
-            .source_history
-            .back()
-            .is_some_and(|(_, last)| last == &source)
-        {
-            return;
-        }
-        self.source_history.push_back((label.into(), source));
-        while self.source_history.len() > SOURCE_HISTORY_CAPACITY {
-            self.source_history.pop_front();
+        match self.adopt_editor_text() {
+            Ok(_) => self.document.checkpoint(label),
+            Err(error) => self.snapshot.push_message(error.to_string(), true),
         }
     }
 
-    /// Pop the most recent source-history snapshot and reinstall it
-    /// into the editor, replacing the current buffer. Returns the
-    /// popped label, or `None` when the ring is empty.
+    /// Restore the latest source checkpoint as an unsaved edit.
     pub fn undo_buffer(&mut self) -> Option<String> {
-        let (label, text) = self.source_history.pop_back()?;
-        let lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+        let checkpoint = match self.document.restore_checkpoint() {
+            Ok(checkpoint) => checkpoint?,
+            Err(error) => {
+                self.snapshot.push_message(error.to_string(), true);
+                return None;
+            }
+        };
+        let lines = checkpoint
+            .text
+            .split('\n')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         self.source = TextArea::from(lines);
-        self.note_source_edit();
-        self.refresh_source_spans(&text);
-        self.snapshot
-            .push_message(format!("reverted to checkpoint '{label}'"), false);
-        Some(label)
+        self.schedule_editor_reparse(Instant::now());
+        self.refresh_source_spans(&checkpoint.text);
+        Some(checkpoint.label)
     }
 
     /// Command-level undo: ask the live runtime to dispatch the
@@ -1917,13 +2060,34 @@ impl App {
                 "no path bound; use `:save <path>`"
             )));
         };
-        let source = self.current_source();
+        self.adopt_editor_text()?;
+        let source = self.document.source().to_owned();
+        let revision = self.document.revision();
+        // Preserve saving an in-progress draft. Parsed buffers stage hooks
+        // from the exact source about to be written.
+        let program = neume_dsl::parse(&source).ok();
+        let hooks = program
+            .as_ref()
+            .map(|program| {
+                Self::stage_hooks(
+                    program,
+                    &source,
+                    &path.to_string_lossy(),
+                    &[HookPhase::Save],
+                )
+            })
+            .transpose()
+            .map_err(AppError::Bridge)?;
         std::fs::write(&path, &source)?;
+        if let Some(hooks) = hooks {
+            self.emit_hooks(hooks);
+        }
         self.checkpoint_source(format!("save {}", path.display()));
         self.path = Some(path.clone());
-        self.watched_disk_source = Some(source.clone());
-        self.source_watch_conflict = None;
-        if let Ok(program) = neume_dsl::parse(&source) {
+        self.document
+            .mark_saved(revision)
+            .map_err(|error| AppError::Bridge(anyhow!(error)))?;
+        if let Some(program) = program {
             self.eval_session
                 .load_program(program)
                 .map_err(|error| AppError::Bridge(anyhow!(error)))?;
@@ -1942,7 +2106,6 @@ impl App {
                 .commit_program(self.eval_session.program(), "save composition")
                 .map_err(|error| AppError::Bridge(anyhow!(error)))?;
         }
-        self.modified = false;
         match self.reparse() {
             Ok(()) => self
                 .snapshot
@@ -1974,6 +2137,20 @@ impl App {
             .ok_or_else(|| AppError::Bridge(anyhow!("no source path bound; :save first")))?
             .clone();
         let source_bytes = std::fs::read(&source_path)?;
+        let hooks = std::str::from_utf8(&source_bytes)
+            .ok()
+            .and_then(|source| {
+                neume_dsl::parse(source).ok().map(|program| {
+                    Self::stage_hooks(
+                        &program,
+                        source,
+                        &source_path.to_string_lossy(),
+                        &[HookPhase::Save],
+                    )
+                })
+            })
+            .transpose()
+            .map_err(AppError::Bridge)?;
         let source_sha = neume_live::sha256_hex(&source_bytes);
         let source_file = source_path.to_string_lossy().to_string();
         let (mut project, state_diagnostics) = runtime
@@ -1989,6 +2166,9 @@ impl App {
             .map_err(|e| AppError::Bridge(anyhow!("project save failed: {e}")))?;
         self.project_path = Some(out_path.clone());
         self.project_hash = runtime.capture_project("", "").map(|p| p.content_hash());
+        if let Some(hooks) = hooks {
+            self.emit_hooks(hooks);
+        }
         self.snapshot
             .push_message(format!("saved project -> {}", out_path.display()), false);
         Ok(())
@@ -2097,15 +2277,18 @@ impl App {
 
     /// Re-parse + re-walk + re-schedule the in-buffer source.
     pub fn reparse(&mut self) -> Result<(), AppError> {
+        self.adopt_editor_text()?;
         self.pending_source_reparse = None;
-        self.reparse_generation(self.source_generation)
+        self.reparse_generation(self.source_generation())
     }
 
     fn reparse_generation(&mut self, generation: u64) -> Result<(), AppError> {
-        if generation != self.source_generation {
+        if generation != self.source_generation() {
             return Ok(());
         }
+        self.poll_compile_hooks();
         self.last_reparse_generation = Some(generation);
+        let document_revision = self.document.request_compile();
         let label = self.label_for_status();
         let source = self.current_source();
         let revision_timing = neume_live::LiveRevisionTiming::begin();
@@ -2125,6 +2308,7 @@ impl App {
         let loaded = match load_source_with_timing(&label, &source, &revision_timing) {
             Ok(loaded) => loaded,
             Err(error) => {
+                self.document.finish_compile(document_revision, false);
                 revision_timing.record_rejected_now();
                 if let Some(runtime) = self.runtime.as_ref() {
                     runtime.record_revision_rejected(
@@ -2137,6 +2321,7 @@ impl App {
             }
         };
         if let Some(err) = &loaded.schedule_error {
+            self.document.finish_compile(document_revision, false);
             revision_timing.record_rejected_now();
             if let Some(runtime) = self.runtime.as_ref() {
                 runtime.record_revision_rejected(
@@ -2144,14 +2329,16 @@ impl App {
                     format!("source scheduling failed: {err}"),
                 );
             }
-            self.source_diagnostic.clone_from(&loaded.diagnostic);
-            self.show_diagnostic = self.source_diagnostic.is_some();
+            self.document
+                .set_diagnostic(self.document.revision(), loaded.diagnostic.clone());
+            self.show_diagnostic = self.document.diagnostic().is_some();
             self.snapshot.push_message(err.clone(), true);
             return Ok(());
         }
         let session = match session_from_program(loaded.program.as_ref(), &label) {
             Ok(session) => session,
             Err(error) => {
+                self.document.finish_compile(document_revision, false);
                 revision_timing.record_rejected_now();
                 if let Some(runtime) = self.runtime.as_ref() {
                     runtime.record_revision_rejected(
@@ -2163,6 +2350,22 @@ impl App {
                 return Ok(());
             }
         };
+        let hooks = match Self::stage_loaded_hooks(&loaded, &[HookPhase::Compile]) {
+            Ok(hooks) => hooks,
+            Err(error) => {
+                self.document.finish_compile(document_revision, false);
+                revision_timing.record_rejected_now();
+                if let Some(runtime) = self.runtime.as_ref() {
+                    runtime.record_revision_rejected(revision_id, error.to_string());
+                }
+                self.capture_source_diagnostic(&error);
+                return Err(AppError::Bridge(error));
+            }
+        };
+        let compiled = self
+            .document
+            .finish_compile(document_revision, true)
+            .expect("synchronous compile retains current editor revision");
         let policy = self
             .live_swap_policy
             .unwrap_or(neume_live::SwapPolicy::Boundary(session.launch_quantize));
@@ -2177,32 +2380,40 @@ impl App {
         );
         match runtime_update {
             Some(ReparseRuntimeUpdate::Delta { delta, policy }) => {
-                let admitted = self.runtime.as_ref().is_none_or(|runtime| {
+                let mut staged = self.stage_session_ui(
+                    session,
+                    Some(loaded),
+                    "reparsed",
+                    Some("reparse".to_owned()),
+                    None,
+                );
+                if let Some(runtime) = self.runtime.as_ref() {
                     revision_timing.record_delta_prepared_now();
-                    runtime.apply_delta_recorded(
+                    if let Some(receipt) = runtime.apply_delta_recorded_with_receipt(
                         revision_id.clone(),
                         &delta,
                         policy,
                         revision_timing.clone(),
-                    )
-                });
-                if admitted {
-                    if self.runtime.is_none() {
-                        revision_timing.record_delta_prepared_now();
-                        revision_timing.record_sparse_noop_now();
+                    ) {
+                        self.pending_compile_hooks.push(PendingCompileHooks {
+                            receipt,
+                            hooks,
+                            latest_noop: HookPlan::default(),
+                            compiled_revision: compiled,
+                            latest_noop_revision: None,
+                        });
+                    } else {
+                        self.snapshot
+                            .push_message("runtime reload: sparse swap admission rejected", true);
+                        return Ok(());
                     }
-                    let staged = self.stage_session_ui(
-                        session,
-                        Some(loaded),
-                        "reparsed",
-                        Some("reparse".to_owned()),
-                        None,
-                    );
-                    self.publish_staged_session(staged, false);
                 } else {
-                    self.snapshot
-                        .push_message("runtime reload: sparse swap admission rejected", true);
+                    revision_timing.record_delta_prepared_now();
+                    revision_timing.record_sparse_noop_now();
+                    staged.hooks = hooks;
                 }
+                staged.compiled_revision = Some(compiled);
+                self.publish_staged_session(staged, false);
             }
             Some(ReparseRuntimeUpdate::Full { program, name }) => {
                 let (session, plugins) =
@@ -2223,13 +2434,15 @@ impl App {
                             return Ok(());
                         }
                     };
-                let staged = self.stage_session_ui(
+                let mut staged = self.stage_session_ui(
                     session,
                     Some(loaded),
                     "reparsed",
                     Some("reparse".to_owned()),
                     None,
                 );
+                staged.hooks = hooks;
+                staged.compiled_revision = Some(compiled);
                 self.admit_session_load(plugins, Some(revision_timing), Some(revision_id), staged);
             }
             None => {
@@ -2249,13 +2462,23 @@ impl App {
                         },
                     );
                 }
-                let staged = self.stage_session_ui(
+                let mut staged = self.stage_session_ui(
                     session,
                     Some(loaded),
                     "reparsed",
                     Some("reparse".to_owned()),
                     None,
                 );
+                if let Some(pending) = self.pending_compile_hooks.last_mut() {
+                    pending.latest_noop = hooks;
+                    pending.latest_noop_revision = Some(compiled);
+                } else {
+                    if self.runtime.is_some() {
+                        self.document.mark_sounding(compiled);
+                    }
+                    staged.hooks = hooks;
+                }
+                staged.compiled_revision = Some(compiled);
                 self.publish_staged_session(staged, false);
             }
         }
@@ -4104,6 +4327,7 @@ impl App {
         self.pump_source_automation_at(Instant::now());
         self.poll_runtime_audio_fault();
         self.pump_runtime_commands();
+        self.poll_compile_hooks();
         self.poll_session_load();
         self.refresh_runtime_snapshot();
         self.collect_finished_recordings();
@@ -4727,6 +4951,122 @@ mod tests {
         candidate
     }
 
+    fn lifecycle_messages(app: &App) -> Vec<&str> {
+        app.snapshot
+            .messages
+            .iter()
+            .filter_map(|message| {
+                (!message.error && message.text.starts_with("@on_"))
+                    .then_some(message.text.as_str())
+            })
+            .collect()
+    }
+
+    const HOOK_SOURCE: &str = "\
+@on_compile
+    let notice = perform report('compiled')
+
+@on_load
+    let notice = perform report('loaded')
+
+@on_export
+    let notice = perform report('exported')
+
+@on_save
+    let notice = perform report('saved')
+
+voice bass on synth = \"60\"
+";
+
+    #[test]
+    fn explicit_load_and_successful_reparse_have_different_hooks() {
+        let mut app = App::new();
+        app.load_buffer("scratch", HOOK_SOURCE).unwrap();
+        assert_eq!(
+            lifecycle_messages(&app),
+            ["@on_compile: compiled", "@on_load: loaded"]
+        );
+
+        let start = Instant::now();
+        replace_editor_source_at(
+            &mut app,
+            &HOOK_SOURCE.replace("report('compiled')", "require(false, 'blocked edit')"),
+            start,
+        );
+        assert!(app.reparse().is_err());
+        assert_eq!(lifecycle_messages(&app).len(), 2);
+        assert_eq!(app.loaded.as_ref().unwrap().source, HOOK_SOURCE);
+
+        replace_editor_source_at(&mut app, &HOOK_SOURCE.replace("\"60\"", "\"62\""), start);
+        app.reparse().unwrap();
+        assert_eq!(
+            lifecycle_messages(&app),
+            [
+                "@on_compile: compiled",
+                "@on_load: loaded",
+                "@on_compile: compiled"
+            ]
+        );
+    }
+
+    #[test]
+    fn full_load_reports_only_after_a_committed_receipt() {
+        let mut app = App::new();
+        let candidate = load_source("next.neu", HOOK_SOURCE).unwrap();
+        let session = session_from_program(&candidate.program, "next").unwrap();
+        for outcome in [
+            neume_live::SessionLoadStatus::Stale,
+            neume_live::SessionLoadStatus::Committed,
+        ] {
+            let hooks = App::stage_loaded_hooks(&candidate, &[HookPhase::Compile, HookPhase::Load])
+                .unwrap();
+            install_pending_for_test(
+                &mut app,
+                neume_live::SessionLoadStatus::Pending,
+                session.clone(),
+                Some(candidate.clone()),
+            );
+            let pending = app.pending_session_load.as_mut().unwrap();
+            pending.staged.hooks = hooks;
+            app.poll_session_load();
+            assert!(lifecycle_messages(&app).is_empty());
+            app.resolve_session_load(outcome);
+            app.poll_session_load();
+        }
+        assert_eq!(
+            lifecycle_messages(&app),
+            ["@on_compile: compiled", "@on_load: loaded"]
+        );
+    }
+
+    #[test]
+    fn rejected_save_and_export_hooks_leave_previous_files() {
+        let mut app = App::new();
+        let directory = tempfile::tempdir().unwrap();
+        let composition = directory.path().join("song.neu");
+        let midi = directory.path().join("out.mid");
+        std::fs::write(&composition, b"previous composition").unwrap();
+        std::fs::write(&midi, b"previous export").unwrap();
+        let source = HOOK_SOURCE
+            .replace("report('exported')", "require(false, 'blocked export')")
+            .replace("report('saved')", "require(false, 'blocked save')");
+        app.load_buffer("scratch", &source).unwrap();
+        assert!(app.save(Some(&composition)).is_err());
+        app.run_command_line(&format!("export midi {}", midi.display()));
+        assert!(
+            app.snapshot
+                .messages
+                .iter()
+                .any(|message| message.error && message.text.contains("blocked export"))
+        );
+        assert_eq!(std::fs::read(composition).unwrap(), b"previous composition");
+        assert_eq!(std::fs::read(midi).unwrap(), b"previous export");
+        assert_eq!(
+            lifecycle_messages(&app),
+            ["@on_compile: compiled", "@on_load: loaded"]
+        );
+    }
+
     #[test]
     fn pending_receipt_gates_ui_publication_and_commit_clears_undo_projection() {
         let mut app = App::new();
@@ -4927,9 +5267,9 @@ mod tests {
         let start = Instant::now();
 
         replace_editor_source_at(&mut app, SUPERSEDED, start);
-        let superseded_generation = app.source_generation;
+        let superseded_generation = app.source_generation();
         replace_editor_source_at(&mut app, NEWEST, start + Duration::from_millis(10));
-        let newest_generation = app.source_generation;
+        let newest_generation = app.source_generation();
 
         assert!(newest_generation > superseded_generation);
         assert_eq!(
@@ -4951,14 +5291,14 @@ mod tests {
         app.auto_reparse_delay = Some(Duration::from_millis(100));
 
         app.handle_event(&key(KeyCode::Char('a')));
-        let key_generation = app.source_generation;
+        let key_generation = app.source_generation();
         app.handle_event(&InputEvent::Paste("bc".to_owned()));
 
         assert_eq!(app.current_source(), "abc");
-        assert!(app.source_generation > key_generation);
+        assert!(app.source_generation() > key_generation);
         assert_eq!(
             app.pending_source_reparse.map(|pending| pending.generation),
-            Some(app.source_generation)
+            Some(app.source_generation())
         );
     }
 
@@ -4969,6 +5309,7 @@ mod tests {
         let mut app = App::new();
         app.load_buffer("scratch", ORIGINAL).unwrap();
         let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
+        let compiled = app.document().compiled_revision().unwrap();
         app.auto_reparse_delay = Some(Duration::from_millis(20));
         let start = Instant::now();
 
@@ -4979,7 +5320,10 @@ mod tests {
             &last_known_good,
             &app.loaded.as_ref().unwrap().program
         ));
-        assert!(app.source_diagnostic.is_some());
+        assert!(app.document().diagnostic().is_some());
+        assert_eq!(app.document().source(), INVALID);
+        assert_eq!(app.document().compiled_revision(), Some(compiled));
+        assert_ne!(app.document().revision(), compiled.document());
         let evidence = app
             .last_live_revision_timing
             .as_ref()
@@ -5007,11 +5351,11 @@ mod tests {
 
         std::fs::write(&path, SUPERSEDED).unwrap();
         app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL);
-        let superseded_generation = app.source_generation;
+        let superseded_generation = app.source_generation();
         app.pump_source_automation_at(start + SOURCE_WATCH_POLL_INTERVAL * 2);
         std::fs::write(&path, NEWEST).unwrap();
         app.pump_source_automation_at(start + Duration::from_millis(250));
-        let newest_generation = app.source_generation;
+        let newest_generation = app.source_generation();
 
         assert!(newest_generation > superseded_generation);
         assert_eq!(app.current_source(), NEWEST);
@@ -5052,7 +5396,7 @@ mod tests {
             &last_known_good,
             &app.loaded.as_ref().unwrap().program
         ));
-        assert_eq!(app.source_watch_conflict.as_deref(), Some(path.as_path()));
+        assert_eq!(app.source_watch_conflict(), Some(path.as_path()));
         assert!(app.pending_source_reparse.is_none());
         replace_editor_source_at(
             &mut app,
@@ -5089,7 +5433,7 @@ mod tests {
             &last_known_good,
             &app.loaded.as_ref().unwrap().program
         ));
-        assert!(app.source_diagnostic.is_some());
+        assert!(app.document().diagnostic().is_some());
         assert!(
             app.snapshot
                 .messages
@@ -5184,7 +5528,8 @@ mod tests {
         app.load_buffer("scratch", "voice a on default = \"60\"\n")
             .unwrap();
         let last_known_good = Arc::clone(&app.loaded.as_ref().unwrap().program);
-        app.install_source_buffer(None, "voice a on default = \"60\" |>\n");
+        app.install_source_buffer(None, "voice a on default = \"60\" |>\n")
+            .unwrap();
 
         assert!(app.reparse().is_err());
         assert!(Arc::ptr_eq(
@@ -5203,7 +5548,7 @@ mod tests {
         assert!(evidence.parse_complete.is_some());
         assert!(evidence.schedule_complete.is_none());
         assert!(evidence.boundary_committed.is_none());
-        let expected_revision = format!("source-generation-{:016x}", app.source_generation);
+        let expected_revision = format!("source-generation-{:016x}", app.source_generation());
         assert_eq!(
             app.last_live_revision_id.as_ref().map(|id| id.0.as_str()),
             Some(expected_revision.as_str())
@@ -5239,7 +5584,8 @@ mod tests {
         let mut app = App::new();
         app.load_buffer("scratch", "voice a on default = \"60\"\n")
             .unwrap();
-        app.install_source_buffer(None, "voice a on default = a |> humanize\n");
+        app.install_source_buffer(None, "voice a on default = a |> humanize\n")
+            .unwrap();
 
         app.reparse().expect("schedule diagnostics are retained");
         let evidence = app
@@ -5262,7 +5608,7 @@ mod tests {
         let edited = source.replacen("sd", "clap", 1);
         let mut app = App::new();
         app.active_language_view = crate::language_view::LanguageView::Tidal;
-        app.install_source_buffer(None, source);
+        app.install_source_buffer(None, source).unwrap();
 
         app.update_foreign_edit_projection(&edited);
 
@@ -5619,6 +5965,6 @@ mod tests {
     fn transport_snapshot_default_matches_runtime() {
         let s = crate::bridge::snapshot::TransportGrid::default();
         assert_eq!(s.beats_per_bar, 4);
-        assert_eq!(s.ppq, neume_rt::DEFAULT_PPQ);
+        assert_eq!(s.ppq, neume_engine::DEFAULT_PPQ);
     }
 }

@@ -31,6 +31,7 @@ pub mod compressor;
 pub mod delay;
 pub mod eq;
 pub mod formant;
+pub mod insert;
 pub mod limiter;
 pub mod lufs;
 pub mod reverb;

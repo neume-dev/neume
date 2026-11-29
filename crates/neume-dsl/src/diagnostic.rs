@@ -68,6 +68,18 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// Construct a diagnostic for a rejected lifecycle operation.
+    #[must_use]
+    pub fn from_hook_error(err: &crate::lifecycle::HookError, source: &str, path: &str) -> Self {
+        let mut diagnostic =
+            Self::scaffold(DiagnosticCode("E_LIFECYCLE_HOOK"), err.to_string(), path);
+        diagnostic.set_byte(
+            (!err.span.is_empty()).then_some(err.span.start as usize),
+            source,
+        );
+        diagnostic
+    }
+
     /// Construct a Diagnostic from a parser [`WalkError`]. The
     /// `source` text is needed to derive the `(row, col)` from the
     /// byte offset and to slice out the snippet.
@@ -137,6 +149,19 @@ impl Diagnostic {
         path: &str,
     ) -> Self {
         let mut d = match err {
+            ScheduleError::BusProjection(error) => {
+                let mut d = Self::scaffold_with_hint(
+                    DiagnosticCode("E_BUS_PROJECTION"),
+                    error.to_string(),
+                    path,
+                    "start with a previously declared bus, then apply pattern transforms before audio inserts",
+                );
+                d.set_byte(
+                    diagnostic_byte(Some(error.span), &error.bus, source),
+                    source,
+                );
+                d
+            }
             ScheduleError::Elaboration { summary, .. } => Self::scaffold_with_hint(
                 DiagnosticCode("E_ELABORATION"),
                 format!("typed elaboration failed: {summary}"),

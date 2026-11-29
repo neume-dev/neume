@@ -7,7 +7,7 @@ A page can cover several neighboring features. The order below puts
 each prerequisite ahead of the features that use it.
 
 The map covers 242 concepts across 42 canonical pages.
-The [crate map](crate-map.md) covers all 51 workspace crates.
+The [crate map](crate-map.md) covers all 52 workspace crates.
 The [graph design](../explanation/documentation-graph.md) gives the grouping rules.
 
 <a id="source"></a>
@@ -1368,13 +1368,13 @@ Builds on [Grammar-backed foreign documents and optics](#foreign-documents).
 <a id="hook-execution"></a>
 ## Lifecycle hook execution
 
-[Pending language execution](../reference/roadmap-boundaries.md#pending-language-execution). Planned.
+[Lifecycle hooks](../reference/directives.md#lifecycle-hooks). Implemented.
 Builds on [Lifecycle hook syntax and structural representation](#hooks).
 
 <a id="computed-projections"></a>
 ## Evaluation of computed bus projections
 
-[Pending language execution](../reference/roadmap-boundaries.md#pending-language-execution). Planned.
+[Projection form](../reference/bus-targets.md#projection-form). Implemented.
 Builds on [Projection syntax and inherited routes](#bus-projection).
 
 <a id="ableton-link"></a>

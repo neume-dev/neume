@@ -37,7 +37,7 @@ impl Default for LinkSnapshot {
         Self {
             enabled: false,
             num_peers: 0,
-            bpm: crate::transport::DEFAULT_BPM,
+            bpm: neume_engine::transport::DEFAULT_BPM,
             beat: 0.0,
             phase: 0.0,
             quantum: DEFAULT_QUANTUM,

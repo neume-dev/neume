@@ -15,7 +15,8 @@ version 1.0, read a snapshot, and pass its revision as
 | Command | Payload and effect |
 | --- | --- |
 | `load_source` | Compile complete UTF-8 `source` with a `label` used by diagnostics and imports |
-| `edit_source` | Replace the loaded document with complete UTF-8 `source` |
+| `edit_source` | Replace the current draft with complete UTF-8 `source` and compile it |
+| `apply_source_edits` | Apply nonoverlapping `edits` to one exact `document_revision` and compile the result |
 | `play`, `stop` | Submit a bounded transport command |
 | `write_mapped_endpoint` | Validate `path` and `value` against the current endpoint descriptors |
 
@@ -23,6 +24,26 @@ The source limit is 4 MiB. A stale revision is rejected. If a full
 replacement needs an audio-boundary receipt, the result is `pending` at
 the current revision. After the runtime confirms the replacement, a query
 can see the accepted source and its new revision.
+
+## Read and edit source
+
+The document query exposes three identities. The draft is the text an
+editor is working on. The compiled revision passed the compiler. The
+sounding revision reached the callback. A failed edit preserves the
+last compiled and sounding revisions and returns a diagnostic for the
+draft.
+
+An edit uses a `start` byte, an exclusive `end` byte, and
+`replacement` text. An insertion has matching start and end bytes.
+Every range in a batch refers to the same unmodified draft. Invalid
+UTF-8 boundaries, overlaps, stale revisions, and batches larger than
+4,096 edits fail without changing the draft.
+
+To read text, supply `source` as `draft`, `compiled`, or `sounding`,
+the exact `document_revision`, a UTF-8 byte `offset`, and a
+`limit_bytes` from 4 to 65,536. Continue at `next_offset` until it is
+absent. A request for a revision the application no longer retains
+fails, so a chunked read cannot silently cross revisions.
 
 ## Queries and subscriptions
 
@@ -50,7 +71,7 @@ Content-Length framing shared with the language server.
 | --- | --- |
 | `neume/negotiate` | `versions`, an array of offered major/minor pairs |
 | `neume/command` | `envelope`, with its negotiated version and current expected revision |
-| `neume/query` | `version` and `query`, one of `snapshot`, `capabilities`, `diagnostics`, `endpoints`, or `deltas`. Deltas also take `after_revision`. |
+| `neume/query` | `version` and `query`, one of `snapshot`, `capabilities`, `diagnostics`, `document`, `document_text`, `endpoints`, or `deltas`. Deltas also take `after_revision`. Document text takes the source read fields in `read`. |
 | `neume/subscribe` | `version` and `after_revision` |
 | `neume/subscriptionNext` | `subscription_id`. Returns the next delta, if any, and the queue report. |
 | `neume/unsubscribe` | `version` and `subscription_id` |

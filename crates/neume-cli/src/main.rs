@@ -75,7 +75,10 @@ fn exit_code_for(err: &CliError) -> i32 {
         | CliError::UnknownTuning { .. }
         | CliError::UnknownVoice { .. } => 6,
         CliError::ComposeRequiresNames | CliError::Compose(_) => 7,
-        CliError::Schedule(_) | CliError::NoVoices | CliError::AmbiguousVoice { .. } => 8,
+        CliError::Schedule(_)
+        | CliError::LifecycleHook(_)
+        | CliError::NoVoices
+        | CliError::AmbiguousVoice { .. } => 8,
         CliError::FromProgram(_) => 9,
         CliError::Output(_) => 10,
         CliError::ImportResolution(_) => 11,

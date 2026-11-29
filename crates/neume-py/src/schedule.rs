@@ -242,16 +242,25 @@ fn provenance_identity_dict<'py>(
 #[derive(Clone)]
 pub(crate) struct PySchedule {
     inner: TracedSchedule,
+    pub(crate) hook_source: Program,
     package_registry_id: String,
     package_registry_revision: u64,
     package_ids: Vec<String>,
 }
 
 impl PySchedule {
-    pub(crate) fn wrap(inner: TracedSchedule) -> PyResult<Self> {
+    pub(crate) fn wrap(inner: TracedSchedule, source: &Program) -> PyResult<Self> {
         let packages = standard_root()?.packages();
         Ok(Self {
             inner,
+            hook_source: Program {
+                statements: source
+                    .statements
+                    .iter()
+                    .filter(|statement| matches!(statement, neume_dsl::Stmt::HookDecl { .. }))
+                    .cloned()
+                    .collect(),
+            },
             package_registry_id: packages.id().as_str().to_owned(),
             package_registry_revision: packages.revision(),
             package_ids: packages

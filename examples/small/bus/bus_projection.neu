@@ -4,8 +4,8 @@
 # applying a transform to the source bus.
 @bpm 120
 
-bus drums : synth 'default'
+bus drums @ ch=10 : synth 'default'
 bus master = drums |> humanize(4, 3)
 
-voice kick on drums = "bd ~ bd ~"
+voice kick on master = "bd ~ bd ~"
 section 'A' bars 0..4 voices [kick]

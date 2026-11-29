@@ -194,6 +194,11 @@ The TUI keeps a live command history and a source buffer history. If you move
 a fader accidentally, use the command history. If you want to revisit an
 earlier version of the source buffer, use a checkpoint.
 
+The editor accepts up to 4 MiB of UTF-8 source and retains up to 32
+checkpoints within a 16 MiB history budget. The current text, last compiled
+revision, and revision adopted by the runtime can differ. A failed
+compile keeps the draft visible and leaves the previous runtime active.
+
 | Command | Action |
 | --- | --- |
 | `:undo` / `:redo` | Undo or redo a live command. |

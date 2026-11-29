@@ -38,6 +38,7 @@ use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 use crate::ast::{DoStmt, Expr, HandlerClause, KwArg, MatchPattern};
+use crate::lifecycle::dispatch_hook_effect;
 use crate::unparse::unparse_expr;
 
 const TEMPER_BETA_SCALE: u64 = 1_000_000;
@@ -273,6 +274,14 @@ pub enum EvalError {
         /// Predicate named in the source.
         predicate: String,
     },
+    /// A host rejected a lifecycle effect.
+    #[error("perform {op}: {detail}")]
+    LifecycleEffect {
+        /// Invoked effect operation.
+        op: String,
+        /// Why this operation could not be staged.
+        detail: String,
+    },
     /// An unimplemented expression form was encountered.
     #[error("unsupported expression form: {form}")]
     Unsupported {
@@ -293,6 +302,7 @@ pub enum EvalError {
 #[derive(Clone, Debug, Default)]
 pub struct HandlerStack {
     frames: Vec<HandlerFrame>,
+    hook_notices: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +315,17 @@ impl HandlerStack {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn lifecycle() -> Self {
+        Self {
+            hook_notices: Some(Vec::new()),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn into_hook_notices(self) -> Vec<String> {
+        self.hook_notices.unwrap_or_default()
     }
 
     /// Push a frame built from a `Vec<HandlerClause>` (as emitted by
@@ -506,6 +527,10 @@ fn eval_full(
                 let inner_env = env.bind_many(bindings);
                 return eval_full(&inner_env, &body, rng, handlers);
             }
+            if let Some(notices) = &mut handlers.hook_notices {
+                dispatch_hook_effect(op, &vs, notices)?;
+                return Ok(Value::Symbol("unit".into()));
+            }
             Ok(Value::Effect {
                 op: op.clone(),
                 args: vs,
@@ -586,7 +611,14 @@ fn eval_full(
         | Expr::FieldAccess { .. }
         | Expr::Index { .. }
         | Expr::Quote { .. }
-        | Expr::At { .. } => Ok(Value::Opaque(unparse_expr(expr))),
+        | Expr::At { .. } => {
+            if handlers.hook_notices.is_some() {
+                return Err(EvalError::Unsupported {
+                    form: "deferred runtime expression in a lifecycle hook",
+                });
+            }
+            Ok(Value::Opaque(unparse_expr(expr)))
+        }
     }
 }
 

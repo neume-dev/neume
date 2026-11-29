@@ -1,7 +1,7 @@
 # neume-rt
 
-`neume-rt` is Neume's sample-accurate real-time transport, scheduler, I/O, and
-plugin-hosting foundation.
+`neume-rt` connects the portable [engine](../neume-engine/README.md) to
+native I/O and plugin hosts.
 
 > **Status:** Neume is prerelease. Public APIs may change without compatibility
 > layers.
@@ -13,9 +13,8 @@ audio blocks with bounded callback work.
 
 ## Highlights
 
-- Atomic transport with tempo, meter, tick, and frame clocks.
-- Tick-sorted scheduling with sub-block frame offsets.
-- Audio, MIDI, Link, click-track, and clip-player support.
+- Sample-accurate audio and MIDI dispatch with Link clock support.
+- Native audio playback and recording.
 - Explicit shared or independent duplex clock plans, bounded input adaptation,
   measured drift, callback latency telemetry, and physical loopback primitives.
 - Control-thread audio recovery coordination with explicit fault, probe,

@@ -11,6 +11,7 @@
 use std::path::PathBuf;
 
 use clap::Args;
+use neume_dsl::lifecycle::HookPhase;
 
 use crate::CliError;
 
@@ -57,6 +58,12 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
             neume_live::FromProgramError::Schedule(s) => CliError::Schedule(s),
             other => CliError::FromProgram(other.to_string()),
         })?;
+    let hooks = crate::source::stage_hooks(
+        &program,
+        &loaded.source,
+        &loaded.path,
+        &[HookPhase::Compile, HookPhase::Load],
+    )?;
     // Reconstruct any persisted audio takes into the session so a
     // launched clip plays the reloaded samples. Relative take WAV paths
     // resolve against the project file's directory.
@@ -98,6 +105,7 @@ pub fn run(args: &LoadProjectArgs) -> Result<(), CliError> {
         }
     }
     runtime.shutdown();
+    crate::source::emit_hooks(hooks);
     Ok(())
 }
 

@@ -39,6 +39,24 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+/// Append an already activated native plugin to an engine insert chain.
+///
+/// The host must be active at the chain's sample rate. The chain supplies
+/// one stereo frame at a time and retains the input if processing fails.
+pub fn append_plugin_insert(
+    chain: &mut neume_engine::effect::EffectChain,
+    name: impl Into<String>,
+    mut host: Box<dyn PluginHost>,
+) {
+    chain.push_processor(name, move |left, right| {
+        let input = [*left, *right];
+        let mut output = [0.0; 2];
+        if host.process(&input, &mut output, &[]).is_ok() {
+            [*left, *right] = output;
+        }
+    });
+}
+
 /// Hard ceiling for one plugin's opaque project-state payload.
 pub const MAX_PLUGIN_STATE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -611,6 +629,28 @@ pub trait PluginHost: Send {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_insert_processes_native_passthrough_hosts() {
+        let mut hosts: [Box<dyn PluginHost>; 2] = [
+            Box::new(crate::ClapHost::passthrough()),
+            Box::new(crate::Vst3Host::passthrough()),
+        ];
+        for host in &mut hosts {
+            host.activate(48_000.0, 64).unwrap();
+        }
+        let mut chain = neume_engine::effect::EffectChain::new(48_000.0);
+        for (host, name) in hosts.into_iter().zip(["CLAP", "VST3"]) {
+            append_plugin_insert(&mut chain, name, host);
+        }
+        assert_eq!(chain.names(), ["CLAP", "VST3"]);
+        let mut samples = [0.25, -0.5, 0.3, -0.4];
+        chain.process_buffer(&mut samples);
+        assert_eq!(
+            samples.map(f32::to_bits),
+            [0.25_f32, -0.5, 0.3, -0.4].map(f32::to_bits)
+        );
+    }
 
     #[test]
     fn display_smoke() {

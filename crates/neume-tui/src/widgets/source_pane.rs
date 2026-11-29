@@ -2,7 +2,7 @@
 //!
 //! Rendering pipeline:
 //!
-//! 1. `app.source.lines()` is the source-of-truth buffer (a
+//! 1. `app.source.lines()` is the visible editor buffer (a
 //!    `tui_textarea::TextArea`). Key handlers in `app.rs` call
 //!    `TextArea::input` to mutate it; that side of the contract is
 //!    unchanged.

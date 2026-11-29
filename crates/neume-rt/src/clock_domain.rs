@@ -1,6 +1,6 @@
 //! Duplex clock relationships and long-run drift measurement.
 //!
-//! The output device remains the [`crate::Transport`] frame authority. An
+//! The output device remains the [`neume_engine::Transport`] frame authority. An
 //! input endpoint either shares that exact backend-qualified device clock or
 //! crosses an explicit bounded bridge. Two independently identified devices
 //! are never treated as synchronous merely because their nominal rates match.
@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AsyncBridgeConfig, AsyncBridgeError, AsyncBridgeTuning, AudioDeviceIdentity, AudioDirection,
-    PreparedAudioEndpoint, Transport,
+    PreparedAudioEndpoint,
 };
+use neume_engine::Transport;
 
 /// Relationship between the physical input and output clocks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

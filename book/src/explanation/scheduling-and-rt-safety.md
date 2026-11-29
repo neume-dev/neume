@@ -108,7 +108,7 @@ fn frames_to_ticks(frames: u32, sample_rate: u32, bpm: f64, ppq: u32) -> Ticks;
 fn ticks_to_frames(ticks: Ticks, sample_rate: u32, bpm: f64, ppq: u32) -> u64;
 ```
 
-live in [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs). The `ticks_per_second` depends on tempo: at 120 BPM with 480 PPQ, $\mathrm{ticks/sec} = 120 \cdot 480 / 60 = 960$.
+live in [`crates/neume-engine/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-engine/src/scheduler.rs). The `ticks_per_second` depends on tempo: at 120 BPM with 480 PPQ, $\mathrm{ticks/sec} = 120 \cdot 480 / 60 = 960$.
 
 ## Drift, jitter, latency
 

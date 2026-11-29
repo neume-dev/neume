@@ -35,7 +35,6 @@ pub mod anytime_runtime;
 pub mod builtin_synth_host;
 pub mod clip;
 pub mod dsp_effect_host;
-pub mod effect;
 pub mod endpoint;
 pub mod endpoint_publication;
 pub mod from_program;
@@ -61,7 +60,6 @@ pub mod undo;
 
 pub use anytime_runtime::{AnytimeRuntimeError, AnytimeVoice};
 pub use clip::Clip;
-pub use effect::{EffectBuildError, EffectChain, EffectKind, EffectSlot, effect_kind_from_dsl};
 pub use endpoint::{
     EndpointAdapterError, EndpointOwnerFacts, EndpointProjectionError, NamedTypedBus,
     PluginParameterOwner, ResolvedDeviceOwner, project_endpoint_namespace, write_endpoint,
@@ -111,13 +109,13 @@ pub use routing::{
     MixDownStateTransferReport,
 };
 pub use runtime::{
-    ActiveRampSnapshot, Command, FinishedRecording, LiveRuntime, PreparedSessionLoad,
-    RuntimeDegradationReason, RuntimeDiagnostic, RuntimeDiagnosticBatch, RuntimeDiagnosticHealth,
-    RuntimeDiagnosticRecord, RuntimeEndpointIdentity, RuntimeError, RuntimeFallback,
-    RuntimeGuiOperation, RuntimeGuiOutcome, RuntimeOptions, RuntimePluginFailure, RuntimeSnapshot,
-    RuntimeStartupStage, SessionLoadAdmissionError, SessionLoadPrepareError, SessionLoadReceipt,
-    SessionLoadReport, SessionLoadRestartReason, SessionLoadStatus, SessionRouteError,
-    SynthProgramPrepareError,
+    ActiveRampSnapshot, Command, FinishedRecording, LiveAudioBlock, LiveAudioOutputTap,
+    LiveRuntime, PreparedSessionLoad, RuntimeDegradationReason, RuntimeDiagnostic,
+    RuntimeDiagnosticBatch, RuntimeDiagnosticHealth, RuntimeDiagnosticRecord,
+    RuntimeEndpointIdentity, RuntimeError, RuntimeFallback, RuntimeGuiOperation, RuntimeGuiOutcome,
+    RuntimeOptions, RuntimePluginFailure, RuntimeSnapshot, RuntimeStartupStage,
+    SessionLoadAdmissionError, SessionLoadPrepareError, SessionLoadReceipt, SessionLoadReport,
+    SessionLoadRestartReason, SessionLoadStatus, SessionRouteError,
 };
 pub use session::{
     ArrangementSection, AudioCaptureRoute, DeviceBinding, InputRoute, InputSource, LaunchQuantize,

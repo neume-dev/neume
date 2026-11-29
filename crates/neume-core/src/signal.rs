@@ -9,6 +9,7 @@ use std::f64::consts::TAU;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ticks::gcd;
 use crate::{Ease, Event, QueryPattern, TickRange, Ticks};
 
 /// A voice attribute that a signal can sample through an evaluation context.
@@ -133,7 +134,8 @@ impl SignalSpec {
     /// Lift regularly spaced samples into the span-query calculus.
     ///
     /// Samples are aligned to global multiples of `step`, so adjacent or
-    /// overlapping span queries agree at their boundaries.
+    /// overlapping span queries agree at their boundaries. A periodic
+    /// signal's sampled repeat interval includes both waveform and grid.
     #[must_use]
     pub fn to_query(&self, step: Ticks) -> QueryPattern<CcEvent> {
         let signal = self.clone();
@@ -144,7 +146,7 @@ impl SignalSpec {
                     .map(|tick| CcEvent::new(tick, signal.sample(tick)))
                     .collect()
             },
-            self.period(),
+            common_period(self.period(), Some(step)),
         )
     }
 
@@ -370,15 +372,6 @@ fn common_period(left: Option<Ticks>, right: Option<Ticks>) -> Option<Ticks> {
     }
 }
 
-fn gcd(mut left: Ticks, mut right: Ticks) -> Ticks {
-    while right != 0 {
-        let remainder = left.rem_euclid(right);
-        left = right;
-        right = remainder;
-    }
-    left.max(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,5 +595,23 @@ mod tests {
             whole.iter().map(Event::start_tick).collect::<Vec<_>>(),
             vec![-20, -10, 0, 10, 20, 30]
         );
+    }
+
+    #[test]
+    fn sampled_repeat_interval_aligns_waveform_and_grid() {
+        let query = SignalSpec::Saw { period: 5 }.to_query(3);
+        assert_eq!(query.period(), Some(15));
+        let first = query.query(TickRange::new(0, 15));
+        let shifted = first.into_iter().map(|sample| sample.shift(15));
+        assert!(query.query(TickRange::new(15, 30)).into_iter().eq(shifted));
+    }
+
+    #[test]
+    fn scaled_signal_does_not_clamp_negative_samples_into_positive_arcs() {
+        let query = SignalSpec::Const(0.5).to_query(2).slow(1, 2);
+        let whole = query.query(TickRange::new(-6, 6));
+        assert!(query.query(TickRange::new(-6, 0)).is_empty());
+        assert_eq!(whole, query.query(TickRange::new(0, 6)));
+        assert_eq!(whole.len(), 6);
     }
 }

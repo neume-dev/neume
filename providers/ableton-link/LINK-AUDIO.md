@@ -81,10 +81,15 @@ cargo clippy --locked --manifest-path providers/ableton-link/Cargo.toml \
 The localhost smoke creates two independent peers, publishes sixteen exact
 125-frame signed stereo buffers, discovers the persistent channel ID, selects
 that exact ID, and checks sample order, dimensions, sequence, and local beat
-mapping. A verified run reported:
+mapping. Received 48 kHz audio feeds the bounded asynchronous bridge with a
+44.1 kHz render target. It verifies the result across 64-, 96-, and 80-frame
+blocks. The smoke confirms native packet delivery before it starts measuring
+latency or taking stream continuity counters. A verified run reported the
+following figures.
 
 ```text
-PASS link_audio buffers=16 channel=705b276e7e506770 peer=5f734f50614c2560 latency_min_us=1051 latency_max_us=2434 jitter_us=1383 dropouts=0 overflows=0
+PASS link_audio buffers=16 channel=7e764d2d7a2d6626 peer=75797a7d5f354c61 latency_min_us=1236 latency_max_us=2300 jitter_us=1064 dropouts=0 overflows=0 startup_packets=1
+PASS link_audio_bridge input_hz=48000 output_hz=44100 input_frames=2000 output_frames=1504 blocks=19 fill_frames=429 correction_ppm=2000 underruns=0 overruns=0
 ```
 
 The unit corpus also covers queue overflow and reuse, persistent identity
@@ -93,6 +98,17 @@ begin and end mapping, dropouts, out-of-order buffers, exact-ID reconnect,
 rejected target changes, telemetry, existing clock-domain adapter reuse, and
 the GPL versus MIT metadata boundary.
 
+The [stopped-edit performance example](./README.md#play-a-stopped-structural-edit-over-link)
+uses the production Neume runtime, its callback-committed reload receipt,
+and the same Link channel before and after the edit. The second local peer
+checks shared tempo, mapped sounding packets, and the final stop. The
+example runs on an explicit stereo audio profile.
+
+Three consecutive Apple Silicon runs using a 48 kHz BlackHole output each
+committed revision 1 while stopped and then reached 137 BPM. The three
+runs received 9, 8, and 10 sounding packets before observing the shared
+stop. The runtime and subscriber used the same channel throughout each run.
+
 ## External tests still required
 
 ABL-005 remains open until these results exist:
@@ -100,17 +116,15 @@ ABL-005 remains open until these results exist:
 1. Two physical hosts discover persistent peer and channel IDs, propagate
    mutable names, and retain explicit selection through rename, disappearance,
    and exact-ID reconnect.
-2. Different sender block sizes and sample rates enter Neume's existing
-   bounded asynchronous bridge. Evidence records negotiated rates, fill,
-   correction, overrun, and underrun.
+2. Long-running peers with independent clocks send changing block sizes or
+   sample rates through Neume's bounded asynchronous bridge. Evidence records
+   rates, fill, correction, overrun, and underrun over that longer run.
 3. Sustained traffic records latency, jitter, dropouts, queue overflow, and
    recovery under packet loss and network interruption.
 4. An independent Link Audio application, including Ableton Live where
    available, exchanges channels while ordinary Link tempo, phase, and start
    or stop behavior remains on the same lifecycle.
-5. An end-to-end example applies a structural edit while stopped, then
-   performs through Link and Link Audio without polling the Extensions SDK.
-6. Ableton's official Link test plan and every supported operating-system
+5. Ableton's official Link test plan and every supported operating-system
    network topology pass before a product claims Link Audio support.
 
 None of these external results is inferred from localhost or simulation.

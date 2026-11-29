@@ -18,6 +18,7 @@ use neume_cyclic::{
     BoundaryStroke, ComplementaryRole, CycleHierarchy, CycleSection, CyclicEnsemblePlan,
     DensityLevel,
 };
+use neume_engine::{Destination, DispatchedEvent, SchedEvent, Transport};
 use neume_foreign::{IncrementalForeignDocument, Language};
 use neume_live::runtime::render_offline;
 use neume_live::{
@@ -28,7 +29,7 @@ use neume_live::{
 use neume_package::{
     PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageVersion, RegistryId,
 };
-use neume_rt::{Destination, DispatchedEvent, Engine, SchedEvent, Transport};
+use neume_rt::Engine;
 use neume_synth::DefaultSynth;
 
 const SAMPLE_RATE: u32 = 48_000;

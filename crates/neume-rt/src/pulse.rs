@@ -11,7 +11,7 @@ use arc_swap::ArcSwapOption;
 
 use crate::link::{LinkProviderError, LinkSync};
 use crate::midi_clock::ClockInSnapshot;
-use crate::transport::Transport;
+use neume_engine::transport::Transport;
 
 /// One lock-free sample of a beat authority.
 #[derive(Clone, Copy, Debug, PartialEq)]

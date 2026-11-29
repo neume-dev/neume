@@ -6,6 +6,7 @@
 //! produces an `anyhow::Result` so the command bar can surface a
 //! consistent error string.
 
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -140,7 +141,15 @@ impl std::error::Error for LoadDiagnostic {}
 /// reporting its parse diagnostic. The last valid program can then keep
 /// running while the author repairs the source.
 pub fn read_source_file(path: &Path) -> Result<String, anyhow::Error> {
-    Ok(std::fs::read_to_string(path)?)
+    let limit = neume_app::document::MAX_SOURCE_BYTES;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(neume_app::document::DocumentError::SourceTooLarge.into());
+    }
+    Ok(String::from_utf8(bytes)?)
 }
 
 /// Read a `.neu` file from disk and run [`load_source`] on it.

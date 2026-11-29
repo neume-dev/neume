@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
 use crate::midi_out::{MidiMessage, MidiSink};
-use crate::transport::Transport;
+use neume_engine::transport::Transport;
 
 /// `0xF8` - 24 PPQ timing clock byte.
 pub const MIDI_CLOCK: u8 = 0xF8;

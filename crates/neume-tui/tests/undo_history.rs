@@ -19,8 +19,8 @@ fn checkpoint_dedup_ignores_unchanged_buffer() {
     app.checkpoint_source("second");
     // The second snapshot was a no-op because the buffer did not
     // change between calls.
-    assert_eq!(app.source_history.len(), 1);
-    assert_eq!(app.source_history.back().unwrap().0, "first");
+    assert_eq!(app.source_history().len(), 1);
+    assert_eq!(app.source_history().back().unwrap().label, "first");
 }
 
 #[test]
@@ -30,9 +30,9 @@ fn checkpoint_ring_caps_at_capacity() {
         app.source = TextArea::from(vec![format!("// snapshot {i}")]);
         app.checkpoint_source(format!("ckpt {i}"));
     }
-    assert_eq!(app.source_history.len(), 32);
+    assert_eq!(app.source_history().len(), 32);
     // Oldest retained is the one written after 8 evictions.
-    assert_eq!(app.source_history.front().unwrap().0, "ckpt 8");
+    assert_eq!(app.source_history().front().unwrap().label, "ckpt 8");
 }
 
 #[test]
@@ -60,8 +60,8 @@ fn checkpoint_seeded_on_load_buffer() {
         .unwrap();
     // `load_buffer` records the as-loaded buffer as the initial
     // checkpoint so the user can revert future edits.
-    assert!(!app.source_history.is_empty());
-    assert_eq!(app.source_history.front().unwrap().0, "load");
+    assert!(!app.source_history().is_empty());
+    assert_eq!(app.source_history().front().unwrap().label, "load");
 }
 
 #[test]

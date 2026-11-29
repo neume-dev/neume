@@ -167,7 +167,7 @@ page = "reference/declarations.md::send (declaration form)"
 title = "Pre-fader insert effect declaration"
 status = "available"
 needs = ["voice-declaration"]
-source = "crates/neume-live/src/effect.rs::effect_kind_from_dsl"
+source = "crates/neume-dsp/src/insert.rs::pub enum InsertEffect"
 page = "reference/declarations.md::fx"
 
 [concepts."group-declaration"]
@@ -1586,17 +1586,17 @@ page = "reference/roadmap-boundaries.md::Installed and external capabilities"
 
 [concepts."hook-execution"]
 title = "Lifecycle hook execution"
-status = "planned"
+status = "available"
 needs = ["hooks"]
-source = "docs/architecture/generalized-musical-language-adr.md::Hooks, cues, input routes"
-page = "reference/roadmap-boundaries.md::Pending language execution"
+source = "crates/neume-dsl/src/lifecycle.rs::pub fn stage"
+page = "reference/directives.md::Lifecycle hooks"
 
 [concepts."computed-projections"]
 title = "Evaluation of computed bus projections"
-status = "planned"
+status = "available"
 needs = ["bus-projection"]
-source = "crates/neume-live/src/from_program.rs::BusBody::Projection"
-page = "reference/roadmap-boundaries.md::Pending language execution"
+source = "crates/neume-dsl/src/bus_projection.rs::pub fn resolve_buses"
+page = "reference/bus-targets.md::Projection form"
 
 [concepts."ableton-link"]
 title = "Ableton Link tempo and phase provider"
@@ -1704,7 +1704,7 @@ members = ["source", "layout", "grammar", "scanner"]
 [contexts."source-metadata"]
 reason = "The source-wide directives are scheduled together before any individual voice reaches a target."
 source = "crates/neume-dsl/src/schedule.rs"
-members = ["metadata", "timing-grid", "click-count-in", "midi-clock-directives", "tempo-automation", "hooks"]
+members = ["metadata", "timing-grid", "click-count-in", "midi-clock-directives", "tempo-automation", "hooks", "hook-execution"]
 
 [contexts."declared-structure"]
 reason = "The AST's top-level statement constructors give one vocabulary for assembling a composition."
@@ -1804,7 +1804,7 @@ members = ["foreign-documents", "foreign-score", "foreign-pattern", "foreign-tra
 [contexts."routing-graph"]
 reason = "Bus targets, groups, and parameter projections inhabit the same runtime routing graph."
 source = "crates/neume-live/src/routing.rs"
-members = ["bus-targets", "bus-projection", "sends", "groups", "parameter-routing"]
+members = ["bus-targets", "bus-projection", "computed-projections", "sends", "groups", "parameter-routing"]
 
 [contexts."audio-profile"]
 reason = "One audio profile determines concrete stream selection, maps, clock policy, and recovery."
@@ -1874,7 +1874,7 @@ members = ["midi-clock"]
 [contexts."external-hosts"]
 reason = "External hosts get an explicit control or score interface with scoped test evidence."
 source = "crates/neume-live/src/osc_input.rs::pub struct OscControlInput"
-members = ["pure-data", "supercollider", "stage-acceptance", "web", "live-extension", "hook-execution", "computed-projections"]
+members = ["pure-data", "supercollider", "stage-acceptance", "web", "live-extension"]
 
 [contexts."link-provider"]
 reason = "One separately built provider supports tempo/phase sync and its documented audio exchange."
@@ -1923,6 +1923,7 @@ members = [
     "crates/neume-devices",
     "crates/neume-dsl",
     "crates/neume-dsp",
+    "crates/neume-engine",
     "crates/neume-features",
     "crates/neume-genres",
     "crates/neume-grammar",

@@ -17,4 +17,5 @@ workspace = true
 neume-dsl = { path = "../neume-dsl" }
 neume-package = { path = "../neume-package" }
 neume-pattern-transform = { path = "../neume-pattern-transform" }
+sha2 = { workspace = true }
 thiserror = { workspace = true }

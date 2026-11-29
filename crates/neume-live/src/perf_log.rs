@@ -8,9 +8,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use neume_core::ticks::Ticks;
 use neume_core::{MidiEvent, Pattern};
+use neume_engine::{DEFAULT_PPQ, SchedEvent, TempoMap, Transport};
 use neume_rt::{
-    AsyncBridgeSnapshot, CallbackLatencySnapshot, ClockDriftSnapshot, DEFAULT_PPQ, DuplexClockMode,
-    Engine, RoundTripCalibration, SchedEvent, TempoMap, Transport,
+    AsyncBridgeSnapshot, CallbackLatencySnapshot, ClockDriftSnapshot, DuplexClockMode, Engine,
+    RoundTripCalibration,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1821,7 +1822,7 @@ fn flush_launches_through(
 }
 
 fn dispatched_to_pattern(
-    mut dispatched: Vec<neume_rt::DispatchedEvent>,
+    mut dispatched: Vec<neume_engine::DispatchedEvent>,
     end_tick: Ticks,
 ) -> Result<Pattern<MidiEvent>, PerfLogError> {
     type NoteKey = (String, u8, u8);

@@ -9,17 +9,30 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use neume_ableton_link_provider::link_audio::{
-    LinkAudioBeatMapping, LinkAudioChannel, LinkAudioChannelId, LinkAudioFormat, LinkAudioName,
-    NativeLinkAudioPublisher, NativeLinkAudioSubscriber,
+    LinkAudioBeatMapping, LinkAudioBufferLease, LinkAudioChannel, LinkAudioChannelId,
+    LinkAudioFormat, LinkAudioName, NativeLinkAudioPublisher, NativeLinkAudioSubscriber,
 };
 use neume_ableton_link_provider::{ProviderSample, RustyLinkProvider};
-use neume_rt::{LinkProvider, LinkSync};
+use neume_rt::{
+    AsyncBridgeConsumer, AsyncBridgeProducer, AsyncBridgeTuning, LinkProvider, LinkSync,
+    bounded_async_audio_bridge,
+};
 
 const DEFAULT_BPM: f64 = 137.0;
 const DEFAULT_QUANTUM: f64 = 4.0;
 const DEFAULT_TIMEOUT_SECS: u64 = 15;
 const PHASE_TOLERANCE_BEATS: f64 = 0.08;
 const AUDIO_POLL_INTERVAL: Duration = Duration::from_millis(4);
+// Ableton's PCM encoder flushes a stereo datagram at 125 frames under its RFC
+// 791-sized payload ceiling. Fill a packet so the sender doesn't cache it.
+const AUDIO_PACKET_FRAMES: usize = 125;
+const AUDIO_CHANNELS: usize = 2;
+const AUDIO_INPUT_HZ: u32 = 48_000;
+const AUDIO_OUTPUT_HZ: u32 = 44_100;
+const AUDIO_TARGET_FILL: usize = 256;
+const AUDIO_OUTPUT_BLOCKS: [usize; 3] = [64, 96, 80];
+const AUDIO_WARMUP_PACKET: [i16; AUDIO_PACKET_FRAMES * AUDIO_CHANNELS] =
+    [1_935; AUDIO_PACKET_FRAMES * AUDIO_CHANNELS];
 
 fn main() {
     if let Err(error) = run() {
@@ -51,12 +64,6 @@ fn run() -> Result<(), Box<dyn Error>> {
 
 fn run_audio_localhost(timeout: Duration) -> Result<(), Box<dyn Error>> {
     const BUFFERS: usize = 16;
-    // Ableton's PCM encoder flushes one stereo datagram at 125 frames under
-    // its RFC 791-sized payload ceiling. Using that exact boundary prevents
-    // the smoke from waiting on an intentionally cached partial packet.
-    const FRAMES: usize = 125;
-    const CHANNELS: usize = 2;
-    const SAMPLE_RATE: u32 = 48_000;
 
     let publisher_provider = Arc::new(RustyLinkProvider::new(120.0)?);
     let subscriber_provider = Arc::new(RustyLinkProvider::new(120.0)?);
@@ -65,7 +72,7 @@ fn run_audio_localhost(timeout: Duration) -> Result<(), Box<dyn Error>> {
 
     let mut publisher = publisher_provider.create_link_audio_publisher(
         &LinkAudioName::new("Neume localhost master")?,
-        FRAMES * CHANNELS,
+        AUDIO_PACKET_FRAMES * AUDIO_CHANNELS,
     )?;
     let channel_id = publisher.id();
 
@@ -85,48 +92,125 @@ fn run_audio_localhost(timeout: Duration) -> Result<(), Box<dyn Error>> {
     let subscriber = subscriber_provider.subscribe_link_audio(
         channel_id,
         4,
-        FRAMES * CHANNELS,
+        AUDIO_PACKET_FRAMES * AUDIO_CHANNELS,
         DEFAULT_QUANTUM,
     )?;
-    let expected = (0..FRAMES * CHANNELS)
-        .map(|sample| i16::try_from(sample).expect("fixture sample fits i16") - 64)
+    let expected = (10_000..)
+        .take(AUDIO_PACKET_FRAMES)
+        .flat_map(|sample| [sample, -sample])
         .collect::<Vec<_>>();
     let format = LinkAudioFormat {
-        frames: FRAMES,
-        channels: u16::try_from(CHANNELS)?,
-        sample_rate_hz: SAMPLE_RATE,
+        frames: AUDIO_PACKET_FRAMES,
+        channels: u16::try_from(AUDIO_CHANNELS)?,
+        sample_rate_hz: AUDIO_INPUT_HZ,
     };
+    let tuning = AsyncBridgeTuning {
+        capacity_frames: 768,
+        target_fill_frames: AUDIO_TARGET_FILL,
+        ..AsyncBridgeTuning::default()
+    };
+    let config = format.adaptation_config(AUDIO_OUTPUT_HZ, tuning)?;
+    let (mut ingress, mut output, bridge) = bounded_async_audio_bridge(config)?;
+    let mut rendered_blocks = 0;
     let mut latencies = Vec::with_capacity(BUFFERS);
+    let warmup_packets = confirm_audio_delivery(&mut publisher, &subscriber, format, deadline)?;
+    let initial = subscriber.telemetry().snapshot();
 
     for sequence in 0..BUFFERS {
-        latencies.push(exchange_audio_buffer(
+        let (latency, received) = exchange_audio_buffer(
             &mut publisher,
             &subscriber,
             format,
             &expected,
             deadline,
             sequence,
-        )?);
+        )?;
+        latencies.push(latency);
+        adapt_audio_packet(
+            received.samples(),
+            &mut ingress,
+            &mut output,
+            &mut rendered_blocks,
+        )?;
     }
 
     let minimum = latencies.iter().copied().min().unwrap_or_default();
     let maximum = latencies.iter().copied().max().unwrap_or_default();
     let jitter = maximum.saturating_sub(minimum);
     let telemetry = subscriber.telemetry().snapshot();
-    if telemetry.dropout_events != 0
-        || telemetry.overflow_buffers != 0
-        || telemetry.out_of_order_buffers != 0
+    if telemetry.dropout_events != initial.dropout_events
+        || telemetry.overflow_buffers != initial.overflow_buffers
+        || telemetry.out_of_order_buffers != initial.out_of_order_buffers
     {
         return Err(format!("Link Audio localhost telemetry reported loss: {telemetry:?}").into());
     }
+    let bridge = bridge.snapshot();
+    if bridge.accepted_input_frames != (BUFFERS * AUDIO_PACKET_FRAMES) as u64
+        || rendered_blocks < AUDIO_OUTPUT_BLOCKS.len()
+        || bridge.overrun_frames != 0
+        || bridge.underrun_frames != 0
+    {
+        return Err(format!("Link Audio localhost bridge was incomplete: {bridge:?}").into());
+    }
     println!(
-        "PASS link_audio buffers={BUFFERS} channel={channel_id} peer={} latency_min_us={} latency_max_us={} jitter_us={} dropouts=0 overflows=0",
+        "PASS link_audio buffers={BUFFERS} channel={channel_id} peer={} latency_min_us={} latency_max_us={} jitter_us={} dropouts=0 overflows=0 startup_packets={warmup_packets}",
         discovered.peer_id,
         minimum.as_micros(),
         maximum.as_micros(),
         jitter.as_micros()
     );
+    println!(
+        "PASS link_audio_bridge input_hz={AUDIO_INPUT_HZ} output_hz={AUDIO_OUTPUT_HZ} input_frames={} output_frames={} blocks={rendered_blocks} fill_frames={} correction_ppm={} underruns=0 overruns=0",
+        bridge.accepted_input_frames,
+        bridge.output_frames,
+        bridge.fill_frames,
+        bridge.correction_ppm,
+    );
     Ok(())
+}
+
+fn adapt_audio_packet(
+    pcm: &[i16],
+    ingress: &mut AsyncBridgeProducer,
+    output: &mut AsyncBridgeConsumer,
+    rendered_blocks: &mut usize,
+) -> Result<(), Box<dyn Error>> {
+    let mut converted = [0.0; AUDIO_PACKET_FRAMES * AUDIO_CHANNELS];
+    for (sample, pcm) in converted.iter_mut().zip(pcm) {
+        *sample = f32::from(*pcm) / 32_768.0;
+    }
+    let pushed = ingress.push_interleaved(&converted)?;
+    if pushed.accepted_frames != AUDIO_PACKET_FRAMES || pushed.dropped_frames != 0 {
+        return Err("Link Audio bridge dropped a received packet".into());
+    }
+
+    let mut rendered = [0.0; 96 * AUDIO_CHANNELS];
+    loop {
+        let frames = AUDIO_OUTPUT_BLOCKS[*rendered_blocks % AUDIO_OUTPUT_BLOCKS.len()];
+        let source_frames = (frames as u32 * AUDIO_INPUT_HZ).div_ceil(AUDIO_OUTPUT_HZ) as usize;
+        if output.fill_frames() < AUDIO_TARGET_FILL + source_frames {
+            return Ok(());
+        }
+        let block = &mut rendered[..frames * AUDIO_CHANNELS];
+        output.render_interleaved(block)?;
+        if block.chunks_exact(AUDIO_CHANNELS).any(|stereo| {
+            !(0.30..0.31).contains(&stereo[0]) || !(-0.31..-0.30).contains(&stereo[1])
+        }) {
+            return Err(
+                format!("Link Audio bridge distorted output block {rendered_blocks}").into(),
+            );
+        }
+        if *rendered_blocks == 0 {
+            // The ramp fits inside one input packet, before its next reset.
+            let actual_source_steps = (block[(frames - 1) * AUDIO_CHANNELS] - block[0]) * 32_768.0;
+            let nominal_source_steps =
+                (frames - 1) as f32 * AUDIO_INPUT_HZ as f32 / AUDIO_OUTPUT_HZ as f32;
+            if (actual_source_steps - nominal_source_steps).abs() > 1.0 {
+                return Err("Link Audio bridge played the ramp at the wrong sample rate".into());
+            }
+        }
+        *rendered_blocks += 1;
+    }
 }
 
 fn wait_for_audio_channel(
@@ -152,14 +236,12 @@ fn wait_for_audio_channel(
     }
 }
 
-fn exchange_audio_buffer(
+fn publish_audio_packet(
     publisher: &mut NativeLinkAudioPublisher,
-    subscriber: &NativeLinkAudioSubscriber,
     format: LinkAudioFormat,
-    expected: &[i16],
+    pcm: &[i16],
     deadline: Instant,
-    sequence: usize,
-) -> Result<Duration, Box<dyn Error>> {
+) -> Result<Instant, Box<dyn Error>> {
     let mut write = loop {
         if let Some(write) = publisher.begin_buffer(DEFAULT_QUANTUM)? {
             break write;
@@ -169,12 +251,56 @@ fn exchange_audio_buffer(
         }
         std::thread::sleep(AUDIO_POLL_INTERVAL);
     };
-    write.samples_mut()[..expected.len()].copy_from_slice(expected);
+    write.samples_mut()[..pcm.len()].copy_from_slice(pcm);
     let sent_at = Instant::now();
     write.commit(format)?;
+    Ok(sent_at)
+}
 
+fn confirm_audio_delivery(
+    publisher: &mut NativeLinkAudioPublisher,
+    subscriber: &NativeLinkAudioSubscriber,
+    format: LinkAudioFormat,
+    deadline: Instant,
+) -> Result<usize, Box<dyn Error>> {
+    // A native buffer can be retained before the first datagram reaches the
+    // subscribed source. Require a known packet before measuring delivery.
+    let mut packets = 0;
+    while Instant::now() < deadline {
+        let sent_at = publish_audio_packet(publisher, format, &AUDIO_WARMUP_PACKET, deadline)?;
+        packets += 1;
+        let next_probe = (sent_at + Duration::from_millis(200)).min(deadline);
+        while Instant::now() < next_probe {
+            if let Some(probe) = subscriber.try_receive() {
+                if probe.samples() != AUDIO_WARMUP_PACKET || probe.metadata().format != format {
+                    return Err("Link Audio warmup packet changed shape or samples".into());
+                }
+                if matches!(
+                    probe.metadata().beat_mapping,
+                    LinkAudioBeatMapping::Mapped { .. }
+                ) {
+                    return Ok(packets);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    Err("Link Audio subscription never delivered a mapped startup packet".into())
+}
+
+fn exchange_audio_buffer<'subscriber>(
+    publisher: &mut NativeLinkAudioPublisher,
+    subscriber: &'subscriber NativeLinkAudioSubscriber,
+    format: LinkAudioFormat,
+    expected: &[i16],
+    deadline: Instant,
+    sequence: usize,
+) -> Result<(Duration, LinkAudioBufferLease<'subscriber>), Box<dyn Error>> {
+    let sent_at = publish_audio_packet(publisher, format, expected, deadline)?;
     let received = loop {
-        if let Some(received) = subscriber.try_receive() {
+        if let Some(received) = subscriber.try_receive()
+            && received.samples() != AUDIO_WARMUP_PACKET
+        {
             break received;
         }
         if Instant::now() >= deadline {
@@ -195,7 +321,7 @@ fn exchange_audio_buffer(
     ) {
         return Err(format!("Link Audio buffer {sequence} did not map into local beats").into());
     }
-    Ok(latency)
+    Ok((latency, received))
 }
 
 fn parse_or<T>(arguments: &[String], index: usize, fallback: T) -> Result<T, Box<dyn Error>>

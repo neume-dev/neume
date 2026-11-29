@@ -18,6 +18,7 @@ neume-bus       = { path = "../neume-bus" }
 neume-analysis  = { path = "../neume-analysis" }
 neume-cat       = { path = "../neume-cat" }
 neume-core      = { path = "../neume-core" }
+neume-dsp       = { path = "../neume-dsp" }
 neume-effect    = { path = "../neume-effect" }
 neume-genres    = { path = "../neume-genres" }
 neume-grammar   = { path = "../neume-grammar" }

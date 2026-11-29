@@ -1,5 +1,16 @@
 //! Shared helpers used across the transform module.
 
+use rand::SeedableRng;
+use rand_chacha::ChaCha8Rng;
+
+pub(crate) fn transform_rng(seed: Option<u64>) -> ChaCha8Rng {
+    #[cfg(not(target_family = "wasm"))]
+    let seed = seed.unwrap_or_else(|| rand::RngExt::random(&mut rand::rng()));
+    #[cfg(target_family = "wasm")]
+    let seed = seed.unwrap_or_default();
+    ChaCha8Rng::seed_from_u64(seed)
+}
+
 /// Axis selector for axis-targeted transforms.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PatternTransformTarget {

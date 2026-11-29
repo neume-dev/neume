@@ -32,7 +32,10 @@ fn parse(source: &str) -> PyResult<PyProgram> {
 /// Schedule a parsed Program through the shared standard composition root.
 #[pyfunction]
 fn schedule(program: &PyProgram) -> PyResult<PySchedule> {
-    PySchedule::wrap(schedule_bindings::schedule_traced(&program.inner)?)
+    PySchedule::wrap(
+        schedule_bindings::schedule_traced(&program.inner)?,
+        &program.inner,
+    )
 }
 
 /// The `neume` Python extension module.

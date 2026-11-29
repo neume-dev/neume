@@ -10,11 +10,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::effect::{EffectKind, EffectSlot};
 use crate::param_runtime::{DrumModField, DrumModMapping, Evaluator, ParamMapping};
 use crate::project::{ClickState, PluginParamOverride, Project};
 use crate::session::{LaunchQuantize, Session};
 use crate::track::TrackKind;
+use neume_dsp::insert::EffectKind;
+use neume_engine::effect::EffectSlot;
 
 /// Stable digest of authored semantic facts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1948,10 +1949,10 @@ fn transfer_global<T: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::effect::effect_kind_from_dsl;
     use crate::live_plugins::LivePlugins;
     use crate::session::{DeviceBinding, Group, InputSource, Scene};
     use crate::track::{SendMode, SendSlot, Track};
+    use neume_dsp::insert::effect_kind_from_dsl;
 
     fn snapshot(session: &Session) -> Project {
         Project::from_session(

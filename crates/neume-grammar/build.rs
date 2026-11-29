@@ -11,6 +11,14 @@ fn main() {
     println!("cargo:rerun-if-changed=src/tree_sitter/parser.h");
 
     let mut build = cc::Build::new();
+    let wasm = std::env::var("CARGO_CFG_TARGET_FAMILY")
+        .is_ok_and(|families| families.split(',').any(|family| family == "wasm"));
+    let freestanding = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "unknown");
+    if wasm && freestanding {
+        let headers = std::env::var_os("DEP_TREE_SITTER_LANGUAGE_WASM_HEADERS")
+            .expect("tree-sitter-language must provide its WebAssembly C headers");
+        build.include(headers);
+    }
     build
         .include(src)
         .file(src.join("parser.c"))

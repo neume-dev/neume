@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, VecDeque};
 use neume_core::ticks::{QUARTER, Ticks};
 use neume_dsl::ast::{HandlerClause, ImprovState};
 use neume_dsl::kernel::{Kernel, Value, eval_value};
-use neume_rt::scheduler::{Destination, SchedEvent};
+use neume_engine::scheduler::{Destination, SchedEvent};
 
 /// Default capacity for the per-kernel event FIFO. The audio thread
 /// drains the FIFO once per block, so this only needs to absorb a

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use neume_core::ticks::Ticks;
 use neume_core::{MidiEvent, Pattern};
-use neume_rt::clip_player::ClipSource;
+use neume_engine::clip_player::ClipSource;
 use serde::{Deserialize, Serialize};
 
 /// One playable clip. A clip's `loop_ticks` (or audio-derived

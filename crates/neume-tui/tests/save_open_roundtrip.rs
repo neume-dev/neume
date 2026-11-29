@@ -57,7 +57,7 @@ fn open_malformed_file_keeps_source_editable_and_last_good_program_active() {
     assert!(h.app_mut().open(&path).is_err());
     assert_eq!(h.app_mut().current_source(), partial);
     assert_eq!(h.app_mut().path.as_deref(), Some(path.as_path()));
-    assert!(h.app_mut().source_diagnostic.is_some());
+    assert!(h.app_mut().document().diagnostic().is_some());
     assert!(std::sync::Arc::ptr_eq(
         &h.app_mut().loaded.as_ref().unwrap().program,
         &last_good_program,
@@ -90,7 +90,8 @@ fn open_refuses_when_modified() {
 
     let mut h = E2eApp::new(120, 40);
     h.load_source(SAMPLE_SRC);
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
     let before = h.app_mut().source.lines().join("\n");
 
     h.run_command(&format!("open {}", other.display()));
@@ -120,7 +121,8 @@ fn open_bang_replaces_modified_buffer() {
 
     let mut h = E2eApp::new(120, 40);
     h.load_source(SAMPLE_SRC);
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
 
     h.run_command(&format!("open! {}", other.display()));
 
@@ -137,7 +139,6 @@ fn open_loads_when_unmodified() {
 
     let mut h = E2eApp::new(120, 40);
     h.load_source(SAMPLE_SRC);
-    h.app_mut().modified = false;
 
     h.run_command(&format!("open {}", other.display()));
 
@@ -151,8 +152,9 @@ fn modified_flag_clears_after_save() {
     let path = dir.path().join("p.neu");
     let mut h = E2eApp::new(120, 40);
     h.load_source(SAMPLE_SRC);
-    h.app_mut().modified = true;
+    let edit = format!("{}\n# unsaved edit", h.app_mut().current_source());
+    h.app_mut().replace_source_text(&edit);
     h.app_mut().save(Some(&path)).expect("save");
     // After a successful save, `modified` should be cleared.
-    assert!(!h.app_mut().modified);
+    assert!(!h.app_mut().modified());
 }

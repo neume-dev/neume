@@ -90,6 +90,27 @@ mod tests {
     }
 
     #[test]
+    fn windows_line_endings_preserve_indentation_and_pipe_continuations() {
+        let source = concat!(
+            "# Native rehearsal\n",
+            "@bpm 120\n\n",
+            "@on_load\n",
+            "    # The body belongs to the hook.\n",
+            "    let initial = true\n",
+            "\n",
+            "voice melody on default = \"60 62\"\n",
+            "    |> transpose(2)\n",
+        );
+        let windows_source = source.replace('\n', "\r\n");
+        let mut parser = parser();
+        let lf = parse_with_watchdog(&mut parser, source).expect("parse LF source");
+        let crlf = parse_with_watchdog(&mut parser, &windows_source).expect("parse CRLF source");
+        assert!(!lf.root_node().has_error(), "{:?}", lf.root_node());
+        assert!(!crlf.root_node().has_error(), "{:?}", crlf.root_node());
+        assert_eq!(lf.root_node().to_sexp(), crlf.root_node().to_sexp());
+    }
+
+    #[test]
     fn highlights_query_is_present() {
         assert!(HIGHLIGHTS_QUERY.contains('@') || !HIGHLIGHTS_QUERY.is_empty());
     }

@@ -11,8 +11,11 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_cha
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use neume_app::ApplicationCompositionRoot;
+use neume_app::document::{CompiledRevision, DocumentError, MAX_SOURCE_BYTES};
 use neume_bus::{EndpointNamespace, EndpointPath, EndpointValue};
 use neume_core::Ticks;
+use neume_dsl::diagnostic::Diagnostic;
+use neume_dsl::lifecycle::{HookPhase, HookPlan};
 use neume_dsl::{Program, Schedule};
 use neume_live::{
     EndpointOwnerFacts, EndpointPublication, EndpointPublicationError, LivePlugins, LiveRuntime,
@@ -30,10 +33,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::source_document::{
+    ApplicationDocument, ApplicationDocumentChunk, ApplicationDocumentRead,
+    ApplicationDocumentSnapshot, ApplicationSourceEdit, ApplicationSourceKind,
+    MAX_DOCUMENT_READ_BYTES, MAX_SOURCE_LABEL_BYTES, RetainedSource, SourceMutation,
+};
+
 /// Application protocol major and minor version implemented by this build.
 pub const APPLICATION_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 /// Maximum accepted in-memory source size.
-pub const MAX_APPLICATION_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_APPLICATION_SOURCE_BYTES: usize = MAX_SOURCE_BYTES;
 
 /// Negotiated application protocol version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -92,10 +101,17 @@ pub enum ApplicationCommand {
         /// Complete UTF-8 Neume source.
         source: String,
     },
-    /// Replace the source of the currently loaded composition.
+    /// Replace the current source draft and try compiling it.
     EditSource {
         /// Complete UTF-8 Neume source after the edit.
         source: String,
+    },
+    /// Apply an atomic UTF-8 edit list to a pinned source draft and compile it.
+    ApplySourceEdits {
+        /// Exact document revision used to prepare every byte range.
+        document_revision: u64,
+        /// Nonoverlapping edits relative to that same revision.
+        edits: Vec<ApplicationSourceEdit>,
     },
     /// Start transport through the existing bounded runtime admission path.
     Play,
@@ -128,7 +144,7 @@ pub struct ApplicationCommandEnvelope {
 pub enum ApplicationCommandOutcome {
     /// The operation is visible at the returned application revision.
     Applied {
-        /// New application revision.
+        /// Application revision after the operation. A byte-for-byte no-op retains it.
         revision: u64,
     },
     /// A prepared full reload awaits its audio-boundary receipt.
@@ -157,6 +173,8 @@ pub struct ApplicationCapabilities {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApplicationDiagnosticSeverity {
+    /// A committed lifecycle hook reported information.
+    Info,
     /// Load completed with a non-fatal warning.
     Warning,
     /// The attempted revision was rejected and last-known-good state remains.
@@ -393,6 +411,18 @@ struct CandidateComposition {
     session: Session,
     plugins: LivePlugins,
     diagnostics: Vec<ApplicationDiagnostic>,
+    hooks: HookPlan,
+}
+
+enum CandidateError {
+    Diagnostic(Box<Diagnostic>),
+    Other(String),
+}
+
+impl CandidateError {
+    fn diagnostic(diagnostic: Diagnostic) -> Self {
+        Self::Diagnostic(Box::new(diagnostic))
+    }
 }
 
 struct PendingComposition<L> {
@@ -400,11 +430,14 @@ struct PendingComposition<L> {
     loaded: LoadedCompositionSnapshot,
     namespace: EndpointNamespace,
     diagnostics: Vec<ApplicationDiagnostic>,
+    hooks: HookPlan,
+    compiled: CompiledRevision,
     receipt: L,
 }
 
 struct ApplicationState<L> {
     revision: u64,
+    document: ApplicationDocument,
     loaded: Option<LoadedCompositionSnapshot>,
     diagnostics: Vec<ApplicationDiagnostic>,
     pending: Option<PendingComposition<L>>,
@@ -496,6 +529,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             command_gate: Mutex::new(()),
             state: Mutex::new(ApplicationState {
                 revision,
+                document: ApplicationDocument::default(),
                 loaded: None,
                 diagnostics: Vec::new(),
                 pending: None,
@@ -536,6 +570,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             commands: vec![
                 "load_source",
                 "edit_source",
+                "apply_source_edits",
                 "play",
                 "stop",
                 "write_mapped_endpoint",
@@ -544,6 +579,8 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                 "snapshot",
                 "capabilities",
                 "diagnostics",
+                "document",
+                "document_text",
                 "endpoints",
                 "deltas",
             ],
@@ -577,17 +614,18 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
 
         match envelope.command {
             ApplicationCommand::LoadSource { label, source } => {
-                self.admit_source(SourceChangeKind::Load, label, &source)
+                self.admit_source(SourceMutation::Load { label, source })
             }
             ApplicationCommand::EditSource { source } => {
-                let label = self
-                    .lock_state()?
-                    .loaded
-                    .as_ref()
-                    .map(|loaded| loaded.label.clone())
-                    .ok_or(ApplicationError::NoLoadedComposition)?;
-                self.admit_source(SourceChangeKind::Edit, label, &source)
+                self.admit_source(SourceMutation::Replace(source))
             }
+            ApplicationCommand::ApplySourceEdits {
+                document_revision,
+                edits,
+            } => self.admit_source(SourceMutation::Apply {
+                document_revision,
+                edits,
+            }),
             ApplicationCommand::Play => {
                 if !self.runtime.try_play() {
                     return Err(ApplicationError::RuntimeSaturated);
@@ -640,6 +678,30 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             endpoint_revision,
             diagnostics: state.diagnostics.clone(),
         })
+    }
+
+    /// Read bounded metadata for the current, compiled, and sounding source.
+    pub fn document(
+        &self,
+        version: ProtocolVersion,
+    ) -> Result<ApplicationDocumentSnapshot, ApplicationError> {
+        Self::require_version(version)?;
+        let _gate = self.lock_gate()?;
+        self.refresh_pending_locked()?;
+        let state = self.lock_state()?;
+        Ok(state.document.snapshot(state.revision))
+    }
+
+    /// Read one bounded UTF-8 chunk pinned to a retained source revision.
+    pub fn document_text(
+        &self,
+        version: ProtocolVersion,
+        request: ApplicationDocumentRead,
+    ) -> Result<ApplicationDocumentChunk, ApplicationError> {
+        Self::require_version(version)?;
+        let _gate = self.lock_gate()?;
+        self.refresh_pending_locked()?;
+        self.lock_state()?.document.read(request)
     }
 
     /// Return current diagnostics without copying semantic values.
@@ -741,13 +803,31 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
 
     fn admit_source(
         &self,
-        change: SourceChangeKind,
-        label: String,
-        source: &str,
+        mutation: SourceMutation,
     ) -> Result<ApplicationCommandOutcome, ApplicationError> {
-        let candidate = match self.compile_candidate(change, label, source) {
-            Ok(candidate) => candidate,
-            Err(diagnostic) => {
+        let change = if matches!(&mutation, SourceMutation::Load { .. }) {
+            SourceChangeKind::Load
+        } else {
+            SourceChangeKind::Edit
+        };
+        let whole_source = !matches!(&mutation, SourceMutation::Apply { .. });
+        let draft = {
+            let mut state = self.lock_state()?;
+            next_revision(state.revision)?;
+            state.document.start_compile(mutation)
+        };
+        let draft = match draft {
+            Ok(Some(draft)) => draft,
+            Ok(None) => {
+                return Ok(ApplicationCommandOutcome::Applied {
+                    revision: self.lock_state()?.revision,
+                });
+            }
+            Err(
+                error @ (ApplicationError::InvalidSourceLabel
+                | ApplicationError::Document(DocumentError::SourceTooLarge)),
+            ) if whole_source => {
+                let diagnostic = error.to_string();
                 let revision = self.publish_diagnostic(
                     ApplicationDiagnosticSeverity::Error,
                     diagnostic.clone(),
@@ -758,7 +838,32 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                     diagnostic,
                 });
             }
+            Err(error) => return Err(error),
         };
+        let candidate = match self.compile_candidate(change, &draft) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                let (message, source_diagnostic) = match error {
+                    CandidateError::Diagnostic(diagnostic) => {
+                        (diagnostic.render(), Some(*diagnostic))
+                    }
+                    CandidateError::Other(message) => (message, None),
+                };
+                self.lock_state()?
+                    .document
+                    .reject_compile(&draft, source_diagnostic);
+                let revision = self.publish_diagnostic(
+                    ApplicationDiagnosticSeverity::Error,
+                    message.clone(),
+                    ApplicationDeltaKind::DiagnosticsChanged,
+                )?;
+                return Err(ApplicationError::SourceRejected {
+                    revision,
+                    diagnostic: message,
+                });
+            }
+        };
+        let compiled = self.lock_state()?.document.retain_compiled(draft)?;
         let receipt = match self
             .runtime
             .admit_session_load(candidate.session, candidate.plugins)
@@ -783,6 +888,8 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                 loaded: candidate.loaded,
                 namespace: candidate.namespace,
                 diagnostics: candidate.diagnostics,
+                hooks: candidate.hooks,
+                compiled,
                 receipt,
             });
         }
@@ -800,39 +907,37 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
     fn compile_candidate(
         &self,
         change: SourceChangeKind,
-        label: String,
-        source: &str,
-    ) -> Result<CandidateComposition, String> {
-        if source.len() > MAX_APPLICATION_SOURCE_BYTES {
-            return Err(format!(
-                "source is {} bytes, exceeding the {MAX_APPLICATION_SOURCE_BYTES}-byte limit",
-                source.len()
-            ));
-        }
-        if label.trim().is_empty() || label.chars().any(char::is_control) {
-            return Err("source label must be nonempty and free of control characters".to_owned());
-        }
+        draft: &RetainedSource,
+    ) -> Result<CandidateComposition, CandidateError> {
+        let label = draft.label.as_ref();
+        let source = draft.text.as_ref();
         let parsed = neume_dsl::parse(source).map_err(|error| {
-            neume_dsl::diagnostic::Diagnostic::from_walk_error(&error, source, &label).render()
+            CandidateError::diagnostic(Diagnostic::from_walk_error(&error, source, label))
         })?;
-        let base = Path::new(&label).parent().unwrap_or_else(|| Path::new("."));
+        let base = Path::new(label).parent().unwrap_or_else(|| Path::new("."));
         let program = neume_dsl::resolver::resolve_imports(&parsed, base)
-            .map_err(|error| format!("import resolution failed: {error}"))?;
+            .map_err(|error| CandidateError::Other(format!("import resolution failed: {error}")))?;
         let traced = self
             .composition
             .schedule_traced(&program)
             .map_err(|error| {
-                neume_dsl::diagnostic::Diagnostic::from_schedule_error(
+                CandidateError::diagnostic(Diagnostic::from_schedule_error(
                     &error,
                     Some(&program),
                     source,
-                    &label,
-                )
-                .render()
+                    label,
+                ))
             })?;
         let schedule = traced.schedule;
-        let mut session = from_program_with_scheduler(&program, &label, |_| Ok(schedule.clone()))
-            .map_err(|error| error.to_string())?;
+        let mut session = from_program_with_scheduler(&program, label, |_| Ok(schedule.clone()))
+            .map_err(|error| CandidateError::Other(error.to_string()))?;
+        let phases = match change {
+            SourceChangeKind::Load => &[HookPhase::Compile, HookPhase::Load][..],
+            SourceChangeKind::Edit => &[HookPhase::Compile][..],
+        };
+        let hooks = HookPlan::stage(&program, phases).map_err(|error| {
+            CandidateError::diagnostic(Diagnostic::from_hook_error(&error, source, label))
+        })?;
         let plugins = neume_live::live_plugins::from_program(&program, &mut session);
         let diagnostics = plugins
             .diagnostics
@@ -844,14 +949,13 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             .collect();
         let namespace =
             project_candidate_namespace(&session, &plugins, &program, &self.audio_catalog)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| CandidateError::Other(error.to_string()))?;
         let inspection = project_schedule(&schedule);
-        let source_sha256 = sha256(source.as_bytes());
         Ok(CandidateComposition {
             change,
             loaded: LoadedCompositionSnapshot {
-                label,
-                source_sha256,
+                label: label.to_owned(),
+                source_sha256: draft.digest.to_string(),
                 program: Arc::new(program),
                 schedule: Arc::new(schedule),
                 inspection,
@@ -860,6 +964,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
             session,
             plugins,
             diagnostics,
+            hooks,
         })
     }
 
@@ -876,7 +981,7 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
         };
         match status {
             RuntimeLoadStatus::Pending => Ok(None),
-            RuntimeLoadStatus::Committed { .. } => {
+            RuntimeLoadStatus::Committed { runtime_revision } => {
                 let (delta, namespace) = {
                     let mut state = self.lock_state()?;
                     let pending = state
@@ -884,7 +989,11 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                         .take()
                         .expect("polled pending receipt remains installed");
                     let previous_revision = state.revision;
-                    state.revision = next_revision(state.revision)?;
+                    let revision = next_revision(state.revision)?;
+                    state
+                        .document
+                        .mark_sounding(pending.compiled, runtime_revision)?;
+                    state.revision = revision;
                     let change = match pending.change {
                         SourceChangeKind::Load => ApplicationDeltaKind::SourceLoaded {
                             source_sha256: pending.loaded.source_sha256.clone(),
@@ -895,6 +1004,12 @@ impl<R: ApplicationRuntimeBoundary> LiveApplicationPort<R> {
                     };
                     state.loaded = Some(pending.loaded);
                     state.diagnostics = pending.diagnostics;
+                    pending.hooks.emit(|phase, message| {
+                        state.diagnostics.push(ApplicationDiagnostic {
+                            severity: ApplicationDiagnosticSeverity::Info,
+                            message: format!("{phase}: {message}"),
+                        });
+                    });
                     let delta = ApplicationDelta {
                         previous_revision,
                         revision: state.revision,
@@ -1132,7 +1247,7 @@ fn next_revision(revision: u64) -> Result<u64, ApplicationError> {
         .ok_or(ApplicationError::RevisionExhausted)
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(crate) fn sha256(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut encoded = String::with_capacity(digest.len() * 2);
     for byte in digest {
@@ -1165,9 +1280,31 @@ pub enum ApplicationError {
         /// Current application revision.
         revision: u64,
     },
-    /// Edit requires an active source identity.
+    /// Edit requires a source draft identity.
     #[error("no composition is loaded")]
     NoLoadedComposition,
+    /// Labels must be bounded and printable for diagnostic and import use.
+    #[error(
+        "source label must be nonempty, free of control characters, and at most {MAX_SOURCE_LABEL_BYTES} bytes"
+    )]
+    InvalidSourceLabel,
+    /// An edit or pinned text read refers to a different source revision.
+    #[error("stale document revision {expected}; retained document revision is {current}")]
+    StaleDocumentRevision {
+        /// Source revision supplied by the caller.
+        expected: u64,
+        /// Source revision currently retained for the requested view.
+        current: u64,
+    },
+    /// The shared source owner rejected a document mutation or range.
+    #[error(transparent)]
+    Document(#[from] DocumentError),
+    /// The requested source has not reached the selected lifecycle phase.
+    #[error("no source is retained for document view {0:?}")]
+    SourceVersionUnavailable(ApplicationSourceKind),
+    /// UTF-8 source text reads use a small bounded response.
+    #[error("document read limit must be within 4..={MAX_DOCUMENT_READ_BYTES} bytes")]
+    InvalidDocumentReadSize,
     /// Parse, import, schedule, session, plugin, or endpoint preparation failed.
     #[error("source revision {revision} was rejected: {diagnostic}")]
     SourceRejected {
@@ -1226,6 +1363,15 @@ pub enum ApplicationError {
 }
 
 impl ApplicationError {
+    /// Current retained source revision carried by stale document errors.
+    #[must_use]
+    pub const fn current_document_revision(&self) -> Option<u64> {
+        match self {
+            Self::StaleDocumentRevision { current, .. } => Some(*current),
+            _ => None,
+        }
+    }
+
     /// Current application revision carried by errors that publish or compare
     /// a revision.
     #[must_use]

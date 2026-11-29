@@ -18,6 +18,8 @@ realization adapters into one immutable `ApplicationCompositionRoot`.
 - Immutable package registry snapshots.
 - A complete caller-injected pattern-transform registry.
 - Package-aware ordinary and traced scheduling.
+- Revisioned source editing, bounded checkpoints, disk conflicts, and
+  separate compiled and sounding revisions.
 
 ## Use
 

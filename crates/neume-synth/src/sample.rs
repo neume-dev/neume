@@ -5,7 +5,7 @@
 //! pitch-shifted rate computed from `(midi_note - root_note)`. The
 //! playhead steps through the clip in fractional source frames; output
 //! samples come from a 4-point cubic Hermite interpolator (kept
-//! bit-compatible with [`neume_rt::clip_player::hermite4`]).
+//! bit-compatible with `neume_engine::clip_player::hermite4`).
 //!
 //! All clips are preallocated into the registry; the audio thread
 //! never allocates.
@@ -265,7 +265,7 @@ impl SampleVoice {
 
 /// 4-point cubic Hermite interpolation.
 ///
-/// Keep in sync with `neume_rt::clip_player::hermite4`.
+/// Keep in sync with `neume_engine::clip_player::hermite4`.
 #[inline]
 #[must_use]
 pub fn hermite_step(samples: &[f32], pos: f64) -> f32 {

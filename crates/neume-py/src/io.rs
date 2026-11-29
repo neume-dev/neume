@@ -1,6 +1,8 @@
+use std::io::Write as _;
 use std::path::PathBuf;
 
 use neume_core::ticks::Meter;
+use neume_dsl::lifecycle::{HookPhase, HookPlan};
 use neume_output::{MidiMetadata, MusicXmlOptions};
 use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -209,10 +211,14 @@ pub(crate) fn render(
     path: &Bound<'_, PyAny>,
     format: Option<&str>,
 ) -> PyResult<()> {
-    let schedule = if let Ok(schedule) = source.extract::<PyRef<'_, PySchedule>>() {
-        schedule.schedule().clone()
+    let (schedule, hooks) = if let Ok(schedule) = source.extract::<PyRef<'_, PySchedule>>() {
+        (
+            schedule.schedule().clone(),
+            stage_render_hooks(&schedule.hook_source)?,
+        )
     } else if let Ok(program) = source.extract::<PyRef<'_, PyProgram>>() {
-        crate::schedule_bindings::schedule_traced(&program.inner)?.schedule
+        let schedule = crate::schedule_bindings::schedule_traced(&program.inner)?.schedule;
+        (schedule, stage_render_hooks(&program.inner)?)
     } else {
         return Err(PyTypeError::new_err(
             "render expects a neume.Program or neume.Schedule",
@@ -221,5 +227,17 @@ pub(crate) fn render(
     let destination = path_from_python(py, path)?;
     let resolved_format =
         format.map_or_else(|| OutputFormat::infer(&destination), OutputFormat::parse)?;
-    render_schedule(&schedule, &destination, resolved_format)
+    render_schedule(&schedule, &destination, resolved_format)?;
+    if !hooks.is_empty() {
+        let mut stderr = std::io::stderr().lock();
+        hooks.emit(|phase, message| {
+            let _ = writeln!(stderr, "{phase}: {message}");
+        });
+    }
+    Ok(())
+}
+
+fn stage_render_hooks(program: &neume_dsl::Program) -> PyResult<HookPlan> {
+    HookPlan::stage(program, &[HookPhase::Compile, HookPhase::Export])
+        .map_err(|error| PyValueError::new_err(error.to_string()))
 }

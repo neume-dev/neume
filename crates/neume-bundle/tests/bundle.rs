@@ -356,7 +356,10 @@ fn pack_rejects_symlinks() {
     use std::os::unix::fs::symlink;
 
     let fixture = Fixture::new();
-    let root = fixture.source.parent().expect("fixture source has a parent");
+    let root = fixture
+        .source
+        .parent()
+        .expect("fixture source has a parent");
     symlink("motif.neu", root.join("modules/alias.neu")).expect("symlink");
     let error = pack(&PackRequest {
         specification: &fixture.specification,

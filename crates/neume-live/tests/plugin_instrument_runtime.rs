@@ -11,12 +11,12 @@
 
 use std::sync::{Arc, Mutex};
 
+use neume_engine::scheduler::SchedEvent;
 use neume_live::param_runtime::{Evaluator, LfoShape};
 use neume_live::runtime::sched_event_to_plugin_event;
 use neume_rt::plugin_host::{
     PluginEvent, PluginHost, PluginHostError, PluginParam, PluginParamFlags,
 };
-use neume_rt::scheduler::SchedEvent;
 
 /// Plugin host stand-in that captures everything it sees so tests can
 /// assert exact event sequences without a real plugin dylib in the

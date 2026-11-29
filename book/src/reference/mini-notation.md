@@ -5,7 +5,8 @@ a `Pattern<MidiEvent>`. In `"bd ~ bd ~"`, the drum named `bd` has
 two onsets and the tildes give it space. The parser turns the string
 into timed events. [Mini-notation parser](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs)
 
-The surface borrows from Tidal Cycles [@mclean2010tidal] and Strudel [@roos2023strudel]. The neume implementation supports the subset shared between the two systems.
+Neume borrows the single-bar forms below from Tidal Cycles [@mclean2010tidal]
+and Strudel [@roos2023strudel].
 
 ## Surface
 
@@ -16,10 +17,11 @@ The surface borrows from Tidal Cycles [@mclean2010tidal] and Strudel [@roos2023s
 | `c4`, `Bb-1`, `g#3`, `db5` | Pitched note. Case-insensitive letter, optional accidental (`#`, `s`, `b`), required octave (positive or negative). |
 | `^1`, `^2`, `^8`, ... | Degree in the active `@scale`, relative to `@root`; degrees continue across periods. |
 | `~` | Rest. Consumes a slot, emits no event. |
-| `a b c` | Sequence: each top-level token gets `1/N` of the bar (`N` = top-level token count). |
-| `[a b c]` | Subdivision: equally splits the parent's slot among the bracket contents. |
-| `a*N` | Repeat: token plays `N` times within the parent slot. |
-| `a/N` | Slowdown: token consumes `N` parent slots. |
+| `a b c` | Sequence. The tokens share the bar by weight. Each token has weight one by default. |
+| `[a b c]` | Subdivision. The contents share the enclosing slot by weight. |
+| `a*N` | Repeat. The token plays `N` times within its slot. |
+| `a@N` | Elongation. Assign the token or group a positive whole-number weight `N`. |
+| `a/N` | Slowdown syntax. In a finite Neume bar, this plays the token in its assigned slot. |
 
 The whole `"..."` string is one bar at the program's `@meter`. With four top-level tokens the bar splits into four quarter notes; with eight, eight; with sixteen, sixteenths. Brackets nest the subdivision further. Put multiple bar strings in a visible `pattern` block rather than concatenating them:
 
@@ -40,6 +42,7 @@ voice phrase with synth :pluck = pattern [
 "~ [bd bd] ~ ~"         -- four-slot bar, slot 2 is two kicks (a flam)
 "c4 e4 g4 c5"           -- C major arpeggio (quarter notes)
 "a4*3 ~ b4"             -- three A's then a rest then a B, with the A's squeezed into one slot
+"c4@2 [e4@2 g4] c5"    -- C for half a bar, E and G share the next quarter 2:1, then high C
 "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 37 ~ ~ ~ ~ ~"  -- sixteen-slot bar, single rim hit at slot 11
 ```
 
@@ -104,7 +107,7 @@ The implementation at `mini.rs:resolve_token` parses head letter, optional accid
 
 ## Subdivision rules
 
-The bar is divided evenly among top-level tokens:
+The bar is divided evenly among unweighted top-level tokens.
 
 | Bar | Tokens | Each slot |
 | --- | --- | --- |
@@ -112,13 +115,22 @@ The bar is divided evenly among top-level tokens:
 | 1 | 8 | eighth (240 ticks) |
 | 1 | 16 | sixteenth (120 ticks) |
 
-A bracket subgroup `[a b]` further splits its parent slot. `"~ [a b] ~ ~"` is four slots of one bar; slot 2 splits into two equal sixteenths.
+A bracket subgroup `[a b]` further splits its parent slot. In
+`"~ [c4 e4] ~ ~"`, the two notes share slot two as eighth notes.
 
-A multiplier `a*N` is "this single token, played N times in the parent slot": `"a*3"` in a four-slot bar is three A's in the slot's duration (the slot becomes a triplet). A slowdown `a/N` is "this single token, sustained for N parent slots": `"a/2"` consumes two slots, so the bar effectively has $\mathrm{tokens} - 1$ events.
+A multiplier repeats a token within its assigned slot. In
+`"c4*3 e4 g4 c5"`, the three Cs share the first quarter note. Elongation
+changes the slot itself. In `"c4@2 e4 g4"`, the weights add to four,
+so C takes two shares and E and G take one each. A weighted bracket
+group such as `[c4 e4]@2` gets two shares as a group. Its contents then
+divide those shares using their own weights.
 
 ## Pattern model
 
-A parsed mini-string is a `Pattern<MidiEvent>` (a list of `MidiEvent`s, each with start tick, duration, pitch, velocity, channel). The structure is *eager*: the bar is materialised into a flat event list at parse time. This is not Tidal's lazy `Pattern a = Arc -> [Event a]` semantics; the trade-off is simpler debugging and direct schedule-pass consumption at the cost of laziness.
+Neume materializes a mini-notation string into a `Pattern<MidiEvent>`
+when it schedules the voice. Each event carries a start tick, duration,
+pitch, velocity, and channel. The core's random-access query API is a
+separate composition surface.
 
 ## See also
 

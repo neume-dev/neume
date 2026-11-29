@@ -9,7 +9,7 @@
 //!
 //! - The interleaved-stereo master output, plus an optional per-track
 //!   stereo output enrolled on demand.
-//! - Every [`neume_rt::scheduler::SchedEvent`] that was dispatched in
+//! - Every [`neume_engine::scheduler::SchedEvent`] that was dispatched in
 //!   the current block, wrapped in a [`MonitorEvent`] that carries
 //!   the resolving track index, the resolving track name, the
 //!   destination string, the source tick, and a wall-clock timestamp
@@ -22,7 +22,7 @@
 use std::time::SystemTime;
 
 use neume_core::ticks::Ticks;
-use neume_rt::scheduler::SchedEvent;
+use neume_engine::scheduler::SchedEvent;
 use ringbuf::traits::{Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 

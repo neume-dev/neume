@@ -10,11 +10,12 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use neume_engine::{Destination, DispatchedEvent, SchedEvent, Transport};
 use neume_live::{LiveRevisionClassification, LiveRevisionTiming};
 use neume_package::{
     PackageContract, PackageDefinition, PackageId, PackageRegistry, PackageVersion, RegistryId,
 };
-use neume_rt::{Destination, DispatchedEvent, Engine, SchedEvent, Transport};
+use neume_rt::Engine;
 use neume_synth::DefaultSynth;
 
 const SAMPLE_RATE: u32 = 48_000;

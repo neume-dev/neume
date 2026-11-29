@@ -96,20 +96,30 @@ Sends the bus's events as OSC messages to the given address. The runtime opens o
 ## Projection form
 
 ```text
-bus NAME = EXPR
+bus NAME = SOURCE [|> STEP ...]
 ```
 
-The current runtime treats a projection as a route alias. It inherits
-the route of the first previously declared bus identified in the
-expression. If that lookup fails, it uses a default synth route.
+A projection starts with an earlier bus and inherits its target and MIDI
+channel. A bare name creates an alias. A pipeline adds processing for
+voices routed to the projected bus. Voices routed to the source keep their
+existing behavior.
 
 ```neume
-percussion drums = kit :default
+bus drums @ ch=10 : synth 'default'
 bus drum_alias = drums
+bus loose_drums = drums |> humanize(4, 3)
+bus pressed_drums = loose_drums |> compressor(ratio=4) |> limiter
+voice beat on pressed_drums = "bd ~ bd ~"
 ```
 
-The parser preserves the full expression for structural inspection.
-For an audible effect chain or submix, use `fx`, sends, or groups.
+Pattern transforms change the scheduled events. They run in pipe order
+before any audio insert. Inserts take named parameters and process the
+instrument output in both live playback and offline rendering. A MIDI or
+OSC output carries events and has no local audio path for inserts.
+
+A projection whose source or step cannot be resolved fails compilation
+with a source location. Use sends and groups when multiple routes need
+a shared return or submix. [DSP effects](dsp-effects.md) ·
 [Write an effect chain](../how-to/write-effect-chain.md)
 
 ## Sends

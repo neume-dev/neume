@@ -326,11 +326,11 @@ pub enum SchedEvent {
         destination: Destination,
     },
     /// Plugin parameter automation point. `id` is the plugin's stable
-    /// parameter id (see [`crate::plugin_host::PluginHost::params`]);
+    /// parameter id reported by the plugin host;
     /// `value` is the live runtime's evaluator output for this tick.
     /// The CLAP / VST3 hosts translate the value to their native
     /// representation when the event is delivered through
-    /// [`crate::plugin_host::PluginHost::process`].
+    /// the plugin host.
     ParamValue {
         /// Plugin-stable parameter id.
         id: u32,
@@ -665,12 +665,12 @@ impl Scheduler {
 
 /// One event submitted through the bounded control-to-audio feed.
 pub(crate) struct ScheduleCommand {
-    pub tick: Ticks,
-    pub event: SchedEvent,
+    tick: Ticks,
+    event: SchedEvent,
     generation: u64,
 }
 
-/// Preallocated scheduler used by [`crate::Engine`].
+/// Preallocated event scheduler for audio callbacks.
 ///
 /// Future and past events live in a bounded channel owned by this
 /// value. Dispatch examines a snapshot of that channel and the
@@ -685,6 +685,7 @@ pub(crate) struct RealtimeScheduler {
 }
 
 impl RealtimeScheduler {
+    /// Allocate the fixed-capacity deferred event channel.
     pub(crate) fn new(capacity: usize) -> Self {
         let (deferred_tx, deferred_rx) = crossbeam_channel::bounded(capacity);
         Self {
@@ -730,6 +731,7 @@ impl RealtimeScheduler {
             .map(|previous| previous + 1)
     }
 
+    /// Dispatch this block and return the number of dropped commands.
     pub(crate) fn dispatch_into(
         &self,
         incoming: &crossbeam_channel::Receiver<ScheduleCommand>,

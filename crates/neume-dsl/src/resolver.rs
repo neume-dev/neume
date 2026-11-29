@@ -60,6 +60,7 @@ pub enum ResolverError {
 /// merged `Program` whose statement list contains every imported
 /// declaration in source order followed by the host program's own
 /// declarations.
+/// Lifecycle hooks belong to the explicitly opened composition.
 ///
 /// `base` is the directory imports are resolved against (typically
 /// the parent directory of the host `.neu` file).
@@ -125,7 +126,7 @@ fn resolve_recursive(
             chain.pop();
             let exports = collect_exports(&nested);
             for s in nested.statements {
-                if matches!(s, Stmt::ExportDecl { .. }) {
+                if matches!(s, Stmt::ExportDecl { .. } | Stmt::HookDecl { .. }) {
                     continue;
                 }
                 if exports.is_empty() || stmt_is_exported(&s, &exports) {

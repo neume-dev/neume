@@ -146,7 +146,7 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neu
 
 - **Module imports**: the `import 'path'` statement triggers a separate parser invocation on the imported file. It operationally merges the imported declarations into the importing program's state; no categorical pushout property is claimed, and we elide the file-system layer here.
 - **Macro expansion**: macros are expanded at parse time; the semantics here treats post-expansion AST. Pre-expansion macros are not part of $\llbracket P \rrbracket$.
-- **Hooks** preserve `@on_load`, `@on_save`, `@on_export`, and `@on_compile` bodies for structural inspection and re-emission. Execution of those bodies is a future lifecycle boundary.
+- **Hooks** preserve `@on_load`, `@on_save`, `@on_export`, and `@on_compile` for structural inspection and re-emission. Hosts stage their reports and checks before accepting the corresponding operation. [Lifecycle hooks](../../reference/directives.md#lifecycle-hooks)
 
 ## See also
 

@@ -58,12 +58,12 @@ use neume_rt::plugin_host::{
 };
 
 use crate::clip::Clip;
-use crate::effect::EffectSlot;
 use crate::live_plugins::LivePlugins;
 use crate::runtime::{Command, DeliveryError, LiveRuntime};
 use crate::session::{LaunchQuantize, Session};
 use crate::state_transfer::{AuthoredPluginFormat, PluginInstanceFingerprint};
 use crate::track::SendMode;
+use neume_engine::effect::EffectSlot;
 
 /// Current opaque plugin-state record schema.
 pub const PROJECT_PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
@@ -1734,7 +1734,7 @@ mod tests {
 
     #[test]
     fn insert_effects_survive_capture_and_serde_round_trip() {
-        use crate::effect::{EffectKind, EffectSlot};
+        use neume_dsp::insert::EffectKind;
         // Simulate a live insert-effect mutation on `lead`, then capture
         // and JSON round-trip the project. The chain must survive.
         let mut session = small_session();

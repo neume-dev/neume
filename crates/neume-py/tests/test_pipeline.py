@@ -101,3 +101,35 @@ def test_render_matches_cli_midi_bytes(tmp_path):
         check=True,
     )
     assert python_output.read_bytes() == cli_output.read_bytes()
+
+
+def test_render_runs_source_hooks_for_program_and_derived_schedule(tmp_path, capfd):
+    source = """\
+@on_compile
+    let notice = perform report('compiled')
+
+@on_export
+    let notice = perform report('exported')
+
+voice lead on synth = "60 62"
+"""
+    program = neume.parse(source)
+    schedule = neume.schedule(program)
+    assert capfd.readouterr().err == ""
+
+    earlier = tmp_path / "program.mid"
+    later = tmp_path / "schedule.mid"
+    for composition, destination in [(program, earlier), (schedule, later)]:
+        neume.render(composition, destination)
+        assert capfd.readouterr().err.splitlines() == [
+            "@on_compile: compiled",
+            "@on_export: exported",
+        ]
+    assert earlier.read_bytes() == later.read_bytes()
+
+    blocked = neume.parse(source.replace("report('exported')", "require(false, 'blocked')"))
+    before = earlier.read_bytes()
+    with pytest.raises(ValueError, match="blocked"):
+        neume.render(neume.schedule(blocked), earlier)
+    assert earlier.read_bytes() == before
+    assert capfd.readouterr().err == ""

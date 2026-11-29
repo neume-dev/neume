@@ -14,11 +14,9 @@ the existing project specification and lock.
 
 The named target is the official SuperCollider `3.14.1` release at tag
 `Version-3.14.1` and commit
-`426edf6d8742e1cc3bd85b51ca0c4e595d37a903`. The repository acceptance tests
-pin that contract. This development machine did not have `sclang` or
-`scsynth`, so the support code was not executed here. The exact external
-validation procedure appears below. Do not interpret deterministic Cargo tests
-as evidence that SuperCollider accepted or rendered the file.
+`426edf6d8742e1cc3bd85b51ca0c4e595d37a903`. The Cargo tests check that pin,
+the authored mapping, and the locked artifacts. The separate smoke below
+runs `sclang`, `scsynth`, and the Neume live runtime.
 
 ## Files
 
@@ -30,6 +28,7 @@ as evidence that SuperCollider accepted or rendered the file.
 | `project.neume-spec.toml` | Existing project-owner configuration for the score and adapter directory. |
 | `project.neume-lock.json` | Deterministic content lock for the exact score and adapter bytes. |
 | `supercollider_edge.rs` | Runnable application edge at `crates/neume-cli/examples/supercollider_edge.rs`. |
+| `smoke.py`, `smoke.scd` | Supervised local playback, restart, and runtime control checks. |
 
 ## Architecture
 
@@ -130,6 +129,8 @@ The script rejects any `sclang` version other than `3.14.1`, opens UDP port
 `9012`, boots `scsynth` on loopback UDP port `57111`, sends all three
 `SynthDef` objects, creates group `2000`, and creates the three fixed nodes.
 Neume starts transport and the three external voices feed the mapped nodes.
+Set `NEUME_SC_OUTPUT_DEVICE` to choose the private server's output device.
+Without this variable, SuperCollider chooses its default output.
 
 ## Attach to an existing server
 
@@ -181,8 +182,8 @@ server and port, then schedules a reconnect through the same `Server` object.
 Boot completion reinstalls the definitions, group, and fixed nodes.
 
 In attach mode, the integration never starts or quits the external server. A
-server loss is printed visibly and no ownership is invented. After restarting
-the external `scsynth`, run this in the language interpreter:
+server that stops responding is reported as lost. After restarting external
+`scsynth`, run this in the language interpreter:
 
 ```supercollider
 ~neume[\reconnect].value;
@@ -205,6 +206,40 @@ Stop the adapter cleanly:
 
 That frees the mapped `OSCdef` objects, nodes, and group. It quits `scsynth`
 only in start mode.
+
+## Run the live smoke
+
+Prepare a strict Neume output profile and choose an idle device. A silent
+loopback output works because the smoke measures the server's output signal
+internally. Run both modes sequentially, since they use the same ports.
+
+```console
+cargo build --locked -p neume-cli --example supercollider_edge
+python3 examples/integrations/supercollider/smoke.py start \
+  --neume target/debug/examples/supercollider_edge \
+  --profile PROFILE.toml --device 'OUTPUT DEVICE'
+python3 examples/integrations/supercollider/smoke.py attach \
+  --neume target/debug/examples/supercollider_edge \
+  --profile PROFILE.toml --device 'OUTPUT DEVICE'
+```
+
+Pass `--sclang` and `--scsynth` if the binaries are outside `PATH`. For an
+unpacked macOS app bundle, you can also point `--plugins` to the official
+plug-in directory used by the external server.
+
+The smoke checks one nonzero server signal and three distinct voice-gate
+streams before and after deliberately stopping `scsynth`. Neume's runtime
+reports play and stop state, the observed tempo and pan, a nonzero built-in
+voice, and eight accepted OSC writes including cutoff. Start mode restarts
+its server. Attach mode waits for the externally launched process and asks
+the adapter to reconnect. The smoke checks the external process is still
+running after the adapter shuts down. Logs stay in the printed local directory.
+
+On November 29, 2026, both modes passed with the official SuperCollider
+3.14.1 binaries on Apple Silicon using BlackHole 2ch. The server meter read
+0.132 before and 0.134 after the private restart, and 0.154 before and
+0.150 after the external restart. The Neume runtime observed 114 BPM and
+pan −0.35 in both modes.
 
 ## Explicit limits
 

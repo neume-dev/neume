@@ -47,7 +47,7 @@ pub fn install(r: &mut CommandRegistry) {
         &["e"],
         Arc::new(|ctx, args| {
             let path = args.first().ok_or_else(|| anyhow!("usage: :open <path>"))?;
-            if ctx.app.modified {
+            if ctx.app.modified() {
                 ctx.app
                     .snapshot
                     .push_message("unsaved changes; :open! to discard, :w to save", true);
@@ -98,7 +98,7 @@ pub fn install(r: &mut CommandRegistry) {
         "quit",
         &["q"],
         Arc::new(|ctx, _args| {
-            if ctx.app.modified {
+            if ctx.app.modified() {
                 ctx.app
                     .snapshot
                     .push_message("unsaved changes; :quit! to discard, :w to save", true);
@@ -472,12 +472,35 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
         );
     }
     let fmt = args[0].as_str();
+    if !matches!(fmt, "midi" | "lilypond" | "musicxml" | "rpp") {
+        bail!("unknown export format `{fmt}`");
+    }
     let path = PathBuf::from(&args[1]);
     let kw = parse_kwargs(&args[2..]);
     let sched = schedule_or_err(ctx)?;
     let bpm = kw.bpm.unwrap_or(sched.bpm);
     let ppq = kw.ppq.unwrap_or(sched.ppq);
     let title = kw.title.unwrap_or_else(|| ctx.app.label_for_status());
+    let hooks = ctx
+        .app
+        .snapshot
+        .program
+        .as_deref()
+        .map(|program| {
+            let source = ctx
+                .app
+                .snapshot
+                .loaded
+                .as_ref()
+                .map_or("", |loaded| loaded.source.as_str());
+            crate::app::App::stage_hooks(
+                program,
+                source,
+                &ctx.app.label_for_status(),
+                &[neume_dsl::lifecycle::HookPhase::Export],
+            )
+        })
+        .transpose()?;
     match fmt {
         "midi" => {
             if let Some(v) = kw.voice.as_deref() {
@@ -551,11 +574,14 @@ fn export(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::E
             };
             write_rpp(&voices, &path, &opts)?;
         }
-        other => bail!("unknown export format `{other}`"),
+        _ => unreachable!("export format checked before staging hooks"),
     }
     ctx.app
         .snapshot
         .push_message(format!("exported {fmt} -> {}", path.display()), false);
+    if let Some(hooks) = hooks {
+        ctx.app.emit_hooks(hooks);
+    }
     Ok(())
 }
 

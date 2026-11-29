@@ -18,6 +18,7 @@ name = "neume"
 path = "src/main.rs"
 
 [dependencies]
+neume-engine = { path = "../neume-engine" }
 neume-bus     = { path = "../neume-bus" }
 neume-bundle  = { path = "../neume-bundle" }
 neume-cat     = { path = "../neume-cat" }

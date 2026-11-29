@@ -287,10 +287,7 @@ fn profile_names_exact_release_server_policy_and_artifacts() {
         contract.source_commit,
         "426edf6d8742e1cc3bd85b51ca0c4e595d37a903"
     );
-    assert_eq!(
-        contract.verification,
-        "official_release_pinned_external_execution_unavailable"
-    );
+    assert_eq!(contract.verification, "official_release_pinned");
 
     assert!(profile.commands.start.ends_with(".scd start"));
     assert!(profile.commands.attach.ends_with(".scd attach"));
@@ -504,6 +501,8 @@ fn support_code_composes_server_lifecycle_latency_and_existing_osc_contract() {
         "server.doWhenBooted",
         "ServerBoot.add",
         "ServerQuit.add",
+        "statusWatcher.notified = false",
+        "if(server.unresponsive",
         "server.sendBundle(",
         "\\s_new",
         "\\n_set",

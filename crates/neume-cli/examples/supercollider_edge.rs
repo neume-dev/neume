@@ -143,7 +143,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         || contract.source_url != "https://github.com/supercollider/supercollider.git"
         || contract.source_tag != "Version-3.14.1"
         || contract.source_commit != "426edf6d8742e1cc3bd85b51ca0c4e595d37a903"
-        || contract.verification != "official_release_pinned_external_execution_unavailable"
+        || contract.verification != "official_release_pinned"
         || !profile.commands.start.ends_with(".scd start")
         || !profile.commands.attach.ends_with(".scd attach")
         || !profile
@@ -267,8 +267,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for loss in &profile.unsupported {
         println!("Unsupported {}: {}", loss.dimension, loss.reason);
     }
-    println!("Press Enter to stop Neume. Stop sclang with ~neume[\\shutdown].value.");
-    let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
+    println!("Type status for runtime counters or press Enter to stop Neume.");
+    for line in io::stdin().lines() {
+        if line?.trim() != "status" {
+            break;
+        }
+        let state = runtime.snapshot();
+        let osc = input.snapshot();
+        let pan = runtime
+            .with_world(|session, _| {
+                session
+                    .tracks
+                    .iter()
+                    .find(|track| track.name == "neume_voice")
+                    .map(|track| track.pan)
+            })
+            .flatten()
+            .ok_or_else(|| invalid_data("the reference built-in voice disappeared"))?;
+        println!(
+            "STATUS playing={} bpm={} blocks={} peak={} pan={pan} osc_writes={}",
+            state.playing,
+            state.bpm,
+            state.block_count,
+            state.peak_l.max(state.peak_r),
+            osc.applied_writes,
+        );
+    }
     Ok(())
 }

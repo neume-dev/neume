@@ -8,7 +8,8 @@ theory pitch : sruti_22
 theory rhythm : carnatic_adi
 
 bus drums : midi 'Drum Bus'
-bus master = drums |> compressor(ratio=4) |> limiter
+bus drum_audio @ ch=10 : synth 'default'
+bus master = drum_audio |> compressor(ratio=4) |> limiter
 
 device dt2 = elektron.digitakt_ii { channel = 1, mode = 'live' }
 surface launchpad
@@ -23,7 +24,7 @@ mapping launchpad :=
 
 let humanize_loose = humanize(timing=6, velocity=4, seed=42)
 
-voice kick on drums = "bd ~ bd ~"
+voice kick on master = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd" |> humanize_loose
 
 transform deep_tech = compose(humanize_loose, humanize_loose)

@@ -12,6 +12,8 @@ we make about them. [Neume architecture](../../book/src/explanation/architecture
 | [Semantic glossary](generalized-musical-glossary.md) | Terms shared by the design records and checked examples |
 | [Behavior baselines](generalized-musical-behavior-baselines.md) | Executable fixtures and measurements for parsing, scheduling, and rendering |
 | [Categorical claims audit](categorical-claims-audit.md) | The exact scopes of categorical and algebraic evidence |
+| [Browser parity inventory](browser-parity.md) | Capability assignments for the future browser and companion workflows |
+| [Strudel capability baseline](strudel-parity.md) | Reviewed public behavior and the Neume evidence required for browser parity |
 
 ## Application boundaries
 

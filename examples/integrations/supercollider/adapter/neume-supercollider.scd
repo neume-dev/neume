@@ -33,6 +33,7 @@ if(Main.version != requiredVersion, {
 ~neume[\ownsServer] = (~neume[\mode] == \start);
 ~neume[\recovering] = false;
 ~neume[\shuttingDown] = false;
+~neume[\graphReady] = false;
 
 thisProcess.openUDPPort(~neume[\languagePort]);
 
@@ -44,6 +45,9 @@ thisProcess.openUDPPort(~neume[\languagePort]);
 ~neume[\serverOptions].blockSize = 64;
 ~neume[\serverOptions].maxLogins = 1;
 ~neume[\serverOptions].zeroConf = false;
+if(~neume[\ownsServer], {
+    ~neume[\serverOptions].outDevice = "NEUME_SC_OUTPUT_DEVICE".getenv;
+});
 
 ~neume[\server] = if(~neume[\mode] == \start, {
     Server(
@@ -146,6 +150,7 @@ thisProcess.openUDPPort(~neume[\languagePort]);
                 );
             });
             server.sync;
+            ~neume[\graphReady] = true;
             ~neume[\recovering] = false;
             "Neume SuperCollider graph installed on UDP % with % second latency"
             .format(~neume[\serverPort], ~neume[\latencySeconds]).postln;
@@ -165,7 +170,7 @@ thisProcess.openUDPPort(~neume[\languagePort]);
 };
 
 ~neume[\reconnect] = {
-    if(~neume[\recovering].not, {
+    if(~neume[\recovering].not and: { ~neume[\graphReady].not }, {
         ~neume[\recovering] = true;
         ~neume[\shuttingDown] = false;
         "Neume SuperCollider edge is reconnecting".warn;
@@ -179,19 +184,33 @@ ServerBoot.add({ |server|
     });
 }, ~neume[\server]);
 
-ServerQuit.add({ |server|
-    if(server === ~neume[\server], {
+~neume[\serverLost] = {
+    if(~neume[\graphReady] and: { ~neume[\shuttingDown].not }, {
+        ~neume[\graphReady] = false;
         "Neume SuperCollider edge lost scsynth UDP 57111".warn;
-        if(~neume[\ownsServer] and: { ~neume[\shuttingDown].not }, {
+        if(~neume[\ownsServer], {
             AppClock.sched(1.0, {
                 ~neume[\reconnect].value;
                 nil
             });
         }, {
+            // Loopback servers are local to SuperCollider even in attach mode.
+            // Its next status reply must establish a fresh notification registration.
+            ~neume[\server].statusWatcher.notified = false;
             "Attach mode does not restart a server it does not own. Run ~neume[\\reconnect].value after scsynth returns.".warn;
         });
     });
+};
+
+ServerQuit.add({ |server|
+    if(server === ~neume[\server], { ~neume[\serverLost].value });
 }, ~neume[\server]);
+
+// A remotely managed server can become unresponsive without firing ServerQuit.
+~neume[\serverStatus] = SimpleController(~neume[\server]);
+~neume[\serverStatus].put(\serverRunning, { |server|
+    if(server.unresponsive, { ~neume[\serverLost].value });
+});
 
 ~neume[\voices].keysValuesDo({ |name, voice|
     OSCdef(
@@ -200,7 +219,7 @@ ServerQuit.add({ |server|
             var velocity = message[1].asFloat.clip(0, 1);
             var gate = if(velocity > 0, { 1 }, { 0 });
             var server = ~neume[\server];
-            if(server.serverRunning, {
+            if(~neume[\graphReady] and: { server.serverRunning }, {
                 server.sendBundle(
                     ~neume[\latencySeconds],
                     [\n_set, voice[\nodeID], \gate, gate, \amp, velocity * voice[\gain]]
@@ -235,6 +254,7 @@ ServerQuit.add({ |server|
 };
 ~neume[\shutdown] = {
     ~neume[\shuttingDown] = true;
+    ~neume[\serverStatus].remove;
     ~neume[\voices].keysDo({ |name| OSCdef(("neume_" ++ name).asSymbol).free });
     ~neume[\freeMappedNodes].value;
     if(~neume[\ownsServer], { ~neume[\server].quit });

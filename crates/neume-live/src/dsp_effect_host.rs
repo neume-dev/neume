@@ -10,9 +10,8 @@
 
 use std::sync::Arc;
 
-use neume_dsp::automate::{
-    Automatable, AutomatableKwarg, BuildAutomatableError, build_automatable,
-};
+use neume_dsp::automate::{AutomatableKwarg, BuildAutomatableError};
+use neume_engine::effect::SendEffectProcessor;
 use neume_rt::plugin_host::{
     MidiMappingSummary, ParamValueCache, PluginEvent, PluginHost, PluginHostError, PluginParam,
     PluginParamFlags,
@@ -22,10 +21,8 @@ use neume_rt::plugin_host::{
 /// saturator / EQ-eight / bit-crush / coarse-pitch / formant)
 /// exposed as a `neume-rt::PluginHost`.
 pub struct DspEffectHost {
-    effect: Box<dyn Automatable>,
+    processor: SendEffectProcessor,
     kind: String,
-    sample_rate: f32,
-    activated: bool,
     /// Lock-free per-parameter value cache. `process` mirrors the
     /// effect's live field values here every block so control-side
     /// display reads the last-processed value through
@@ -46,12 +43,9 @@ impl DspEffectHost {
         sample_rate: f32,
         kwargs: &[AutomatableKwarg<'_>],
     ) -> Result<Self, BuildAutomatableError> {
-        let effect = build_automatable(kind, sample_rate.max(8_000.0), kwargs)?;
         Ok(Self {
-            effect,
+            processor: SendEffectProcessor::build(kind, sample_rate, kwargs)?,
             kind: kind.to_owned(),
-            sample_rate,
-            activated: false,
             param_cache: Arc::new(ParamValueCache::default()),
         })
     }
@@ -63,12 +57,7 @@ impl PluginHost for DspEffectHost {
         sample_rate: f32,
         _max_block_size: usize,
     ) -> Result<(), PluginHostError> {
-        let sr = sample_rate.max(8_000.0);
-        if (sr - self.sample_rate).abs() > 1e-3 {
-            self.effect.activate(sr);
-            self.sample_rate = sr;
-        }
-        self.activated = true;
+        self.processor.activate(sample_rate);
         self.param_cache = Arc::new(ParamValueCache::new(
             self.params().into_iter().map(|p| (p.id, p.value)),
         ));
@@ -81,26 +70,21 @@ impl PluginHost for DspEffectHost {
         output: &mut [f32],
         events: &[PluginEvent],
     ) -> Result<(), PluginHostError> {
-        let descriptors = self.effect.field_descriptors();
+        let descriptors = self.processor.parameters().field_descriptors();
         for ev in events {
             if let PluginEvent::ParamValue { id, value, .. } = *ev
                 && let Some(desc) = descriptors.get(id as usize)
             {
-                self.effect.set_field(desc.name, value);
+                self.processor.parameters_mut().set_field(desc.name, value);
             }
         }
-        let len = output.len().min(input.len());
-        output[..len].copy_from_slice(&input[..len]);
-        for s in output.iter_mut().skip(len) {
-            *s = 0.0;
-        }
-        self.effect.process_interleaved(output);
+        self.processor.render(input, output);
         // Mirror the effect's live field values into the lock-free cache
         // so control-side display reads the last-processed value without
         // the audio-world lock. Plain relaxed atomic stores, no
         // allocation.
         for (i, desc) in descriptors.iter().enumerate() {
-            if let Some(v) = self.effect.get_field(desc.name) {
+            if let Some(v) = self.processor.parameters().get_field(desc.name) {
                 self.param_cache.store(i as u32, v);
             }
         }
@@ -108,17 +92,17 @@ impl PluginHost for DspEffectHost {
     }
 
     fn deactivate(&mut self) {
-        self.activated = false;
         self.param_cache = Arc::new(ParamValueCache::default());
     }
 
     fn params(&self) -> Vec<PluginParam> {
-        self.effect
+        let effect = self.processor.parameters();
+        effect
             .field_descriptors()
             .iter()
             .enumerate()
             .map(|(i, field)| {
-                let value = self.effect.get_field(field.name).unwrap_or(field.default);
+                let value = effect.get_field(field.name).unwrap_or(field.default);
                 PluginParam {
                     id: i as u32,
                     name: field.name.to_owned(),
@@ -136,28 +120,28 @@ impl PluginHost for DspEffectHost {
     }
 
     fn set_param(&mut self, id: u32, value: f32) -> Result<(), PluginHostError> {
-        let descriptors = self.effect.field_descriptors();
-        let Some(field) = descriptors.get(id as usize) else {
+        let effect = self.processor.parameters_mut();
+        let Some(field) = effect.field_descriptors().get(id as usize) else {
             return Err(PluginHostError::HostFailure(format!(
                 "DSP effect has no parameter with id {id}"
             )));
         };
-        if !self.effect.set_field(field.name, value) {
+        if !effect.set_field(field.name, value) {
             return Err(PluginHostError::HostFailure(format!(
                 "DSP effect rejected parameter `{}`",
                 field.name
             )));
         }
-        if let Some(v) = self.effect.get_field(field.name) {
+        if let Some(v) = effect.get_field(field.name) {
             self.param_cache.store(id, v);
         }
         Ok(())
     }
 
     fn get_param(&self, id: u32) -> Option<f32> {
-        let descriptors = self.effect.field_descriptors();
-        let field = descriptors.get(id as usize)?;
-        self.effect.get_field(field.name)
+        let effect = self.processor.parameters();
+        let field = effect.field_descriptors().get(id as usize)?;
+        effect.get_field(field.name)
     }
 
     fn param_value_cache(&self) -> Option<Arc<ParamValueCache>> {
@@ -165,8 +149,9 @@ impl PluginHost for DspEffectHost {
     }
 
     fn lookup_param_id(&self, name: &str) -> Option<u32> {
-        let canonical = self.effect.resolve_field_name(name)?;
-        self.effect
+        let effect = self.processor.parameters();
+        let canonical = effect.resolve_field_name(name)?;
+        effect
             .field_descriptors()
             .iter()
             .position(|f| f.name == canonical)
@@ -174,7 +159,8 @@ impl PluginHost for DspEffectHost {
     }
 
     fn param_range(&self, id: u32) -> Option<(f32, f32)> {
-        self.effect
+        self.processor
+            .parameters()
             .field_descriptors()
             .get(id as usize)
             .map(|f| f.range)

@@ -1,7 +1,7 @@
 //! Live log of dispatched MIDI / plugin events.
 //!
 //! The audio thread pushes a [`neume_live::MonitorEvent`] for each
-//! dispatched [`neume_rt::scheduler::SchedEvent`] into a lock-free
+//! dispatched [`neume_engine::scheduler::SchedEvent`] into a lock-free
 //! ring buffer; this widget drains the matching consumer each tick
 //! into a bounded `VecDeque` and renders it in industry-standard
 //! inspector format:
@@ -25,8 +25,8 @@ use ringbuf::HeapCons;
 use ringbuf::traits::Consumer;
 
 use neume_core::ticks::Ticks;
+use neume_engine::scheduler::SchedEvent;
 use neume_live::MonitorEvent;
-use neume_rt::scheduler::SchedEvent;
 
 use crate::theme::{Role, Theme};
 
@@ -76,7 +76,7 @@ impl MidiMonitor {
             paused: false,
             paused_buffer: VecDeque::new(),
             filter: String::new(),
-            ppq: neume_rt::DEFAULT_PPQ,
+            ppq: neume_engine::DEFAULT_PPQ,
             beats_per_bar: 4,
         }
     }

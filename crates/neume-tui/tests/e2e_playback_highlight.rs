@@ -281,7 +281,7 @@ fn app_reparse_handles_mid_edit_partial_syntax() {
         app.voice_spans,
     );
     assert!(
-        app.source_diagnostic.is_some(),
+        app.document().diagnostic().is_some(),
         "the malformed current source should retain a structured diagnostic",
     );
     assert!(std::sync::Arc::ptr_eq(

@@ -1,4 +1,7 @@
-//! Discretization of continuous signals into scheduled MIDI events.
+//! Prepare scheduled MIDI events from the core's signal queries.
+//!
+//! Preparation owns and materializes each query window. Run it on the
+//! control side before admitting the events to the bounded scheduler.
 
 use neume_core::{SignalSpec, TickRange, Ticks};
 
@@ -81,8 +84,11 @@ where
     let Some(step) = step.checked_abs().filter(|step| *step > 0) else {
         return Vec::new();
     };
-    aligned_ticks(range, step)
-        .map(|tick| (tick, event(signal.sample(tick))))
+    signal
+        .to_query(step)
+        .query(range)
+        .into_iter()
+        .map(|sample| (sample.start_tick(), event(sample.value())))
         .collect()
 }
 
@@ -103,23 +109,12 @@ fn quantize_u7(unit: f64) -> u8 {
     (unit * 127.0).round() as u8
 }
 
-fn aligned_ticks(range: TickRange, step: Ticks) -> impl Iterator<Item = Ticks> {
-    let remainder = range.start.rem_euclid(step);
-    let first = if remainder == 0 {
-        range.start
-    } else {
-        range.start.saturating_add(step - remainder)
-    };
-    std::iter::successors((first < range.end).then_some(first), move |tick| {
-        tick.checked_add(step).filter(|next| *next < range.end)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use neume_core::{Ease, SegPoint};
 
     use super::*;
+    use crate::{Scheduler, Transport};
 
     #[test]
     fn sine_cc_matches_the_bipolar_contour() {
@@ -217,6 +212,55 @@ mod tests {
         let signal = SignalSpec::Const(0.0);
         assert!(signal_to_cc(&signal, 1, 0, TickRange::new(0, 10), 0, "out").is_empty());
         assert!(signal_to_cc(&signal, 1, 0, TickRange::new(0, 10), Ticks::MIN, "out").is_empty());
+    }
+
+    #[test]
+    fn subdivided_signal_queries_produce_the_same_scheduled_midi_trace() {
+        let signal = SignalSpec::Saw { period: 5 };
+        let prepare =
+            |start, end| signal_to_cc(&signal, 74, 3, TickRange::new(start, end), -3, "midi:out");
+        let prepared_whole = prepare(0, 13);
+        let prepared_parts = [(0, 5), (5, 10), (10, 13)]
+            .into_iter()
+            .flat_map(|(start, end)| prepare(start, end));
+        let mut whole = Scheduler::new();
+        let mut parts = Scheduler::new();
+        for (tick, event) in prepared_whole {
+            whole.schedule(tick, event);
+        }
+        for (tick, event) in prepared_parts {
+            parts.schedule(tick, event);
+        }
+        let transport = Transport::new();
+        let mut trace = Vec::new();
+        for (start, end) in [(0, 5), (5, 10), (10, 13)] {
+            let events = parts.dispatch(start, end, 100, &transport);
+            assert_eq!(events, whole.dispatch(start, end, 100, &transport));
+            trace.extend(events.into_iter().map(|entry| match entry.event {
+                SchedEvent::Cc {
+                    channel: 3,
+                    cc: 74,
+                    value,
+                    destination,
+                } if destination == "midi:out" => (entry.tick, entry.frame_offset, value),
+                ref event => panic!("unexpected scheduled event {event:?}"),
+            }));
+        }
+        assert_eq!(
+            trace,
+            [
+                (0, 0, 0),
+                (3, 60, 76),
+                (6, 20, 25),
+                (9, 80, 102),
+                (12, 66, 51)
+            ]
+        );
+        let signed_ticks = prepare(-4, 2)
+            .into_iter()
+            .map(|(tick, _)| tick)
+            .collect::<Vec<_>>();
+        assert_eq!(signed_ticks, [-3, 0]);
     }
 
     #[test]

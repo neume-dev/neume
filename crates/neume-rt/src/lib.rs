@@ -2,9 +2,9 @@
 //!
 //! The runtime is split into four layers:
 //!
-//! - [`transport`]: sample-accurate transport state (tempo, meter,
+//! - [Transport](neume_engine::Transport): sample-accurate transport state (tempo, meter,
 //!   tick / frame clocks, play / stop). Atomic, lock-free.
-//! - [`scheduler`]: a tick-sorted event queue that drains events
+//! - [Scheduler](neume_engine::Scheduler): a tick-sorted event queue that drains events
 //!   into per-block batches with sub-block frame offsets.
 //! - I/O sinks: [`midi_out::MidiSink`] (via `midir`),
 //!   [`osc_out::OscSink`] (via `rosc` + UDP), and
@@ -28,8 +28,6 @@ pub mod audio_out;
 pub mod audio_profile;
 pub mod audio_recovery;
 pub mod clap_host;
-pub mod click;
-pub mod clip_player;
 pub mod clock_domain;
 pub mod discovery;
 pub mod engine;
@@ -44,11 +42,7 @@ pub mod plugin_host;
 pub mod plugin_window;
 pub mod pulse;
 pub mod retune;
-pub mod scheduler;
-pub mod signal_events;
 pub mod stream_source;
-pub mod tempo_map;
-pub mod transport;
 pub mod voice_clock;
 pub mod vst3_host;
 pub mod vst3_preset;
@@ -90,7 +84,6 @@ pub use audio_recovery::{
     probe_exact_plan,
 };
 pub use clap_host::ClapHost;
-pub use click::{ClickSynth, ClickVoice, db_to_linear};
 pub use clock_domain::{
     ClockDriftMeter, ClockDriftSnapshot, DuplexClockError, DuplexClockMode, DuplexClockPlan,
     SplitClockPolicy,
@@ -142,17 +135,7 @@ pub use retune::{ChannelPool, RetuneError, retune, try_retune};
 /// [`rosc::OscMessage`] values that flow through [`osc_out::OscSink`]
 /// without taking a direct dependency.
 pub use rosc;
-pub use scheduler::{
-    Destination, DispatchEntry, DispatchedEvent, EventProvenance, MaterializedNoteIds, SchedEvent,
-    ScheduleEntry, Scheduler,
-};
-pub use signal_events::{signal_to_cc, signal_to_channel_pressure, signal_to_pitch_bend};
 pub use stream_source::StreamSource;
-pub use tempo_map::{ActiveRamp, RampSegment, TempoMap, TempoPoint};
-pub use transport::{
-    BlockAdvance, DEFAULT_BPM, DEFAULT_PPQ, DEFAULT_SAMPLE_RATE, PreparedTempoMap, Transport,
-    frames_to_ticks, ticks_to_frames,
-};
 pub use voice_clock::{ClockTransferError, ClockedSource, TRANSFER_HORIZON_TICKS, VoiceClock};
 pub use vst3_host::Vst3Host;
 pub use vst3_preset::{PresetError, Vst3Preset, load_vst3_preset, parse_vst3_preset};

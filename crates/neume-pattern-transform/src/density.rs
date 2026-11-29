@@ -25,8 +25,9 @@
 
 use neume_core::ticks::BAR;
 use neume_core::{MidiEvent, Pattern};
-use rand::{RngExt, SeedableRng};
-use rand_chacha::ChaCha8Rng;
+use rand::RngExt;
+
+use crate::common::transform_rng;
 
 /// Emit a `Pattern<MidiEvent>` of length one bar by sampling each
 /// of `grid` slots independently with probability `density`. Slot
@@ -52,10 +53,7 @@ pub fn density(
         return Pattern::empty("density");
     }
     let slot_ticks = BAR / i64::from(grid.max(1));
-    let mut rng = match seed {
-        Some(s) => ChaCha8Rng::seed_from_u64(s),
-        None => ChaCha8Rng::seed_from_u64(rand::rng().random()),
-    };
+    let mut rng = transform_rng(seed);
     let mut events: Vec<MidiEvent> = Vec::new();
     let velocity = velocity.clamp(1, 127);
     for i in 0..grid {

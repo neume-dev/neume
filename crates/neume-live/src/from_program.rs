@@ -21,13 +21,14 @@
 //! the arrangement plays through automatically, and the loops remain
 //! reachable from the session-view side of the runtime.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use neume_bus::{PortKind, TypedBus};
 use neume_core::ticks::Ticks;
 use neume_dsl::ast::{
     BusBody, MidiClockBody, MidiClockRole, SectionUnit, SectionVoices, SendRouteMode,
 };
+use neume_dsl::bus_projection::{ResolvedBus, effect_parameter_value};
 use neume_dsl::schedule::{CueBody, SolverCueCommand};
 use neume_dsl::{Program, Schedule, ScheduleError, Stmt};
 
@@ -40,6 +41,8 @@ use crate::session::{
     SessionTempoRamp,
 };
 use crate::track::{DrumMods, SendMode, SendSlot, Track};
+use neume_dsp::insert::{EffectBuildError, EffectKind, effect_kind_from_dsl};
+use neume_engine::effect::EffectSlot;
 use neume_synth::DRUM_CHANNEL;
 
 /// Failure modes for [`from_program`].
@@ -86,6 +89,14 @@ pub enum FromProgramError {
         /// Target family (`cv`).
         family: String,
     },
+    /// A raw input cannot use pattern transforms that require a finite schedule.
+    #[error("input '{input}' cannot feed pattern transforms on bus '{bus}'")]
+    LiveBusTransform {
+        /// Input route source.
+        input: String,
+        /// Projection receiving the raw MIDI stream.
+        bus: String,
+    },
     /// A MIDI-producing voice or input route targets an incompatible
     /// typed bus.
     #[error("route `{input}` -> `{target}` is not type-correct: {cause}")]
@@ -113,7 +124,7 @@ pub enum FromProgramError {
         /// Track that declared the offending insert chain.
         track: String,
         /// Underlying build error (unknown kind or unknown parameter).
-        source: crate::effect::EffectBuildError,
+        source: EffectBuildError,
     },
     /// An `fx <track> : <kind> key=<expr>` declaration passed a
     /// non-numeric value for a parameter. Insert-effect parameters are
@@ -158,6 +169,8 @@ struct BusRoute {
     wiring: TypedBus,
     /// MIDI channel (`0..=15`).
     midi_channel: u8,
+    has_pattern_transforms: bool,
+    inserts: Vec<EffectKind>,
 }
 
 impl BusRoute {
@@ -165,7 +178,17 @@ impl BusRoute {
         Self {
             wiring: TypedBus::Sink { name, kind },
             midi_channel: 0,
+            has_pattern_transforms: false,
+            inserts: Vec::new(),
         }
+    }
+
+    fn into_track(self, name: &str, scenes: usize) -> Track {
+        let mut track = Track::midi(name, scenes);
+        track.output = self.output().into();
+        track.midi_channel = self.midi_channel;
+        track.effects = self.inserts.into_iter().map(EffectSlot::new).collect();
+        track
     }
 
     fn output(&self) -> &str {
@@ -224,7 +247,7 @@ where
     session.default_loop_ticks = sched.cycle.cycle_ticks();
     session.tuning.clone_from(&sched.tuning);
 
-    let buses = collect_buses(prog)?;
+    let buses = collect_buses(&sched.buses)?;
     let voice_buses = collect_voice_buses(prog);
     validate_bus_wiring(prog, &buses, &voice_buses)?;
 
@@ -233,10 +256,7 @@ where
     for voice_name in sched.voices.keys() {
         let bus_name = voice_buses.get(voice_name);
         let route = bus_name.map_or_else(default_synth_route, |bn| resolve_route(bn, &buses));
-        let mut track = Track::midi(voice_name, 0);
-        track.output = route.output().into();
-        track.midi_channel = route.midi_channel;
-        let idx = session.add_track(track);
+        let idx = session.add_track(route.into_track(voice_name, 0));
         track_index_by_voice.insert(voice_name.clone(), idx);
     }
     for (voice_name, descriptor) in &sched.live_solvers {
@@ -546,10 +566,7 @@ where
         {
             let route = resolve_route(bus, &buses);
             let scenes = session.scene_count();
-            let mut track = Track::midi(name, scenes);
-            track.output = route.output().into();
-            track.midi_channel = route.midi_channel;
-            let idx = session.add_track(track);
+            let idx = session.add_track(route.into_track(name, scenes));
             track_index_by_voice.insert(name.clone(), idx);
         }
     }
@@ -571,7 +588,7 @@ where
         };
         let mut kwargs: Vec<(&str, f32)> = Vec::with_capacity(chain.kwargs.len());
         for kw in &chain.kwargs {
-            let Some(value) = kwarg_to_f32(&kw.value) else {
+            let Some(value) = effect_parameter_value(&kw.value) else {
                 return Err(FromProgramError::NonNumericFxParam {
                     track: track.clone(),
                     kind: chain.kind.clone(),
@@ -580,7 +597,7 @@ where
             };
             kwargs.push((kw.key.as_str(), value));
         }
-        let kind = crate::effect::effect_kind_from_dsl(&chain.kind, &kwargs).map_err(|source| {
+        let kind = effect_kind_from_dsl(&chain.kind, &kwargs).map_err(|source| {
             FromProgramError::FxEffect {
                 track: track.clone(),
                 source,
@@ -588,29 +605,10 @@ where
         })?;
         session.tracks[track_idx]
             .effects
-            .push(crate::effect::EffectSlot::new(kind));
+            .push(EffectSlot::new(kind));
     }
 
     Ok(session)
-}
-
-/// Coerce a kwarg expression to a plain `f32` in parameter units.
-/// Bare numbers pass through; a `ms` unit converts to seconds; a
-/// leading unary minus negates. Anything else (identifiers, LFO /
-/// envelope expressions) yields `None` so the caller can reject it.
-fn kwarg_to_f32(expr: &neume_dsl::ast::Expr) -> Option<f32> {
-    use neume_dsl::ast::Expr;
-    match expr {
-        Expr::Number { value, unit, .. } => {
-            let v = *value as f32;
-            Some(match unit.as_str() {
-                "ms" => v / 1000.0,
-                _ => v,
-            })
-        }
-        Expr::Unary { op, operand } if op == "-" => Some(-kwarg_to_f32(operand)?),
-        _ => None,
-    }
 }
 
 /// Apply numeric `param <voice>.<field>` declarations directly to a
@@ -801,70 +799,33 @@ fn collect_tempo_map(sched: &Schedule) -> SessionTempoMap {
     }
 }
 
-fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgramError> {
-    let mut map: HashMap<String, BusRoute> = HashMap::new();
-    for stmt in &prog.statements {
-        if let Stmt::BusDecl {
-            name, body, attrs, ..
-        } = stmt
-        {
-            let mut route = match body {
-                BusBody::Target(t) => match &t.kind {
-                    PortKind::Synth => {
-                        BusRoute::sink(synth_output_for(name, &t.value), PortKind::Synth)
-                    }
-                    PortKind::Midi => BusRoute::sink(format!("midi:{}", t.value), PortKind::Midi),
-                    PortKind::Osc => {
-                        // Encode the remote endpoint into the route so
-                        // the runtime opens one `OscSink` per remote and
-                        // the engine forwards notes to the right address.
-                        // `@ host=... port=...` bus attributes override
-                        // the default loopback endpoint.
-                        let (host, port) = osc_endpoint(attrs);
-                        let addr = normalize_osc_addr(&t.value);
-                        BusRoute::sink(format!("osc:{host}:{port}{addr}"), PortKind::Osc)
-                    }
-                    PortKind::Device => BusRoute::sink(
-                        format!("device:{}", normalize_device_profile(&t.value)),
-                        PortKind::Device,
-                    ),
-                    PortKind::Cv => {
-                        return Err(FromProgramError::UnroutableTarget {
-                            bus: name.clone(),
-                            family: "cv".to_owned(),
-                        });
-                    }
-                    PortKind::Vst3 => BusRoute::sink(
-                        format!("vst3:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
-                        PortKind::Vst3,
-                    ),
-                    PortKind::Clap => BusRoute::sink(
-                        format!("clap:{}|{}", t.value, t.plugin.as_deref().unwrap_or("")),
-                        PortKind::Clap,
-                    ),
-                    PortKind::Audio => {
-                        BusRoute::sink(format!("audio:{}", t.value), PortKind::Audio)
-                    }
-                    PortKind::Custom(tag) => {
-                        BusRoute::sink(format!("{tag}:{}", t.value), PortKind::Custom(tag.clone()))
-                    }
-                },
-                BusBody::Projection(expr) => {
-                    // Projections walk to the first declared bus name
-                    // mentioned in the expression and inherit its
-                    // route. Anything richer (transform chains over the
-                    // projection's events) is left to a runtime pass.
-                    if let Some(target_name) = first_identifier(expr) {
-                        if let Some(existing) = map.get(&target_name) {
-                            existing.clone()
-                        } else {
-                            BusRoute::sink(synth_output_for(name, "default"), PortKind::Synth)
-                        }
-                    } else {
-                        BusRoute::sink(synth_output_for(name, "default"), PortKind::Synth)
-                    }
+fn collect_buses(
+    buses: &BTreeMap<String, ResolvedBus>,
+) -> Result<HashMap<String, BusRoute>, FromProgramError> {
+    buses
+        .iter()
+        .map(|(name, bus)| {
+            let target = &bus.target;
+            let output = match &target.kind {
+                PortKind::Synth => synth_output_for(&bus.owner, &target.value),
+                PortKind::Midi => format!("midi:{}", target.value),
+                PortKind::Osc => {
+                    let (host, port) = osc_endpoint(&bus.target_attrs);
+                    let addr = normalize_osc_addr(&target.value);
+                    format!("osc:{host}:{port}{addr}")
                 }
+                PortKind::Device => format!("device:{}", normalize_device_profile(&target.value)),
+                PortKind::Cv => {
+                    return Err(FromProgramError::UnroutableTarget {
+                        bus: name.clone(),
+                        family: "cv".to_owned(),
+                    });
+                }
+                PortKind::Vst3 | PortKind::Clap => plugin_route_output(bus),
+                PortKind::Audio => format!("audio:{}", target.value),
+                PortKind::Custom(tag) => format!("{tag}:{}", target.value),
             };
+            let mut route = BusRoute::sink(output, target.kind.clone());
             route
                 .wiring
                 .type_check()
@@ -873,18 +834,27 @@ fn collect_buses(prog: &Program) -> Result<HashMap<String, BusRoute>, FromProgra
                     target: name.clone(),
                     cause,
                 })?;
-            for entry in attrs {
-                if entry.key == "ch"
-                    && let neume_dsl::ast::AttrValue::Integer(n) = &entry.value
-                    && (1..=16).contains(n)
-                {
-                    route.midi_channel = (n - 1) as u8;
-                }
-            }
-            map.insert(name.clone(), route);
-        }
+            route.midi_channel = bus.channel.unwrap_or(0);
+            route.has_pattern_transforms = !bus.transforms.is_empty();
+            route.inserts.clone_from(&bus.inserts);
+            Ok((name.clone(), route))
+        })
+        .collect()
+}
+
+fn plugin_route_output(bus: &ResolvedBus) -> String {
+    let format = if bus.target.kind == PortKind::Vst3 {
+        "vst3"
+    } else {
+        "clap"
+    };
+    let path = &bus.target.value;
+    let selector = bus.target.plugin.as_deref().unwrap_or("");
+    if bus.owner == bus.source {
+        format!("{format}:{path}|{selector}")
+    } else {
+        format!("{format}:{path}|{selector}#{}", bus.owner)
     }
-    Ok(map)
 }
 
 /// Resolve an osc bus's remote `host` / `port` from its declaration
@@ -913,19 +883,6 @@ fn normalize_osc_addr(addr: &str) -> String {
         addr.to_owned()
     } else {
         format!("/{addr}")
-    }
-}
-
-fn first_identifier(expr: &neume_dsl::ast::Expr) -> Option<String> {
-    use neume_dsl::ast::Expr;
-    match expr {
-        Expr::Identifier { name, .. } => Some(name.clone()),
-        Expr::Pipe { left, .. } | Expr::Compose { left, .. } | Expr::Stack { left, .. } => {
-            first_identifier(left)
-        }
-        Expr::Call { args, .. } => args.iter().find_map(first_identifier),
-        Expr::FieldAccess { obj, .. } => first_identifier(obj),
-        _ => None,
     }
 }
 
@@ -1046,6 +1003,12 @@ fn validate_bus_wiring(
             } => {
                 let bus = voice_buses.get(name).map_or(name.as_str(), String::as_str);
                 if let Some(route) = buses.get(bus) {
+                    if route.has_pattern_transforms {
+                        return Err(FromProgramError::LiveBusTransform {
+                            input: source.clone(),
+                            bus: bus.to_owned(),
+                        });
+                    }
                     validate_midi_flow(source, name, route)?;
                 }
             }
@@ -1543,6 +1506,124 @@ mod tests {
     }
 
     #[test]
+    fn bus_projection_humanizes_the_real_example_with_schedule_and_session_parity() {
+        let source = include_str!("../../../examples/small/bus/bus_projection.neu");
+        let explicit = r#"@bpm 120
+bus drums @ ch=10 : synth 'default'
+voice kick on drums = "bd ~ bd ~" |> humanize(4, 3)
+section 'A' bars 0..4 voices [kick]
+"#;
+        let program = neume_dsl::parse(source).unwrap();
+        let expected = neume_dsl::schedule(&neume_dsl::parse(explicit).unwrap()).unwrap();
+        let scheduled = neume_dsl::schedule_traced(&program).unwrap();
+        assert_eq!(scheduled.schedule.voices["kick"], expected.voices["kick"]);
+        assert_eq!(
+            scheduled.trace.transform_applications[0].transform,
+            "humanize"
+        );
+        assert!(
+            scheduled.schedule.voices["kick"]
+                .events()
+                .iter()
+                .all(|event| event.channel() == 9)
+        );
+        let session = from_program(&program, "projection").unwrap();
+        assert_eq!(session.tracks[0].output, "synth:default#drums");
+        assert_eq!(session.tracks[0].midi_channel, 9);
+        assert_eq!(
+            session,
+            from_program(&neume_dsl::parse(explicit).unwrap(), "projection").unwrap()
+        );
+    }
+
+    #[test]
+    fn audio_projection_matches_an_explicit_insert_chain_in_the_offline_mixer() {
+        use crate::runtime::{RuntimeOptions, render_offline};
+
+        let base = "@bpm 120\nbus keys : synth 'piano'\n";
+        let projection = format!(
+            "{base}bus timing_bus = keys |> humanize(4, 3)\nbus effects_bus = timing_bus |> compressor(ratio=4) |> limiter\nbus wet_bus = effects_bus\nvoice lead on wet_bus = \"60 64 67 72\"\nsection 'A' bars 0..1 voices [lead]\n"
+        );
+        let explicit = format!(
+            "{base}voice lead on keys = \"60 64 67 72\" |> humanize(4, 3)\nsection 'A' bars 0..1 voices [lead]\nfx lead : compressor ratio=4\nfx lead : limiter\n"
+        );
+        let dry = format!(
+            "{base}voice lead on keys = \"60 64 67 72\" |> humanize(4, 3)\nsection 'A' bars 0..1 voices [lead]\n"
+        );
+        let prepare = |source: &str| {
+            let program = neume_dsl::parse(source).unwrap();
+            let mut session = from_program(&program, "projection").unwrap();
+            let plugins = crate::live_plugins::from_program(&program, &mut session);
+            assert!(plugins.diagnostics.is_empty(), "{:?}", plugins.diagnostics);
+            (session, plugins)
+        };
+        let (projected, projected_plugins) = prepare(&projection);
+        let (expected, expected_plugins) = prepare(&explicit);
+        let (dry, dry_plugins) = prepare(&dry);
+        assert_eq!(projected.tracks[0].output, "synth:piano#effects_bus");
+        assert_eq!(
+            projected_plugins.plugin_instances[0].bus_name,
+            "effects_bus"
+        );
+        assert_eq!(projected.tracks[0].effects, expected.tracks[0].effects);
+        assert_eq!(projected.tracks[0].effects.len(), 2);
+        let options = RuntimeOptions {
+            auto_start_arrangement: true,
+            ..RuntimeOptions::default()
+        };
+        let render = |session, plugins| {
+            render_offline(session, plugins, &options, 16_000, 128, 8_192).unwrap()
+        };
+        let actual_samples = render(projected, projected_plugins);
+        assert!(actual_samples.iter().any(|sample| sample.abs() > 1e-4));
+        assert_eq!(actual_samples, render(expected, expected_plugins));
+        assert_ne!(actual_samples, render(dry, dry_plugins));
+    }
+
+    #[test]
+    fn computed_bus_errors_are_reported_before_any_voice_uses_the_route() {
+        for (expression, detail) in [
+            ("unknown |> humanize(4, 3)", "must be declared before"),
+            ("keys |> nonsuch()", "unknown pattern transform"),
+            ("keys |> limiter(unknown=1)", "has no parameter"),
+            (
+                "keys |> limiter |> humanize(4, 3)",
+                "must precede audio inserts",
+            ),
+            (
+                "midi_out |> compressor(ratio=4)",
+                "needs a synth or plugin bus",
+            ),
+        ] {
+            let program = neume_dsl::parse(&format!(
+                "bus keys : synth 'piano'\nbus midi_out : midi 'Keys'\nbus test = {expression}\n"
+            ))
+            .unwrap();
+            let error = from_program(&program, "bad route").unwrap_err();
+            assert!(
+                matches!(error, FromProgramError::Schedule(ScheduleError::BusProjection(ref failure)) if failure.detail.contains(detail)),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn raw_input_cannot_bypass_scheduled_pattern_transforms() {
+        let program = neume_dsl::parse(concat!(
+            "bus keys : synth 'piano'\n",
+            "bus timing_bus = keys |> humanize(4, 3)\n",
+            "voice lead on timing_bus = \"60\"\n",
+            "input keyboard : midi 'Keyboard'\n",
+            "route keyboard -> lead\n",
+        ))
+        .unwrap();
+        let error = from_program(&program, "raw input").unwrap_err();
+        assert!(
+            matches!(error, FromProgramError::LiveBusTransform { input, bus } if input == "keyboard" && bus == "timing_bus")
+        );
+    }
+
+    #[test]
     fn unknown_bus_falls_back_to_default_synth() {
         let src = "voice v on missing = \"60\"\n";
         let prog = neume_dsl::parse(src).unwrap();
@@ -1780,7 +1861,7 @@ mod tests {
         let v = sess.tracks.iter().find(|t| t.name == "v").unwrap();
         assert_eq!(v.effects.len(), 1, "insert slot missing");
         match &v.effects[0].kind {
-            crate::effect::EffectKind::Saturator(p) => {
+            EffectKind::Saturator(p) => {
                 assert!((p.drive_db - 12.0).abs() < 1e-6);
             }
             other => panic!("expected saturator, got {other:?}"),
@@ -1798,14 +1879,8 @@ mod tests {
         let sess = from_program(&prog, "test").unwrap();
         let v = sess.tracks.iter().find(|t| t.name == "v").unwrap();
         assert_eq!(v.effects.len(), 2);
-        assert!(matches!(
-            v.effects[0].kind,
-            crate::effect::EffectKind::Eq(_)
-        ));
-        assert!(matches!(
-            v.effects[1].kind,
-            crate::effect::EffectKind::Saturator(_)
-        ));
+        assert!(matches!(v.effects[0].kind, EffectKind::Eq(_)));
+        assert!(matches!(v.effects[1].kind, EffectKind::Saturator(_)));
     }
 
     #[test]

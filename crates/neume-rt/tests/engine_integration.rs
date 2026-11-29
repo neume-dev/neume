@@ -18,7 +18,8 @@
 
 use neume_core::ticks::Ticks;
 use neume_core::{Ease, MidiEvent, Pattern};
-use neume_rt::{DispatchedEvent, Engine, SchedEvent, TempoMap, TempoPoint, Transport};
+use neume_engine::{DispatchedEvent, SchedEvent, TempoMap, TempoPoint, Transport};
+use neume_rt::Engine;
 
 /// Build a playing transport at 48 kHz / 120 BPM / 480 PPQ / 4-4.
 fn transport_120_4_4() -> Transport {

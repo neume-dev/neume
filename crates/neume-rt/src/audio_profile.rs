@@ -691,7 +691,7 @@ impl PreparedAudioIo {
     /// Build every stream in a plan while leaving each paused.
     pub fn prepare(
         plan: &AudioOpenPlan,
-        transport: &crate::Transport,
+        transport: &neume_engine::Transport,
         block_fn: crate::BlockFn,
         telemetry: crate::AudioTelemetry,
         input_ring_frames: usize,
@@ -710,7 +710,7 @@ impl PreparedAudioIo {
     /// [`resolve_and_negotiate`].
     pub fn prepare_negotiated(
         plan: &AudioOpenPlan,
-        transport: &crate::Transport,
+        transport: &neume_engine::Transport,
         block_fn: crate::BlockFn,
         telemetry: crate::AudioTelemetry,
         input_ring_frames: usize,
@@ -737,7 +737,7 @@ impl PreparedAudioIo {
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_negotiated_with_channel_maps(
         plan: &AudioOpenPlan,
-        transport: &crate::Transport,
+        transport: &neume_engine::Transport,
         block_fn: crate::BlockFn,
         telemetry: crate::AudioTelemetry,
         input_ring_frames: usize,

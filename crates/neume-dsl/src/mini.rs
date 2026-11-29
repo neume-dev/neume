@@ -6,10 +6,11 @@
 //!   General-MIDI subset table (see [`drum_pitch`]).
 //! - `c4`, `ds5`, `a#3`, `db5` pitched notes (case-insensitive).
 //! - `~` explicit rest.
-//! - `a b c` sequential; each top-level token gets `1/N` of the bar.
-//! - `[a b c]` nested subdivision; equally splits the parent's slot.
+//! - `a b c` sequential; tokens share the bar by their weights.
+//! - `[a b c]` nested subdivision; children share the parent's slot.
 //! - `a*N` repeat token N times, all squeezed into the parent slot.
-//! - `a/N` slowdown by N (token plays for N parent slots).
+//! - `a/N` slowdown syntax; finite mini-patterns give it the assigned slot.
+//! - `a@N` assign N units of weight to the token or group (default one).
 //!
 //! Parsing is hand-rolled (no tree-sitter dependency) and pure: a
 //! tokeniser feeds a recursive-descent parser into a small AST,
@@ -222,6 +223,18 @@ pub enum MiniNode {
     Repeat(Box<MiniNode>, u32),
     /// `child / divisor` slowdown (divisor >= 1).
     Slow(Box<MiniNode>, u32),
+    /// `child @ weight` consumes this many shares of its enclosing sequence.
+    Elongate(Box<MiniNode>, u32),
+}
+
+impl MiniNode {
+    fn slot_weight(&self) -> u32 {
+        match self {
+            Self::Elongate(_, weight) => *weight,
+            Self::Repeat(child, _) | Self::Slow(child, _) => child.slot_weight(),
+            _ => 1,
+        }
+    }
 }
 
 /// Errors raised while parsing mini-notation.
@@ -236,15 +249,15 @@ pub enum MiniError {
     /// Unmatched opening bracket.
     #[error("unclosed `[`")]
     UnmatchedOpen,
-    /// `*` or `/` lacked a following count.
+    /// `*`, `/`, or `@` lacked a following count.
     #[error("`{op}` missing count at byte {byte}")]
     MissingCount {
-        /// The offending operator (`*` or `/`).
+        /// The offending operator (`*`, `/`, or `@`).
         op: char,
         /// Source byte offset.
         byte: usize,
     },
-    /// `*` or `/` count couldn't be parsed.
+    /// `*`, `/`, or `@` count couldn't be parsed or validated.
     #[error("invalid count `{token}` after `{op}`")]
     InvalidCount {
         /// Operator.
@@ -312,6 +325,7 @@ enum TokenKind {
     CloseBracket,
     Star,
     Slash,
+    At,
 }
 
 fn tokenise(source: &str) -> Vec<Token> {
@@ -362,13 +376,21 @@ fn tokenise(source: &str) -> Vec<Token> {
                 });
                 i += 1;
             }
+            b'@' => {
+                out.push(Token {
+                    kind: TokenKind::At,
+                    text: "@".into(),
+                    byte: i,
+                });
+                i += 1;
+            }
             _ => {
                 let start = i;
                 while i < bytes.len() {
                     let c = bytes[i];
                     if matches!(
                         c,
-                        b' ' | b'\t' | b'\n' | b'\r' | b'~' | b'[' | b']' | b'*' | b'/'
+                        b' ' | b'\t' | b'\n' | b'\r' | b'~' | b'[' | b']' | b'*' | b'/' | b'@'
                     ) {
                         break;
                     }
@@ -391,10 +413,10 @@ fn tokenise(source: &str) -> Vec<Token> {
 /// Per-event byte ranges (relative to the mini-notation source) for
 /// the *linear-sequence* subset of mini-notation: a top-level
 /// sequence of `Word` and `Tilde` tokens, no brackets, no
-/// multipliers, no slowdowns.
+/// multipliers, slowdowns, or custom weights.
 ///
 /// Returns `None` when the source contains any of those non-linear
-/// constructs (`[`, `]`, `*`, `/`). The caller falls back to a
+/// constructs (`[`, `]`, `*`, `/`, `@`). The caller falls back to a
 /// coarser highlight in that case.
 ///
 /// Returns a [`Vec`] whose i-th entry is the `(start, end)` byte
@@ -434,7 +456,8 @@ pub fn linear_event_token_offsets(source: &str) -> Option<Vec<(usize, usize)>> {
             TokenKind::OpenBracket
             | TokenKind::CloseBracket
             | TokenKind::Star
-            | TokenKind::Slash => {
+            | TokenKind::Slash
+            | TokenKind::At => {
                 // Non-linear construct → decline.
                 return None;
             }
@@ -490,12 +513,12 @@ fn parse_atom(tokens: &[Token], cursor: &mut usize) -> Result<MiniNode, MiniErro
             Ok(MiniNode::Group(inner))
         }
         TokenKind::CloseBracket => Err(MiniError::UnmatchedClose { byte: tok.byte }),
-        TokenKind::Star => Err(MiniError::MissingCount {
-            op: '*',
-            byte: tok.byte,
-        }),
-        TokenKind::Slash => Err(MiniError::MissingCount {
-            op: '/',
+        TokenKind::Star | TokenKind::Slash | TokenKind::At => Err(MiniError::MissingCount {
+            op: match tok.kind {
+                TokenKind::Star => '*',
+                TokenKind::Slash => '/',
+                _ => '@',
+            },
             byte: tok.byte,
         }),
     }
@@ -506,54 +529,38 @@ fn parse_suffixes(
     cursor: &mut usize,
     mut node: MiniNode,
 ) -> Result<MiniNode, MiniError> {
-    loop {
-        if *cursor >= tokens.len() {
-            return Ok(node);
-        }
-        match tokens[*cursor].kind {
-            TokenKind::Star => {
-                let op_byte = tokens[*cursor].byte;
-                *cursor += 1;
-                if *cursor >= tokens.len() || tokens[*cursor].kind != TokenKind::Word {
-                    return Err(MiniError::MissingCount {
-                        op: '*',
-                        byte: op_byte,
-                    });
-                }
-                let count: u32 =
-                    tokens[*cursor]
-                        .text
-                        .parse()
-                        .map_err(|_| MiniError::InvalidCount {
-                            op: '*',
-                            token: tokens[*cursor].text.clone(),
-                        })?;
-                *cursor += 1;
-                node = MiniNode::Repeat(Box::new(node), count.max(1));
-            }
-            TokenKind::Slash => {
-                let op_byte = tokens[*cursor].byte;
-                *cursor += 1;
-                if *cursor >= tokens.len() || tokens[*cursor].kind != TokenKind::Word {
-                    return Err(MiniError::MissingCount {
-                        op: '/',
-                        byte: op_byte,
-                    });
-                }
-                let count: u32 =
-                    tokens[*cursor]
-                        .text
-                        .parse()
-                        .map_err(|_| MiniError::InvalidCount {
-                            op: '/',
-                            token: tokens[*cursor].text.clone(),
-                        })?;
-                *cursor += 1;
-                node = MiniNode::Slow(Box::new(node), count.max(1));
-            }
-            _ => return Ok(node),
-        }
+    while let Some(operator) = tokens.get(*cursor) {
+        let op = match operator.kind {
+            TokenKind::Star => '*',
+            TokenKind::Slash => '/',
+            TokenKind::At => '@',
+            _ => break,
+        };
+        *cursor += 1;
+        let token = tokens
+            .get(*cursor)
+            .filter(|token| token.kind == TokenKind::Word)
+            .ok_or(MiniError::MissingCount {
+                op,
+                byte: operator.byte,
+            })?;
+        let count = token
+            .text
+            .parse::<u32>()
+            .ok()
+            .filter(|&count| op != '@' || count != 0)
+            .ok_or_else(|| MiniError::InvalidCount {
+                op,
+                token: token.text.clone(),
+            })?;
+        *cursor += 1;
+        node = match operator.kind {
+            TokenKind::Star => MiniNode::Repeat(Box::new(node), count.max(1)),
+            TokenKind::Slash => MiniNode::Slow(Box::new(node), count.max(1)),
+            _ => MiniNode::Elongate(Box::new(node), count),
+        };
     }
+    Ok(node)
 }
 
 /// Settings for [`parse_mini`].
@@ -663,14 +670,19 @@ pub fn mini_to_timetree_with_options(
         MiniNode::Repeat(inner, count) => {
             let child = mini_to_timetree_with_options(inner, options)?;
             Ok(TimeTree::node(
-                1,
+                node.slot_weight(),
                 std::iter::repeat_n(child, (*count).max(1) as usize).collect(),
             ))
         }
         MiniNode::Slow(inner, divisor) => {
             let mut child = mini_to_timetree_with_options(inner, options)?;
             child.weight = child.weight.saturating_mul((*divisor).max(1));
-            Ok(TimeTree::node(1, vec![child]))
+            Ok(TimeTree::node(node.slot_weight(), vec![child]))
+        }
+        MiniNode::Elongate(inner, weight) => {
+            let mut child = mini_to_timetree_with_options(inner, options)?;
+            child.weight = *weight;
+            Ok(child)
         }
     }
 }
@@ -718,7 +730,10 @@ fn emit_events(
                 return Ok(());
             }
             let span = TickRange::new(start_tick, start_tick.saturating_add(span_ticks));
-            let weights = vec![1; children.len()];
+            let weights = children
+                .iter()
+                .map(MiniNode::slot_weight)
+                .collect::<Vec<_>>();
             for (child, child_span) in children.iter().zip(allocate_weighted_spans(span, &weights))
             {
                 emit_events(
@@ -748,13 +763,14 @@ fn emit_events(
             }
         }
         MiniNode::Slow(inner, _) => {
-            // `a/N` extends the slot into N parent slots; here we only
-            // see one parent slot, so the inner node stretches to fill
-            // it (the multi-bar caller is responsible for sequencing).
+            // Finite mini-notation gives the child the assigned slot.
             emit_events(
                 inner, start_tick, span_ticks, velocity, channel, degrees, out,
             )?;
         }
+        MiniNode::Elongate(inner, _) => emit_events(
+            inner, start_tick, span_ticks, velocity, channel, degrees, out,
+        )?,
     }
     Ok(())
 }
@@ -930,7 +946,16 @@ mod tests {
 
     #[test]
     fn hierarchical_realisation_matches_flat_mini_semantics() {
-        for source in ["bd ~ cp", "bd [sn cp] hh", "[bd [sn cp]]*2", "bd*3", "bd/2"] {
+        for source in [
+            "bd ~ cp",
+            "bd [sn cp] hh",
+            "[bd [sn cp]]*2",
+            "bd*3",
+            "bd/2",
+            "bd@2 [sn@3 cp] ~@2 hh",
+            "bd@3*2 [sd cp]@2/2 hh",
+            "bd*2@3 cp",
+        ] {
             let options = MiniOptions::default();
             let flat = parse_mini(source, &options).unwrap();
             let ast = parse_mini_ast(source).unwrap();
@@ -943,6 +968,19 @@ mod tests {
                 "hierarchical semantics drifted for `{source}`"
             );
         }
+    }
+
+    #[test]
+    fn weight_validation_and_highlight_use_the_weighted_syntax() {
+        assert!(matches!(
+            parse_mini("c4@", &MiniOptions::default()),
+            Err(MiniError::MissingCount { op: '@', byte: 2 })
+        ));
+        assert!(matches!(
+            parse_mini("c4@0", &MiniOptions::default()),
+            Err(MiniError::InvalidCount { op: '@', .. })
+        ));
+        assert_eq!(linear_event_token_offsets("c4@2 e4"), None);
     }
 
     #[test]

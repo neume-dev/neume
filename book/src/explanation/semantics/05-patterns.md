@@ -1,10 +1,12 @@
 # Patterns and events
 
-The pattern type and the mini-notation interpretation.
+Finite patterns carry the events of a scheduled voice. Random-access
+queries describe events over a requested tick range. Both use the
+core's event timing convention.
 
 ## Surface
 
-Mini-notation strings (see [Reference: mini-notation](../../reference/mini-notation.md)):
+Mini-notation places tokens in a sequence. [Mini-notation reference](../../reference/mini-notation.md)
 
 $$
 \mathsf{Mini} ::= \mathsf{Token}\,(\mathsf{Token})^*
@@ -13,69 +15,42 @@ $$
 where
 
 $$
-\mathsf{Token} ::= \mathsf{Word} \mid \tilde{}\, \mid \mathsf{Token}*N \mid \mathsf{Token}/N \mid [\mathsf{Token}\,\ldots]
+\mathsf{Token} ::= \mathsf{Word} \mid \tilde{}\, \mid \mathsf{Token}*N \mid \mathsf{Token}/N \mid \mathsf{Token}@N \mid [\mathsf{Token}\,\ldots]
 $$
 
-`Word` is a drum alias (`bd`, `hh`, ...), an integer (a MIDI pitch), or a pitched note (`c4`, `Bb-1`).
+`Word` can be a drum alias, a MIDI note number, a spelled pitch, or a
+degree in the active tonal frame.
 
 ## Abstract syntax
 
-```rust
-pub enum MiniNode {
-    Event(u8),                              // pitched: bd -> 36, c4 -> 60
-    Rest,                                   // ~
-    Repeat(Box<MiniNode>, u32),             // a*N
-    Slow(Box<MiniNode>, u32),               // a/N
-    Group(Vec<MiniNode>),                   // [a b c]
-    Sequence(Vec<MiniNode>),                // top-level a b c
-}
-```
-
-The full AST is in [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs).
+`MiniNode` uses `Group` for both the outer sequence and bracketed
+subgroups. `Token` keeps the source text and byte offset until pitch
+or drum resolution. `Repeat`, `Slow`, and `Elongate` wrap a child.
+Template holes survive parsing and require a solver-aware consumer.
+[Mini-notation AST](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs)
 
 ## Semantic domain
 
-$$
-\mathsf{Pattern}\,\mathsf{MidiEvent} = ([\mathsf{MidiEvent}], \mathsf{Tick})
-$$
-
-a list of events sorted by start tick, plus a total span.
+The core's `Pattern<MidiEvent>` stores a list of events sorted by onset.
+The DSL carries the span used to position patterns when it interprets
+sequential composition.
 
 ## Interpretation
 
-The mini interpretation is parameterised by the *slot duration* (how much of a bar each top-level token consumes) and the *base channel* (channel 10 for drums, the bus's channel otherwise).
+For a sequence over a span of $S$ ticks, a child with weight $w_i$
+gets an ideal span of $S w_i / \sum_j w_j$. Each child receives the
+whole ticks of its share first. Any leftover ticks go to the largest
+fractional remainders, with earlier children winning ties. Ten ticks
+split across three equal children give spans of four, three, and
+three ticks. `@N` changes the weight of a child within its group.
 
-$$
-\llbracket \cdot \rrbracket_{\mathsf{mini}} : \mathsf{Mini} \to \mathsf{Tick} \to \mathsf{Pattern}\,\mathsf{MidiEvent}.
-$$
-
-For a top-level sequence $[t_1, t_2, \ldots, t_n]$ over a span $S$, the slot is $S/n$:
-
-$$
-\llbracket t_1\,t_2\,\ldots\,t_n \rrbracket_{\mathsf{mini}}\,S = \bigcup_{i=1}^{n} \mathrm{shift}(\llbracket t_i \rrbracket_{\mathsf{mini}}\,(S/n),\ (i-1) \cdot S/n)
-$$
-
-where $\mathrm{shift}(p, k)$ shifts every event's start tick by $k$.
-
-For atomic tokens:
-
-$$
-\begin{aligned}
-\llbracket \mathsf{Word}(w) \rrbracket_{\mathsf{mini}}\,d &= [(0, d, \mathsf{resolve}(w), 100, \mathsf{ch})] \\
-\llbracket \tilde{} \rrbracket_{\mathsf{mini}}\,d &= [] \\
-\llbracket t*N \rrbracket_{\mathsf{mini}}\,d &= \bigcup_{i=0}^{N-1} \mathrm{shift}(\llbracket t \rrbracket_{\mathsf{mini}}\,(d/N),\ i \cdot d/N) \\
-\llbracket t/N \rrbracket_{\mathsf{mini}}\,d &= \llbracket t \rrbracket_{\mathsf{mini}}\,(N \cdot d) \\
-\llbracket [t_1, \ldots, t_k] \rrbracket_{\mathsf{mini}}\,d &= \bigcup_{i=1}^{k} \mathrm{shift}(\llbracket t_i \rrbracket_{\mathsf{mini}}\,(d/k),\ (i-1) \cdot d/k)
-\end{aligned}
-$$
-
-Where $\mathsf{resolve}(w)$ resolves a word to a MIDI pitch (the drum alias table or the pitched-note formula).
-
-The whole-bar interpretation is:
-
-$$
-\llbracket m \rrbracket_{\mathsf{mini\_bar}} = \llbracket m \rrbracket_{\mathsf{mini}}\,\mathrm{BAR}.
-$$
+A rest consumes its share without emitting an event. A repeat `*N`
+divides its share among $N$ copies. A bracketed group divides its
+share recursively. An ordinary pitch token emits one event with its
+assigned onset, its slot duration with a minimum of one tick, and the
+voice's velocity and channel. Finite mini-notation gives `/N` the same
+slot as its child. The multi-bar `pattern` form places its strings in
+successive bars.
 
 ## Sequential composition
 
@@ -120,19 +95,38 @@ equal-span/padded interchange property, not a categorical structure.
 
 ## Soundness
 
-The mini parser in [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs) implements the interpretation. Equality of denotations is tested by event-by-event comparison after sorting.
+Tests compare finite and hierarchical timing for nested subdivision,
+weights, and repeats. The scheduler fixture parses a weighted voice
+and checks the note-on and note-off ticks across several dispatch blocks.
+[Mini-notation tests](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs) ·
+[Scheduler fixture](https://github.com/neume-dev/neume/blob/main/crates/neume-live/tests/mini_notation.rs)
 
-The proptest harness verifies:
+## Random-access queries
 
-- $\llbracket m_1\,m_2 \rrbracket_{\mathsf{mini}}\,d = \llbracket m_1 \rrbracket_{\mathsf{mini}}\,(d/2) \cup \mathrm{shift}(\llbracket m_2 \rrbracket_{\mathsf{mini}}\,(d/2),\ d/2)$ for any pair.
-- Repeat: $\llbracket t*N \rrbracket$ has $N$ events from a single-event $t$.
-- Slow: $\llbracket t/N \rrbracket$ has the same events as $t$ but with $N$-times-larger span.
+`QueryPattern<E>` accepts a half-open tick range and returns events
+whose onsets fall inside it. Repeatable finite patterns and sampled
+`SignalSpec` controls can be lifted into this API. The engine uses
+these queries when it prepares MIDI CC, pitch-bend, and channel-pressure
+events. Preparation aligns sample ticks globally, then quantizes their
+values before they reach the scheduler. A five-tick waveform sampled
+every three ticks repeats on its sample grid every fifteen ticks.
+The DSL schedules mini-notation through the finite pattern path.
+[Core query implementation](https://github.com/neume-dev/neume/blob/main/crates/neume-core/src/query.rs) ·
+[MIDI signal preparation](https://github.com/neume-dev/neume/blob/main/crates/neume-engine/src/signal_events.rs)
 
-## What is intentionally not modelled
+Rational scaling rounds the absolute start and end down independently.
+For example, doubling playback speed moves the note from tick 1 to
+tick 2 onto ticks 0 to 1. The duration comes from subtracting the new
+start from the new end. Splitting a query window at any tick preserves
+the same onsets and durations as querying it whole when the source
+query also satisfies this law.
 
-- **Lazy patterns**: Tidal's `Pattern a = Arc -> [Event a]` is lazy: an infinite pattern is a function whose arc is queried at evaluation time. Neume's pattern is *eager*: the whole bar is materialised at mini parse. The trade-off is simpler debugging at the cost of lazy infinite-cycle rotation.
-- **Continuous-value patterns**: Tidal supports patterns of continuous values (CC streams). Neume's pattern is discrete events; continuous-value parameters go through the separate `ParamRuntime`.
-- **Random-access patterns**: Tidal's `iter` and `shift` operate on lazy patterns; the eager equivalent is the `delay(N)` and `repeat(N)` transforms, which work but cost more.
+For a normalized positive time factor $n/d$ and source period $p$, the
+transformed period is $pn/\gcd(p,d)$ ticks when it fits `Ticks`. This is
+the translation over enough source cycles for the shift to be integral.
+For example, scaling a three-tick cycle by $1/2$ gives onsets 0, 1, 3,
+and 4 from source onsets 0, 3, 6, and 9. The resulting three-tick period
+includes both fractional phases.
 
 ## See also
 

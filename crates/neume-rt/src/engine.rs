@@ -1,6 +1,6 @@
 //! High-level real-time engine: transport + scheduler + sinks.
 //!
-//! [`Engine`] owns a [`Transport`], a [`Scheduler`], and any number
+//! [`Engine`] owns an [`AudioKernel`] and any number
 //! of MIDI / OSC sinks. The engine is driven by an audio callback
 //! (or, equivalently, a tick-driver thread for headless setups).
 //! Every block:
@@ -13,30 +13,18 @@
 //!    stamped with its sub-block frame offset.
 
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::click::{ClickParams, ClickSynth};
 use crate::midi_out::{MidiMessage, MidiSink};
 use crate::osc_out::OscSink;
-use crate::scheduler::{
-    Destination, DispatchedEvent, RealtimeScheduler, SchedEvent, ScheduleCommand, Scheduler,
-};
-use crate::transport::Transport;
 use neume_core::MidiEvent;
 use neume_core::ticks::Ticks;
+use neume_engine::scheduler::{Destination, DispatchedEvent, SchedEvent};
+use neume_engine::transport::Transport;
+use neume_engine::{AudioKernel, ClickSynth};
 
-const SCHEDULE_FEED_CAPACITY: usize = Scheduler::DEFAULT_CAPACITY;
-const DISPATCH_BUFFER_CAPACITY: usize = SCHEDULE_FEED_CAPACITY * 2;
-
-/// One configured engine instance. Cheaply cloneable since the
-/// underlying transport, scheduler, and sinks are all shared.
+/// Native event dispatch with the portable audio kernel and configured I/O sinks.
 pub struct Engine {
-    transport: Transport,
-    schedule_tx: crossbeam_channel::Sender<ScheduleCommand>,
-    schedule_rx: crossbeam_channel::Receiver<ScheduleCommand>,
-    scheduler: RealtimeScheduler,
-    dropped_schedule_events: AtomicU64,
+    kernel: AudioKernel,
     midi: Option<MidiSink>,
     osc: Vec<OscSink>,
     /// Note-destination string -> index into `osc`. Populated by
@@ -45,8 +33,6 @@ pub struct Engine {
     /// `osc:127.0.0.1:57110/note`) is forwarded to the sink at the
     /// mapped index instead of the MIDI sink.
     osc_routes: HashMap<String, usize>,
-    click: ClickSynth,
-    click_params: Arc<ClickParams>,
 }
 
 /// Errors raised when constructing the engine.
@@ -65,47 +51,38 @@ impl Engine {
     /// opened yet; use [`with_midi`] / [`with_osc`] to attach them.
     #[must_use]
     pub fn new(transport: Transport) -> Self {
-        let sr = transport.sample_rate().max(1) as f32;
-        let (schedule_tx, schedule_rx) = crossbeam_channel::bounded(SCHEDULE_FEED_CAPACITY);
-        let click_params = Arc::new(ClickParams::new());
         Self {
-            transport,
-            schedule_tx,
-            schedule_rx,
-            scheduler: RealtimeScheduler::new(SCHEDULE_FEED_CAPACITY),
-            dropped_schedule_events: AtomicU64::new(0),
+            kernel: AudioKernel::new(transport),
             midi: None,
             osc: Vec::new(),
             osc_routes: HashMap::new(),
-            click: ClickSynth::with_params(sr, Arc::clone(&click_params)),
-            click_params,
         }
     }
 
     /// Read or update the lock-free click synth.
     pub fn with_click<R>(&self, f: impl FnOnce(&ClickSynth) -> R) -> Option<R> {
-        Some(f(&self.click))
+        Some(f(self.kernel.click()))
     }
 
     /// Convenience: enable or disable the click track.
     pub fn set_click_enabled(&self, enabled: bool) {
-        self.click_params.set_enabled(enabled);
+        self.kernel.click().set_enabled(enabled);
     }
 
     /// Convenience: set the click volume in dB.
     pub fn set_click_volume_db(&self, db: f32) {
-        self.click_params.set_volume_db(db);
+        self.kernel.click().set_volume_db(db);
     }
 
     /// Convenience: set the click regular / accent frequencies.
     pub fn set_click_frequencies(&self, regular_hz: f32, accent_hz: f32) {
-        self.click_params.set_frequency_hz(regular_hz);
-        self.click_params.set_accent_frequency_hz(accent_hz);
+        self.kernel.click().set_frequency_hz(regular_hz);
+        self.kernel.click().set_accent_frequency_hz(accent_hz);
     }
 
     /// Convenience: set the 1-based accent-beat index.
     pub fn set_click_accent_on(&self, beat: u32) {
-        self.click_params.set_accent_on(beat);
+        self.kernel.click().set_accent_on(beat);
     }
 
     /// Attach a MIDI sink to the engine. Replaces any previously
@@ -141,7 +118,7 @@ impl Engine {
     /// Shared transport handle.
     #[must_use]
     pub fn transport(&self) -> &Transport {
-        &self.transport
+        self.kernel.transport()
     }
 
     /// Broadcast an all-notes-off panic to every open external MIDI
@@ -165,10 +142,7 @@ impl Engine {
 
     /// Schedule an event at the given absolute tick.
     pub fn schedule(&self, tick: Ticks, event: SchedEvent) {
-        let command = self.scheduler.stamp(tick, event);
-        if self.schedule_tx.try_send(command).is_err() {
-            self.dropped_schedule_events.fetch_add(1, Ordering::Relaxed);
-        }
+        self.kernel.schedule(tick, event);
     }
 
     /// Return the generation stamped onto new schedule submissions.
@@ -177,7 +151,7 @@ impl Engine {
     /// [`cut_schedule_generation`](Self::cut_schedule_generation).
     #[must_use]
     pub fn schedule_generation(&self) -> u64 {
-        self.scheduler.generation()
+        self.kernel.schedule_generation()
     }
 
     /// Invalidate every queued event from the current schedule generation.
@@ -197,7 +171,7 @@ impl Engine {
     /// leaves the active generation unchanged.
     #[must_use]
     pub fn cut_schedule_generation(&self) -> Option<u64> {
-        self.scheduler.cut_generation()
+        self.kernel.cut_schedule_generation()
     }
 
     /// Number of schedule submissions that could not dispatch.
@@ -207,13 +181,13 @@ impl Engine {
     /// generation cut.
     #[must_use]
     pub fn dropped_schedule_events(&self) -> u64 {
-        self.dropped_schedule_events.load(Ordering::Relaxed)
+        self.kernel.dropped_schedule_events()
     }
 
     /// Maximum number of events waiting in the control-to-audio feed.
     #[must_use]
     pub const fn schedule_feed_capacity(&self) -> usize {
-        SCHEDULE_FEED_CAPACITY
+        self.kernel.schedule_feed_capacity()
     }
 
     /// Required capacity for an allocation-free dispatch scratch
@@ -226,7 +200,7 @@ impl Engine {
     /// [`pump_block_window_into`](Self::pump_block_window_into).
     #[must_use]
     pub const fn dispatch_buffer_capacity(&self) -> usize {
-        DISPATCH_BUFFER_CAPACITY
+        self.kernel.dispatch_buffer_capacity()
     }
 
     /// Pump one audio block worth of events. Returns the dispatched
@@ -241,7 +215,7 @@ impl Engine {
     /// rather than calling this, which would advance the transport a
     /// second time.
     pub fn pump_block(&self, block_size: u32) -> Vec<DispatchedEvent> {
-        let (start, end) = self.transport.advance(block_size);
+        let (start, end) = self.transport().advance(block_size);
         self.pump_block_window(start, end, block_size)
     }
 
@@ -259,7 +233,7 @@ impl Engine {
         // Audio callbacks must retain a caller-owned buffer and use
         // `pump_block_window_into` so this allocation happens before
         // entering real-time execution.
-        let mut batch = Vec::with_capacity(DISPATCH_BUFFER_CAPACITY);
+        let mut batch = Vec::with_capacity(self.dispatch_buffer_capacity());
         self.pump_block_window_into(start, end, block_size, &mut batch);
         batch
     }
@@ -279,34 +253,8 @@ impl Engine {
         block_size: u32,
         batch: &mut Vec<DispatchedEvent>,
     ) {
-        let dropped = self.scheduler.dispatch_into(
-            &self.schedule_rx,
-            start,
-            end,
-            block_size,
-            &self.transport,
-            batch,
-        );
-        self.dropped_schedule_events
-            .fetch_add(dropped, Ordering::Relaxed);
-        // Beat-boundary click triggers. Compute every beat boundary
-        // tick that falls in `[start, end)` and fire the click synth.
-        // The count-in click is handled separately by
-        // [`pump_count_in_clicks`](Self::pump_count_in_clicks).
-        if end > start {
-            let ppq = self.transport.ppq().max(1);
-            let beat_ticks = Ticks::from(ppq);
-            let bpb = self.transport.beats_per_bar().max(1);
-            let mut t = start - (start.rem_euclid(beat_ticks));
-            if t < start {
-                t += beat_ticks;
-            }
-            while t < end {
-                let beat_in_bar = ((t / beat_ticks) as u32).rem_euclid(bpb) + 1;
-                self.click.trigger(beat_in_bar);
-                t += beat_ticks;
-            }
-        }
+        self.kernel
+            .pump_block_window_into(start, end, block_size, batch);
         for ev in batch.iter() {
             self.dispatch_one(ev);
         }
@@ -316,53 +264,28 @@ impl Engine {
     /// (which holds the transport tick at 0) can still produce audible
     /// beats.
     pub fn trigger_click(&self, beat_in_bar_one_based: u32) {
-        self.click.trigger(beat_in_bar_one_based);
+        self.kernel.trigger_click(beat_in_bar_one_based);
     }
 
     /// Render the click synth into `out` (interleaved stereo,
     /// `2 * frames` long). Existing samples are summed, not replaced.
     pub fn process_click_into(&self, out: &mut [f32], frames: u32) -> u32 {
-        let sr = self.transport.sample_rate();
-        if sr > 0 {
-            self.click.set_sample_rate(sr as f32);
-        }
-        self.click.process_block(out, frames)
+        self.kernel.process_click_into(out, frames)
     }
 
     /// Fire the count-in metronome for the block the driver just
     /// advanced. `count_in_elapsed` is how many count-in frames had
     /// elapsed before this block began and `count_in_frames` is how many
     /// this block consumed, both taken from
-    /// [`Transport::advance_block`](crate::Transport::advance_block); a
+    /// [`Transport::advance_block`](neume_engine::Transport::advance_block); a
     /// click fires for every beat boundary in the pre-advance span
     /// `[count_in_elapsed, count_in_elapsed + count_in_frames)`, so the
     /// frame-0 downbeat and the final count-in beat both land in the
     /// block that actually covers them. Beats are spaced by the current
     /// BPM / sample rate / meter.
     pub fn pump_count_in_clicks(&self, count_in_elapsed: u64, count_in_frames: u64) {
-        if count_in_frames == 0 {
-            return;
-        }
-        let sr = self.transport.sample_rate();
-        let bpm = self.transport.bpm();
-        let bpb = self.transport.beats_per_bar().max(1);
-        if sr == 0 || bpm <= 0.0 {
-            return;
-        }
-        let beat_frames = (60.0 * f64::from(sr) / bpm).round() as u64;
-        if beat_frames == 0 {
-            return;
-        }
-        let block_end = count_in_elapsed + count_in_frames;
-        // First beat boundary at or after the pre-advance elapsed frame.
-        let first_index = count_in_elapsed.div_ceil(beat_frames);
-        let mut beat_frame = first_index * beat_frames;
-        while beat_frame < block_end {
-            let beat_in_bar = (beat_frame / beat_frames) as u32;
-            let beat_in_bar = beat_in_bar.rem_euclid(bpb) + 1;
-            self.trigger_click(beat_in_bar);
-            beat_frame += beat_frames;
-        }
+        self.kernel
+            .pump_count_in_clicks(count_in_elapsed, count_in_frames);
     }
 
     /// Normalize a `SchedEvent` destination into a wire-level MIDI
@@ -1375,6 +1298,7 @@ mod tests {
 
     #[test]
     fn concurrent_schedule_feed_accounts_for_every_submission() {
+        use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
         const TOTAL: usize = 50_000;

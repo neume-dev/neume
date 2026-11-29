@@ -188,7 +188,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use neume_core::{HarmonicContext, RhythmicContext, Ticks, ticks::BAR, ticks::QUARTER};
-    use neume_rt::{SchedEvent, Transport};
+    use neume_engine::{SchedEvent, Transport};
     use neume_solve::{
         AnytimeSolver, FieldKind, PatternTemplate, ScoreCsp, SearchPlan, Slot, SlotValue, VarId,
         VarSpec, VoiceTemplate,

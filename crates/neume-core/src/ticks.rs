@@ -14,6 +14,15 @@ use serde::{Deserialize, Serialize};
 /// Signed tick count; usable for both durations and absolute positions.
 pub type Ticks = i64;
 
+pub(crate) fn gcd(mut left: Ticks, mut right: Ticks) -> Ticks {
+    while right != 0 {
+        let remainder = left.rem_euclid(right);
+        left = right;
+        right = remainder;
+    }
+    left.max(1)
+}
+
 /// Pulses per quarter note.
 pub const PPQ: Ticks = 480;
 /// Ticks per whole note.
