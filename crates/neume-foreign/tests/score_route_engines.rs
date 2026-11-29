@@ -151,6 +151,7 @@ fn csound_constructor_projects_arbitrary_timing_chords_velocity_and_silent_exten
         .expect("construct Csound score");
     let source = document.text_source().expect("text source");
     assert!(source.contains("<CsoundSynthesizer>"));
+    assert!(source.contains("\n0dbfs=1\n"));
     assert!(source.contains("instr harmony"));
     assert!(source.contains("f 0"));
     assert_eq!(

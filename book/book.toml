@@ -12,8 +12,8 @@ create-missing = false
 [output.html]
 default-theme        = "navy"
 preferred-dark-theme = "navy"
-git-repository-url   = "https://github.com/aaronstevenwhite/neume"
-edit-url-template    = "https://github.com/aaronstevenwhite/neume/edit/main/book/src/{path}"
+git-repository-url   = "https://github.com/neume-dev/neume"
+edit-url-template    = "https://github.com/neume-dev/neume/edit/main/book/src/{path}"
 mathjax-support      = false
 
 [output.html.search]
@@ -44,8 +44,3 @@ optional        = true
 after    = ["links"]
 before   = ["bib"]
 optional = true
-
-[output.linkcheck]
-follow-web-links = false
-warning-policy   = "warn"
-optional         = true

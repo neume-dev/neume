@@ -3,23 +3,39 @@
 Status: active implementation ledger.
 Architecture: [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
 Backlog: [`open-experimental-music-platform-backlog.md`](./open-experimental-music-platform-backlog.md).
-Reconciled through: `6741d47` plus the current preflight on 2026-08-22.
+Historical baseline: `6741d47` and the 2026-08-22 preflight.
+Native prerelease scope reviewed: 2026-11-29.
 
 This file records implementation status and evidence. It does not own
 architecture, semantic values, project state, or runtime state.
 
-## Repository state at reconciliation
+## Repository state at the 2026-08-22 baseline
 
-- Active branch: `backlog-drive` at `6741d47` before the current preflight.
+- Active branch: `backlog-drive` at `6741d47` before the August preflight.
 - Worktrees: one, at the repository root.
 - Other local branch: `main` at `783b462`.
 - Uncommitted governing work: Ableton Extensions prerequisite preflight and
   reconciliation.
 - Most recent completed slice: native Link Audio on the audited local provider
   fork with real two-peer localhost evidence.
-- Panproto: v0.71.0, pinned to upstream commit `efa04235` on 2026-08-22.
+- Panproto at that baseline: v0.71.0, upstream commit `efa04235`.
 - Implementation agents made no commits or branch changes. The root
   orchestrator inspected, staged, and committed every integrated slice.
+
+## First native prerelease scope
+
+The native prerelease is the first publication target. Its candidate uses
+Panproto v0.78.0 at upstream commit `af3d4f1f`. Publication requires the reviewed
+four-host rehearsal and known limitations (REL-007), the supervised stage
+soak (OPS-001), monitored contacts and exercises (GOV-001), and accessibility
+acceptance for shipped surfaces (ACC-001). A maintainer independent of the
+workflow initiator approves the exact candidate before REL-008.
+
+Live 13 and Extensions SDK acceptance continue under ABL-001, ABL-003, and
+ABL-004. The native candidate can proceed through its own gates while those
+items remain open. Link Audio evidence remains part of the checked OPS-001
+topology. The review records still say `not_ready`.
+[Release procedure](../RELEASING.md) · [Readiness gate](../release/readiness/README.md)
 
 ## Current implementation matrix
 
@@ -48,12 +64,12 @@ its remaining acceptance conditions until the named dependency lands.
 | CTRL-003 | Complete | OSC admission and standards-compatible OSCQuery discovery share one atomic owner-derived endpoint publication and revision. |
 | CTRL-004 | Complete | One in-process application port owns revisioned high-level commands, owner-backed queries, bounded subscriptions, local authentication, and shared finite JSON framing without a daemon. |
 | CTRL-005 | Complete | A separately locked GPL-2.0-or-later provider implements the existing port; build, install, boundary, clean-host, and real two-process tempo/phase smoke paths are automated while the root MIT graph remains free of `rusty_link`. |
-| ABL-001 | Repository preflight complete, externally blocked | The SDK-content-blind probe records local Live 12 Suite 12.4.0 build `2026-04-24_d85a94ab5e`, a non-beta channel, Node 24.10.0, and no SDK path. Live 12.4.5 public beta, the recorded Node 24.16.0 baseline, the restricted SDK, capability matrix, and licensing review remain absent. |
+| ABL-001 | Repository preflight complete, externally blocked | The November 29 preflight records Live 12 Suite 12.4.2 build `2026-06-04_a687113d71`, a stable or unknown channel, Node 24.10.0, and no SDK path. The licensed SDK, compatible beta, call-level capability matrix, and licensing review remain open. |
 | ABL-002 | Complete | `neume-ableton-set` owns one bounded SDK-neutral Set DTO and atomic revision-checked patch boundary with explicit unknown SDK support, requirements, and losses. |
 | ABL-003 | Dependency-blocked | ABL-002 is complete; implementation waits for ABL-001 and its audited SDK handoff. |
 | ABL-004 | Dependency-blocked | Waits for ABL-003 and actual Live fixtures. |
 | ABL-005 | Native localhost complete, external acceptance open | The separate provider now owns an audited local binding fork, direct persistent identity, native bounded publishing and subscription, mapping, telemetry, simulation, and real two-peer localhost evidence while reusing AUDIO-004 timing configuration. Two-host, format adaptation, interruption, independent-application, and structural-edit evidence remains. |
-| HOST-002 | Repository complete, externally blocked | The checked SuperCollider 3.14.1 edge, support code, locked example, tests, and documentation are complete; executable and audible evidence still needs installed `sclang` and `scsynth`. |
+| HOST-002 | Local graph test passed, performance acceptance open | Official SuperCollider 3.14.1 binaries installed all three mapped synths in start and attach modes on Apple Silicon. Audible performance, controls, and restart acceptance remain open. |
 | HOST-003 | Complete | A checked Pure Data vanilla 0.56-5 patch and edge compose the existing OSC, endpoint, discovery, and live-runtime abstractions with explicit semantic limits. |
 | PROJ-001 | Complete | Structure and realization owners expose pure identity-preserving projections shared by CLI and TUI with stable ordering and JSON evidence. |
 | PROJ-002 | Complete | CLI and TUI retain owner projections directly, including one complete `neume_live::RuntimeSnapshot` for TUI runtime health. |
@@ -62,14 +78,14 @@ its remaining acceptance conditions until the named dependency lands.
 | XCH-003 | Complete | One deterministic bounded streaming envelope preserves exact owner documents and distributable bytes, reports omitted host requirements, and renders sample-identically after a moved-host unpack. |
 | XCH-004 | Complete | Project persistence now captures and restores bounded opaque CLAP and VST3 state through one existing-host API with exact plugin identity, checksums, visible incompatibility diagnostics, and cooperative round-trip tests. |
 | BRIDGE-001 | Complete | Evidence revision 7 separates validated downstream parse and execute claims while retaining all prior optic evidence. |
-| BRIDGE-002 | Repository complete, execution pending | Exact optional runners, generated semantic fixtures, golden checks, and scheduled CI are complete. The pinned tools are absent locally, so the built-in and local evidence correctly remain not run until a scheduled or manual job executes. |
+| BRIDGE-002 | Local execution verified, hosted evidence open | Pinned Tidal, SuperCollider, and LilyPond evaluated or engraved the generated fixtures and rejected the invalid ones on macOS. Csound 6.18.1 verified render pitch, timing, RMS, and rejection on macOS. The exact Ubuntu Csound package and hosted job matrix still need a run. |
 | BRIDGE-003 | Complete | Seven capability-indexed semantic route families reuse their existing owners, the old program hub is deleted without a facade, and CLI/TUI selection exposes only valid routes. |
 | OPS-001 | Repository prepared, dependency-blocked and external | One manual bounded eight-hour harness, topology, evidence collector, integrity checks, and local redactor are checked. Real Link Audio, SuperCollider, stage hardware, plugins, peers, and the supervised run remain absent. |
-| REL-007 | Repository complete, dependency-blocked | Exact installed-artifact rehearsal covers four hosts. One fail-closed readiness job now blocks every publisher unless exact clean-host and reviewed external evidence is accepted. Ableton Extension acceptance remains blocked and checked reports have no release signoff. |
+| REL-007 | Repository complete, native rehearsal review open | The workflow rehearses installed artifacts on four hosts. Completion requires a reviewed native matrix, documented limitations, and evidence tied to the exact version, full commit, and checksum manifest. The Ableton SDK items retain their own acceptance. |
 | REL-008 | Dependency-blocked and external | Waits for REL-007, OPS-001, GOV-001, ACC-001, and publication authority. |
 | GOV-001 | Repository policy complete, externally blocked | Four linked policies exist; monitored-contact verification and both dated tabletop exercises require maintainer participation. |
 | GOV-002 | Complete | Every bundled package has a deterministic scoped review record, and standard assembly rejects incomplete records without inventing consultation claims. |
-| ACC-001 | Repository fixes complete, externally blocked | Nonvisual CLI/TUI status, typed bounded runtime and window facts, authoritative JSON diagnostics, LSP help, static VS Code status, reduced-motion rendering, documentation, and automated tests are present. Real screen-reader, physical-terminal, clean-host, Ableton Extension, and human perception evidence remains required. |
+| ACC-001 | Repository fixes complete, externally blocked | Nonvisual CLI/TUI status, typed bounded runtime and window facts, authoritative JSON diagnostics, LSP help, static VS Code status, reduced-motion rendering, documentation, and automated tests are present. Screen-reader, physical-terminal, clean-host, and human perception evidence for shipped surfaces remains required. |
 
 Open items remain dependency-ready, dependency-blocked, or externally blocked
 as recorded above. Completed rows retain their evidence in the normative
@@ -138,14 +154,17 @@ backlog.
 ### ABL-001
 
 - Owner: Ableton adapter capability evidence, not language evidence.
-- Local fact: `/Applications/Ableton Live 12 Suite.app` is version 12.4.0,
+- August 22, 2026 local observation: `/Applications/Ableton Live 12 Suite.app` was version 12.4.0,
   build `2026-04-24_d85a94ab5e`, on a stable or unknown channel.
-- External fact: Ableton's public Extensions SDK page requires Live 12.4.5
-  public beta and states that earlier versions do not work.
+- August 22, 2026 public prerequisite: Ableton's Extensions SDK page
+  specified the Live 12.4.5 public beta.
 - Repository evidence: a fail-closed Python preflight records Live and Node,
   checks only the restricted SDK directory entry, writes immutable JSON, and
   cannot mark ABL-001 complete. Seven tests and public unknown-preserving audit
   worksheets pass without SDK access.
+- November 29, 2026 local observation: the installed Live build was 12.4.2,
+  Node was 24.10.0, and no SDK directory was supplied. The updated probe
+  found no audit-ready beta. [Content-blind report](../integrations/ableton-extensions/evidence/local-preflight-2026-11-29.json)
 - Blocker: install the compatible Suite beta, Node baseline, and licensed SDK
   before auditing exact calls, permissions, transports, transactions, and
   distributable material.
@@ -164,19 +183,21 @@ backlog.
 | Foreign evidence | BRIDGE-001 then BRIDGE-002 | evidence schema, runner corpora, CI |
 | Ableton | ABL-001 before all implementation | licensed capability matrix and transport choice |
 
-## External blockers
+## External blockers and pending evidence
 
 - Ableton Extensions: compatible Live beta and licensed SDK absent.
-- Downstream bridge tools: `csound`, `sclang`, `lilypond`, Haskell/Tidal,
-  ABC, and Pure Data executables absent.
+- Downstream bridge runners: the November 29 local checks cover the pinned
+  Tidal, SuperCollider, and LilyPond profiles and macOS Csound. The hosted
+  runner matrix and the exact Ubuntu Csound package still need execution.
 - Link Audio: the separately licensed provider now includes an audited local
   binding fork and passing native localhost exchange. Two physical hosts,
   rate and block adaptation, interruption recovery, an independent
   application, and the structural-edit scenario remain absent.
 - Stage evidence: multichannel interface, controllers, plugins, network peers,
   and an eight-hour supervised run are not available as repository-only work.
-- Release publication: requires protected environments and maintainer
-  authority.
+- Native release publication: requires a reviewed four-host matrix,
+  approved external records, and independent approval of the exact
+  candidate through the protected environment.
 - Governance completion: requires real monitored contacts and exercises.
 
 ## First dependency-ready wave
@@ -650,10 +671,13 @@ controls, loss profile, and known failure contract.
 The static contract validator, four Python tests, five Rust tests, focused
 strict Clippy, exact Rust formatting, all installer syntax checks, workflow
 YAML parsing, fixture digests, clean-break scans, and generated-artifact
-cleanup pass. The implementation is commit `5068c2e`. Tidal, SuperCollider,
-Csound, and LilyPond are not installed on this machine, so checked local
-evidence remains `not_run`. Successful scheduled or manual external evidence
-is still required before BRIDGE-002 can close.
+cleanup pass. The implementation is commit `5068c2e`. On November 29, 2026,
+the pinned Tidal, SuperCollider, and LilyPond profiles ran locally and exposed
+failures in the runner or generated source that the current tree fixes. The
+upstream macOS Csound 6.18.1 build also verified the oscillator golden,
+including full-scale-relative amplitude. The historical built-in claims keep
+their `not_run` status. BRIDGE-002 still needs the hosted matrix and the exact
+Ubuntu Csound package run.
 
 ### Completed BRIDGE-003 evidence
 
@@ -717,8 +741,10 @@ live-value dimensions. Seven focused tests verify project locking, exact
 release identity, score lowering, owner-derived discovery, lifecycle and loss
 policy, and real loopback OSC packets. Example checks, strict Clippy, book
 tests, score validation, formatting, and prose checks pass. The implementation
-is commit `6246816`. External execution and audible acceptance remain blocked
-because `sclang` and `scsynth` are not installed locally.
+is commit `6246816`. On November 29, 2026, the official macOS build accepted
+the updated adapter in both start and attach mode. An OSC group-tree query
+confirmed all three muted synths under group 2000. A monitored performance
+still needs to verify the live sound, control changes, and restart handling.
 
 ### CTRL-005 repository evidence
 
@@ -786,10 +812,12 @@ temporary-install smoke proved project locking, audio-profile resolution,
 Wasm activation, nonzero 48 kHz stereo rendering, and Csound source emission
 without a checkout fallback. Eight CLI tests, five release contracts, strict
 Clippy, workflow parsing, mdBook build, formatting, Python syntax, diff checks,
-and prose checks pass. The implementation is commit `ec161be`. Ableton
-Extension evidence remains `blocked_by: ABL-003`, every report keeps
-`release_signoff` false, and exact Csound execution remains assigned to the
-Linux workflow, so REL-007 remains open.
+and prose checks pass. The implementation is commit `ec161be`. At that
+stage, reports recorded Ableton Extension evidence as
+`blocked_by: ABL-003` with `release_signoff` false. The November 29 native
+scope requires a reviewed native clean-host matrix and known limitations.
+The exact Ubuntu Csound execution is part of the Linux matrix. The four
+candidate reports and their human review are still pending.
 
 ### AUDIO-005 repository evidence
 
@@ -861,8 +889,8 @@ nine-phase, contiguous 28,800-second topology. Collection consumes thirteen
 existing evidence owners, checks resources and every anomaly disposition,
 hashes the result, and applies a fail-closed local redactor without a network
 or telemetry path. Twelve adversarial tests pass. The checked record remains
-honestly not run. Native Link Audio, SuperCollider, stage hardware, plugins,
-peers, and one supervised eight-hour run are still required. The preparation
+honestly not run. Native Link Audio, audible SuperCollider acceptance, stage
+hardware, plugins, peers, and one supervised eight-hour run are still required. The preparation
 is commit `c9fbb0d`.
 
 ### ACC-001 repository preparation
@@ -884,25 +912,29 @@ same-drain overflow and coalescing evidence, and serializes complete recovery
 probes and reports. Automated interface, book, formatting, and strict Clippy
 tests pass.
 
-Screen-reader, physical-terminal, clean-host, reduced-motion, non-audio
-perception, and Ableton Extension review still require people and systems not
-available in this repository. ACC-001 remains open. The initial repository
-slice is commit `4fb37be`.
+Screen-reader, physical-terminal, clean-host, reduced-motion, and non-audio
+perception reviews of shipped surfaces still require human evidence. ACC-001
+remains open. The initial repository slice is commit `4fb37be`. The earlier
+acceptance scope also called for an Ableton Extension review. That artifact
+will have its own review under the separate Ableton acceptance work.
 
 ### Fail-closed publication evidence
 
-Commit `a445f36` adds one tag-only `release-readiness` job consumed by all five
-publication jobs. Four clean-host reports must match the exact version,
-complete commit, checksum-manifest digest, artifact hashes, required checks,
-release signoff, and empty blocker set. Versioned REL-007, OPS-001, GOV-001,
-and ACC-001 records must also be accepted, approved, and byte-bound to reviewed
-evidence. Fifteen adversarial gate tests and five existing release contracts
-pass.
+Commit `a445f36` added one tag-only `release-readiness` job consumed by all five
+publication jobs. At that stage, four clean-host reports had to match the
+exact version, complete commit, checksum-manifest digest, artifact hashes,
+required checks, release signoff, and empty blocker set. Versioned REL-007,
+OPS-001, GOV-001, and ACC-001 records also had to be accepted, approved, and
+byte-bound to reviewed evidence. Fifteen adversarial gate tests and five
+existing release contracts passed.
 
-The checked records intentionally remain `not_ready`. Artifact construction
-can continue, but a tag cannot publish until the external evidence is real and
-reviewed. This fixes publication safety without marking REL-007 or REL-008
-complete.
+The current workflow builds on that change with two jobs. The first matches
+the four unsigned native rehearsal reports and their reviewed record, the
+stage-soak evidence, the governance exercises, and shipped-surface accessibility
+evidence to the exact candidate. The second reads the protected environment's
+approval history, requires a human reviewer independent of the runner's
+initiator, and binds authorization to the candidate digest. The checked
+records remain `not_ready`, so REL-007 and REL-008 are still open.
 
 ## Completed final repository wave
 
@@ -930,8 +962,8 @@ section. The live crate continues to orchestrate already parsed values.
 
 After this wave, no dependency-ready repository-only backlog item remains.
 ABL-001/003/004 require the compatible beta and licensed SDK. ABL-005 requires
-two physical peers and the remaining external acceptance topologies. HOST-002 and
-BRIDGE-002 require external executables or scheduled evidence. OPS-001,
+two physical peers and the remaining external acceptance topologies. HOST-002
+requires a monitored performance. BRIDGE-002 needs hosted runner evidence. OPS-001,
 REL-007/008, GOV-001, and ACC-001 require hardware, clean hosts, reviewed
 human evidence, protected publication authority, or other external action.
 The implementation is commit `ad0846d`.

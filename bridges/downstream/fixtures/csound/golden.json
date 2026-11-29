@@ -6,6 +6,7 @@
   "sample_rate_hz": 44100,
   "sample_rate_tolerance_hz": 0,
   "frequency_tolerance_hz": 6.0,
+  "rms_relative_tolerance": 0.03,
   "notes": [
     {
       "start_beats": 0.0,
@@ -35,6 +36,7 @@
   "controls": {
     "p4": "midi_pitch_through_cpsmidinn",
     "p5": "linear_amplitude_from_velocity_divided_by_635",
+    "orchestra_full_scale": "0dbfs=1",
     "tempo_statement": "t 0 120",
     "extent_statement": "f 0 4"
   },

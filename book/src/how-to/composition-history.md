@@ -90,7 +90,7 @@ neume history branch --dir .neume-history/ --name alternate --at REV
 neume history merge --dir .neume-history/ --branch alternate --author arranger
 ```
 
-The implementation lives in [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs).
+The implementation lives in [`crates/neume-history/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-history/src/lib.rs).
 
 The merge takes two branch tips and their common merge base, performs
 Panproto's three-way schema merge, and surfaces conflicts in the returned

@@ -22,7 +22,7 @@ schema, history, query, or migration boundary.
 
 ## Use
 
-The current workspace pin is `v0.71.0`:
+The current workspace pin is `v0.78.0`:
 
 ```sh
 cargo test -p neume-panproto

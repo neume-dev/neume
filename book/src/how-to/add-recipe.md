@@ -1,65 +1,63 @@
 # Add a recipe to the registry
 
-To add a new recipe on an existing axis (pitch, rhythm, groove, motif, form, control, space, timbre, interaction), add it to the corresponding `*_recipes.rs` module in [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres) (for compiled-in recipes) or expose it via a user-authored `.neu` module (for project-scoped recipes).
+Suppose you want `theory pitch : my_pitch_model` to select a named pitch
+record. Add that record to the compiled pitch registry. I'll use the
+existing twelve-tone record as the starting point so you can see where
+to change the fields for your model.
 
 ## Compiled-in recipe
 
-For a recipe that should ship as part of the workspace:
+Open the axis-specific source. In this case the pitch table is
+`PITCH_RECIPES` inside `pitch_recipes.rs`.
+[`pitch_recipes.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-genres/src/pitch_recipes.rs)
 
-1. Open the relevant axis's recipe module, for instance [`crates/neume-genres/src/pitch_recipes.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/pitch_recipes.rs).
-2. Add an entry to the recipe table:
-   ```rust,ignore
-   ("my_new_mode", PitchRecipe {
-       tuning: Tuning::TwelveTet,
-       mode: Mode { intervals: vec![0, 2, 3, 5, 7, 8, 10], tonic: 0 },
-       parameters: Parameters::new(),
-   }),
-   ```
-3. Add the name to the registered-names list returned by `registered_names()`.
-4. Add a brief description in the doc comment above the recipe.
-5. (Optional) add a property test in `crates/neume-genres/tests/` that exercises the recipe.
+Add this entry to the existing table initializer. Use the same
+identifier as the map key and the record's `name`, then describe the
+properties that distinguish your actual model in `notes`.
 
-Recompile; the recipe is now resolvable as `theory pitch : my_new_mode` from any `.neu` file.
-
-## Project-scoped recipe (no recompile)
-
-For a recipe that belongs to a specific composition or set:
-
-```neume
-# in genres/my_module.neu
-module my_genre where
-  pitch_recipes:
-    my_new_mode = PitchRecipe {
-      tuning = TwelveTet,
-      mode = Mode { intervals = [0, 2, 3, 5, 7, 8, 10], tonic = 0 },
-    }
-```
-
-Then in your `.neu` source:
-
-```neume
-import 'genres/my_module'
-
-theory pitch : my_genre.my_new_mode
+```rust,ignore
+m.insert(
+    "my_pitch_model",
+    PitchFeatures {
+        name: "my_pitch_model".into(),
+        cardinality: finite_quotient(12, Some(QuotientKind::Torus)),
+        interval_group: group_abelian(&["T1"]),
+        octave_equivalence: true,
+        cents_per_step: Some(100.0),
+        pc_modulus: Some(12),
+        notes: "An author-defined feature record.".into(),
+        ..PitchFeatures::new()
+    },
+);
 ```
 
 ## Verify
 
-```text
-cargo run --release -p neume-cli -- recipes pitch
+Run both commands from the edited checkout. The first shows the
+new name in the axis registry. The second shows the resolved fields.
+
+```console
+cargo run --release --locked -p neume-cli -- recipes --axis pitch list
+cargo run --release --locked -p neume-cli -- recipes --axis pitch show my_pitch_model
 ```
 
-Lists every registered pitch recipe; the new name should appear.
+Use `theory pitch : my_pitch_model` in a `.neu` file and ask
+`neume parse FILE.neu` to schedule it. The pitch registry's inventory
+test records the number of compiled entries. Update it if you keep the
+new name and exercise the model in a source fixture.
 
-```text
-cargo run --release -p neume-cli -- recipes pitch my_new_mode
-```
+## Share material in a project
 
-Prints the recipe's parameters. The check-model harness (run on registration in compiled-in form) verifies the recipe satisfies the pitch-axis Theory's axioms.
+For reusable patterns and declarations within one project, put them in
+a source module and import that file. For new typed vocabulary or an
+implementation with its own package boundary, start with the
+external-package guide. [Source modules](https://github.com/neume-dev/neume/tree/main/examples/modules) ·
+[Author an external musical package](author-external-package.md)
 
 ## Bridge two recipes
 
-To declare a cross-recipe bridge (e.g. between `western_12tet` and `my_new_mode`):
+Use a `RecipeBridge` when two recipes need a checked translation
+between their finite carriers.
 
 ```rust,ignore
 {{#include ../../../crates/neume-book-tests/tests/snippets.rs:recipe_bridge}}
@@ -83,4 +81,4 @@ same laws.
 - [Reference: recipes](../reference/recipes.md)
 - [Reference: genres](../reference/genres.md)
 - [Explanation: recipe sections and merge](../explanation/recipe-section-merge.md)
-- Implementation: [`crates/neume-genres/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres), [`crates/neume-recipe/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-recipe).
+- Implementation: [`crates/neume-genres/`](https://github.com/neume-dev/neume/tree/main/crates/neume-genres), [`crates/neume-recipe/`](https://github.com/neume-dev/neume/tree/main/crates/neume-recipe).

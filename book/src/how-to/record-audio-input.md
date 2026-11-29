@@ -1,39 +1,40 @@
 # Record audio input as a clip
 
-Capture audio from a microphone or line-in into the engine's clip pool, ready to be triggered as part of an arrangement.
+Arm a track when you want a microphone or line input to become a
+launchable clip. Start with a session in the TUI and a profile with
+input enabled. [Configure duplex audio](configure-duplex-audio.md)
 
 ## In the TUI improv mode
 
-Switch to improv mode (F2). The session-grid has empty slots for clip recordings:
+Press F2 to switch to improv mode. Suppose your session has a track
+named `lead`. Arm it, play the part, then disarm it.
 
 ```text
-:rec PATH.wav
+:rec arm lead
+:rec disarm lead
 ```
 
-Begins recording the master input to the named WAV file. The recording continues until you run `:rec` again (without arguments) to stop.
+You can also place the cursor on the track and press `r` to toggle
+its armed state. Arming starts capture. Disarming completes the take.
+Only one track records at a time. Arming another track completes and
+disarms the preceding one.
 
-The audio thread captures input at the configured sample rate; the writer thread serialises to disk. The capture is sample-accurate to the audio block boundary.
+If the profile uses explicit named input buses, use a session with an
+`AudioCaptureRoute` for the armed track. The capture then uses
+the channels in its mapped bus. [Physical channel maps](../reference/audio-profiles.md#explicit-physical-channel-maps)
 
-## Loop recording
+## Play and save the take
 
-`:rec --loop BARS PATH.wav` records exactly `BARS` bars, aligned to the next quantize boundary. Useful for capturing a four-bar guitar riff to drop into a session as a launchable clip.
+Once the runtime admits the finished take, it appears in the track's
+first empty clip slot. Move to that slot in the grid and hit Enter to
+launch it. The normal clip launch boundary applies to playback.
 
-## Pre-arm with a count-in
-
-`:count-in 1` arms a one-bar count-in. The next `:rec` waits for the count-in to complete before opening the WAV.
-
-## Trigger the clip in a session
-
-Load the WAV as a clip:
-
-```neume
-clip riff = 'recordings/four_bars.wav'
-voice live on drums = clip(riff)
-```
-
-The `clip(...)` form on the right-hand side of a voice declaration triggers a recorded WAV instead of synthesising. See [Reference: bus targets](../reference/bus-targets.md) for how clips compose with mini-notation.
+With a saved source such as `song.neu`, Neume writes the audio into
+`song.assets/` as a WAV. For example, the first take on track zero is
+`track0_take_1.wav`. Save a `.neume-project` snapshot and keep both the
+source and assets to reopen the take. [Save and load a runtime project](save-load-project.md)
 
 ## See also
 
 - [Reference: TUI (`:rec`)](../reference/tui.md)
-- Implementation: [`crates/neume-rt/src/audio_in.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/audio_in.rs).
+- Implementation: [`crates/neume-rt/src/audio_in.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/audio_in.rs).

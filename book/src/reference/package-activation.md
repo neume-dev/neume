@@ -1,8 +1,10 @@
 # Bundled package activation
 
-This page specifies the executable application-activation matrix. It records
-which public stages are required, which fixtures cross them, and which
-application owns the bundled registry.
+A package can sit in a registry before you can do anything with it.
+To exercise it, we need an application to admit a package, compile a
+source file that uses it, schedule the realized notes, and expose the
+results for inspection. Each row below follows one fixture through
+the stages that establish its activation.
 
 ## Application owner
 

@@ -11,5 +11,10 @@ cabal install \
   --index-state="$index_state" \
   --package-env="$package_environment"
 
-ghc-pkg --package-env "$package_environment" field tidal version --simple-output
-echo "NEUME_TIDAL_PACKAGE_ENV=${package_environment}" >> "${GITHUB_ENV:?GITHUB_ENV is required}"
+installed_version=$(ghc -ignore-dot-ghci -package-env "$package_environment" \
+  -e 'putStrLn (Data.Version.showVersion Paths_tidal.version)')
+if [[ "$installed_version" != "$tidal_version" ]]; then
+  printf 'Expected Tidal %s, found %s\n' "$tidal_version" "$installed_version" >&2
+  exit 1
+fi
+printf 'Tidal %s\n' "$installed_version"

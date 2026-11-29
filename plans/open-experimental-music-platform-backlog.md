@@ -1,7 +1,7 @@
 # Backlog: Strengthening Neume as an open experimental music platform
 
 Status: active.
-Last revised: 2026-07-31.
+Last revised: 2026-11-29.
 Architecture:
 [`open-experimental-music-platform-architecture.md`](./open-experimental-music-platform-architecture.md).
 
@@ -29,6 +29,20 @@ Priorities:
 An item is complete only when its acceptance evidence is checked in. Passing a
 unit test is not a substitute for the real-tool or real-device evidence
 explicitly required by an item.
+
+## First publication scope
+
+The first public prerelease covers Neume's native platform and its published
+companion artifacts. REL-007 covers the installed clean-host matrix and the
+review of known limitations. The supervised stage soak (OPS-001), maintainer
+exercises (GOV-001), and accessibility review of shipped surfaces (ACC-001)
+also remain required. REL-008 publishes the exact reviewed candidate after
+independent approval.
+
+Live 13 and the licensed Extensions SDK remain open under ABL-001, ABL-003,
+and ABL-004. That work has its own acceptance path. The stage-soak topology
+still exercises the separately licensed Link Audio provider where required by
+OPS-001. [Release procedure](../RELEASING.md) · [Stage soak](../ops/stage-soak/README.md)
 
 ## Retained completed foundations
 
@@ -174,8 +188,9 @@ The dependency order is:
 5. Open-engine and Link Audio integrations compose the endpoint projection,
    existing transport/runtime ports, and the factored local application
    boundary.
-6. Real-tool, real-device, Ableton, soak, accessibility, and clean-host
-   evidence gate the alpha.
+6. The clean-host matrix, supervised stage soak, governance exercises, and
+   shipped-surface accessibility evidence gate the native prerelease. The
+   Live 13 and Extensions SDK acceptance work continues under its own items.
 
 ## Record and application ownership
 
@@ -762,19 +777,23 @@ The dependency order is:
   to verified SDK calls and marks absent/unstable capabilities; licensing
   review identifies what Extension source, generated types, fixtures, and
   documentation may be distributed under Neume's open-source policy.
-- **Current blocker evidence, checked 2026-08-22:** the content-blind
-  repository preflight records the only local Ableton application as Live 12
+- **Historical blocker evidence, checked 2026-08-22.** The content-blind
+  repository preflight recorded the only local Ableton application as Live 12
   Suite `12.4.0`, build `2026-04-24_d85a94ab5e`, on the stable or unknown
-  channel. No compatible beta or Extensions SDK path is installed. Ableton's
-  current public landing page requires the Live `12.4.5` public beta, while
-  the recorded SDK toolchain baseline requires Suite and Node `24.16.0` or
-  later; the local Node is `24.10.0`. Public
-  material establishes the one-shot context-menu workflow and excludes
-  realtime processing, but it does not establish exact SDK calls,
-  permissions, transaction and undo behavior, limits, or redistribution
-  terms. A maintainer must obtain the matching access-gated SDK and compatible
-  beta before this item can produce the required call-level and licensing
-  matrix. Restricted SDK material must remain outside the repository.
+  channel. No compatible beta or Extensions SDK path was installed. Ableton's
+  public landing page then required the Live `12.4.5` public beta. The
+  recorded SDK toolchain baseline required Suite and Node `24.16.0` or
+  later. The local Node was `24.10.0`. Public material established the
+  one-shot context-menu workflow. A maintainer must obtain a matching
+  access-gated SDK and compatible beta to audit exact calls, permissions,
+  transactions, undo, limits, and redistribution terms. Restricted SDK
+  material must remain outside the repository.
+- **Latest local prerequisite record, 2026-11-29.** The detected installation
+  was Live 12 Suite `12.4.2` on a stable or unknown channel, with Node
+  `24.10.0` and no SDK directory supplied. The report remains blocked and
+  records no call-level, licensing, or actual-Live round-trip acceptance.
+  Live 13 acceptance under the SDK workflow remains open.
+  [Content-blind report](../integrations/ableton-extensions/evidence/local-preflight-2026-11-29.json)
 - **Repository preflight:**
   `scripts/ableton-extensions-preflight.py` emits bounded machine-readable
   prerequisite evidence, refuses to overwrite records, reads only Live bundle
@@ -920,8 +939,9 @@ The dependency order is:
   explicit loss matrix. Seven focused tests verify the exact release pin,
   locked artifacts, score lowering, tuning, routes, owner-derived endpoints,
   discovery metadata, lifecycle policy, and real loopback OSC packets. The
-  repository checks pass, but final external acceptance remains blocked
-  because `sclang` and `scsynth` are not installed on this machine.
+  official macOS build also installed all three muted synths in start and
+  attach mode. Audible performance, control changes, and restart acceptance
+  remain open.
 
 ### HOST-003: Ship a vanilla Pure Data patch
 
@@ -1290,17 +1310,19 @@ The dependency order is:
 ### REL-007: Rehearse exact release artifacts on clean hosts
 
 - [ ] **Priority:** P1
-- **Depends on:** APP-002, EXT-002, AUDIO-003, ABL-003, XCH-003.
+- **Depends on:** APP-002, EXT-002, AUDIO-003, XCH-003.
 - **Extends:** `.github/workflows/release.yml`, `RELEASING.md`, install guide,
   installed-artifact tests.
 - **Covers:** D10.
 - **Work:** build a release candidate through the existing workflow and test
-  native archive, wheel, VSIX, crates, docs, checksums, first sound, TUI,
-  render, Wasm extension, audio profile, Ableton Extension, and one
-  open-engine path on clean supported systems.
-- **Acceptance:** signed-off matrix links exact artifacts and checksums; all
-  instructions use installed paths rather than workspace assumptions; every
-  failure has an owner or documented release limitation.
+  native archive, wheel, VSIX, crates, documentation, checksums, first sound,
+  TUI, rendering, sandboxed Wasm activation, audio profiles, and the pinned
+  Csound path on the matrix's designated hosts.
+- **Acceptance:** review the installed rehearsal for Linux x86-64, macOS
+  Intel, macOS Apple silicon, and Windows x86-64. Bind each report to the
+  candidate version, full commit, and checksum manifest. Record the shipped
+  surfaces and their known limitations. Use installed paths in every
+  instruction and assign an owner to each unresolved failure.
 - **Repository evidence:** the existing construction workflow now creates one
   exact candidate checksum manifest, then gates publication on a four-host
   rehearsal over downloaded artifacts. Each host extracts the native archive
@@ -1317,22 +1339,18 @@ The dependency order is:
   YAML parsing, mdBook build, formatting, Python syntax, diff checks, and
   prose checks pass. The local smoke covered locking, audio-profile
   resolution, Wasm activation, nonzero stereo rendering, and Csound source
-  generation. Exact Csound execution remains assigned to Linux CI. Ableton
-  Extension acceptance remains explicitly `blocked_by: ABL-003`, and every
-  report keeps `release_signoff` false, so REL-007 remains open rather than
-  claiming a complete rehearsal.
-- **Publication gate evidence:** the tag workflow has one additional
-  `release-readiness` job shared by every publication job. It binds each of
-  the four clean-host reports to the exact version, complete commit, and
-  checksum-manifest digest, then requires accepted reports, release signoff,
-  no blockers, complete required checks, and reviewed REL-007, OPS-001,
-  GOV-001, and ACC-001 records for that version. Missing, stale, duplicate,
-  malformed, placeholder, unknown, or tampered evidence fails closed. The
-  checked records intentionally remain `not_ready`, which permits artifact
-  construction while preventing a tag from publishing. Fifteen adversarial
-  gate tests and the five existing rehearsal contracts pass. This closes a
-  repository safety gap but does not supply the external evidence required to
-  complete REL-007 or REL-008.
+  generation. The exact Ubuntu Csound runner remains part of the Linux
+  rehearsal. The native matrix still needs the four reports and a documented
+  review for the exact candidate. Live 13 and SDK acceptance stays open under
+  ABL-001, ABL-003, and ABL-004.
+- **Publication gate evidence:** the tag workflow prepares an exact candidate
+  from its four unsigned clean-host reports, full commit, checksum manifest,
+  and reviewed REL-007, OPS-001, GOV-001, and ACC-001 records. The protected
+  release-acceptance environment requires an independent human approval.
+  All publishers consume the resulting authorization for that candidate.
+  Missing, stale, duplicate, malformed, placeholder, unknown, or changed
+  evidence fails the gate. The checked external records remain `not_ready`,
+  so artifact construction can proceed while REL-007 and REL-008 stay open.
 
 ### REL-008: Publish the first public alpha
 
@@ -1340,11 +1358,14 @@ The dependency order is:
 - **Depends on:** REL-007, OPS-001, GOV-001, ACC-001.
 - **Extends:** existing tag/publication workflow and release notes.
 - **Covers:** D10, D11, D12.
-- **Work:** publish the rehearsed artifacts, known limitations, compatibility
-  matrix, security/contact paths, extension boundaries, and feedback route.
-- **Acceptance:** tag contents match rehearsed checksums; installation docs
-  work for an external tester; release notes distinguish implemented,
-  experimental, and planned capabilities.
+- **Work:** publish the first native prerelease from the exact approved
+  candidate. Include the rehearsed artifacts, known limitations, compatibility
+  matrix, security and contact paths, and feedback route.
+- **Acceptance:** the native matrix and limitations have a reviewed REL-007
+  record, and OPS-001, GOV-001, and ACC-001 evidence is accepted. An independent
+  maintainer approves the exact candidate for that run. Published tag contents
+  match the rehearsed checksums, and installation docs work for an external
+  tester. Release notes record the separate Live 13 and SDK acceptance status.
 
 ## Open-source project quality
 
@@ -1391,9 +1412,9 @@ The dependency order is:
 ### ACC-001: Audit accessibility across shipped interfaces
 
 - [ ] **Priority:** P1
-- **Depends on:** PROJ-002, ABL-003, REL-007.
+- **Depends on:** PROJ-002, REL-007.
 - **Extends:** TUI keymap/widgets/status, CLI JSON/text, VS Code/LSP,
-  Ableton Extension UI, documentation.
+  and documentation for the shipped native platform.
 - **Covers:** D12.
 - **Work:** test keyboard-only operation, color independence, focus and
   status/diagnostic announcement, reduced-motion/flashing concerns, terminal
@@ -1418,9 +1439,10 @@ The dependency order is:
   diagnostic formatting or I/O. The book contains a reference audit, record
   inventory, and a nonvisual workflow how-to. Automated CLI, LSP, TUI,
   extension, book, formatting, and strict Clippy checks pass. Actual
-  screen-reader, clean-host, physical-terminal, reduced-motion, non-audio
-  perception, and Ableton Extension review remains external, so ACC-001
-  remains open.
+  screen-reader, clean-host, physical-terminal, reduced-motion, and non-audio
+  perception evidence for the shipped surfaces remains external. ACC-001
+  stays open. Evaluate the future Extensions SDK artifact as part of its
+  own acceptance.
 
 ## Milestones
 
@@ -1465,10 +1487,11 @@ Repository complete: GOV-002. Repository preparation is complete for OPS-001,
 REL-007, GOV-001, and ACC-001.
 
 Required before exit: the external evidence for OPS-001, REL-007, GOV-001,
-and ACC-001, plus REL-008 publication authority. The exit evidence will show
-that exact release artifacts pass clean-host and stage soaks and are published
-with governance, security, accessibility, compatibility, and known
-limitations.
+and ACC-001, plus independent approval and REL-008 publication authority for
+the exact candidate. The exit evidence records the installed native matrix,
+the supervised stage soak, the governance and accessibility reviews, and
+known limitations. The separate Live 13 and Extensions SDK milestones can
+remain open while native publication proceeds.
 
 ## Backlog maintenance rule
 

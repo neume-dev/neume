@@ -1,14 +1,21 @@
 # Building Microhouse in D Dorian
 
-Time budget: about three hours, broken into seven chapters of twenty to thirty minutes each.
+How much can we change over 128 bars while the same kick and bass
+hold the pulse? We'll build the piece around that question. First we
+set up the routing and write the drums and bass. Then we use sections
+and transforms to bring in the pad, let it breathe around the kick,
+and carry changes across a longer form. The last chapters mix it and
+bring it into the TUI to perform.
 
-You will reconstruct, line by line, the 128-bar piece that ships at [`examples/compositions/microhouse_d_dorian.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu). The finished file is the answer key. The point of the tutorial is not to type that file but to understand why every line is there: which musical convention it serves, which neume construct expresses it, and which line in the source carries it. When you finish you will have written a piece that hits every load-bearing surface of the language (bus topology, sends and groups, transforms including the long-form bridge, mini-notation atoms, the sequential / parallel / pipe combinators, fade and strip and phrase transforms, parameter automation with LFOs, saw-LFO sidechain ducking, sections, language-view switching, and the offline meter + history tools), and you will have read it for the musical reasons rather than the syntactic ones.
+Allow about three hours across seven chapters. Keep the finished
+source nearby when you want to check your version.
+[`microhouse_d_dorian.neu`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu)
 
 ## Why microhouse
 
 Microhouse is the German offshoot of minimal techno that crystallised at the turn of the millennium around Kompakt (Cologne), Perlon (Berlin), Playhouse (Frankfurt) and the Mille Plateaux family of imprints, with Wolfgang Voigt under his Gas alias, Isolée, and Akufen as the canonical first wave. The term itself was coined by Philip Sherburne in a July 2001 piece for *The Wire*. Mid-2000s Bucharest absorbed the same reductionist grammar through Rhadoo, Raresh and Petre Inspirescu (the [a:rpia:r] trio), filtering it through dub-influenced grooves and long-form DJ storytelling; that branch is now known as rominimal. The piece you build sits squarely in the rominimal lineage: 122 BPM, dry four-on-the-floor kick, shuffled hats, a Romanian-school root anchor in the bass that lets the chord layer cycle above without ever losing the harmonic floor.
 
-The genre's reductionism is a feature: every line you write has to earn its place. There is no orchestration to hide behind; every drum atom, every harmonic move, every send and group is exposed. The piece's source comments call out the per-voice bar arithmetic exactly because microhouse arrangement is bookkeeping (see [`microhouse_d_dorian.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu) lines 148-149, 168, 170, 173, and so on through every voice declaration).
+The genre's reductionism is a feature: every line you write has to earn its place. There is no orchestration to hide behind; every drum atom, every harmonic move, every send and group is exposed. The piece's source comments call out the per-voice bar arithmetic exactly because microhouse arrangement is bookkeeping (see [`microhouse_d_dorian.neu`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu) lines 148-149, 168, 170, 173, and so on through every voice declaration).
 
 ## The bar grid
 
@@ -48,7 +55,7 @@ By the end of chapter 7 you will have authored a file structurally identical to 
 6. **[Mixing](./06-mixing.md)**. Per-voice drum modifiers, six submix groups, every send route, parameter automation, saw-LFO sidechain ducking. About thirty minutes.
 7. **[Performing](./07-performing.md)**. Loading the file in the TUI, transport and inspectors, language-view switching, exporting to MIDI, MusicXML, Lilypond, Reaper, and a 16-bit WAV. About twenty minutes.
 
-Open the answer-key file in another window so you can compare as you go. Open a third window for [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) if you want to check a syntactic form against the canonical source.
+Open the answer-key file in another window so you can compare as you go. Open a third window for [`crates/neume-grammar/grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js) if you want to check a syntactic form against the canonical source.
 
 ## See also
 

@@ -24,7 +24,7 @@ technique or respond to kendhang.
 ## Read and play the composition
 
 Canonical file:
-[`examples/book/javanese/02-fixed-cycle-density.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/javanese/02-fixed-cycle-density.neu)
+[`examples/book/javanese/02-fixed-cycle-density.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/javanese/02-fixed-cycle-density.neu)
 
 ```neume
 {{#include ../../../../examples/book/javanese/02-fixed-cycle-density.neu}}

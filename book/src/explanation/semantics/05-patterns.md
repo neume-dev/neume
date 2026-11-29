@@ -31,7 +31,7 @@ pub enum MiniNode {
 }
 ```
 
-The full AST is in [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs).
+The full AST is in [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs).
 
 ## Semantic domain
 
@@ -120,7 +120,7 @@ equal-span/padded interchange property, not a categorical structure.
 
 ## Soundness
 
-The mini parser in [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs) implements the interpretation. Equality of denotations is tested by event-by-event comparison after sorting.
+The mini parser in [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs) implements the interpretation. Equality of denotations is tested by event-by-event comparison after sorting.
 
 The proptest harness verifies:
 
@@ -138,4 +138,4 @@ The proptest harness verifies:
 
 - [Reference: mini-notation](../../reference/mini-notation.md)
 - [Reference: composition operators](../../reference/composition-operators.md)
-- Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs), [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs).
+- Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs), [`crates/neume-core/src/pattern.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-core/src/pattern.rs).

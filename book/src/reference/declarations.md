@@ -1,6 +1,9 @@
 # Declarations
 
-Top-level statements that introduce a named entity into the program. Each form below shows the syntax skeleton and the role of every field. The authoritative grammar is [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js).
+A *declaration* gives the rest of a program something to refer to. For
+example, we can declare a voice named `bass` and use that name later in a
+section. The forms below show what each top-level declaration accepts.
+[Grammar](grammar.md)
 
 ## theory
 
@@ -244,7 +247,7 @@ Declares a named modulation source. Used as the RHS of `param X = NAME` to apply
 send NAME : <effect> KW=V ...
 ```
 
-Declares an FX send (a named return slot). The effect's keyword arguments map directly onto the effect's `Params` struct in [`crates/neume-dsp/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsp).
+Declares an FX send (a named return slot). The effect's keyword arguments map directly onto the effect's `Params` struct in [`crates/neume-dsp/`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsp).
 
 ```neume
 send room : reverb decay=2.2 damping=0.50 mix=1.0
@@ -415,7 +418,20 @@ The first two forms define an inline macro expanded at parse time. The third dec
   BODY
 ```
 
-Lifecycle hooks. See [Reference: directives](./directives.md).
+These forms preserve a hook body in the parsed program. See
+[Lifecycle hooks](./directives.md#lifecycle-hooks) for execution status.
+
+## fx
+
+```neume
+voice lead with synth :pluck = "c4 e4 g4 e4"
+fx lead : compressor threshold_db=-14 ratio=2
+fx lead : saturator drive_db=6
+```
+
+`fx TRACK : EFFECT KW=VALUE ...` inserts a processor on the named track
+before its fader. Several declarations append in source order. See the
+[DSP reference](dsp-effects.md#effect-chain) for supported insert kinds.
 
 ## See also
 

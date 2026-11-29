@@ -1,11 +1,10 @@
 # Bus targets and routing
 
-A target is the destination where a voice's events flow. Use typed
-`instrument` and `percussion` declarations for the built-in synth; use a
-`bus` when the target is external, plugin-hosted, explicitly channel-pinned,
-or a projection.
-
-This page covers the five target forms plus the routing surface (`send`, `route`, `group`).
+A *target* tells a voice where to send its events. Suppose we send a
+bass line to a built-in instrument and a second voice to a MIDI port.
+Each has its own target, and each can join a group or feed a send.
+Use `instrument` and `percussion` for the built-in sound sources. Use
+`bus` for an external or plugin target, a fixed channel, or a projection.
 
 ## Target forms
 
@@ -100,14 +99,18 @@ Sends the bus's events as OSC messages to the given address. The runtime opens o
 bus NAME = EXPR
 ```
 
-The bus *is* the output of an expression, typically a transform chain over another bus or a stack of buses. Useful for creating named sub-mixes or post-effect taps:
+The current runtime treats a projection as a route alias. It inherits
+the route of the first previously declared bus identified in the
+expression. If that lookup fails, it uses a default synth route.
 
 ```neume
 percussion drums = kit :default
-bus master = drums |> bus_comp
+bus drum_alias = drums
 ```
 
-Projection buses are pure derivations; you cannot route events directly to them. They sit downstream of their source bus.
+The parser preserves the full expression for structural inspection.
+For an audible effect chain or submix, use `fx`, sends, or groups.
+[Write an effect chain](../how-to/write-effect-chain.md)
 
 ## Sends
 

@@ -120,12 +120,45 @@ fn lilypond_parallel_music_preserves_real_polyphony() {
             TranslationPolicy::default(),
         )
         .unwrap();
-    assert!(constructed.text_source().unwrap().contains("<<"));
-    assert!(constructed.text_source().unwrap().contains("\\\\"));
+    let source = constructed.text_source().unwrap();
+    let music = source.find("<<").unwrap();
+    assert!(source[music..].contains("\\tempo 4 = 96"));
+    assert!(source[music..].contains("\\time 3/4"));
+    assert_eq!(source[music..].matches("\\new Voice").count(), 2);
     assert_eq!(
         LilypondScoreCodec.project(&constructed).unwrap().focus,
         projection.focus
     );
+}
+
+#[test]
+fn lilypond_score_preserves_long_voices_with_mixed_octaves_and_durations() {
+    for phrase in [
+        "d'1 a'4 c''8 f,16 cis'''2 e'16 fis16 g'8 ",
+        "d'1 a'1 c''1 f''1 d'1 a'1 c''1 f''1 ",
+    ] {
+        let repeated = format!("{}{}", "r1 ".repeat(32), phrase.repeat(16));
+        let source = format!(
+            "\\version \"2.24.0\"\n<< \\tempo 4 = 96 \\time 3/4 \\new Voice = \"lead\" {{ {repeated}}} >>\n"
+        );
+        let original = ScoreDocument::new(Language::Lilypond, source, ScoreComplement::default());
+        let expected = LilypondScoreCodec.project(&original).unwrap();
+        let rendered = LilypondScoreCodec
+            .create(
+                &expected.focus,
+                expected.complement,
+                TranslationPolicy::default(),
+            )
+            .unwrap();
+        let recovered = LilypondScoreCodec.project(&rendered).unwrap();
+        let expected = expected.focus.sections[0].voices[0].pattern.events();
+        let actual = recovered.focus.sections[0].voices[0].pattern.events();
+        assert_eq!(expected.len(), 128);
+        assert_eq!(actual.len(), expected.len());
+        for (index, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+            assert_eq!(actual, expected, "event {index} changed during rendering");
+        }
+    }
 }
 
 #[test]

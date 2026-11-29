@@ -73,7 +73,7 @@ unsupported seleh produces a typed scope error.
 ## Read and play the composition
 
 Canonical file:
-[`examples/book/javanese/01-colotomic-cycle.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/javanese/01-colotomic-cycle.neu)
+[`examples/book/javanese/01-colotomic-cycle.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/javanese/01-colotomic-cycle.neu)
 
 ```neume
 {{#include ../../../../examples/book/javanese/01-colotomic-cycle.neu}}

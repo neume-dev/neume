@@ -1,6 +1,6 @@
 # Olog projection
 
-A *Spivak olog* [@spivak2012olog] is a finite category whose objects are *concepts* and whose arrows are *labelled relations*. Any panproto Schema projects to an olog by treating its vertices as concepts and its edges as relations. The neume-olog crate at [`crates/neume-olog/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog) implements this projection.
+A *Spivak olog* [@spivak2012olog] is a finite category whose objects are *concepts* and whose arrows are *labelled relations*. Any panproto Schema projects to an olog by treating its vertices as concepts and its edges as relations. The neume-olog crate at [`crates/neume-olog/`](https://github.com/neume-dev/neume/tree/main/crates/neume-olog) implements this projection.
 
 ## In plain terms
 
@@ -37,7 +37,7 @@ In neume, the concepts and relations come from the program schema:
 | edge "bus B sends to send S" | arrow `bus B --sends-to--> send S` |
 | edge "transform T applies to voice X" | arrow `transform T --applies-to--> voice X` |
 
-The conversion is `Olog::from_schema(schema) -> Olog`, in [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs).
+The conversion is `Olog::from_schema(schema) -> Olog`, in [`crates/neume-olog/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-olog/src/lib.rs).
 
 ## The generalized architecture projection
 
@@ -145,14 +145,14 @@ The olog projection is the *answer key* to "what is in this program?". Three use
 
 | Concept | Source |
 | --- | --- |
-| `Olog`, `OlogError` | [`crates/neume-olog/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/lib.rs) |
-| `architecture_olog`, `ArchitectureQuery` | [`crates/neume-olog/src/architecture.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/architecture.rs) |
-| Concrete structural queries | [`crates/neume-olog/src/instance.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-olog/src/instance.rs) |
+| `Olog`, `OlogError` | [`crates/neume-olog/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-olog/src/lib.rs) |
+| `architecture_olog`, `ArchitectureQuery` | [`crates/neume-olog/src/architecture.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-olog/src/architecture.rs) |
+| Concrete structural queries | [`crates/neume-olog/src/instance.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-olog/src/instance.rs) |
 | `from_theory`, `from_schema` | same file |
 | `union`, `intersect`, `rooted_at`, `reverse`, `transitive_closure` | same file |
 | `to_dot` | same file |
-| Per-history olog | [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs) (`olog_at`, `olog_of_all_revisions`) |
-| Workspace-olog CLI | [`crates/neume-cli/src/olog.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/olog.rs) |
+| Per-history olog | [`crates/neume-history/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-history/src/lib.rs) (`olog_at`, `olog_of_all_revisions`) |
+| Workspace-olog CLI | [`crates/neume-cli/src/olog.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-cli/src/olog.rs) |
 
 ## See also
 

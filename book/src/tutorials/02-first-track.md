@@ -1,12 +1,14 @@
 # Your first track
 
-Time budget: about twenty minutes.
+An *arrangement* tells several voices when to play on a shared
+timeline. We'll keep the kick from the first example, add hats, a
+snare, and a bass, and use one section to tell the scheduler when all
+four voices play.
+[Your first sound](01-first-sound.md)
 
-You will build a four-voice 16-bar loop: kick, snare, closed hat, and a one-bar bass line. By the end you will have a piece that sounds like a track rather than a test tone, you will have used the three main pattern combinators (`>>` sequence, `||` stack, `|>` transform), and you will have applied your first transform.
+## Give the voices targets
 
-## Start the file
-
-Make a new file `first_track.neu`:
+Create `first_track.neu` with the following beginning.
 
 ```neume
 @bpm 124
@@ -17,110 +19,55 @@ percussion drums = kit :default
 instrument bass = synth :bass
 ```
 
-124 BPM, A minor, and a reproducibility seed. The typed `drums` target routes
-named strokes to the engine's kit; `bass` is a pitched instrument using the
-subtractive `bass` preset.
+The percussion target gives us named kit sounds, and the pitched
+instrument chooses a bass preset. We'll use `@seed 42` when we vary the
+timing. For now, you can check that the declarations parse with
+`neume parse first_track.neu`.
 
-Play this so you confirm it parses:
+## Fill the bar
 
-```text
-cargo run --release -p neume-cli -- play first_track.neu --audio-profile /path/to/studio.toml
-```
-
-The CLI will tell you "no voices declared" and exit. Good. Target topology
-alone makes no sound.
-
-## Add the kick and the hat
-
-Append four lines:
+Append these voices and their section.
 
 ```neume
-voice kick on drums = "bd ~ bd ~"
-voice hat  on drums = "hh*8"
-
-section 'main' bars 0..16 voices [kick, hat]
-```
-
-`"hh*8"` is the mini-notation multiplier syntax: the named hat token `hh` repeated eight times across the bar (so eighth notes). The section spans 16 bars and includes the two drum voices.
-
-Play it:
-
-```text
-cargo run --release -p neume-cli -- play first_track.neu --audio-profile /path/to/studio.toml
-```
-
-Sixteen bars of straight four-on-the-floor with constant eighth-note hats. Press Ctrl-C to stop.
-
-## Add a snare on 2 and 4
-
-Add a third voice:
-
-```neume
+voice kick  on drums = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd"
+voice hat   on drums = "hh*8"
+
+section 'main' bars 0..16 voices [kick, snare, hat]
 ```
 
-And update the section's voice list:
+The kick plays beats 1 and 3, and the snare fills beats 2 and 4. The
+`*8` repeats one hat token eight times across the bar. I’ll use this
+three-voice pattern as a reference when we change the timing later.
 
-```neume
-section 'main' bars 0..16 voices [kick, hat, snare]
+```console
+neume play first_track.neu --output drums.wav --seconds 4
 ```
 
-The snare `"~ sd ~ sd"` lands on beats 2 and 4 (the second and fourth slots of a four-slot bar). Together with the kick on beats 1 and 3, this is the canonical house / techno backbeat.
-
-Play it. Now you hear the classic kick / snare / hat pattern.
-
-## Add a bass line
-
-The bass adds harmonic content. Add a new voice on the `bass` bus:
+Before the section, add the bass line. Then include `bass` in the
+section's voice list.
 
 ```neume
 voice bass on bass = "a2 ~ a2 ~ c3 ~ a2 ~ e3 ~ a2 ~ g2 ~ a2 ~"
 ```
 
-A 16-slot bar (sixteenth notes). The bass plays A2 on every other slot, with occasional moves to C3 (the minor third), E3 (the fifth), and G2 (the flat seven) for variety. That is the A natural minor scale's defining notes; you can think of it as the A minor pentatonic if you want.
+Each of the 16 slots is one sixteenth note in this bar. The line uses A
+as its recurring pitch and moves through C, E, and G.
 
-Update the section:
+## Move a few events
 
-```neume
-section 'main' bars 0..16 voices [kick, hat, snare, bass]
-```
+A *pattern transform* takes events already in time and changes them.
+We'll begin with `humanize(8, 4)` on the bass. It varies the onset by up
+to eight ticks and velocity by up to four units. At 124 BPM and 480
+ticks per quarter note, eight ticks are about 8 milliseconds. Its
+random stream comes from the root seed and the transform's position in
+the composition, so the same source produces the same variation.
 
-Play it. You should hear a four-voice loop with bass holding down a riff under the drums. The bass repeats every bar; the drums repeat every bar; the whole thing loops every bar (and the section repeats it 16 times).
+For the hats, use `swing(7, 240)` first. Each eighth note is 240 ticks
+here, so we use that grid to delay alternate hats before adding the
+smaller timing variation.
 
-## Add a transform for groove
-
-The pattern is solid but mechanical. Add a *humanize* transform to the bass to introduce some timing wobble:
-
-```neume
-voice bass on bass = "a2 ~ a2 ~ c3 ~ a2 ~ e3 ~ a2 ~ g2 ~ a2 ~" |> humanize(8, 4)
-```
-
-The `|>` operator pipes the pattern through the transform. `humanize(8, 4)` shifts
-every event's onset by up to 8 ticks (about 4 milliseconds at this tempo, well
-below the conscious threshold) and every event's velocity by up to 4 units.
-It derives a stable local stream from root `@seed 42` and its composition
-path. Add a call-level `seed=` only when you intentionally want an independent
-stream.
-
-You can chain transforms with another `|>`:
-
-```neume
-voice hat on drums = "hh*8" |> humanize(4, 3) |> swing(7, 16)
-```
-
-`swing(7, 16)` is the rominimal swing trick: it shifts the odd-index events on a 16-tick grid by 7 ticks, giving you a subtle shuffle without sounding shuffled.
-
-Play it now. The track feels alive: the bass has tiny timing variations, the hats have a faint shuffle. The mechanical grid has receded into the background.
-
-## Listen for the difference
-
-Render the original (no transforms) version to a WAV and the humanised version to another WAV; play them back to back. The difference is small but the second version sounds like a record and the first sounds like a sequencer. That is what transforms are for.
-
-```text
-cargo run --release -p neume-cli -- play first_track.neu --output /tmp/with_transforms.wav --seconds 32
-```
-
-## The full program
+## Render the complete track
 
 ```neume
 @bpm 124
@@ -132,29 +79,21 @@ instrument bass = synth :bass
 
 voice kick  on drums = "bd ~ bd ~"
 voice snare on drums = "~ sd ~ sd"
-voice hat   on drums = "hh*8" |> humanize(4, 3) |> swing(7, 16)
+voice hat   on drums = "hh*8" |> swing(7, 240) |> humanize(4, 3)
 voice bass  on bass  = "a2 ~ a2 ~ c3 ~ a2 ~ e3 ~ a2 ~ g2 ~ a2 ~" |> humanize(8, 4)
 
 section 'main' bars 0..16 voices [kick, snare, hat, bass]
 ```
 
-Eleven lines of actual code. The piece is a complete loop. From here you can:
+```console
+neume play first_track.neu --output first_track.wav --seconds 32
+```
 
-- Add a clap on 2 and 4 (`voice clap on drums = "~ ~ cp ~ ~ ~ cp ~"`) to layer over the snare.
-- Add a second section with different voicings and an extra rest, so the loop varies.
-- Add a warm-pad bus and realize a structural chord progression through the
-  tonal package (the microhouse harmony chapter walks through the complete
-  path).
-- Replace `synth :bass` with `synth :deep_bass` (a Moog-ladder sub bass) or `synth :reese_bass` (the classic detuned reese).
+Render a second copy with the transform chains removed. Can you hear
+which hats move relative to the snare? If the difference is hard to hear,
+raise the swing amount for one comparison. The kick and snare give us a
+reference throughout.
 
-## What to read next
-
-- [Tutorial: building Microhouse in D Dorian](./03-microhouse/index.md) takes this skeleton up to a full 128-bar arrangement with mix and automation.
-- [Reference: transforms](../reference/transforms.md) lists every built-in transform with signatures and behaviour.
-- [Reference: built-in synth presets](../reference/synth-presets.md) lists every shipped preset.
-- [How-to: apply transforms](../how-to/apply-transforms.md) covers the chain syntax in more depth.
-
-## See also
-
-- [Reference: composition operators](../reference/composition-operators.md)
-- [Reference: mini-notation](../reference/mini-notation.md)
+In the next study, we'll keep this idea of independent voices and give
+them different roles across a longer arrangement.
+[Microhouse in D Dorian](03-microhouse/index.md) · [Transform catalogue](../reference/transforms.md) · [Composition operators](../reference/composition-operators.md)

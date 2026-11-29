@@ -9,13 +9,13 @@ description = "Python bindings for the neume composition system"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   { name = "Aaron Steven White", email = "aaronstevenwhite@gmail.com" },
 ]
 dependencies = ["numpy>=1.23"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Rust",
@@ -23,9 +23,9 @@ classifiers = [
 ]
 
 [project.urls]
-Documentation = "https://aaronstevenwhite.github.io/neume/"
-Issues = "https://github.com/aaronstevenwhite/neume/issues"
-Repository = "https://github.com/aaronstevenwhite/neume"
+Documentation = "https://neume-dev.github.io/neume/"
+Issues = "https://github.com/neume-dev/neume/issues"
+Repository = "https://github.com/neume-dev/neume"
 
 [dependency-groups]
 test = ["pytest>=8,<10"]

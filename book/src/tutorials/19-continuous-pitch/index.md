@@ -1,11 +1,10 @@
 # Build one continuous glide and realize it three ways
 
-This tutorial follows one complete pitch gesture from musical intent to the
-built-in synth, ordinary MIDI, and MPE. You will keep the curve independent of
-all three targets, then make each target decision explicit.
-
-The listening example is deliberately generic. It is not presented as an
-example of a particular genre, instrument, or tradition.
+Listen to a note that moves continuously from one pitch to another.
+We can write that curve before we decide where to play it. We'll try the
+built-in synth, ordinary MIDI, and MPE, then inspect how each target
+represents the same glide. I'll use a plain listening example so the
+differences between the targets are easy to hear.
 
 ## Play the source program
 

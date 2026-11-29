@@ -1,83 +1,32 @@
 # Release readiness gate
 
-This directory is the fail-closed evidence boundary between release artifact
-construction and publication. Pull requests and branch-based manual runs may
-build and rehearse artifacts. A tag cannot publish any artifact until one
-`release-readiness` job accepts all clean-host and external evidence.
+The release workflow records two facts before it publishes. The `release-candidate` job verifies how the exact installed artifacts performed and which external evidence was reviewed. The `release-readiness` job records a separate maintainer's approval of that candidate.
 
-The checked records under `evidence/` intentionally say `not_ready`. They are
-honest state, not examples of acceptance. With those records, a tag workflow
-must fail at the readiness job and every publication job must remain blocked.
+## Prepare the candidate
 
-## Candidate identity
+On each supported host, the rehearsal writes an unsigned report. `bind-rehearsal` binds it to the version, the complete workflow commit, and the SHA-256 digest of the candidate `SHA256SUMS`. Asset claims have to match that manifest. An unresolved blocker for a shipped surface fails the report.
 
-The workflow binds every clean-host report to three exact values:
+Preparation requires complete reports for Linux x86-64, macOS Intel, macOS Apple silicon, and Windows x86-64. It also requires approved and byte-verified records for REL-007, OPS-001, GOV-001, and ACC-001. The job writes `release-candidate.json` with the exact report and record digests and advertises the candidate's digest in the workflow summary.
 
-1. the normalized release version produced by the release identity job;
-2. the complete 40-digit workflow commit; and
-3. the SHA-256 digest of the exact candidate `SHA256SUMS` file.
+## Record the external reviews
 
-Readiness records bind the release version and hash their reviewed evidence.
-They do not claim to contain their own Git commit hash, which would be an
-impossible self-reference. The validate job checks out `GITHUB_SHA` and
-uploads the exact records once. The gate consumes only that same-run artifact,
-then records each record's SHA-256 under the workflow commit and checksum
-manifest in its accepted `release-readiness-result` artifact. Changing the
-commit, checksum manifest, report, evidence file, or record after review
-invalidates the gate.
+For each item in `evidence/`, retain the actual acceptance evidence in its appropriate access boundary, then commit an approved release record and the safe evidence artifact it names. Use the candidate version, a relative artifact path, the artifact SHA-256, named reviewers, a review timestamp, and a durable decision reference. The artifact must be a regular file within this directory. The verifier rejects path escapes, symlinks, large inputs, unknown keys, placeholders, and stale evidence.
 
-## Clean-host reports
+| Record | Evidence a reviewer needs |
+| --- | --- |
+| REL-007 | Review of the four-host installed native artifacts, their recorded checksums, and the known limitations supplied with the prerelease. |
+| OPS-001 | A supervised eight-hour run with identified hardware, versions, topology, recovery and anomaly dispositions, and reviewed public-safe logs. |
+| GOV-001 | Monitored contacts and dated security and governance tabletop exercises. |
+| ACC-001 | Clean-host keyboard, screen reader, physical-terminal, and perception checks for the shipped interfaces. |
 
-Each clean-host job runs the installed rehearsal, then uses
-`scripts/verify-release-readiness.py bind-rehearsal` to wrap the report with
-the candidate identity. Binding does not upgrade or reinterpret the result.
-The current rehearsal reports retain `release_signoff: false` and therefore
-remain useful construction evidence but cannot pass the tag gate.
+The records checked into this repository currently say `not_ready`. To change a record, complete its external work and obtain approval. When the evidence or candidate version changes, review it again. [Evidence schema](evidence.schema.json) · [Stage soak](../../ops/stage-soak/README.md)
 
-Publication requires exactly these four targets:
+The Live 13 and licensed Ableton Extensions SDK acceptance remains open in ABL-001, ABL-003, and ABL-004. It belongs to the later Ableton Extension release. [Ableton Extensions preflight](../../integrations/ableton-extensions/README.md)
 
-- `x86_64-unknown-linux-gnu`
-- `x86_64-apple-darwin`
-- `aarch64-apple-darwin`
-- `x86_64-pc-windows-msvc`
+## Approve the exact run
 
-Every source report must have `status: accepted`, `release_signoff: true`, no
-blockers, the exact version and target, and artifact digests found in the
-candidate checksum manifest.
+Configure the `release-acceptance` environment with designated required reviewers, self-review prevention, no administrator bypass, and deployment limited to release tags. The environment's deployment URL opens the prepared candidate artifact. A reviewer can use its digests to verify the reports and records before approving.
 
-## External evidence records
+The gate reads the approval history for the same GitHub run. A human other than the initiator must have approved the matching environment. The gate fails for missing approvals, rejections, mismatched candidate bytes, and attempts to reuse approval on a rerun. Its result records the run number, reviewer accounts, and prepared candidate digest. Publishers consume the artifacts from that same run.
 
-The gate requires exactly one version 1 record for each of `REL-007`,
-`OPS-001`, `GOV-001`, and `ACC-001`. An accepted record must contain:
-
-- `status: accepted`;
-- the exact candidate version;
-- a relative path and SHA-256 digest for a reviewed evidence artifact;
-- `review.status: approved`;
-- one or more named reviewers;
-- an RFC 3339 review timestamp; and
-- a durable decision reference.
-
-The evidence artifact must be a regular non-symlink file within
-`release/readiness/`, no larger than 4 MiB. Records and bound reports are
-limited to 1 MiB and reject duplicate or unknown JSON keys. Absolute paths,
-parent traversal, malformed checksums, unknown targets, unknown evidence
-items, missing files, repeated reports, placeholder text, and any non-ready
-state fail closed.
-
-Do not edit a record to `accepted` merely to unblock automation. First perform
-the external acceptance, retain the detailed evidence in its appropriate
-access boundary, add a safe reviewed evidence artifact here, compute its
-digest, and commit the reviewed record before creating the release tag. A
-candidate version or record change requires a new review.
-
-## Local verification
-
-Run the adversarial contract suite:
-
-```console
-python3 -m unittest discover -s release/readiness/tests -v
-```
-
-The current checked records must also fail an otherwise valid readiness run.
-That failure is part of the contract.
+Run the contract tests locally with `python3 -m unittest discover -s release/readiness/tests -v`. Local validation can verify files and test the approval contract. In a release, GitHub supplies authenticated approval history after the protected environment clears. [Release procedure](../../RELEASING.md)

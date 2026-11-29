@@ -1,11 +1,11 @@
 # Compose *Bronze Flower*, a cyclic interlocking ensemble
 
-In this tutorial you will compose a thirty-second electronic ensemble study
-whose activity opens, flowers, and recedes over twelve complete cycles. Two
-parts share the fast attacks without collision. A slower core melody and two
-levels of boundary punctuation make the hierarchy audible. The built-in synth
-renders a metallic, unequally tuned, paired texture to WAV; the same target
-events are exported as a Standard MIDI File.
+Give two players a fast line and ask them to share its attacks. A
+slower melody and two levels of punctuation tell them where they are
+in the cycle. Over twelve cycles we'll first make their playing
+denser, then let it recede. The thirty-second study renders a
+metallic, unequally tuned, paired texture in the built-in synth, and
+we can export the same target events as MIDI.
 
 The study is informed by Balinese gong kebyar and Wayne Vitale's account of
 *kotekan*, but it is not a Balinese composition, transcription, or virtual

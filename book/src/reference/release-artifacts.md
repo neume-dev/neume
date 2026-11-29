@@ -6,7 +6,7 @@ version.
 
 No Neume release has been published yet. The tables specify the artifacts and
 channels enforced by the checked-in construction and publication workflow for
-the first tag.
+the first native prerelease.
 
 ## Canonical channels
 
@@ -32,7 +32,7 @@ Release construction and installed-artifact tests cover:
 | VS Code | Linux x86-64, macOS Intel, macOS Apple silicon, Windows x86-64 |
 | VS Code version | 1.91 or newer |
 | Python version | 3.10 or newer, with release tests on 3.10 and 3.14 |
-| Source build | Rust 1.94 or newer |
+| Source build | Rust 1.97 or newer |
 
 Other targets may build from source, but they are not part of the checked-in
 release matrix. An unavailable binary, wheel, or VSIX for another target is
@@ -77,9 +77,8 @@ Every archive has an adjacent `.sha256` file. The release also contains
 `SHA256SUMS`, which covers every attached archive, wheel, VSIX, documentation
 bundle, Rust package archive, and adjacent checksum file.
 
-The workflow runs both applications' version probes on Linux x86-64, macOS
-Intel, and Windows x86-64. The macOS Apple silicon archive is built on the
-dedicated target runner and checked by the same locked build path.
+The workflow builds and probes both applications on Linux x86-64, macOS Intel,
+macOS Apple silicon, and Windows x86-64.
 
 The rehearsal directory contains maintained inputs, not another project or
 extension schema. Its generated provenance records the repository source,
@@ -179,9 +178,9 @@ They are not a separate signature or identity system.
 
 ## Construction and publication
 
-Pull requests to `main` run the release construction workflow without
-publication. The resulting GitHub Actions artifacts are temporary validation
-evidence, not releases.
+Label a pull request `release-candidate` or dispatch the workflow on a branch to
+build a candidate for inspection. The resulting GitHub Actions artifacts are
+available for a limited time. Publication runs from a version tag.
 
 After construction, the workflow creates one exact checksum manifest and
 rehearses downloaded artifacts from temporary installation prefixes on all
@@ -192,22 +191,24 @@ archives, inspects the documentation archive, and executes installed CLI
 output with the pinned Csound runner. No rehearsal command uses `cargo run` or
 an application from the checkout.
 
-The report deliberately sets `release_signoff` to false and records Ableton
-Extension acceptance as blocked by ABL-003. The repository-ready checks do not
-claim that the unavailable licensed integration ran.
-
-A matching `vMAJOR.MINOR.PATCH` tag enables publication. The workflow validates
-one version across the Rust workspace, Python metadata, and VS Code metadata.
-It builds the native archives, package archives, wheels, VSIX files, and
-documentation before creating the GitHub prerelease. Registry publication
-jobs retain their artifact-specific test prerequisites and also wait for the
-complete clean-host matrix. Registry, editor, documentation, and GitHub
-Release publication can proceed only after that shared gate passes.
+Each installed rehearsal records the artifacts, checks, candidate version,
+full commit, and checksum manifest. A matching `vMAJOR.MINOR.PATCH` tag
+starts the release workflow. Before publication, REL-007 requires a reviewed
+matrix and known limitations. The stage soak (OPS-001), governance exercises
+(GOV-001), and accessibility review of shipped surfaces (ACC-001) also need
+accepted evidence. An independent maintainer then approves that exact
+candidate. Every publisher uses the artifacts from the approved run.
+[Release procedure](https://github.com/neume-dev/neume/blob/main/RELEASING.md)
 
 ## Release status
 
 Every release is marked as a GitHub prerelease. The release notes list changes
 since the prior tag and repeat that compatibility is not promised.
+
+Live 13 and the licensed Ableton Extensions SDK have a separate acceptance
+path. Their audit, Extension build, and actual Live round trips remain open
+under ABL-001, ABL-003, and ABL-004. The native prerelease uses the scope
+listed on this page. [Feature availability and acceptance](roadmap-boundaries.md#installed-and-external-capabilities)
 
 Tags are immutable. If publication fails after one external registry accepts
 an artifact, maintainers publish a new version instead of replacing the

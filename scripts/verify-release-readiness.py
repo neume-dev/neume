@@ -30,6 +30,7 @@ EXPECTED_TARGETS = frozenset(
     }
 )
 EXPECTED_ITEMS = frozenset({"REL-007", "OPS-001", "GOV-001", "ACC-001"})
+APPROVAL_ENVIRONMENT = "release-acceptance"
 REQUIRED_REHEARSAL_CHECKS = frozenset(
     {
         "native_archive",
@@ -203,7 +204,7 @@ def validate_source_report(
     expected_version: str,
     expected_target: str,
     checksums: dict[str, str],
-    require_acceptance: bool,
+    require_complete: bool,
 ) -> None:
     report = exact_object(
         report,
@@ -228,15 +229,10 @@ def validate_source_report(
     if expected_target not in EXPECTED_TARGETS:
         raise ReadinessError(f"unknown clean-host target: {expected_target}")
     bounded_text(report["status"], "rehearsal report status", maximum=64)
-    if require_acceptance:
-        if report["status"] != "accepted":
-            raise ReadinessError("clean-host report status must be accepted")
-        if report["release_signoff"] is not True:
-            raise ReadinessError("clean-host report release_signoff must be true")
-        if report["blocked"] != []:
-            raise ReadinessError("clean-host report must contain no blockers")
-    elif not isinstance(report["release_signoff"], bool):
-        raise ReadinessError("clean-host report release_signoff must be boolean")
+    if report["status"] != "repository_ready_checks_passed" or report["release_signoff"] is not False:
+        raise ReadinessError("clean-host report must describe completed unsigned observations")
+    if report["blocked"] != []:
+        raise ReadinessError("clean-host report has blockers within the native release scope")
 
     artifacts = report["artifacts"]
     if not isinstance(artifacts, list) or not artifacts or len(artifacts) > MAX_ARTIFACTS_PER_REPORT:
@@ -257,7 +253,7 @@ def validate_source_report(
     normalized_checks = [bounded_text(item, "clean-host check", maximum=128) for item in checks]
     if len(set(normalized_checks)) != len(normalized_checks):
         raise ReadinessError("clean-host report checks must be unique")
-    if require_acceptance:
+    if require_complete:
         required_checks = set(REQUIRED_REHEARSAL_CHECKS)
         if expected_target == "x86_64-unknown-linux-gnu":
             required_checks.update(REQUIRED_LINUX_REHEARSAL_CHECKS)
@@ -266,8 +262,6 @@ def validate_source_report(
             raise ReadinessError(
                 "clean-host report is missing required checks: " + ", ".join(missing_checks)
             )
-    if not isinstance(report["blocked"], list) or len(report["blocked"]) > 64:
-        raise ReadinessError("clean-host report blocked must be a bounded array")
 
 
 def bind_rehearsal(
@@ -288,7 +282,7 @@ def bind_rehearsal(
         expected_version=version,
         expected_target=target,
         checksums=checksums,
-        require_acceptance=False,
+        require_complete=False,
     )
     bound = {
         "schema_version": SCHEMA_VERSION,
@@ -339,7 +333,7 @@ def validate_bound_report(
         expected_version=expected_version,
         expected_target=target,
         checksums=checksums,
-        require_acceptance=True,
+        require_complete=True,
     )
     if canonical_json_sha256(value["report"]) != value["source_report_sha256"]:
         raise ReadinessError("bound source report digest is invalid")
@@ -443,7 +437,7 @@ def verify_readiness(
         raise ReadinessError(
             f"expected {len(EXPECTED_TARGETS)} bound clean-host reports, found {len(report_paths)}"
         )
-    targets: set[str] = set()
+    reports: dict[str, str] = {}
     for path in report_paths:
         target = validate_bound_report(
             read_json(path),
@@ -452,9 +446,10 @@ def verify_readiness(
             checksum_digest=checksum_digest,
             checksums=checksums,
         )
-        if target in targets:
+        if target in reports:
             raise ReadinessError(f"duplicate clean-host target: {target}")
-        targets.add(target)
+        reports[target] = sha256(path)
+    targets = set(reports)
     if targets != EXPECTED_TARGETS:
         missing = sorted(EXPECTED_TARGETS - targets)
         unknown = sorted(targets - EXPECTED_TARGETS)
@@ -484,15 +479,74 @@ def verify_readiness(
         accepted.append(accepted_record)
     return {
         "schema_version": SCHEMA_VERSION,
-        "kind": "neume_release_readiness_result",
-        "status": "accepted",
+        "kind": "neume_release_candidate",
+        "status": "awaiting_approval",
         "candidate": {
             "version": version,
             "commit": commit,
             "checksum_manifest_sha256": checksum_digest,
         },
         "clean_host_targets": sorted(targets),
+        "clean_host_reports": dict(sorted(reports.items())),
         "evidence": accepted,
+    }
+
+
+def authorize_candidate(
+    candidate_path: Path,
+    expected_digest: str,
+    reviews_path: Path,
+    *,
+    initiator: str,
+    run_id: str,
+    run_attempt: str,
+) -> dict[str, Any]:
+    """Record a protected GitHub environment approval for one prepared candidate."""
+    if not re.fullmatch(r"[1-9][0-9]{0,19}", run_id) or run_attempt != "1":
+        raise ReadinessError("approval requires the first attempt of an identified workflow run")
+    initiator = bounded_text(initiator, "workflow initiator", maximum=128).casefold()
+    candidate = exact_object(
+        read_json(candidate_path),
+        {"schema_version", "kind", "status", "candidate", "clean_host_targets", "clean_host_reports", "evidence"},
+        "prepared candidate",
+    )
+    if (candidate["schema_version"], candidate["kind"], candidate["status"]) != (
+        SCHEMA_VERSION, "neume_release_candidate", "awaiting_approval"
+    ):
+        raise ReadinessError("expected a prepared candidate awaiting approval")
+    if sha256(candidate_path) != exact_digest(expected_digest, "prepared candidate digest"):
+        raise ReadinessError("prepared candidate bytes differ from the review input")
+
+    reviews = exact_object(read_json(reviews_path), {"reviews"}, "workflow review history")["reviews"]
+    if not isinstance(reviews, list) or len(reviews) > 128:
+        raise ReadinessError("workflow review history must be a bounded array")
+    approvers: set[str] = set()
+    for review in reviews:
+        review = exact_object(review, {"state", "environments", "reviewer", "reviewer_type"}, "workflow review")
+        environments = review["environments"]
+        if not isinstance(environments, list) or not all(isinstance(name, str) for name in environments):
+            raise ReadinessError("workflow review environments must be names")
+        if APPROVAL_ENVIRONMENT not in environments:
+            continue
+        if review["state"] == "rejected":
+            raise ReadinessError("the protected release environment was rejected")
+        if review["state"] == "approved" and review["reviewer_type"] == "User":
+            reviewer = bounded_text(review["reviewer"], "GitHub reviewer", maximum=128)
+            if reviewer.casefold() != initiator:
+                approvers.add(reviewer)
+    if not approvers:
+        raise ReadinessError("a separate human must approve the protected release environment")
+
+    return {
+        **candidate,
+        "kind": "neume_release_readiness_result",
+        "status": "accepted",
+        "approval": {
+            "environment": APPROVAL_ENVIRONMENT,
+            "github_run_id": run_id,
+            "prepared_candidate_sha256": expected_digest,
+            "reviewers": sorted(approvers),
+        },
     }
 
 
@@ -514,6 +568,14 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--version", required=True)
     verify.add_argument("--commit", required=True)
     verify.add_argument("--output", type=Path)
+    authorize = commands.add_parser("authorize")
+    authorize.add_argument("--candidate", type=Path, required=True)
+    authorize.add_argument("--candidate-sha256", required=True)
+    authorize.add_argument("--reviews", type=Path, required=True)
+    authorize.add_argument("--initiator", required=True)
+    authorize.add_argument("--run-id", required=True)
+    authorize.add_argument("--run-attempt", required=True)
+    authorize.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "bind-rehearsal":
@@ -525,7 +587,7 @@ def main(argv: list[str] | None = None) -> int:
                 checksums_path=args.checksums,
                 target=args.target,
             )
-        else:
+        elif args.command == "verify":
             result = verify_readiness(
                 args.reports_root,
                 args.records_root,
@@ -536,6 +598,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             if args.output is not None:
                 write_json(args.output, result)
+        else:
+            result = authorize_candidate(
+                args.candidate,
+                args.candidate_sha256,
+                args.reviews,
+                initiator=args.initiator,
+                run_id=args.run_id,
+                run_attempt=args.run_attempt,
+            )
+            write_json(args.output, result)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
     except ReadinessError as error:

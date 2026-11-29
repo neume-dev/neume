@@ -1,6 +1,6 @@
 # Free hierarchy and reductions
 
-A free hierarchy `FreeHierarchy<E>` is the initial algebra of $F(X) = E + (\mathsf{Label} \times [X])$: every value is either a *leaf* carrying one event, or a *node* carrying a label and an ordered list of children. The neume-hierarchy crate at [`crates/neume-hierarchy/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-hierarchy) uses this type as the carrier for music-analytical reductions: GTTM time-span trees, Schenkerian prolongation graphs, Narmour implication-realisation labelled forests.
+A free hierarchy `FreeHierarchy<E>` is the initial algebra of $F(X) = E + (\mathsf{Label} \times [X])$: every value is either a *leaf* carrying one event, or a *node* carrying a label and an ordered list of children. The neume-hierarchy crate at [`crates/neume-hierarchy/`](https://github.com/neume-dev/neume/tree/main/crates/neume-hierarchy) uses this type as the carrier for music-analytical reductions: GTTM time-span trees, Schenkerian prolongation graphs, Narmour implication-realisation labelled forests.
 
 ## In plain terms
 
@@ -26,7 +26,7 @@ The categorical name: this is the *initial algebra* of the functor $F(X) = E + (
 
 The schedule pass does not produce a `FreeHierarchy`; it produces a flat `Pattern<MidiEvent>` per voice. The hierarchy lives at the analysis layer: given a flat pattern, an *analytical reduction* builds a hierarchy by grouping events into named structural units.
 
-Five reductions ship in [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/analytical.rs):
+Five reductions ship in [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/analytical.rs):
 
 | Reduction | Source | What it groups by |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ The Narmour walker is the most fine-grained reduction. It classifies every event
 | `RegistralProcess` | Small register change. |
 | `RegistralReversal` | Large register change. |
 
-The classifier at [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/analytical.rs) implements the decision table from Narmour 1990. The output is a labelled hierarchy whose leaves are events and whose intermediate labels are the I-R categories.
+The classifier at [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/analytical.rs) implements the decision table from Narmour 1990. The output is a labelled hierarchy whose leaves are events and whose intermediate labels are the I-R categories.
 
 ## Schenkerian prolongation
 
@@ -101,10 +101,10 @@ The trade-off is that the type cannot directly express analytical structures wit
 
 | Concept | Source |
 | --- | --- |
-| `FreeHierarchy<E>` type | [`crates/neume-hierarchy/src/free.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/free.rs) |
-| Catamorphism / fold helpers | [`crates/neume-hierarchy/src/reductions.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/reductions.rs) |
-| Five analytical reductions | [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/analytical.rs) |
-| Theory (`free_hierarchy_theory`) | [`crates/neume-hierarchy/src/theory.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-hierarchy/src/theory.rs) |
+| `FreeHierarchy<E>` type | [`crates/neume-hierarchy/src/free.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/free.rs) |
+| Catamorphism / fold helpers | [`crates/neume-hierarchy/src/reductions.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/reductions.rs) |
+| Five analytical reductions | [`crates/neume-hierarchy/src/analytical.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/analytical.rs) |
+| Theory (`free_hierarchy_theory`) | [`crates/neume-hierarchy/src/theory.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-hierarchy/src/theory.rs) |
 
 ## See also
 

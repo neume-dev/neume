@@ -24,7 +24,7 @@ publishes a coherent lock-free `LinkSnapshot` to Neume.
 
 ## Requirements
 
-Use Rust 1.94, a C++17 compiler, CMake, and libclang. Ableton's
+Use Rust 1.97, a C++17 compiler, CMake, and libclang. Ableton's
 [build documentation](https://github.com/Ableton/link#building-link) lists the
 verified compiler baselines. The binding's
 [build instructions](https://github.com/anzbert/rusty_link#requirements)

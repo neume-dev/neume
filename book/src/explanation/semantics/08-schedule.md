@@ -134,7 +134,7 @@ When the tempo changes between $\mathrm{tick}_{\mathrm{cur}}$ and $\mathrm{tick}
 
 ## The scheduler's drain
 
-The scheduler at [`crates/neume-rt/src/scheduler.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/scheduler.rs) drains events whose start tick falls in a given range:
+The scheduler at [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs) drains events whose start tick falls in a given range:
 
 $$
 \mathrm{drain}(s, [t_0, t_1)) = \{e \in s : t_0 \le e.\mathrm{start} < t_1\}.
@@ -144,7 +144,7 @@ The drain is performed per voice, so the order is "left-to-right" within a voice
 
 ## Soundness
 
-The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements the combinators. The proptest harness at [`crates/neume-dsl/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsl/tests) verifies the algebraic laws:
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements the combinators. The proptest harness at [`crates/neume-dsl/tests/`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsl/tests) verifies the algebraic laws:
 
 - Monoid: $(p_1 \cdot p_2) \cdot p_3 = p_1 \cdot (p_2 \cdot p_3)$ and $p \cdot \mathsf{empty} = p$ and $\mathsf{empty} \cdot p = p$.
 - Commutative monoid for `||`: $p_1 \otimes p_2 = p_2 \otimes p_1$ and $(p_1 \otimes p_2) \otimes p_3 = p_1 \otimes (p_2 \otimes p_3)$.
@@ -161,4 +161,4 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 - [Reference: composition operators](../../reference/composition-operators.md)
 - [Reference: transform catalogue](../../reference/transforms.md)
 - [Explanation: scheduling and real-time safety](../scheduling-and-rt-safety.md)
-- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs), [`crates/neume-rt/src/scheduler.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/scheduler.rs).
+- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs), [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs).

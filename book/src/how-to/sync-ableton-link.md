@@ -10,9 +10,14 @@ phase, and optional start or stop intent while allowing peers to join and
 leave independently. Read the [Link overview](https://ableton.github.io/link/)
 before integrating it.
 
+Ableton introduced Link in Live 9.6. Link Audio arrived in Live 12.4, so an
+earlier Live build may be able to share beat and phase over Link while you
+route audio separately. For a local play or stop command from Live, see the
+[Max for Live example](control-neume-from-ableton-live.md). [Link compatibility](https://help.ableton.com/hc/en-us/articles/209776125-Link-features-and-functions-FAQ) · [Link Audio compatibility](https://help.ableton.com/hc/en-us/articles/25425913328924-Link-Audio-FAQ)
+
 ## Prepare a build host
 
-Install Rust 1.94, CMake, libclang, and a C++17 compiler. Ableton documents
+Install Rust 1.97, CMake, libclang, and a C++17 compiler. Ableton documents
 the verified platform compilers in its
 [Link build requirements](https://github.com/Ableton/link#build-requirements).
 The pinned Rust binding requires CMake 3.14 or newer.
@@ -27,7 +32,7 @@ sudo apt-get install build-essential cmake libclang-dev
 Clone Neume, then verify the separate license boundary before building:
 
 ```console
-git clone https://github.com/aaronstevenwhite/neume.git
+git clone https://github.com/neume-dev/neume.git
 cd neume
 ./scripts/ableton-link-provider.sh boundary
 ```

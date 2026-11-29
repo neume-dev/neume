@@ -28,7 +28,7 @@ A typical header:
 @bpm 122
 @key 'D dorian'
 @scale :dorian
-@tuning :edo_24
+@tuning '24edo'
 @seed 23
 @title 'Microhouse, D Dorian'
 @composer 'Your Name Here'
@@ -74,25 +74,16 @@ tempo at bar 16 ramp to 130 over 8 bars curve 'ease_in_out'
 
 ## Lifecycle hooks
 
-The four hooks fire at specific phases of the build pipeline:
+The grammar preserves four named lifecycle blocks. Each has an
+indented statement body.
 
 ```neume
-@on_load
-  let warmed_up = true
-
-@on_save
-  ...
-
-@on_export
-  ...
-
-@on_compile
-  ...
+{{#include ../../../examples/small/directives/hooks_demo.neu}}
 ```
 
-Each takes an indented body. `@on_load` runs when the file is first parsed. `@on_save` runs when the user saves through the TUI. `@on_export` runs before an `export` command writes its file. `@on_compile` runs after the schedule pass succeeds.
-
-The body is a sequence of `let` bindings (or any expression that evaluates for its side effect). Hooks are useful for stage-specific computation that should not pollute the main program flow.
+You can parse, inspect, and unparse these declarations today. Their
+bodies are reserved for lifecycle execution. Loading, saving,
+compiling, and exporting currently leave the bodies unevaluated.
 
 ## See also
 

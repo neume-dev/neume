@@ -280,6 +280,7 @@ pub fn literal_to_string(lit: &Literal) -> String {
         Literal::Bool(b) => b.to_string(),
         Literal::Int(i) => i.to_string(),
         Literal::Float(f) => f.to_string(),
+        Literal::Decimal(_) | Literal::BigInt(_) | Literal::Temporal(_) => lit.to_string(),
         Literal::Str(s) => format!("\"{s}\""),
         Literal::Bytes(b) => format!("bytes({})", b.len()),
         Literal::Null => "null".to_owned(),

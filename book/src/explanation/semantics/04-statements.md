@@ -136,7 +136,7 @@ The walker enforces these checks at parse time; ill-formed programs surface as `
 
 ## Soundness
 
-The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements the statement interpretation. The property-test harness verifies:
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements the statement interpretation. The property-test harness verifies:
 
 - **Determinism**: $\llbracket P \rrbracket(s_0)$ depends only on $P$ and $s_0$ (no hidden state).
 - **Compositionality**: $\llbracket [s_1, s_2] \rrbracket = \llbracket s_2 \rrbracket \circ \llbracket s_1 \rrbracket$.
@@ -146,11 +146,11 @@ The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aar
 
 - **Module imports**: the `import 'path'` statement triggers a separate parser invocation on the imported file. It operationally merges the imported declarations into the importing program's state; no categorical pushout property is claimed, and we elide the file-system layer here.
 - **Macro expansion**: macros are expanded at parse time; the semantics here treats post-expansion AST. Pre-expansion macros are not part of $\llbracket P \rrbracket$.
-- **Hooks**: `@on_load`, `@on_save`, `@on_export`, `@on_compile` are deferred to the lifecycle layer. We treat them as ordinary `let` blocks for the purposes of static analysis.
+- **Hooks** preserve `@on_load`, `@on_save`, `@on_export`, and `@on_compile` bodies for structural inspection and re-emission. Execution of those bodies is a future lifecycle boundary.
 
 ## See also
 
 - [Reference: declarations](../../reference/declarations.md)
 - [Patterns and events](./05-patterns.md) for the voice body's interpretation.
 - [Effect monad](./07-effects.md) for the improv-kernel and parameter-stream semantics.
-- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs).
+- Implementation: [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs).

@@ -121,6 +121,24 @@ fn emit_native_score(
         .map_err(schema_error)?
         .edge(&instruments_block, &orchestra, "child_of", None)
         .map_err(schema_error)?;
+    let level = next_id(&mut counter, "orchestra_statement");
+    let assignment = next_id(&mut counter, "header_assignment");
+    let dbfs = leaf(&mut builder, "header_identifier", "0dbfs", &mut counter)?;
+    // End the global assignment before the next orchestra statement.
+    let unit = leaf(&mut builder, "number", "1\n", &mut counter)?;
+    builder = builder
+        .vertex(&level, "orchestra_statement", None)
+        .map_err(schema_error)?
+        .edge(&orchestra, &level, "child_of", None)
+        .map_err(schema_error)?
+        .vertex(&assignment, "header_assignment", None)
+        .map_err(schema_error)?
+        .edge(&level, &assignment, "child_of", None)
+        .map_err(schema_error)?
+        .edge(&assignment, &dbfs, "child_of", None)
+        .map_err(schema_error)?
+        .edge(&assignment, &unit, "child_of", None)
+        .map_err(schema_error)?;
     for voice in voices {
         builder = emit_instrument(builder, &orchestra, &instrument_name(voice)?, &mut counter)?;
     }
@@ -640,11 +658,28 @@ fn validate_canonical_orchestra(
         }
         validate_canonical_instrument(schema, definition, name)?;
     }
+    let mut saw_full_scale = false;
     for statement in schema
         .vertices
         .values()
         .filter(|vertex| vertex.kind.as_ref() == "orchestra_statement")
     {
+        let children = edge_targets(schema, statement, "child_of");
+        if let [assignment] = children.as_slice()
+            && assignment.kind.as_ref() == "header_assignment"
+            && !saw_full_scale
+        {
+            let fields = edge_targets(schema, assignment, "child_of");
+            if let [name, value] = fields.as_slice()
+                && name.kind.as_ref() == "header_identifier"
+                && literal(schema, name.id.as_ref()).as_deref() == Some("0dbfs")
+                && value.kind.as_ref() == "number"
+                && literal(schema, value.id.as_ref()).as_deref() == Some("1")
+            {
+                saw_full_scale = true;
+                continue;
+            }
+        }
         let definition_count = descendants(schema, statement.id.as_ref())
             .into_iter()
             .filter(|vertex| vertex.kind.as_ref() == "instrument_definition")

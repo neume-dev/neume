@@ -15,7 +15,7 @@ Versioning at the schema level means a rename of a bus or a voice is one structu
 
 ## The repository
 
-The repository lives in a hidden directory next to the `.neu` file (typically `.neume-history/`). The implementation is a thin facade over `panproto-vcs` at [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs):
+The repository lives in a hidden directory next to the `.neu` file (typically `.neume-history/`). The implementation is a thin facade over `panproto-vcs` at [`crates/neume-history/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-history/src/lib.rs):
 
 ```rust,ignore
 pub struct History { /* private Panproto repository */ }
@@ -132,4 +132,4 @@ The trade-off is that the repository is opaque to a text-diff tool: a developer 
 - [Reference: CLI (`history`)](../reference/cli.md)
 - [Explanation: olog projection](./olog-projection.md)
 - [Explanation: semantics: history and three-way merge](./semantics/10-history.md)
-- Implementation: [`crates/neume-history/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history).
+- Implementation: [`crates/neume-history/`](https://github.com/neume-dev/neume/tree/main/crates/neume-history).

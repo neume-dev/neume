@@ -260,6 +260,7 @@ fn bridge_protocol(name: &str) -> Protocol {
         has_coercions: true,
         has_mergers: false,
         has_policies: false,
+        ..Protocol::default()
     }
 }
 
@@ -303,6 +304,7 @@ fn program_protocol() -> Protocol {
         has_coercions: false,
         has_mergers: false,
         has_policies: false,
+        ..Protocol::default()
     }
 }
 

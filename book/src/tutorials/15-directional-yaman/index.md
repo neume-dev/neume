@@ -1,10 +1,10 @@
 # Compose a directional Yaman listening study
 
-In this tutorial you will shape a fifty-second melodic study from six
-high-level movements: establish, characteristic approach, dwell, ascent,
-return, and cadence. The finished audio uses a sustained reference texture
-and a gently inflected lead, so the route is heard as a phrase rather than as
-a mode run upward and downward.
+We'll use a fifty-second phrase to hear how a melodic line establishes
+a pole, approaches it, and leaves it. We can describe that direction
+with six movements. First establish the pole, then write a characteristic
+approach, dwell, ascend, return, and cadence. A sustained reference
+texture gives you something to listen against as the lead moves.
 
 The lesson is about directional melodic structure. It uses one deliberately
 bounded, pedagogical model of rāga Yaman because the package grew out of the

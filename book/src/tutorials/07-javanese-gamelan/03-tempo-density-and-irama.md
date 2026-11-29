@@ -49,7 +49,7 @@ irama level.
 ## Read and play the complete composition
 
 Canonical file:
-[`examples/book/javanese/03-cycle-and-tempo-study.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/javanese/03-cycle-and-tempo-study.neu)
+[`examples/book/javanese/03-cycle-and-tempo-study.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/javanese/03-cycle-and-tempo-study.neu)
 
 ```neume
 {{#include ../../../../examples/book/javanese/03-cycle-and-tempo-study.neu}}

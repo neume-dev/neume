@@ -67,15 +67,22 @@ class AbletonExtensionsPreflightTests(unittest.TestCase):
             text=True,
         )
 
-    def make_live_app(self, root: Path, version: str) -> Path:
-        app = root / "Ableton Live 12 Suite Beta.app"
+    def make_live_app(
+        self,
+        root: Path,
+        version: str,
+        *,
+        name: str = "Ableton Live 12 Suite Beta.app",
+        build: str | None = None,
+    ) -> Path:
+        app = root / name
         contents = app / "Contents"
         contents.mkdir(parents=True)
         with (contents / "Info.plist").open("wb") as destination:
             plistlib.dump(
                 {
                     "CFBundleShortVersionString": version,
-                    "CFBundleVersion": version,
+                    "CFBundleVersion": version if build is None else build,
                 },
                 destination,
             )
@@ -84,6 +91,7 @@ class AbletonExtensionsPreflightTests(unittest.TestCase):
     def test_versions_are_normalized_and_compared_numerically(self) -> None:
         self.assertEqual(PREFLIGHT.parse_version("v24.16.0"), (24, 16, 0))
         self.assertEqual(PREFLIGHT.parse_version("12.4 (build)"), (12, 4, 0))
+        self.assertEqual(PREFLIGHT.parse_version("13.0b28 (test-build)"), (13, 0, 0))
         self.assertGreater((24, 16, 0), (24, 10, 0))
         self.assertIsNone(PREFLIGHT.parse_version("unknown"))
 
@@ -137,18 +145,42 @@ class AbletonExtensionsPreflightTests(unittest.TestCase):
             "not_reviewed",
         )
 
-    def test_stable_live_is_rejected_even_when_the_version_is_new_enough(self) -> None:
+    def test_live_13_beta_build_is_recognized_without_a_beta_directory_name(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            app = root / "Ableton Live 12 Suite.app"
-            app.mkdir()
+            app = self.make_live_app(
+                root, "13.0", name="Ableton Live 13 Suite.app", build="13.0b28 (test-build)"
+            )
             sdk = root / "sdk"
             sdk.mkdir()
             result = self.run_preflight(
                 "--live-app",
                 str(app),
-                "--live-version",
-                "12.5.0",
+                "--node-version",
+                "24.16.0",
+                "--sdk-path",
+                str(sdk),
+                "--require-ready",
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        assert_schema_shape(self, SCHEMA, report)
+        self.assertEqual(report["status"], "ready_for_restricted_audit")
+        self.assertEqual(report["environment"]["live"]["version"], "13.0.0")
+        self.assertEqual(report["environment"]["live"]["build"], "test-build")
+        self.assertFalse(report["abl_001_complete"])
+
+    def test_stable_live_is_rejected_even_when_the_version_is_new_enough(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = self.make_live_app(
+                root, "13.0", name="Ableton Live 13 Suite.app", build="13.0 (35b12)"
+            )
+            sdk = root / "sdk"
+            sdk.mkdir()
+            result = self.run_preflight(
+                "--live-app",
+                str(app),
                 "--node-version",
                 "24.20.0",
                 "--sdk-path",

@@ -11142,7 +11142,7 @@ mod tests {
 
         assert_eq!(enqueue_prepared_schedule_swaps(&mut world, prepared), 0);
 
-        assert!(world.state_epoch != full_load_epoch);
+        assert_ne!(world.state_epoch, full_load_epoch);
     }
 
     #[test]
@@ -11160,7 +11160,7 @@ mod tests {
 
         world.launcher.flush(&world.session, &engine, 0);
 
-        assert!(world.launcher.state_revision() != prepared_launcher_revision);
+        assert_ne!(world.launcher.state_revision(), prepared_launcher_revision);
         assert_eq!(world.launcher.playing_scene(0), Some(0));
     }
 

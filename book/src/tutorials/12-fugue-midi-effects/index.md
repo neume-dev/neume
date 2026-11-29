@@ -1,9 +1,9 @@
 # Compose a fugue and shape its MIDI events
 
-In this tutorial you will build a three-voice fugue in A minor and use it as
-an audible laboratory for Neume's MIDI-effect layer. The final score plays
-entirely through the built-in synth, so it does not require a DAW, a plug-in,
-or an external MIDI device.
+We'll write a four-bar subject and bring it in at different pitches in
+three voices. Once we can recognize it, we'll change its pitch,
+velocity, timing, and number of notes and hear what remains. The
+built-in synth is enough to play the A-minor study.
 
 The musical model is intentionally modest: a four-bar subject, a real answer
 at the fifth, two countersubjects, an episode, and a cadence. It borrows the

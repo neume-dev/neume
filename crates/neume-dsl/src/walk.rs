@@ -3538,7 +3538,7 @@ mod tests {
         let Stmt::TempoEvent { at_bar, kind, .. } = stmt else {
             panic!("expected TempoEvent");
         };
-        assert!(at_bar == 0.0);
+        assert_eq!(at_bar.abs().to_bits(), 0);
         let crate::ast::TempoKind::Ramp {
             from_bpm,
             target_bpm,

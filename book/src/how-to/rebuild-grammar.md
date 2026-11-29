@@ -1,6 +1,6 @@
 # Rebuild the tree-sitter grammar
 
-The neume grammar at [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) is hand-written JavaScript. The compiled C parser (`parser.c`) is checked into the repository so the crate builds without the tree-sitter CLI; if you edit the grammar, you regenerate the C.
+The neume grammar at [`crates/neume-grammar/grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js) is hand-written JavaScript. The compiled C parser (`parser.c`) is checked into the repository so the crate builds without the tree-sitter CLI; if you edit the grammar, you regenerate the C.
 
 ## Install the tree-sitter CLI
 
@@ -19,8 +19,8 @@ When adding a new statement form:
 1. Add a rule (e.g. `my_new_decl: $ => seq(...)`).
 2. Add the rule to `_statement`'s choice.
 3. Update `node-types.json` (regenerated below).
-4. Add a corresponding `Stmt::MyNew { ... }` variant in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
-5. Update the walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) to handle the new node kind.
+4. Add a corresponding `Stmt::MyNew { ... }` variant in [`crates/neume-dsl/src/ast.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/ast.rs).
+5. Update the walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/walk.rs) to handle the new node kind.
 
 ## Regenerate
 
@@ -35,7 +35,7 @@ This regenerates `src/grammar.json`, `src/node-types.json`, `src/parser.c`, and 
 
 ## Update the syntax-highlights query
 
-If your new form needs editor highlighting, update [`crates/neume-grammar/queries/highlights.scm`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/queries/highlights.scm). The query language is documented in the tree-sitter manual; in short, an entry like
+If your new form needs editor highlighting, update [`crates/neume-grammar/queries/highlights.scm`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/queries/highlights.scm). The query language is documented in the tree-sitter manual; in short, an entry like
 
 ```scheme
 (my_new_decl
@@ -57,4 +57,4 @@ The grammar's tests check the canonical examples parse; the DSL tests verify the
 
 - [Reference: grammar](../reference/grammar.md)
 - [Reference: declarations](../reference/declarations.md)
-- Implementation: [`crates/neume-grammar/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-grammar).
+- Implementation: [`crates/neume-grammar/`](https://github.com/neume-dev/neume/tree/main/crates/neume-grammar).

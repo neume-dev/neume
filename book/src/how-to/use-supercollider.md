@@ -202,12 +202,12 @@ pin, project lock, score lowering, routes, synth and node mapping, frequencies,
 canonical endpoints, OSCQuery metadata, lifecycle policy, loss matrix,
 artifact digests, and real packets through the existing OSC sender.
 
-They do not execute SuperCollider. This development machine had no `sclang` or
-`scsynth`, so the repository makes no external execution claim. For a complete
-acceptance run, perform both start and attach workflows with SuperCollider
-`3.14.1`, listen to all four voices, operate all five controls, and exercise
-both restart paths.
+On November 29, 2026, a loopback test on Apple Silicon ran the official
+SuperCollider `3.14.1` binaries in start and attach mode and confirmed the
+three muted synths in group 2000. For a complete acceptance run, use both
+modes, listen to all four voices, operate all five controls, and exercise both
+restart paths.
 
 For the full mapping tables, operational checks, official SuperCollider source
 links, and expected external evidence, read the [integration
-README](../../../examples/integrations/supercollider/README.md).
+README](https://github.com/neume-dev/neume/blob/main/examples/integrations/supercollider/README.md).

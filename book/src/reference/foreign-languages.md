@@ -1,8 +1,10 @@
 # Foreign-language translation reference
 
-Neume translates documents through capability-specific semantic routes. There
-is no universal foreign-language hub type and no claim that arbitrary programs
-in two languages are interchangeable.
+Two translations from a `.neu` file can carry different musical ideas.
+The score route carries a finite composition. The pattern route carries
+a cycle that can repeat. Read the routes below to see what each pair
+of languages can carry and what evidence to expect when a detail is
+lost. [Translate by semantic capability](../tutorials/04-language-views.md)
 
 ## Public document API
 

@@ -88,7 +88,7 @@ In the categorical view (see [Reference: free hierarchy](../reference/recipes.md
 
 The audition mode is the degenerate case where the coalgebra has one cell and the launch is implicit at startup.
 
-The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements both: arrangement-mode schedules emit a finite event list per voice; session-mode schedules emit a generator that the launcher iterates.
+The schedule pass at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs) implements both: arrangement-mode schedules emit a finite event list per voice; session-mode schedules emit a generator that the launcher iterates.
 
 ## Tempo and meter
 
@@ -99,4 +99,4 @@ Both modes share the program's `@bpm` and `@meter`. Per-section tempo changes (`
 - [Reference: declarations](../reference/declarations.md) for the `section`, `loop`, `scene` syntax.
 - [Tutorial: arrangement chapter](../tutorials/03-microhouse/05-arrangement.md) for arrangement walkthrough.
 - [Tutorial: TUI tour](../tutorials/05-tui-tour.md) for the session-view improv mode.
-- Implementation: [`crates/neume-live/src/session.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/session.rs).
+- Implementation: [`crates/neume-live/src/session.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/session.rs).

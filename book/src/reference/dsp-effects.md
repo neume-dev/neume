@@ -1,39 +1,42 @@
 # DSP effects
 
-The neume-dsp crate ships real-time-safe stereo effects. Each effect has a `Params` struct with keyword arguments matching the field names; the `send NAME : EFFECT KW=V ...` declaration form constructs the params from the kwargs.
+An insert processes one track before its fader. A return processes
+the sum of the sends routed to it. Use `fx TRACK : EFFECT KW=VALUE ...`
+for an insert and `send NAME : EFFECT KW=VALUE ...` for a return.
+The tables below give the canonical numeric parameter names.
 
-Sources live under [`crates/neume-dsp/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsp).
+Sources live under [`crates/neume-dsp/src/`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsp).
 
 ## Effect surface
 
-| Effect | DSL keyword | Params struct | Source |
+| Effect or analysis | DSL keyword | Where it runs | Rust params |
 | --- | --- | --- | --- |
-| Reverb (FDN) | `reverb` | `ReverbParams` | [`reverb.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/reverb.rs) |
-| Delay | `delay` | `DelayParams` | [`delay.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/delay.rs) |
-| Compressor | `compressor` | `CompressorParams` | [`compressor.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/compressor.rs) |
-| EQ (8-band) | `eq` | `EqEightParams` / `BandParams` | [`eq.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/eq.rs) |
-| Saturator | `saturator` | `SaturatorParams` | [`saturator.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/saturator.rs) |
-| Limiter | `limiter` | `LimiterParams` | [`limiter.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/limiter.rs) |
-| Bit crusher | `bit_crush` | `BitCrushParams` | [`bit_crush.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/bit_crush.rs) |
-| Coarse pitch | `coarse_pitch` | `CoarsePitchParams` | [`coarse_pitch.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/coarse_pitch.rs) |
-| Formant | `formant` | `FormantParams` | [`formant.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/formant.rs) |
-| LUFS meter | (read-only) | `LoudnessMeter` | [`lufs.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/lufs.rs) |
-| Spectrum | (read-only) | `SpectrumParams` | [`spectrum.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/spectrum.rs) |
+| Reverb | `reverb` | Insert or return | `ReverbParams` |
+| Delay | `delay` | Insert or return | `DelayParams` |
+| Compressor | `compressor` | Insert or return | `CompressorParams` |
+| EQ (8-band) | `eq` | Insert or return | `EqEightParams` / `BandParams` |
+| Saturator | `saturator` | Insert or return | `SaturatorParams` |
+| Limiter | `limiter` | Insert or return | `LimiterParams` |
+| Bit crusher | `bit_crush` | Return | `BitCrushParams` |
+| Coarse pitch | `coarse_pitch` | Return | `CoarsePitchParams` |
+| Formant | `formant` | Return | `FormantParams` |
+| LUFS | | Meter | `LoudnessMeter` |
+| Spectrum | | Meter | `SpectrumParams` |
 
 ## Per-effect parameters
 
 ### Reverb (FDN)
 
 ```neume
-send room : reverb decay=2.2 damping=0.50 width=0.95 predelay_ms=30 mix=1.0
+send room : reverb decay_s=2.2 damping=0.50 width=0.95 predelay_ms=30 mix=1.0
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `decay` | 0.1..30.0 seconds | Reverberation time. |
+| `decay_s` | 0.05..30 seconds | Reverberation time. |
 | `damping` | 0.0..1.0 | High-frequency damping (0 = bright, 1 = dark). |
 | `width` | 0.0..1.0 | Stereo width of the reverb tail. |
-| `predelay_ms` | 0..200 ms | Pre-delay before the wet signal starts. |
+| `predelay_ms` | 0..250 ms | Pre-delay before the wet signal starts. |
 | `mix` | 0.0..1.0 | Dry / wet ratio. |
 | `size` | 0.0..1.0 | Room size (network density). |
 
@@ -42,90 +45,93 @@ Feedback Delay Network reverb with eight delay lines, randomised pre-delays, low
 ### Delay
 
 ```neume
-send slap : delay time=0.369 feedback=0.40 cross_feed=0.30 lp_hz=5000 hp_hz=200 mix=1.0
+send slap : delay time_l_s=0.369 time_r_s=0.46 feedback=0.40 cross_feed=0.30 lp_hz=5000 hp_hz=200 mix=1.0
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `time` | 0.0..4.0 seconds | Delay time. |
+| `time_l_s`, `time_r_s` | 0.001..5 seconds | Left and right delay times. |
 | `feedback` | 0.0..0.99 | Feedback amount. |
-| `cross_feed` | 0.0..1.0 | Ping-pong cross-feedback. |
+| `cross_feed` | 0.0..0.99 | Ping-pong cross-feedback. |
 | `lp_hz` | 200..20000 | Low-pass cutoff in the feedback loop. |
-| `hp_hz` | 20..2000 | High-pass cutoff in the feedback loop. |
+| `hp_hz` | 10..5000 | High-pass cutoff in the feedback loop. |
 | `mix` | 0.0..1.0 | Dry / wet ratio. |
 
 ### Compressor
 
 ```neume
-send bus_comp : compressor threshold=-14 ratio=2.0 knee=10 attack=20 release=100
+send bus_comp : compressor threshold_db=-14 ratio=2.0 knee_db=10 attack_ms=20 release_ms=100
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `threshold` | -60..0 dB | Compression threshold. |
-| `ratio` | 1.0..20.0 | Compression ratio (`Inf` for limiting). |
-| `knee` | 0..20 dB | Soft-knee width. |
-| `attack` | 0.1..200 ms | Attack time. |
-| `release` | 1..2000 ms | Release time. |
-| `makeup_db` | -20..20 dB | Make-up gain. |
-| `detector` | `:peak` or `:rms` | Detector type. |
+| `threshold_db` | -60..0 dB | Compression threshold. |
+| `ratio` | 1..20 | Compression ratio. |
+| `knee_db` | 0..24 dB | Soft-knee width. |
+| `attack_ms` | 0.1..200 ms | Attack time. |
+| `release_ms` | 1..2000 ms | Release time. |
+| `makeup_db` | -24..24 dB | Make-up gain. |
+| `mix` | 0..1 | Dry / wet ratio. |
 
 ### EQ (8-band)
 
 ```neume
-send pre_eq : eq bands=[
-  { freq=60, q=0.7, gain=2.5, mode=:low_shelf },
-  { freq=200, q=1.0, gain=-1.5, mode=:bell },
-  ...
-]
+send eq_return : eq band1_freq_hz=60 band1_q=0.7 band1_gain_db=2.5 output_gain_db=-3
 ```
 
-Eight bands of biquad filter. Each band has `freq`, `q`, `gain` (dB), `mode` (`:low_shelf`, `:bell`, `:notch`, `:high_shelf`, `:low_pass`, `:high_pass`, `:band_pass`, `:all_pass`).
+For each band `N` from 1 through 8, the numeric surface accepts
+`bandN_freq_hz` (10..20000 Hz), `bandN_q` (0.05..18), and
+`bandN_gain_db` (-24..24 dB). `output_gain_db` also accepts
+-24..24 dB. Use the typed Rust `BandParams` to select mode and enable
+individual bands. The numeric DSL fields preserve the configured
+mode and enabled state.
 
 ### Saturator
 
 ```neume
-send drive : saturator curve=:tanh drive=2.0 mix=0.8
+send drive : saturator drive_db=6 output_db=-2 mix=0.8
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `curve` | `:tanh`, `:sin`, `:tape`, `:tube`, `:soft_clip`, `:hard_clip` | Nonlinearity shape. |
-| `drive` | 0.0..10.0 | Input gain into the nonlinearity. |
+| `drive_db` | 0..24 dB | Input gain into the nonlinearity. |
+| `output_db` | -24..12 dB | Output gain. |
 | `mix` | 0.0..1.0 | Dry / wet ratio. |
-| `oversample` | 1, 2, 4 | Oversampling factor. |
+
+Use Rust `SaturatorParams` to choose the curve and oversampling.
 
 ### Limiter
 
 ```neume
-send master_limit : limiter ceiling=-0.3 lookahead_ms=2 release=50
+send master_limit : limiter ceiling_db=-0.3 lookahead_ms=2 release_ms=50
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `ceiling` | -20..0 dB | Peak ceiling. |
-| `lookahead_ms` | 0..10 ms | Lookahead time. |
-| `release` | 1..2000 ms | Release time. |
+| `ceiling_db` | -24..0 dB | Peak ceiling. |
+| `lookahead_ms` | 0..20 ms | Lookahead time. |
+| `release_ms` | 1..1000 ms | Release time. |
 
 ### Bit crusher
 
 ```neume
-send crush : bit_crush bits=8 sample_rate_hz=22050 mix=0.5
+send crush : bit_crush bits=8 decim_rate=2
 ```
 
 | Param | Range | What it controls |
 | --- | --- | --- |
-| `bits` | 1..16 | Bit depth reduction. |
-| `sample_rate_hz` | 1000..48000 | Sample-rate reduction. |
-| `mix` | 0.0..1.0 | Dry / wet ratio. |
+| `bits` | 1..24 | Quantization bit depth. |
+| `decim_rate` | 1..64 | Sample-hold rate divisor. |
 
 ### Coarse pitch
 
-Integer-semitone pitch shift via FFT phase vocoder. Parameters: `semitones` (-24..24), `mix`.
+Use `semitones` (-24..24) to set the shift on a `coarse_pitch` return.
 
 ### Formant
 
-Vowel-formant filter (the cylindrical-tube model). Parameters: `vowel` (`:a`, `:e`, `:i`, `:o`, `:u`), `morph` (0..1 between adjacent vowels), `q`.
+Use `q` (0.1..24) to set the resonance of a `formant` return.
+Rust hosts can configure the individual formant frequencies and gains
+through `FormantParams`.
 
 ### LUFS meter
 
@@ -137,13 +143,19 @@ Read-only FFT analyser. Parameters: `fft_size` (default 2048), `hop` (default 10
 
 ## Effect chain
 
-The DSL's projection bus form lets you chain effects:
+Use a series of `fx` declarations to build an insert chain.
 
 ```neume
-bus master = drums |> eq8 |> saturator |> limiter
+voice drums with kit :default = "bd ~ bd ~"
+fx drums : compressor threshold_db=-14 ratio=2
+fx drums : saturator drive_db=6
+fx drums : limiter ceiling_db=-1
 ```
 
-Each step is an effect or a transform. Effects-on-a-bus go through the `EffectChain` struct (see [`chain.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp/src/chain.rs)); under the hood every effect implements an `Automatable` trait so chain elements can be re-parametrised at runtime.
+The order in source is the order in which the inserts process audio.
+Use a send when several tracks should share an effect. The runtime
+owns the insert chain and its order.
+[`EffectChain`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/effect.rs)
 
 ## See also
 

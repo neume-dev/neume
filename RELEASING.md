@@ -1,203 +1,60 @@
 # Releasing Neume
 
-Neume is prerelease software. A release tag publishes a coherent snapshot, but
-does not promise compatibility for the language, Rust APIs, Python APIs,
-schemas, project files, or editor protocol.
+A native prerelease candidate is one Git commit, one version, and one `SHA256SUMS` over the artifacts built from that commit. The release workflow rehearses those artifacts on clean hosts. An independent maintainer reviews that candidate before any publisher can run. The browser app and licensed Ableton Extension each have their own development and acceptance work.
 
-This guide is for maintainers. Users should follow the installation and upgrade
-guides in the book. Release authority and conflict handling follow
-[GOVERNANCE.md](GOVERNANCE.md). Private vulnerability status and emergency
-escalation follow [SECURITY.md](SECURITY.md). Public release questions use the
-boundaries in [SUPPORT.md](SUPPORT.md), and release coordination remains subject
-to the [Code of Conduct](CODE_OF_CONDUCT.md).
+Use the [release artifact reference](book/src/reference/release-artifacts.md) for the distribution and platform matrix. Neume's prerelease compatibility policy applies to the language, APIs, schemas, project files, and editor protocol. [Governance](GOVERNANCE.md) names the release authority. [Security](SECURITY.md), [Support](SUPPORT.md), and the [Code of Conduct](CODE_OF_CONDUCT.md) define the reporting and escalation routes.
 
-## Release identity
+## Configure the repository
 
-Every workspace package, the Python distribution, and the VS Code extension
-use one version. A release tag has the form `vMAJOR.MINOR.PATCH` and must match
-that version exactly.
+Protect `main` with the regular CI gate. Restrict release tag creation and the four publisher environments to authorized maintainers and release tags. Configure the approval environment before the first tag.
 
-The release workflow rejects a mismatched tag before building artifacts.
-`scripts/generate-release-notes.sh` applies the same check locally and
-constructs notes from conventional commit subjects since the previous tag.
+| Environment | What to configure |
+| --- | --- |
+| `release-acceptance` | Require designated human reviewers, enable **Prevent self-review**, and disable administrator bypass. Allow only release tags. The approval job also checks GitHub's recorded reviewer and rejects missing reviews and reviews from the run initiator. |
+| `pypi` | Register the repository, workflow file `release.yml`, and environment as the PyPI Trusted Publisher. |
+| `crates-io` | Follow the [crates.io playbook](plans/crates-io-release.md). The ordinary publisher uses OIDC. Initial crate creation uses a separate protected bootstrap setting and temporary token. |
+| `vscode-marketplace` | Provision `VSCE_PAT` in this environment for the configured publisher. |
+| `github-pages` | Set the Pages source to GitHub Actions. |
 
-## Repository configuration
+The GitHub Release job receives `contents: write` after the same review gate. Tag provenance and access to the workflow are governed by the repository's tag ruleset and maintainer policy. See [GitHub's environment setup instructions](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) for plan and repository visibility constraints.
 
-Configure these GitHub environments before the first tag:
+## Rehearse the candidate
 
-| Environment | Purpose | Required configuration |
-| --- | --- | --- |
-| `pypi` | Publish stable ABI wheels | PyPI trusted publisher for this repository and workflow |
-| `crates-io` | Publish foundational Rust crates | `CARGO_REGISTRY_TOKEN` environment secret |
-| `vscode-marketplace` | Publish the VSIX | `VSCE_PAT` environment secret |
-| `github-pages` | Publish the Rust book and Python API | GitHub Pages source set to GitHub Actions |
+Version the workspace, Python package, and editor extension together. Tag names use `vMAJOR.MINOR.PATCH` and have to match all three version sources. Check the proposed notes and crate archives locally.
 
-The workflow uses the repository `GITHUB_TOKEN` to create the GitHub
-prerelease. Its job receives `contents: write` only after every construction
-job succeeds.
+```console
+./scripts/verify-public-packages.sh
+./scripts/generate-release-notes.sh 0.1.0 /tmp/neume-release-notes.md HEAD
+```
 
-## Dry run on a pull request
+Run the repository checks in [CONTRIBUTING.md](CONTRIBUTING.md). Add `release-candidate` to the candidate PR or dispatch the release workflow on the candidate branch. The normal PR jobs run on every change. The full distribution build runs on labeled PRs, manual dispatches, and version tags.
 
-Every pull request to `main` runs the complete construction path without
-publishing. Confirm that it produces:
+Inspect the notes and artifact manifest. The candidate includes four native archives and four inspected, target-specific VSIX files, three Python wheel distributions, five foundational `.crate` archives, and a documentation archive. Linux wheels and source-built native archives have distinct platform contracts. The installation book gives the exact targets. [Release artifacts](book/src/reference/release-artifacts.md)
 
-- four CLI and TUI archives with adjacent SHA-256 files;
-- Linux, macOS universal, and Windows Python wheels;
-- four inspected, target-specific VSIX files;
-- the Rust book with Python API documentation;
-- generated release notes;
-- the public Rust package verification job;
-- one exact `SHA256SUMS` manifest reused by publication; and
-- four clean-host reports produced from downloaded artifacts and installed
-  paths.
+On each of the four targets, the rehearsal installs a downloaded archive into a temporary prefix. It probes the CLI, TUI, wheel, and VSIX, renders a first example, resolves a locked audio profile, and activates a Wasm component. The Linux runner also rebuilds a downstream project using the downloaded crates, opens the assembled book and Python API pages, and executes a score in the pinned Csound package. Each observation records the checked asset hashes.
 
-The release workflow also packages a documentation archive. The checksum job
-collects every artifact and creates one manifest over every release asset.
-Publication jobs reuse that gate and wait for the clean-host rehearsal. They
-are also guarded by `github.ref_type == 'tag'`, so pull requests and
-branch-based manual runs cannot publish. Tag publication has one additional
-fail-closed readiness gate described below.
+## Review evidence and approve publication
 
-## Clean-host rehearsal
-
-The release workflow waits for every construction and wheel-test job, creates
-one checksum manifest over those exact files, and then runs an installed
-rehearsal on Linux x86-64, macOS Intel, macOS Apple silicon, and Windows
-x86-64. Each runner extracts the downloaded native archive into a temporary
-prefix. It does not run an application from `target/` or use a workspace
-example as a fallback.
-
-Every host checks the native archive, installed wheel, target-specific VSIX,
-first-sound source, TUI version, nonzero offline render, exact project lock,
-audio-profile ownership, and sandboxed Wasm component activation. Linux also
-rebuilds the downloaded public `.crate` files as local path dependencies,
-opens the extracted book and installed Python API, and runs a score emitted by
-the installed CLI through the pinned Csound executable.
-
-Each report retains exact artifact digests and an explicit blocked record for
-the Ableton Extension. That acceptance remains blocked by ABL-003. A green
-repository-ready rehearsal is not Ableton acceptance and is not release
-signoff. Maintainers must not mark REL-007 complete until ABL-003 supplies the
-licensed, distributable Extension and real acceptance evidence.
-
-## Fail-closed release readiness
-
-Every clean-host job binds its report to the exact release version, complete
-workflow commit, and SHA-256 digest of the candidate `SHA256SUMS`. Binding does
-not convert a repository-ready result into acceptance.
-
-On a tag, the `release-readiness` job downloads all four bound reports and the
-same checksum manifest. It also consumes the versioned records under
-`release/readiness/evidence`. Publication requires:
-
-- accepted reports from all four supported targets;
-- `release_signoff: true` and no blocker in every report;
-- exact artifact digests from the candidate checksum manifest; and
-- approved, reviewed REL-007, OPS-001, GOV-001, and ACC-001 records for that
-  exact version, uploaded from the workflow commit and byte-bound by the gate
-  result to the commit and checksum-manifest digest.
-
-The checked records intentionally say `not_ready`. This means artifact
-construction and branch-based rehearsal remain available, while a tag cannot
-publish. Follow [the release readiness contract](release/readiness/README.md)
-before changing any record to `accepted`. Every publication job depends on the
-single readiness job. Missing, malformed, stale, unknown, placeholder, or
-tampered evidence fails closed.
-
-## Prepare a tag
-
-1. Make the tree clean and update all workspace, Python, and extension versions
-   together.
-2. Run the repository checks described in `CONTRIBUTING.md`.
-3. Create a dated release-authorization record naming the release authority,
-   exact commit and version, delegated permissions, disclosed conflicts, and
-   the decision for every unresolved private security report. Do not include
-   confidential report details in a public record.
-4. Verify public crate packaging:
+1. Record release authority, the proposed commit and version, delegated permissions, disclosed conflicts, and how each unresolved private security report was handled. Keep confidential details in the security reporting channel.
+2. Complete and review the four [readiness records](release/readiness/README.md) for the intended version. REL-007 records the native clean-host matrix and known limitations. OPS-001 includes a supervised eight-hour run. GOV-001 and ACC-001 cover the maintainer exercises and human accessibility checks for the shipped interfaces.
+3. Merge the tested changes. Have the authorized release operator create an annotated tag pointing to the reviewed commit and push it.
 
    ```console
-   ./scripts/verify-public-packages.sh
-   ```
-
-5. Generate and inspect the proposed notes:
-
-   ```console
-   ./scripts/generate-release-notes.sh 0.1.0 /tmp/neume-release-notes.md HEAD
-   ```
-
-6. Open a pull request and wait for the release dry run and normal CI to pass.
-7. Complete and review the four release-readiness records for the release
-   version. Confirm each record hashes the reviewed external evidence and
-   contains no placeholder or unresolved state.
-8. Merge the exact commit that was tested.
-9. Create and push the matching annotated tag:
-
-   ```console
-   git tag -a v0.1.0 -m "Neume v0.1.0"
+   git tag -a v0.1.0 -m 'Neume v0.1.0'
    git push origin v0.1.0
    ```
 
-Do not move a release tag. If construction fails, fix the cause in a new commit
-and use a new prerelease version.
+4. Open the tag run. The `release-candidate` job validates all four reports and the reviewed records from the tag. Its `release-candidate.json` records the version, commit, checksum manifest digest, report hashes, and external evidence hashes.
+5. Have an independent reviewer open the `release-acceptance` environment's candidate artifact. Compare its digest with the preparation job summary, inspect the evidence and release limitations, and approve or reject that deployment. The final gate checks GitHub's approval history for that run and binds the approval to the prepared candidate hash. Treat reruns as new candidates and use a fresh workflow run with a fresh approval.
 
-## Publication result
+At present, the four tracked external records say `not_ready`. The construction jobs can run, but preparation fails before it asks for approval. All publishers wait for a successful `release-readiness` job.
 
-A successful tag run:
+## Verify each distribution
 
-1. verifies tag, workspace, Python, and extension version identity;
-2. builds and smoke-tests native applications;
-3. builds stable ABI Python wheels;
-4. packages and inspects the VS Code extension;
-5. builds the book and installed Python API documentation;
-6. creates a GitHub prerelease with every artifact and checksum;
-7. publishes wheels through the trusted PyPI environment;
-8. publishes foundational Rust crates in dependency order;
-9. publishes the VSIX through the marketplace environment;
-10. deploys documentation through the GitHub Pages environment.
+GitHub Releases hosts the CLI and TUI archives. PyPI hosts the Python package, the Marketplace hosts the VSIX files, crates.io hosts the foundational Rust packages, and GitHub Pages serves the book and Python API. These jobs can publish concurrently after approval. The crates.io publisher processes dependencies in order and checks the public index digest for each uploaded archive. [Crates.io playbook](plans/crates-io-release.md)
 
-The numbered list describes the complete result, not a global serialization
-order. PyPI, Crates.io, Marketplace, and Pages jobs wait for their own tested
-inputs and can run concurrently with GitHub Release publication. The Rust
-publisher alone is serialized internally so dependency crates become visible
-before their consumers are submitted.
+Check the resulting channels against the candidate. Start `neume --version` and `neume-tui --version` on each supported host. Import `neume` from the installed wheel. Open a `.neu` file with each target-specific VSIX and check its language-server version. Open the book and Python API from the published site. Verify the downloadable assets against `SHA256SUMS`.
 
-GitHub Release archives are the canonical distribution for the CLI and TUI.
-PyPI is canonical for Python users. The VS Code Marketplace is canonical for
-editor users. Crates.io packages expose the foundational Rust contracts, not
-the application binaries.
+## Handle a failed release
 
-## Verify a published release
-
-Use a clean machine for each supported platform:
-
-```console
-neume --version
-neume-tui --version
-python -c "import neume; print(neume.__doc__)"
-```
-
-Install the marketplace extension, open a `.neu` file, and confirm that its
-language features start. Download the documentation site and confirm that the
-book and Python API both load without external file references.
-
-Compare every downloaded GitHub asset against `SHA256SUMS`. Individual native
-and documentation archives also retain adjacent checksum files for users who
-download only one artifact.
-
-Verify all four extension targets, not only the host used for the final manual
-check. The workflow has already extracted every VSIX and run its packaged
-server version probe on the matching native runner.
-
-## Failure handling
-
-Treat a partially published run as a failed release:
-
-- preserve logs and artifacts from the failed workflow;
-- do not replace files attached to an existing tag;
-- identify which external registry accepted an artifact;
-- bump the prerelease version everywhere;
-- rerun the pull-request construction path;
-- publish a new tag.
-
-This policy keeps each tag immutable and avoids hidden differences between a
-tested artifact and a published artifact.
+Keep the candidate, logs, approval result, and registry receipts. Establish which channels accepted which exact asset digests. An existing tag and the assets attached to it are immutable. If publication was partial, publish the correction under a new version after a fresh rehearsal and approval. For crate visibility delays and exact-byte retry behavior inside the same publication job, follow the [crates.io playbook](plans/crates-io-release.md).

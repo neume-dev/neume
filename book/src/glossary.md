@@ -38,7 +38,7 @@ native target behavior. See [Foreign bridges](./explanation/foreign-bridges.md).
 
 **Diátaxis.** The documentation-framework split into Tutorials / How-to / Reference / Explanation that this book follows. <https://diataxis.fr>
 
-**Denote pass.** The DSL pass that emits a `panproto-schema::Schema` for a parsed `.neu` program. Source: [`crates/neume-dsl/src/denote.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/denote.rs).
+**Denote pass.** The DSL pass that emits a `panproto-schema::Schema` for a parsed `.neu` program. Source: [`crates/neume-dsl/src/denote.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/denote.rs).
 
 **Drum alias.** A short name (`bd`, `hh`, `cp`, ...) that resolves to a General-MIDI percussion pitch when used in a mini-notation string on a drum bus. See [Mini-notation](./reference/mini-notation.md).
 

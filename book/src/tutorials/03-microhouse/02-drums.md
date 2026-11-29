@@ -8,7 +8,7 @@ The drum bed is eight voices spread across two buses (`kick_bus` for the kick al
 
 A *drum atom* is a one-bar mini-notation literal naming MIDI note numbers from the General MIDI percussion map (channel 10). `36` is the kick, `38` snare, `39` clap, `42` closed hi-hat, `46` open hi-hat, `51` ride, `56` cowbell, `70` shaker, `75` claves, `91` (which the file uses for the closed hat) is "Bell Tree" in the GM standard but the engine's drum dispatch is keyed only on channel 10, not on a strict GM table, so the example author has freedom to assign 91 to a hat sample of choice.
 
-Append the twelve atom bindings from [`microhouse_d_dorian.neu:103-113`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L103-L113):
+Append the twelve atom bindings from [`microhouse_d_dorian.neu:103-113`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L103-L113):
 
 ```neume
 let kick_4ofloor   = "36 36 36 36"
@@ -38,7 +38,7 @@ The summary should report twelve more transforms (each `let` becomes a binding t
 
 A *transform* is a function `Pattern -> Pattern`. The DSL spells transform composition with the pipe `|>`: `pattern |> transform_a |> transform_b` applies `transform_a` first then `transform_b`. The placeholder `__in__` lets you author a transform by composing other transforms: `transform sh = __in__ |> swing(7, 16)` defines `sh` as "whatever you pipe in, run swing on it with arguments 7 and 16". The composition is curried; `sh` is itself a callable, usable as `pattern |> sh` or as a step inside a larger pipe.
 
-Append the groove transforms from [`microhouse_d_dorian.neu:87-100`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L87-L100):
+Append the groove transforms from [`microhouse_d_dorian.neu:87-100`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L87-L100):
 
 ```neume
 transform sh = __in__ |> swing(7, 16)
@@ -59,15 +59,15 @@ transform stab_swell  = __in__ |> phrase(:swell, 8, 0.15)
 
 The transforms divide into atomic and composite. The atomic five (`sh`, `ji`, `br`, `gb`, `dr`) wrap a single library call:
 
-- **`sh = swing(7, 16)`** shifts events on odd positions of a 16-tick grid by 7 ticks. At 122 BPM and 480 PPQ a tick is roughly $1.02\,\mathrm{ms}$, so seven ticks is a 7.2 ms shuffle: subtle enough to feel as pocket rather than to read as shuffle. The transform implementation is at [`crates/neume-pattern-transform/src/swing.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/swing.rs).
-- **`ji = humanize(4, 3, 17)`** applies uniform timing noise (up to four ticks) and uniform velocity noise (up to three units), seeded with 17 so the output is identical run-to-run. The seed-as-third-argument is the human-listenable invariant: the same composition on the same hardware produces the same noise pattern every time, which means the mix is repeatable. Source at [`humanize.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/humanize.rs).
-- **`br = velocity_arc(0, 16, 10, 0.82)`** is a crescendo-decrescendo across bars 0 to 16, peaking at bar 10, with the minimum at 82 percent of the peak velocity. This is the *bar-resolution* dynamics shape that gives a 16-bar phrase its arc. Source at [`fade.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/fade.rs).
-- **`gb = ghost([3, 11], 28, 16, 1)`** inserts ghost notes at positions 3 and 11 of each 16-cell bar, at velocity 28 (about 22 percent of full), inheriting the modal pitch of each bar. Source at [`ghost.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/ghost.rs).
+- **`sh = swing(7, 16)`** shifts events on odd positions of a 16-tick grid by 7 ticks. At 122 BPM and 480 PPQ a tick is roughly $1.02\,\mathrm{ms}$, so seven ticks is a 7.2 ms shuffle: subtle enough to feel as pocket rather than to read as shuffle. The transform implementation is at [`crates/neume-pattern-transform/src/swing.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/swing.rs).
+- **`ji = humanize(4, 3, 17)`** applies uniform timing noise (up to four ticks) and uniform velocity noise (up to three units), seeded with 17 so the output is identical run-to-run. The seed-as-third-argument is the human-listenable invariant: the same composition on the same hardware produces the same noise pattern every time, which means the mix is repeatable. Source at [`humanize.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/humanize.rs).
+- **`br = velocity_arc(0, 16, 10, 0.82)`** is a crescendo-decrescendo across bars 0 to 16, peaking at bar 10, with the minimum at 82 percent of the peak velocity. This is the *bar-resolution* dynamics shape that gives a 16-bar phrase its arc. Source at [`fade.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/fade.rs).
+- **`gb = ghost([3, 11], 28, 16, 1)`** inserts ghost notes at positions 3 and 11 of each 16-cell bar, at velocity 28 (about 22 percent of full), inheriting the modal pitch of each bar. Source at [`ghost.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/ghost.rs).
 - **`dr = vinyl_drift(2, 31)`** simulates the gradual pitch / timing drift of a needle on a vinyl record (the "tape wobble" that house engineers reach for to remove the digital cleanness). Two-unit amplitude, seed 31.
 
 The composite four chain the atomic transforms. `micropocket = sh |> ji |> br` is the rominimal default: subtle swing, a bit of humanise, a bar-arc dynamic. `backbeat = ji |> gb` is the snare / clap treatment: humanise plus ghost. `sub_groove = el_bass |> ji_bass |> v_bass` is the bass treatment (push-pull, dedicated humanise, dedicated arc). `dubby = micropocket |> dr` is `micropocket` with vinyl wobble layered on, for the percussion that joins the main section.
 
-The two `phrase` transforms (`pad_breath` and `stab_swell`) are pure velocity contours: a sine breath ($\mathrm{Breathe}$ shape) over 16 bars at depth 0.18 for the pad, a slow-rise / fast-tail swell ($\mathrm{Swell}$ shape) over 8 bars at depth 0.15 for the stab. The implementations in [`phrase.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/phrase.rs) compute a per-event velocity multiplier $1 + \mathrm{strength} \cdot (f(\mathrm{progress}) - 0.5)$, so the depth scales how much the velocity moves around its nominal value.
+The two `phrase` transforms (`pad_breath` and `stab_swell`) are pure velocity contours: a sine breath ($\mathrm{Breathe}$ shape) over 16 bars at depth 0.18 for the pad, a slow-rise / fast-tail swell ($\mathrm{Swell}$ shape) over 8 bars at depth 0.15 for the stab. The implementations in [`phrase.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/phrase.rs) compute a per-event velocity multiplier $1 + \mathrm{strength} \cdot (f(\mathrm{progress}) - 0.5)$, so the depth scales how much the velocity moves around its nominal value.
 
 Parse again. The summary now reports fifteen transforms (eleven new groove transforms plus the four placeholders from chapter 1 which were zero).
 
@@ -81,7 +81,7 @@ A voice is a `voice NAME on BUS = EXPR` statement. The expression is a `Pattern<
 | `\|\|` | Parallel composition. `a \|\| b` plays `a` and `b` simultaneously. |
 | `\|>` | Transform application. `p \|> transform` is `transform(p)`. |
 
-Library function calls in the expression are also transform applications: `pattern |> repeat(N)`, `pattern |> fade_in(start_bar, end_bar, min_vel)`, and so on. The two structural helpers are `rest(N)` (silence for N bars; lives at [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) as part of the schedule pass) and `strip(start_bar, end_bar)` (remove events in `[start_bar, end_bar)`, source at [`strip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/strip.rs)).
+Library function calls in the expression are also transform applications: `pattern |> repeat(N)`, `pattern |> fade_in(start_bar, end_bar, min_vel)`, and so on. The two structural helpers are `rest(N)` (silence for N bars; lives at [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs) as part of the schedule pass) and `strip(start_bar, end_bar)` (remove events in `[start_bar, end_bar)`, source at [`strip.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/strip.rs)).
 
 Transform bar coordinates are local to the pattern immediately left of `|>`.
 Sequential composition shifts the already-transformed segment afterwards.

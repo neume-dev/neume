@@ -2,7 +2,7 @@
 
 A *device profile* describes a piece of external hardware: USB identity, MIDI port roles, channel layout, CC table, capabilities. Profiles live in TOML files and compose by default-mediated record merge.
 
-The schema is defined in [`crates/neume-devices/src/profile.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-devices/src/profile.rs).
+The schema is defined in [`crates/neume-devices/src/profile.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-devices/src/profile.rs).
 
 ## TOML schema
 
@@ -47,11 +47,10 @@ overrides remain the familiar one-based MIDI values.
 
 ## Loading profiles
 
-```text
-neume <subcommand>
-```
-
-Profiles in the workspace's `devices/` directory load automatically on startup. Programmatically:
+`neume play` loads profiles from a `devices/` directory next to the
+source file. The TUI uses `devices/` relative to its working directory
+when it starts a runtime. In Rust, give the whole directory to the
+registry loader.
 
 ```rust,ignore
 {{#include ../../../crates/neume-book-tests/tests/snippets.rs:load_device_directory}}
@@ -111,4 +110,4 @@ profiles under their own `devices/` directory.
 - [Reference: bus targets (device)](./bus-targets.md#device)
 - [Reference: declarations (device)](./declarations.md#device)
 - [How-to: register a device profile](../how-to/register-device.md)
-- Implementation: [`crates/neume-devices/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-devices).
+- Implementation: [`crates/neume-devices/`](https://github.com/neume-dev/neume/tree/main/crates/neume-devices).

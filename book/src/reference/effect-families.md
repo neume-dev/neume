@@ -2,7 +2,7 @@
 
 The handler-based evaluator uses a nine-family effect signature and a
 free-monad-shaped term. The `Effect` theory and `Term` live in
-[`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect);
+[`crates/neume-effect/`](https://github.com/neume-dev/neume/tree/main/crates/neume-effect);
 each family is interpreted by one or more `Handler` implementations, and
 handlers compose by fall-through.
 
@@ -140,7 +140,7 @@ Two more building blocks live alongside `Chain`:
 The library handlers in `crates/neume-effect/` (`SchedHandler`,
 `TransformHandler`, `BridgeHandler`, `KernelHandler`, `ParamHandler`) are
 reference interpreters. The handlers the DSL actually runs a program through
-live in [`crates/neume-dsl/src/handlers.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/handlers.rs).
+live in [`crates/neume-dsl/src/handlers.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/handlers.rs).
 Because `kind` is a free-form string, the authoritative list of operation
 names is the set each production handler matches:
 
@@ -162,10 +162,10 @@ and `BridgeHandler` recognize `apply`; `KernelHandler` recognizes `seed` and
 
 ## Parameter automation (`Param`)
 
-The `Param` family sets a named parameter's value, either once (a whole-piece constant) or via a piecewise-constant `ParamAutomation` over tick ranges. `Effect::param_constant(name, value)` builds the constant form (wire payload `Str("const:<value>")`), and `Effect::param_automation(name, &automation)` builds the automation form (a JSON-encoded `ParamAutomation` in a `Str`). `ParamHandler` decodes whichever shape it receives via `as_param_constant` / `as_param_automation` and stores it under the effect's `kind` (the parameter name); `ParamAutomation::at(tick)` then yields the active value per audio block, holding the last value outside any segment. See [`crates/neume-effect/src/param.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/param.rs). The DSL surface is `param HOST.PARAM = <expr>` where `<expr>` is a constant, an `lfo` / `env` / `cc` modulator, an `arc` curve, or a list of time-ranged segments.
+The `Param` family sets a named parameter's value, either once (a whole-piece constant) or via a piecewise-constant `ParamAutomation` over tick ranges. `Effect::param_constant(name, value)` builds the constant form (wire payload `Str("const:<value>")`), and `Effect::param_automation(name, &automation)` builds the automation form (a JSON-encoded `ParamAutomation` in a `Str`). `ParamHandler` decodes whichever shape it receives via `as_param_constant` / `as_param_automation` and stores it under the effect's `kind` (the parameter name); `ParamAutomation::at(tick)` then yields the active value per audio block, holding the last value outside any segment. See [`crates/neume-effect/src/param.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-effect/src/param.rs). The DSL surface is `param HOST.PARAM = <expr>` where `<expr>` is a constant, an `lfo` / `env` / `cc` modulator, an `arc` curve, or a list of time-ranged segments.
 
 ## See also
 
 - [Explanation: effect monad](../explanation/semantics/07-effects.md)
-- Implementation: [`crates/neume-effect/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-effect).
+- Implementation: [`crates/neume-effect/`](https://github.com/neume-dev/neume/tree/main/crates/neume-effect).
 - [Reference: declarations](./declarations.md) for the `param` and `mod` forms that surface effects.

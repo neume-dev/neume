@@ -48,7 +48,7 @@ This is a typed one-way operation. It exposes neither
 `get : Source -> View` nor `put : Source × View -> Source`, so GetPut,
 PutGet, and PutPut are not statements that can be made about this interface.
 The implementation lives at
-[`crates/neume-pattern-transform/src/registry.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/registry.rs).
+[`crates/neume-pattern-transform/src/registry.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/registry.rs).
 
 Pipelines are still ordinary left-to-right composition:
 
@@ -108,7 +108,7 @@ passes the complement produced by `decompose` back to `rebuild`.
 ## What the long-form static checker proves
 
 The checker in
-[`crates/neume-dsl/src/transform_checks.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/transform_checks.rs)
+[`crates/neume-dsl/src/transform_checks.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/transform_checks.rs)
 examines rewrite syntax. It rejects:
 
 - an identifier present on a rule's left side that appears neither on the

@@ -38,8 +38,8 @@ The first makes `lift` a section of `project` on the checked values. The second
 makes `lift` a homomorphism for the two declared merge operations. The
 implementation and finite-carrier checker are in:
 
-- [`crates/neume-recipe/src/theories/section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs)
-- [`crates/neume-recipe/src/laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/laws.rs)
+- [`crates/neume-recipe/src/theories/section_merge.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs)
+- [`crates/neume-recipe/src/laws.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/laws.rs)
 
 A passing check proves these two equations for every assignment drawn from the
 supplied finite carriers. It does not by itself construct categories of genres
@@ -134,7 +134,7 @@ lenses, pairs their complements, and checks the composed finite carrier.
 `BridgeRegistry::compose` exposes the same operation for registered paths.
 
 The implementation is
-[`crates/neume-recipe/src/bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs).
+[`crates/neume-recipe/src/bridge.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/bridge.rs).
 
 ## Practical flows
 
@@ -161,12 +161,12 @@ admissible-lift witnesses.
 
 | Concept | Module | Current claim |
 | --- | --- | --- |
-| Recipe section/merge theory | [`theories/section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs) | Two equations over two carriers |
-| Finite checker | [`laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/laws.rs) | Exhaustive assignments from supplied slices |
-| Multi-axis recipe implementation | [`instances/neume_genre_section_merge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/instances/neume_genre_section_merge.rs) | Componentwise merge and resolution |
-| Projection functor | [`neume-cat/src/projection.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/projection.rs) | Bounded functor laws |
-| Admissible/cocartesian lifts | [`neume-cat/src/realization_lift.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cat/src/realization_lift.rs) | Three explicitly separated strengths |
-| Recipe translations | [`bridge.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-recipe/src/bridge.rs) | State-based get/put with explicit complements, identity, composition, and bounded lens laws |
+| Recipe section/merge theory | [`theories/section_merge.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/theories/section_merge.rs) | Two equations over two carriers |
+| Finite checker | [`laws.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/laws.rs) | Exhaustive assignments from supplied slices |
+| Multi-axis recipe implementation | [`instances/neume_genre_section_merge.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/instances/neume_genre_section_merge.rs) | Componentwise merge and resolution |
+| Projection functor | [`neume-cat/src/projection.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-cat/src/projection.rs) | Bounded functor laws |
+| Admissible/cocartesian lifts | [`neume-cat/src/realization_lift.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-cat/src/realization_lift.rs) | Three explicitly separated strengths |
+| Recipe translations | [`bridge.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-recipe/src/bridge.rs) | State-based get/put with explicit complements, identity, composition, and bounded lens laws |
 
 ## See also
 

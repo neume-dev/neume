@@ -4,7 +4,7 @@ use neume_core::articulation::Articulation;
 use neume_core::ticks::{Meter, Ticks, WHOLE};
 use neume_core::{AnnotatedMidiEvent, Composition, Event, Pattern, Section, Voice};
 use panproto_parse::LayoutPolicy;
-use panproto_schema::{Schema, SchemaBuilder};
+use panproto_schema::{Schema, SchemaBuilder, Vertex};
 
 use crate::bridges::lilypond::{lilypond_block_to_annotated_pattern, parse_lilypond_pitch};
 use crate::bridges::lilypond_emit::midi_pitch_to_lilypond;
@@ -136,44 +136,8 @@ fn decode_score(schema: &Schema) -> Result<Composition<AnnotatedMidiEvent>, Scor
         let vertex = root_children[index];
         match vertex.kind.as_ref() {
             "escaped_word" => {
-                let command = literal(schema, vertex.id.as_ref()).unwrap_or_default();
-                match command.as_str() {
-                    "\\version" => {
-                        index += 2;
-                        continue;
-                    }
-                    "\\tempo" => {
-                        let value = root_children[index + 1..]
-                            .iter()
-                            .skip_while(|candidate| {
-                                candidate.kind.as_ref() != "punctuation"
-                                    || literal(schema, candidate.id.as_ref()).as_deref()
-                                        != Some("=")
-                            })
-                            .skip(1)
-                            .find(|candidate| candidate.kind.as_ref() == "unsigned_integer")
-                            .and_then(|candidate| literal(schema, candidate.id.as_ref()))
-                            .and_then(|value| value.parse::<f64>().ok())
-                            .ok_or_else(|| syntax("invalid \\tempo directive"))?;
-                        bpm = value;
-                    }
-                    "\\time" => {
-                        let fraction = root_children
-                            .get(index + 1)
-                            .filter(|candidate| candidate.kind.as_ref() == "fraction")
-                            .and_then(|candidate| literal(schema, candidate.id.as_ref()))
-                            .ok_or_else(|| syntax("invalid \\time directive"))?;
-                        meter = parse_meter(&fraction)?;
-                        index += 2;
-                        continue;
-                    }
-                    other => {
-                        return Err(ScoreRouteError::UnsupportedSource {
-                            language: Language::Lilypond,
-                            detail: format!("top-level command `{other}` is outside phase one"),
-                        });
-                    }
-                }
+                index += decode_directive(schema, &root_children[index..], &mut bpm, &mut meter)?;
+                continue;
             }
             "parallel_music" => {
                 if saw_parallel_music {
@@ -182,12 +146,8 @@ fn decode_score(schema: &Schema) -> Result<Composition<AnnotatedMidiEvent>, Scor
                     ));
                 }
                 saw_parallel_music = true;
-                decode_parallel_music(
-                    schema,
-                    vertex.id.as_ref(),
-                    &mut voices,
-                    &mut maximum_extent,
-                )?;
+                (voices, maximum_extent) =
+                    decode_parallel_music(schema, vertex.id.as_ref(), &mut bpm, &mut meter)?;
             }
             "unsigned_integer" | "punctuation" | "fraction" | "string" | "comment" => {}
             kind => {
@@ -204,16 +164,66 @@ fn decode_score(schema: &Schema) -> Result<Composition<AnnotatedMidiEvent>, Scor
     Ok(Composition::new("", bpm, meter, vec![section]))
 }
 
+fn decode_directive(
+    schema: &Schema,
+    items: &[&Vertex],
+    bpm: &mut f64,
+    meter: &mut Meter,
+) -> Result<usize, ScoreRouteError> {
+    let command = literal(schema, items[0].id.as_ref()).unwrap_or_default();
+    match command.as_str() {
+        "\\version" => Ok(2),
+        "\\tempo" => {
+            let arguments = items[1..]
+                .iter()
+                .take_while(|item| item.kind.as_ref() != "escaped_word");
+            let (position, value) = arguments
+                .enumerate()
+                .skip_while(|(_, candidate)| {
+                    candidate.kind.as_ref() != "punctuation"
+                        || literal(schema, candidate.id.as_ref()).as_deref() != Some("=")
+                })
+                .skip(1)
+                .find(|(_, candidate)| candidate.kind.as_ref() == "unsigned_integer")
+                .ok_or_else(|| syntax("invalid \\tempo directive"))?;
+            *bpm = literal(schema, value.id.as_ref())
+                .and_then(|value| value.parse::<f64>().ok())
+                .ok_or_else(|| syntax("invalid \\tempo directive"))?;
+            Ok(position + 2)
+        }
+        "\\time" => {
+            let fraction = items
+                .get(1)
+                .filter(|item| item.kind.as_ref() == "fraction")
+                .and_then(|item| literal(schema, item.id.as_ref()))
+                .ok_or_else(|| syntax("invalid \\time directive"))?;
+            *meter = parse_meter(&fraction)?;
+            Ok(2)
+        }
+        other => Err(unsupported_source(format!(
+            "score directive `{other}` is outside phase one"
+        ))),
+    }
+}
+
 fn decode_parallel_music(
     schema: &Schema,
     parallel: &str,
-    voices: &mut Vec<Voice<AnnotatedMidiEvent>>,
-    maximum_extent: &mut Ticks,
-) -> Result<(), ScoreRouteError> {
+    bpm: &mut f64,
+    meter: &mut Meter,
+) -> Result<(Vec<Voice<AnnotatedMidiEvent>>, Ticks), ScoreRouteError> {
     let items = children(schema, parallel);
+    let mut voices = Vec::new();
+    let mut maximum_extent = 0;
     let mut pending_name = None;
-    for item in items {
+    let mut index = 0;
+    while let Some(item) = items.get(index) {
         match item.kind.as_ref() {
+            "escaped_word" if pending_name.is_none() && voices.is_empty() => {
+                index += decode_directive(schema, &items[index..], bpm, meter)?;
+                continue;
+            }
+            "comment" => {}
             "named_context" => {
                 if pending_name.is_some() {
                     return Err(unsupported_source(
@@ -234,7 +244,7 @@ fn decode_parallel_music(
                 })?;
                 let projection = lilypond_block_to_annotated_pattern(schema, item.id.as_ref())
                     .map_err(|error| unsupported_source(error.to_string()))?;
-                *maximum_extent = (*maximum_extent).max(projection.duration_ticks);
+                maximum_extent = maximum_extent.max(projection.duration_ticks);
                 let pattern = coalesce_tied_events(&projection.pattern)?;
                 voices.push(Voice::new(
                     name.clone(),
@@ -256,13 +266,14 @@ fn decode_parallel_music(
                 )));
             }
         }
+        index += 1;
     }
     if pending_name.is_some() || voices.is_empty() {
         return Err(unsupported_source(
             "parallel score must contain complete named voices",
         ));
     }
-    Ok(())
+    Ok((voices, maximum_extent))
 }
 
 fn unsupported_source(detail: impl Into<String>) -> ScoreRouteError {
@@ -299,41 +310,32 @@ fn encode_score(
     let mut counter = 0;
     builder = emit_escaped_word(builder, "root", "\\version", &mut counter).map_err(syntax)?;
     builder = emit_quoted_string(builder, "root", "2.24.0", &mut counter).map_err(syntax)?;
-    builder = emit_escaped_word(builder, "root", "\\tempo", &mut counter).map_err(syntax)?;
-    builder = emit_unsigned_integer(builder, "root", "4", &mut counter).map_err(syntax)?;
-    builder = emit_punctuation(builder, "root", "=", &mut counter).map_err(syntax)?;
-    builder = emit_unsigned_integer(
-        builder,
-        "root",
-        &(focus.bpm as u32).to_string(),
-        &mut counter,
-    )
-    .map_err(syntax)?;
-    builder = emit_escaped_word(builder, "root", "\\time", &mut counter).map_err(syntax)?;
-    builder = emit_fraction(
-        builder,
-        "root",
-        &format!("{}/{}", focus.meter.beats_per_bar, focus.meter.beat_unit),
-        &mut counter,
-    )?;
-
-    let section = &focus.sections[0];
     let parallel = next_id(&mut counter);
     builder = builder
         .vertex(&parallel, "parallel_music", None)
         .map_err(|error| syntax(error.to_string()))?
         .edge("root", &parallel, "child_of", None)
         .map_err(|error| syntax(error.to_string()))?;
-    for (voice_index, voice) in section.voices.iter().enumerate() {
-        if voice_index > 0 {
-            let separator = next_id(&mut counter);
-            builder = builder
-                .vertex(&separator, "parallel_music_separator", None)
-                .map_err(|error| syntax(error.to_string()))?
-                .edge(&parallel, &separator, "child_of", None)
-                .map_err(|error| syntax(error.to_string()))?
-                .constraint(&separator, "literal-value", "\\\\");
-        }
+    builder = emit_escaped_word(builder, &parallel, "\\tempo", &mut counter).map_err(syntax)?;
+    builder = emit_unsigned_integer(builder, &parallel, "4", &mut counter).map_err(syntax)?;
+    builder = emit_punctuation(builder, &parallel, "=", &mut counter).map_err(syntax)?;
+    builder = emit_unsigned_integer(
+        builder,
+        &parallel,
+        &(focus.bpm as u32).to_string(),
+        &mut counter,
+    )
+    .map_err(syntax)?;
+    builder = emit_escaped_word(builder, &parallel, "\\time", &mut counter).map_err(syntax)?;
+    builder = emit_fraction(
+        builder,
+        &parallel,
+        &format!("{}/{}", focus.meter.beats_per_bar, focus.meter.beat_unit),
+        &mut counter,
+    )?;
+
+    let section = &focus.sections[0];
+    for voice in &section.voices {
         let context = next_id(&mut counter);
         builder = builder
             .vertex(&context, "named_context", None)

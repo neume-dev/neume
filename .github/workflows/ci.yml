@@ -5,115 +5,240 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "23 10 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
   RUSTFLAGS: -D warnings
-  CARGO_DENY_VERSION: 0.20.2
-  CARGO_AUDIT_VERSION: 0.22.2
 
 permissions:
   contents: read
 
 jobs:
-  repository-scripts:
-    name: repository script contracts
-    runs-on: ubuntu-latest
+  contracts:
+    name: Formatting and repository contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: Test Ableton Extensions preflight
-        run: >-
-          python3 -m unittest discover -s scripts/tests
-          -p 'test_ableton_extensions_preflight.py' -v
-
-  fmt:
-    name: rustfmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
           components: rustfmt
-      - run: cargo fmt --all --check
-
-  clippy:
-    name: clippy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+          node-version: "22"
+          package-manager-cache: false
+      - run: cargo fmt --all --check
+      - name: Test repository scripts
+        run: |
+          for suite in scripts/tests release/readiness/tests release/rehearsal ops/stage-soak/tests bridges/downstream/tests; do
+            python3 -m unittest discover -s "$suite" -v
+          done
+      - name: Test editor contracts
+        run: npm test --prefix editors/vscode
+      - name: Check the documentation feature graph
+        run: python3 scripts/check-doc-coverage.py
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: shellcheck@0.11.0
+          fallback: none
+      - name: Lint GitHub Actions workflows
+        run: |
+          version=1.7.12
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" \
+            | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
 
-  machete:
-    name: unused dependencies
-    runs-on: ubuntu-latest
+  lint:
+    name: Rust lints
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - name: install cargo-machete
-        run: cargo install --locked cargo-machete
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+          components: clippy
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Linux audio headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-machete@0.9.2
+          fallback: none
       - run: cargo machete
 
   dependency-policy:
-    name: dependency and license policy
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    name: Dependency and license policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - uses: Swatinem/rust-cache@v2
-      - name: install pinned policy tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          cache-bin: false
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
+          fallback: none
+      - name: Check licenses and dependency sources
+        run: cargo deny --locked check licenses sources
+      - name: Check RustSec advisories in all three lockfiles
         run: |
-          cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
-          cargo install --locked cargo-audit --version "$CARGO_AUDIT_VERSION"
-      - name: check licenses and dependency sources
-        run: cargo deny check licenses sources
-      - name: check RustSec advisories
-        run: cargo audit --deny warnings
+          database="$RUNNER_TEMP/rustsec-advisory-db"
+          git clone --depth 1 https://github.com/RustSec/advisory-db.git "$database"
+          status=0
+          for lockfile in Cargo.lock fuzz/Cargo.lock providers/ableton-link/Cargo.lock; do
+            printf 'Auditing %s\n' "$lockfile"
+            cargo audit --db "$database" --no-fetch --deny warnings --file "$lockfile" || status=1
+          done
+          exit "$status"
 
   test:
-    name: test (${{ matrix.os }})
+    name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      # Large debug binaries exceed the Apple linker's compact-unwind limit.
+      # Use DWARF unwind tables for macOS tests to keep linker warnings strict.
+      RUSTFLAGS: ${{ matrix.os == 'macos-15' && '-D warnings -C link-arg=-Wl,-no_compact_unwind' || '-D warnings' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-24.04, macos-15, windows-2025]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - uses: Swatinem/rust-cache@v2
-      # PyO3's extension-module feature deliberately leaves Python symbols for
-      # the host interpreter to resolve. On macOS that artifact cannot also be
-      # linked as a standalone Rust test binary, so exercise its two contracts
-      # separately below.
-      - run: cargo test --workspace --all-features --exclude neume-py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install Linux audio headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - run: cargo test --locked --workspace --all-features --exclude neume-py
+      - name: Test the Ableton OSC transport example
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p neume-live --all-features --example ableton_osc_edge
+      # PyO3's extension-module feature leaves Python symbols for the host
+      # interpreter to resolve, so test the library independently.
       - name: Test Python bindings as a Rust library
-        run: cargo test -p neume-py
+        run: cargo test --locked -p neume-py
+      - name: Compile and test an installed Python wheel
+        if: runner.os == 'Linux'
+        env:
+          NEUME_CLI: ${{ github.workspace }}/target/debug/neume
+        run: |
+          test -x "$NEUME_CLI"
+          venv="$RUNNER_TEMP/neume-python-test"
+          wheelhouse="$RUNNER_TEMP/neume-test-wheel"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --only-binary=:all: \
+            "maturin==1.16.0" "numpy==2.5.5" "pytest==9.2.0"
+          "$venv/bin/maturin" build --locked --profile dev --compatibility linux \
+            --manifest-path crates/neume-py/Cargo.toml \
+            --interpreter "$venv/bin/python" --out "$wheelhouse"
+          "$venv/bin/python" -m pip install --no-index --no-deps "$wheelhouse"/*.whl
+          cd "$RUNNER_TEMP"
+          "$venv/bin/python" -m pytest -q "$GITHUB_WORKSPACE/crates/neume-py/tests"
       - name: Compile Python extension module
-        run: cargo check -p neume-py --features extension-module
+        if: runner.os != 'Linux'
+        run: cargo check --locked -p neume-py --features extension-module
       - name: Compile the public downstream package contract
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: >-
-          cargo test
-          --manifest-path
+          cargo test --manifest-path
           crates/neume-package/tests/fixtures/external-tradition/Cargo.toml
 
   docs:
-    name: mdbook
-    runs-on: ubuntu-latest
+    name: Build and test the book
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - uses: Swatinem/rust-cache@v2
-      - name: install mdbook + preprocessors
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          cache-targets: false
+          key: mdbook-0.5.4-katex-0.10.0
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/setup-book
+      - name: Build the book and check rendered links and anchors
         run: |
-          cargo install --locked mdbook
-          cargo install --locked mdbook-katex
-          cargo install --locked mdbook-toc
-          cargo install --locked mdbook-linkcheck
-      - run: mdbook build book/
+          mdbook build book/ --dest-dir "$RUNNER_TEMP/book-build"
+          hyperlink --check-anchors "$RUNNER_TEMP/book-build"
       - run: mdbook test book/
+
+  required:
+    name: CI required
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: ${{ always() }}
+    needs: [contracts, lint, dependency-policy, test, docs]
+    steps:
+      - name: Require success from every baseline job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          results = json.loads(os.environ["RESULTS"])
+          failed = []
+          for name, job in results.items():
+              result = job["result"]
+              print(f"{name}: {result}")
+              if result != "success":
+                  failed.append(name)
+          if failed:
+              raise SystemExit("Required jobs did not succeed: " + ", ".join(failed))
+          PY

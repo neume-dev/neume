@@ -1,6 +1,9 @@
 # Generate an olog of a registry
 
-An olog is a categorical knowledge graph: concepts (vertices) and labelled relations (edges). Two ologs live in the workspace: the *workspace olog* (concepts derived from the registered theories, transforms, recipes, genres) and the *program olog* (concepts derived from a specific `.neu` file's schema).
+An *olog* gives concepts and names the relations between them. For
+example, we can read a path from an album to its title. We'll start
+with the workspace olog, which describes registered concepts. A program
+olog describes a saved revision of one composition.
 
 ## Workspace olog
 
@@ -13,8 +16,8 @@ The DOT output renders to SVG / PNG / PDF through Graphviz.
 
 ```text
 neume olog concepts
-neume olog dot --root voice_kick
-neume olog path --from voice_kick --to send_room
+neume olog dot --root album
+neume olog path --from album --to album.title
 neume transforms list
 ```
 
@@ -95,4 +98,4 @@ Without `--rev`, defaults to HEAD. With `--union`, the union of every revision's
 
 - [Reference: CLI (`olog`)](../reference/cli.md)
 - [Explanation: olog projection](../explanation/olog-projection.md)
-- Implementation: [`crates/neume-olog/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-olog).
+- Implementation: [`crates/neume-olog/`](https://github.com/neume-dev/neume/tree/main/crates/neume-olog).

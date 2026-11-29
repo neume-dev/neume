@@ -10,7 +10,7 @@ installation become available with the first tagged prerelease. You can build
 and verify the same package from a checkout now.
 
 The extension requires VS Code 1.91 or newer. Source packaging requires Rust
-1.94 or newer, Node.js 22, and npm.
+1.97 or newer, Node.js 22, and npm.
 
 ## Choose the artifact
 

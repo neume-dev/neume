@@ -54,4 +54,4 @@ In the TUI, `Alt-Shift-M` opens the MIDI monitor: every incoming event scrolls p
 
 - [Reference: declarations (`input`, `route`)](../reference/declarations.md)
 - [How-to: route events to external MIDI](./route-midi-out.md)
-- Implementation: [`crates/neume-rt/src/midi_in.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/midi_in.rs).
+- Implementation: [`crates/neume-rt/src/midi_in.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/midi_in.rs).

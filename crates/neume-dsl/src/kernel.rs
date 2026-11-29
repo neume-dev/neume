@@ -379,7 +379,6 @@ pub fn check_kernels(prog: &Program) -> Result<(), ScheduleError> {
             seed,
             state,
             handler,
-            voices: _,
             ..
         } = stmt
         {

@@ -1,9 +1,10 @@
 # OSC control input
 
-Neume accepts Open Sound Control messages through a bounded UDP edge. OSC is
-an adapter over the existing endpoint namespace. It does not define another
-control registry, mapping language, clock, scheduler, or runtime command
-protocol.
+If you want a controller to start Neume, send an Open Sound Control (OSC)
+message with the address `/transport/play`. That address belongs to the same
+*endpoint namespace* the live runtime exposes to its other controllers.
+An `OscControlInput` worker receives the UDP message and checks the
+endpoint's access rules before it hands the typed command to the runtime.
 
 ## Ownership and flow
 
@@ -122,3 +123,24 @@ println!("OSC listening on {}", input.local_addr());
 
 The application keeps `OscControlInput` alive for as long as the binding is
 active. Dropping it stops and joins both workers.
+
+## OSCQuery discovery
+
+A Rust host can give controllers an HTTP description of the same namespace
+by binding `neume_live::OscQueryServer` to an `Arc<EndpointPublication>`.
+Advertise the active UDP edge in `OscQueryServerConfig::osc_address` so
+clients know where to send messages. Neume serves endpoint descriptions
+over HTTP and receives control writes over OSC.
+
+Use `GET /?HOST_INFO` to read the host name, OSC transport address, and
+supported OSCQuery fields. Use `GET /` to inspect the tree or request an
+exact endpoint such as `/tracks/lead%20synth/pan` to see its type, access,
+and range. Responses carry the publication revision in an HTTP `ETag`.
+If a later revision drops the endpoint, requesting its path returns a
+404 with the new revision. Discovery covers metadata. Get changing
+application state through an [application-control subscription](application-control.md).
+
+HTTP defaults to an ephemeral IPv4 loopback port. To serve non-loopback
+clients, provide an exact IP allow list and a bearer token. DNS-SD
+advertisement of `_oscjson._tcp` is a separate opt-in setting. The server
+bounds request size, response size, connection count, and worker count.

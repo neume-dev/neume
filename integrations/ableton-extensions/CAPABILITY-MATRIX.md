@@ -17,7 +17,8 @@ and the verified distributable summary.
 | Tracks and routing | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
 | Scenes and session placement | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
 | Arrangement placement | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
-| MIDI clips and loop boundaries | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
+| MIDI Notes clips and loop boundaries | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
+| Step Sequencer clips and loop boundaries | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
 | Notes, probability, and MPE | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
 | Tempo and meter | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
 | Tuning | Pending audit | Unknown | Unknown | Unknown | Unknown | Unknown | Not reviewed |
@@ -33,3 +34,9 @@ and the verified distributable summary.
 The final matrix must map every supported Neume operation to verified SDK
 behavior and mark every absent or unstable operation explicitly. It must not
 choose a transport before the audit establishes the permitted handoff.
+
+Live 13 beta limits the Extensions SDK's MIDI clip type to MIDI Notes clips.
+Verify selection and identity separately for Step Sequencer clips. If an
+operation is unavailable for a clip type, preserve that distinction when
+reporting the selected scope or an unsupported edit. Record the result on
+the exact beta under review. [Live 13 beta release notes](https://www.ableton.com/en/release-notes/live-13-beta/)

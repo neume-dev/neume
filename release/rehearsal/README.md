@@ -14,6 +14,7 @@ runner on Linux.
 repository source, installed path, MIT license, SHA-256 digest, and purpose of
 every installed rehearsal asset.
 
-Ableton Extension acceptance is not represented by these fixtures. It remains
-blocked by ABL-003 and is recorded as blocked in `acceptance.json` and every
-rehearsal report.
+`acceptance.json` defines the starting state for a native rehearsal report.
+The runner emits evidence only after the native checks pass. A separate
+maintainer records release approval. The licensed Ableton Extension has its
+own acceptance work in [ABL-003](../../plans/open-experimental-music-platform-backlog.md#abl-003-ship-a-thin-open-source-ableton-extension).

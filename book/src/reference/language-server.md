@@ -1,9 +1,10 @@
 # Language server
 
-`neume-lsp` provides editor intelligence for `.neu` source through the
-Language Server Protocol. It reads JSON-RPC messages from standard input and
-writes responses and notifications to standard output using
-`Content-Length` framing.
+When you open a `.neu` file in an editor, `neume-lsp` can tell you
+what a name refers to and where a diagnostic belongs in the source.
+It uses the Language Server Protocol. JSON-RPC messages enter on
+standard input and responses and notifications leave on standard output.
+Both directions use `Content-Length` framing.
 
 Run the server from a workspace checkout:
 

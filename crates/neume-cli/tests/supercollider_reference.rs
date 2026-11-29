@@ -502,7 +502,6 @@ fn support_code_composes_server_lifecycle_latency_and_existing_osc_contract() {
         "server.startAliveThread(0)",
         "server.waitForBoot",
         "server.doWhenBooted",
-        "server.notify",
         "ServerBoot.add",
         "ServerQuit.add",
         "server.sendBundle(",

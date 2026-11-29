@@ -1,6 +1,8 @@
 # Register a device profile
 
-To make an external piece of hardware reachable as a `bus : device 'NAME'` target, register its profile.
+Give Neume a device profile when you want to refer to a particular
+piece of hardware in a score. We'll use the profile's path as the
+hardware identity and give the instance a shorter name in the source.
 
 ## Author the profile
 
@@ -40,7 +42,10 @@ The full schema lives in [Reference: device profiles](../reference/device-profil
 
 ## Register at startup
 
-Place the TOML file under `devices/` in the workspace root; the CLI / TUI loads every `*.toml` it finds at startup.
+Save the example as `devices/elektron/digitakt_ii.toml`. With
+`neume play`, put `devices/` next to the `.neu` file. The TUI
+looks for `devices/` under its working directory when it starts
+a runtime. The path inside that directory becomes the profile name.
 
 Programmatic registration in a Rust integration:
 
@@ -63,4 +68,4 @@ The `{ channel=1 }` override block tweaks one field of the profile for this inst
 
 - [Reference: device profiles](../reference/device-profiles.md)
 - [Reference: bus targets (`device`)](../reference/bus-targets.md#device)
-- Implementation: [`crates/neume-devices/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-devices).
+- Implementation: [`crates/neume-devices/`](https://github.com/neume-dev/neume/tree/main/crates/neume-devices).

@@ -32,16 +32,15 @@ compatibility layers.
 
 | ID | Severity | Scope | Status |
 | --- | --- | --- | --- |
-| ACC-EXT-01 | P1 release evidence | Ableton Extension | Blocked by the unfinished Ableton Extension delivery item. No keyboard, focus, announcement, contrast, motion, or screen reader claim is made for an extension artifact that does not yet exist. |
+| ACC-EXT-01 | P1 for the Ableton Extension release | Ableton Extension | Its review needs an installed Extension build. Test keyboard access, focus, announcements, contrast, reduced motion, and screen reader behavior at that time. |
 | ACC-SR-01 | P1 release evidence | Screen readers | No VoiceOver, NVDA, JAWS, Orca, or Narrator session was run in this repository environment. VS Code and standard LSP diagnostics use the host editor's accessibility routes, but that is not a screen reader test result. The full-screen TUI is not claimed as a nonvisual editor. |
 | ACC-HOST-01 | P1 release evidence | Clean hosts | Packaged VSIX installation and CLI or TUI operation have not been exercised on clean supported hosts as part of this audit. Repository tests do not replace those rehearsals. |
 | ACC-TERM-01 | P2 | Physical terminals | The default theme uses ANSI 256 colors, essential state has text or shape equivalents, and F-key routes are tested in the event dispatcher. Physical keyboard forwarding, Unicode glyph width, terminal zoom, and multiplexers still require representative host tests. |
 | ACC-TUI-04 | P2 | TUI nonvisual operation | Alternate-screen terminal UIs are not consistently exposed by screen readers. Use the CLI and an LSP editor for the complete install, edit, diagnose, play or stop, and save route. Interactive grid performance remains a visual TUI workflow until tested assistive access exists. |
 | ACC-MOTION-01 | P2 | TUI | Reduced motion lowers redraw frequency and disables source tinting. Dynamic numeric transport and meter values still change while audio runs. Scope and spectrum overlays remain opt-in. |
 
-These evidence gaps block a broad accessibility or release-readiness claim.
-They do not justify inventing results or treating repository unit tests as
-physical assistive-technology evidence.
+The native release review covers the evidence for the interfaces it ships.
+Keep the Ableton Extension review with its own release.
 
 ## Interface guarantees in repository tests
 
@@ -99,20 +98,18 @@ not retain every transition separately.
 
 ## Required external acceptance
 
-Before a public accessibility claim or alpha signoff, record all of the
-following with exact versions and hosts:
+For the native prerelease, record these checks with exact versions and hosts.
 
 1. keyboard-only install, edit, diagnose, play or stop, and save on each
-   supported packaged host;
+   supported packaged host.
 2. representative screen reader runs for the VS Code Problems view, Command
-   Palette, status description command, editor navigation, and save;
+   Palette, status description command, editor navigation, and save.
 3. terminal runs covering minimum supported dimensions, zoom, 256-color and
    monochrome presentation, Unicode width, F keys, Alt keys, and a
-   multiplexer;
+   multiplexer.
 4. reduced-motion review while playback, meters, diagnostics, and plugin scans
-   are active;
-5. Ableton Extension review only after the actual artifact exists;
-6. confirmation that audio fault detection, exact reappearance, changed
+   are active.
+5. Confirm that audio fault detection, exact reappearance, changed
    configuration refusal, and recovery gap reports are perceivable without
    hearing the output.
 

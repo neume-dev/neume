@@ -107,7 +107,7 @@
         }
       },
       "content_sha256": {
-        "value": "0bab7d163394bae1e2e0452b6e801b4929d95d8ff1735c21bc08b09d68699bd9",
+        "value": "82644690b79c68c47bf58c93249ace1abc87171e8080a0bae625d6ed0934a84d",
         "provenance": {
           "source": {
             "kind": "local_content",

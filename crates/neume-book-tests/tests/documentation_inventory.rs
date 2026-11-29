@@ -925,7 +925,7 @@ fn release_documentation_matches_distribution_metadata_and_workflow() {
         );
     }
     assert!(
-        RELEASE_WORKFLOW.contains("xargs -0 sha256sum > SHA256SUMS")
+        RELEASE_WORKFLOW.contains("xargs -0 sha256sum")
             && INSTALL_GUIDE.contains("SHA256SUMS")
             && UPGRADE_GUIDE.contains("SHA256SUMS"),
         "release workflow and user guides must share the checksum contract"

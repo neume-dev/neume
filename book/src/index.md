@@ -1,56 +1,44 @@
-# neume
+# Neume
 
-neume is a domain-specific language for music composition built around the
-[panproto](https://github.com/aaronstevenwhite/panproto) algebraic-data
-toolchain. Musical objects can be represented as schemas, composition history
-can be versioned, and foreign-language views use grammar-backed structural
-parsing rather than regex substitution. The workspace also provides
-categorical and algebraic interfaces with finite law checkers. Each check has
-an explicit carrier boundary: exhaustive checking of a complete finite carrier
-is a proof for that carrier, while a bounded or sampled check is evidence only
-for the assignments it enumerates.
+Neume is a language and a set of tools for composing and performing music.
+A `.neu` file can describe a pattern, a piece arranged along a timeline,
+or clips that you launch in a performance. The same source can feed MIDI,
+notation, an audio render, or a live session.
+
+## Start with a sound
+
+I’ll use the built-in synth for the first step. Render one short pattern
+to a WAV so you can hear what your source says before you configure audio
+hardware. Then we can add a voice, route it, and choose whether to arrange
+it on a timeline or launch it as a clip. [Your first sound](tutorials/01-first-sound.md) · [Your first track](tutorials/02-first-track.md)
+
+## Choose a path
+
+| If you want to… | Read |
+| --- | --- |
+| Write and hear a piece | [Tutorials](tutorials/index.md) |
+| Solve one task, such as routing MIDI or rendering stems | [How-to guides](how-to/index.md) |
+| Find a command, syntax form, or wire format | [Reference](reference/index.md) |
+| Follow a capability back to the ideas it needs | [Feature map](reference/feature-map.md) |
+| Understand how scheduling, realization, or translation works | [Explanation](explanation/index.md) |
+
+A *realization* gives musical structure one concrete form. For example, a
+harmonic frame can constrain several possible voicings. A package supplies
+the relevant rules, the solver chooses a voicing, and the scheduler puts
+its events in time. Once you can tell these operations apart, you can
+change a rule while keeping the same authored frame. [The realization boundary](explanation/realization-boundary.md)
+
+## Read the state of a feature
 
 Neume is prerelease software. Its language, APIs, schemas, project formats,
-and package boundaries may change cleanly without compatibility layers.
+and package boundaries can change between versions. Hardware, plugin,
+and external-tool workflows have their own requirements and evidence.
+[Feature availability and acceptance](reference/roadmap-boundaries.md)
 
-A `.neu` file is parsed by a tree-sitter grammar, walked to a typed AST, lowered to a `panproto-schema` Schema, scheduled into a `Pattern<MidiEvent>` per voice, and either rendered offline (MIDI, MusicXML, Reaper RPP, Lilypond, audio WAV) or played live by the built-in synth or any installed CLAP / VST3 plugin. The TUI hosts a session-view live runtime with track strips, scene launching, automation lanes, undo / redo, language-view switching, and strudel-style "currently playing" highlighting that follows the transport tick into the source pane.
+Mathematical pages use $\Gamma \vdash e : \tau$ for a typing judgment
+and $\llbracket e \rrbracket\,\rho$ for an expression’s meaning in an
+environment. Rust crate names use hyphens, as in `neume-core`. Module
+paths use Rust's `::` notation.
 
-This documentation is organised by the [Diátaxis](https://diataxis.fr/) framework:
-
-| Quadrant | Goal | When to read |
-| --- | --- | --- |
-| [Tutorials](tutorials/index.md) | Learn by building | New to neume; start here |
-| [How-to guides](how-to/index.md) | Solve a specific task | You know the basics and need to do *X* |
-| [Reference](reference/index.md) | Look up exact behaviour | You need a precise definition |
-| [Explanation](explanation/index.md) | Understand why | You want the model, the theory, the trade-offs |
-
-The flagship tutorial walks through the construction of [Microhouse in D Dorian](tutorials/03-microhouse/index.md), the 128-bar piece in [`examples/compositions/microhouse_d_dorian.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu). The full [denotational semantics](explanation/semantics/index.md) is published as a connected sequence of chapters, each following the panproto convention of surface syntax → abstract syntax → semantic domain → interpretation → soundness → what is intentionally not modelled.
-
-## What neume is
-
-A composition language with typed transformations, executable structural
-optics, grammar-backed foreign-language bridges, and explicit algebraic
-registrations. One-way pattern operations use the `transform` keyword and
-typed pattern-transform registry. A registration may carry exhaustive or
-explicitly non-exhaustive law evidence; merely implementing a trait or
-constructing a `Theory` is not itself a proof.
-
-## What neume is not
-
-A general-purpose music notation editor. The neume *language* is the canonical surface; foreign-language views are projections of the same underlying schema. There is no MusicXML editor, no MIDI piano roll, and no audio multitrack timeline; those are output formats (or future inputs), not the modelling layer.
-
-## Conventions
-
-Throughout the book:
-
-- Inline code is `monospaced`.
-- Mathematical notation uses KaTeX: `$\Gamma \vdash e : \tau$` for typing, `$\llbracket e \rrbracket\,\rho$` for the denotation of `e` in environment `\rho`, `$\mathsf{X}$` for syntactic categories, `$\mathbf{X}$` for categorical objects.
-- Crate paths are written `neume-<crate>` (hyphenated, matching the workspace member name); module paths use Rust's `::` syntax.
-- Cited external work uses pandoc citation syntax (`@author2020short`); the bibliography appears at the end of each chapter that cites.
-
-## License and contributing
-
-Neume is available under the
-[MIT License](https://github.com/aaronstevenwhite/neume/blob/main/LICENSE).
-The repository lives at <https://github.com/aaronstevenwhite/neume>; see
-`CONTRIBUTING.md` there for the contribution workflow.
+Neume is available under the [MIT License](https://github.com/neume-dev/neume/blob/main/LICENSE).
+[Contributing](https://github.com/neume-dev/neume/blob/main/CONTRIBUTING.md)

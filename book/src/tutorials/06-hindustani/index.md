@@ -1,11 +1,12 @@
 # Compose a Yaman sketch in teental
 
-In this tutorial you will build a short electronic composition whose melodic
-design is informed by Raag Yaman and whose measured section uses teental. It is
-a listening and programming exercise, not a claim that a scheduler, fixed
-tuning table, or synthesizer can reproduce a Hindustani performance.
+We'll begin with a small Yaman phrase. Hear where it pauses in the
+opening, then see what happens when the same phrase has to enter and
+return inside the cycles of teental. The piece is an electronic
+listening study, with authored phrases, a fixed tuning, and a synthesized
+performance.
 
-That distinction shapes the tutorial. Darbar's practitioner-facing
+Darbar's practitioner-facing
 [Yaman guide](https://darbar.org/raga/yaman/) identifies tivra Ma, Ga and Ni
 as important tones and gives characteristic curved phrases including
 `n R G`, `n R S`, and `P G R`. The scholarly introduction to

@@ -1,15 +1,19 @@
 # CLI
 
-The `neume` binary is a `clap`-derived subcommand tree. Every subcommand accepts `--help` for its argument list. The authoritative source is [`crates/neume-cli/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/lib.rs); this page enumerates each subcommand with its role.
+Use the `neume` command to check source, inspect a composition, or send
+it to a playback or export target. Subcommands accept `--help` for their
+arguments. For instance, `neume play --help` shows the audio profile and
+offline render options.
 
-The invocation pattern in development is `cargo run --release -p neume-cli -- <SUBCOMMAND> ...`. Installed builds reduce this to `neume <SUBCOMMAND> ...`.
+In a checkout, use `cargo run --release --locked -p neume-cli --` followed
+by the same subcommand and arguments.
 
 ## Top-level subcommands
 
 | Subcommand | Role |
 | --- | --- |
 | `check` | Schedule a `.neu` file and check its voices against a named multi-voice rule set. |
-| `parse` | Parse a `.neu` file and report whether the source is well-formed. |
+| `parse` | Parse and schedule a `.neu` file. Use `--json` to print the parsed syntax tree. |
 | `unparse` | Parse a `.neu` file and emit canonical source (round-trip test). |
 | `fmt` | Emit canonical ergonomic source; `--write` updates the file in place. |
 | `lint` | Report redundant or needlessly low-level source forms; `--fix` rewrites safe cases. |
@@ -19,7 +23,7 @@ The invocation pattern in development is `cargo run --release -p neume-cli -- <S
 | `play` | Play a `.neu` file through the built-in synth and audio output (or render to WAV). |
 | `meter` | Offline LUFS / true-peak analysis of a WAV, per-track analysis of a `.neu` file, or realtime meters streamed to stderr. |
 | `meta` | Print the program's tempo automation map. |
-| `genres` | List or print named genres from the registry. |
+| `genres` | Inspect genres, punctuations, or role schemes, or compose genre definitions. |
 | `recipes` | List or print per-axis named recipes (pitch / rhythm / groove / ...). |
 | `packages` | Discover installed structural packages, contracts, and components; optionally filter by an active composition. |
 | `tunings` | List/show soundable tuning tables or import a Scala `.scl` file. |
@@ -222,6 +226,17 @@ bounded bridge capacity, target fill, and correction limit. `--verbose` adds
 current correction in parts per million and queue fill to the live status.
 Audition mode is detected from the file.
 
+Use `--scene NAME_OR_INDEX` to launch a particular scene, or
+`--loop` and `--no-loop` to choose repetition. `--bpm` overrides the
+initial tempo. `--click`, `--no-click`, and `--count-in BARS` override
+the source metronome and count-in.
+
+`--midi PORT` opens an additional output, and `--no-synth` uses external
+MIDI alone. Use `--midi-in NAME=PORT[@CHANNEL]` to open another input
+and `--midi-route EXPRESSION` to add a route, omitting the leading
+`route` keyword. Both flags can repeat. `--midi-clock-master PORT` and
+`--midi-clock-slave PORT` select clock ports. [MIDI input](../how-to/route-midi-in.md) · [MIDI clock](../how-to/sync-midi-clock.md)
+
 The application polls the runtime's audio-fault coordinator while playing. A
 fault stops transport, silences retained notes, and produces textual status.
 Automatic recovery waits for the same persistent device identity and exact
@@ -333,6 +348,19 @@ prints one `TuningTable` as JSON. `neume tunings import SCALE.scl [--name NAME]`
 parses Scala cents and ratio entries, inserts the implicit unison, and prints
 the resulting table as JSON.
 
+### Genre and recipe registry commands
+
+| Command | Output |
+| --- | --- |
+| `neume genres list` | Display the registered genre names. Add `--json` for structured output. |
+| `neume genres show NAME` | Print one genre definition. |
+| `neume genres compose NAME [NAME ...] [--name RESULT] [--policy POLICY]` | Print the merged definition as JSON. The default `take_right` policy resolves conflicts in favor of the later input. |
+| `neume genres punctuations list` / `neume genres punctuations show NAME` | List the registered punctuation models or print one activation as JSON. |
+| `neume genres role-schemes list` / `neume genres role-schemes show NAME` | List the registered role schemes or print one activation as JSON. |
+| `neume recipes --axis AXIS list` / `neume recipes --axis AXIS show NAME` | List the available recipes on an axis or inspect one recipe. |
+
+See [Compose genres](../how-to/compose-genres.md) for merge policies and a worked example.
+
 ### `neume history <SUBACTION>`
 
 The panproto-vcs facade. Sub-actions:
@@ -392,6 +420,14 @@ Verifies the project and exact selected profile bytes, parses those bytes with
 the runtime audio schema at the CLI application edge, and prints the path,
 digest, byte length, profile identity, and schema version as JSON. It does not
 enumerate devices or start audio.
+
+### `neume project extensions SPECIFICATION --lock LOCK`
+
+Verifies the manifest and component bytes against the project lock and
+activates the exact sandboxed WebAssembly components in Wasmtime. Read the
+extension report to see which components the host admitted. See
+[Project specification](project-specification.md) for the declarations and
+the limits on extension capabilities.
 
 ### `neume project save FILE --output PROJECT.json`
 
@@ -632,7 +668,7 @@ Non-finite master or per-track LUFS values are encoded as `null`.
 
 ## Exit codes
 
-The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-cli/src/main.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/main.rs); that function is the source of truth, and this table mirrors it so the two cannot drift.
+The mapping from `CliError` to exit status is `exit_code_for` in [`crates/neume-cli/src/main.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-cli/src/main.rs); that function is the source of truth, and this table mirrors it so the two cannot drift.
 
 | Code | `CliError` variant(s) | Meaning |
 | --- | --- | --- |

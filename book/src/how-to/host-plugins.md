@@ -1,6 +1,8 @@
 # Host CLAP and VST3 plugins
 
-To play a voice through a CLAP or VST3 plugin instead of the built-in synth, declare a bus with the plugin target:
+Give a voice its own bus when you want a CLAP or VST3 instrument to
+receive its notes. I'll call the bus `prophet` so we can refer to the
+same instrument when we edit parameters and open its window.
 
 ```neume
 bus prophet : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet 5 V.vst3' plugin 'Prophet5' preset 'Lead 1'
@@ -22,7 +24,7 @@ not merely its authored preset name:
 
 ```text
 cargo run --release -p neume-cli -- project save piece.neu --output piece.neume-project
-cargo run --release -p neume-cli -- project load piece.neume-project
+cargo run --release -p neume-cli -- project load piece.neume-project --audio-profile studio.toml
 ```
 
 Neume saves CLAP state only when the plugin advertises `clap.state`. For VST3
@@ -74,7 +76,7 @@ to see them). The right-hand side is either a constant or a modulator (`lfo`,
 ## Open the plugin's native GUI
 
 ```text
-cargo run --release -p neume-cli -- gui FILE.neu --track prophet
+cargo run --release -p neume-cli -- gui FILE.neu prophet --audio-profile studio.toml
 ```
 
 Boots the live runtime against the file, opens the named plugin's native GUI as a window managed by the engine. macOS uses NSWindow + NSView via the workspace's `objc2` bindings. Press the window's close button or send Ctrl-C to exit.
@@ -85,4 +87,4 @@ In the TUI: with focus on the track in the plugin pane (F9), `:gui prophet open`
 
 - [Reference: bus targets (`vst3`, `clap`)](../reference/bus-targets.md)
 - [Reference: declarations (`param`)](../reference/declarations.md)
-- Implementation: [`crates/neume-rt/src/clap_host.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/clap_host.rs), [`crates/neume-rt/src/vst3_host.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/vst3_host.rs).
+- Implementation: [`crates/neume-rt/src/clap_host.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/clap_host.rs), [`crates/neume-rt/src/vst3_host.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/vst3_host.rs).

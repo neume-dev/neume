@@ -1,5 +1,6 @@
 <CsoundSynthesizer>
 <CsInstruments>
+0dbfs=1
 instr lead
 out oscili(p5,cpsmidinn(p4))
 endin

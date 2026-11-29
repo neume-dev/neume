@@ -27,7 +27,7 @@ Microhouse runs at 118 to 126 BPM. The bundled piece chooses 122 BPM, which puts
 These three lines are *directives*: composition-level metadata attached to the
 program rather than to any particular voice. The 4/4 meter is the language
 default, so canonical source omits it. The grammar's `directive_name` rule
-(see [`grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js)
+(see [`grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js)
 under the directives section) is a closed list.
 
 `D dorian` is the mode you get from C major beginning on D. The Dorian fingerprint, immortalised by John Coltrane's *Impressions* and Miles Davis's *So What*, is the major sixth scale degree against an otherwise minor frame: in D Dorian, the B natural. The chord layer in chapter 4 will lean on this exact note (a B inside the Cmaj9 voicing, a B inside the Gmaj voicing).
@@ -49,7 +49,12 @@ theory pitch  : dorian
 theory rhythm : four_on_floor
 ```
 
-These come from [`microhouse_d_dorian.neu:43-44`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L43-L44). A `theory` declaration registers a per-axis choice that downstream transforms, recipe lookups, and the `panproto-gat` model check can read. The rhythm choice is executable: `four_on_floor` supplies sixteen sixteenth-note pulses grouped 4+4+4+4, which occupies one 4/4 bar. It does not turn those sixteen pulses into sixteen quarter notes. `dorian` and `four_on_floor` are recipe names; the registry tables live in `crates/neume-genres/src/pitch_recipes.rs` and `crates/neume-genres/src/rhythm_recipes.rs`. The reference page on [theory declarations](../../reference/declarations.md#theory-declarations) lists every axis.
+The rhythm choice matters when we ask a generator to fill a bar.
+`four_on_floor` supplies sixteen sixteenth-note pulses in four groups
+of four. `dorian` gives the pitch axis its named recipe. Both bindings
+are available to downstream transforms and model checks. [Theory
+declarations](../../reference/declarations.md#theory) · [Recipe
+registries](../../reference/recipes.md)
 
 ## The six buses
 
@@ -80,7 +85,7 @@ lowering allocates channels, while distinct names keep `drums` and `kick_bus`
 independently routable. A sidechain detector can therefore listen to the kick
 without picking up the rest of the kit.
 
-The presets resolve in [`crates/neume-synth/src/presets.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/presets.rs) via `lookup(name) -> Option<Patch>`. `deep_bass` (line 1150) is a sine-oscillator ladder bass with cutoff 320 Hz and `drive_pre = 0.18`. `warm_pad` (line 1204) is a 5-voice unison saw stack with `voice_drift = 0.45` and `lfo_freq_hz = 0.22` modulating cutoff at depth 0.45. `ambient_drone` (line 1639) is a 7-voice supersaw atmosphere. `fm_epiano` (line 1717) is a 6-operator FM patch with the canonical DX7 algorithm-5 E.PIANO 1 voicing. `kick909_bus` (line 2403) wraps the engine's Kick909 drum patch as a tonal-channel preset so any note number on the bus triggers the kick.
+The presets resolve in [`crates/neume-synth/src/presets.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/presets.rs) via `lookup(name) -> Option<Patch>`. `deep_bass` (line 1150) is a sine-oscillator ladder bass with cutoff 320 Hz and `drive_pre = 0.18`. `warm_pad` (line 1204) is a 5-voice unison saw stack with `voice_drift = 0.45` and `lfo_freq_hz = 0.22` modulating cutoff at depth 0.45. `ambient_drone` (line 1639) is a 7-voice supersaw atmosphere. `fm_epiano` (line 1717) is a 6-operator FM patch with the canonical DX7 algorithm-5 E.PIANO 1 voicing. `kick909_bus` (line 2403) wraps the engine's Kick909 drum patch as a tonal-channel preset so any note number on the bus triggers the kick.
 
 ### Why a separate kick bus
 
@@ -99,7 +104,7 @@ send pp       : delay  time=0.492 feedback=0.22 cross_feed=0.85 lp_hz=4500 hp_hz
 send bus_comp : compressor threshold=-14 ratio=2.0 knee=10 attack=20 release=100
 ```
 
-These match [`microhouse_d_dorian.neu:81-84`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L81-L84). The `send NAME : EFFECT kwargs` form declares a named return; the keyword arguments map directly onto the `Params` struct of each effect in [`crates/neume-dsp/`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsp). `reverb decay=2.2 damping=0.50` is longer and slightly brighter than the typical microhouse 1.5-second tail, sized for the stab to ring into the next bar; `slap` is a 369 ms delay (just under a dotted-8th at 122 BPM, which is the canonical dub-throw timing); `pp` is a 492 ms ping-pong with 85 percent cross-feed (the wide stereo bounce); `bus_comp` is a glue compressor at -14 dB threshold, 2:1 ratio, the standard mix-bus setting that microhouse engineering has imported wholesale from house and techno.
+These match [`microhouse_d_dorian.neu:81-84`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L81-L84). The `send NAME : EFFECT kwargs` form declares a named return; the keyword arguments map directly onto the `Params` struct of each effect in [`crates/neume-dsp/`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsp). `reverb decay=2.2 damping=0.50` is longer and slightly brighter than the typical microhouse 1.5-second tail, sized for the stab to ring into the next bar; `slap` is a 369 ms delay (just under a dotted-8th at 122 BPM, which is the canonical dub-throw timing); `pp` is a 492 ms ping-pong with 85 percent cross-feed (the wide stereo bounce); `bus_comp` is a glue compressor at -14 dB threshold, 2:1 ratio, the standard mix-bus setting that microhouse engineering has imported wholesale from house and techno.
 
 ### The dotted-8th
 

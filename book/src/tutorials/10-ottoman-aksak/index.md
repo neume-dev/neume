@@ -1,9 +1,9 @@
 # Compose with Aksak usul as a hierarchy
 
-Time budget: about ninety minutes, divided into four playable chapters.
-
-This tutorial builds four short 9/8 compositions instead of treating Aksak as
-nine notes in a row. You will keep three layers distinct:
+Two lines can both occupy a measure of 9/8 and give it a different shape.
+We'll spend about ninety minutes writing four short pieces that bring
+out the grouping and the stroke pattern of Aksak. Keep three ways of
+describing the same length of time in mind.
 
 1. the written duration of nine eighth-note units;
 2. the additive organization 2+2+2+3;

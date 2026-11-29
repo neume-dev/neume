@@ -7,6 +7,10 @@ on:
     - cron: "41 9 * * 2"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -17,29 +21,37 @@ permissions:
 jobs:
   regression-classes:
     name: stable performance classes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Install Linux audio headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - name: Check release timing thresholds
         run: >-
-          cargo test --release -p neume-cli
+          cargo test --locked --release -p neume-cli
           --test performance_regression
           -- --ignored --nocapture
       - name: Check allocation and capacity invariants
         run: >-
-          cargo test --release -p neume-cli
+          cargo test --locked --release -p neume-cli
           --test performance_invariants
           -- --nocapture
       - name: Check retained foreign edit workload
         run: >-
-          cargo test --release -p neume-foreign
+          cargo test --locked --release -p neume-foreign
           --test incremental_foreign_benchmark
           -- --ignored --nocapture
       - name: Check sustained audio telemetry
         run: >-
-          cargo test --release -p neume-rt
+          cargo test --locked --release -p neume-rt
           sustained_mixed_callback_telemetry_remains_bounded_and_monotonic
           --lib -- --nocapture

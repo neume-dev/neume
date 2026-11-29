@@ -1,6 +1,10 @@
 # File formats
 
-`neume export -i FILE -o PATH -f FORMAT` writes the program to one of five output formats. The writers live in [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output) and, for Lilypond, in [`crates/neume-foreign/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-foreign).
+Choose the format by what you want to do with the piece. Use a MIDI
+file for notes in another sequencer, MusicXML or Lilypond for notation,
+or Reaper RPP for a project. The export command reads the source
+and selects the writer you name with `-f FORMAT`. Use `neume play`
+with an output path when you want rendered audio.
 
 On success, the command also prints one compact JSON export report to stdout.
 Its common envelope records the selected target, support status, requested and
@@ -25,7 +29,7 @@ neume export -i FILE -o out.mid -f midi
 neume export -i FILE -o one-voice.mid -f midi --track-name VOICE
 ```
 
-Module: [`crates/neume-output/src/midi.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/midi.rs).
+Module: [`crates/neume-output/src/midi.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-output/src/midi.rs).
 
 For a multi-voice `.neu` source without `--track-name`, the CLI calls
 `write_multi_voice_midi` and writes a Type 1 Standard MIDI File. It contains a
@@ -49,7 +53,7 @@ Note-on and note-off pairs are emitted for every event. Velocity 0 is treated as
 neume export -i FILE -o out-mpe.mid -f mpe
 ```
 
-Module: [`crates/neume-output/src/mpe.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/mpe.rs).
+Module: [`crates/neume-output/src/mpe.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-output/src/mpe.rs).
 
 The current multi-voice CLI path combines every scheduled voice into one
 tuning-relative degree pattern, combines their control streams, and writes a
@@ -64,7 +68,7 @@ restricts the input to one voice before MPE realization.
 neume export -i FILE -o out.xml -f musicxml
 ```
 
-Module: [`crates/neume-output/src/musicxml.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/musicxml.rs).
+Module: [`crates/neume-output/src/musicxml.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-output/src/musicxml.rs).
 
 Writes a `<score-partwise>` MusicXML 4.0 document. Without `--track-name`, a
 multi-voice source becomes one `<part>` per voice. Measure boundaries and the
@@ -94,7 +98,13 @@ title and composer metadata from source directives; it has no `--title` or
 neume export -i FILE -o out.ly -f lilypond --track-name VOICE
 ```
 
-Module: [`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) plus emission helpers in [`crates/neume-foreign/src/bridges/lilypond_emit.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/bridges/lilypond_emit.rs).
+This writer produces a sequential expression block. It rounds note
+and rest lengths to supported reciprocal durations. Use the
+[semantic score route](foreign-languages.md#score-route) when you need a
+complete score with separate voices and its supported simultaneous
+notation.
+
+Module: [`crates/neume-foreign/src/views/lilypond_view.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-foreign/src/views/lilypond_view.rs) plus emission helpers in [`crates/neume-foreign/src/bridges/lilypond_emit.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-foreign/src/bridges/lilypond_emit.rs).
 
 The CLI export path selects one scheduled pattern and passes it to
 `pattern_to_lilypond`. The grammar-driven result is one Lilypond expression
@@ -119,7 +129,7 @@ score-export command.
 neume export -i FILE -o out.rpp -f rpp
 ```
 
-Module: [`crates/neume-output/src/rpp.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/rpp.rs).
+Module: [`crates/neume-output/src/rpp.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-output/src/rpp.rs).
 
 Writes a Reaper `.rpp` project file. Without `--track-name`, it contains one
 named track and one in-project MIDI item per voice. MIDI event channels remain
@@ -147,7 +157,7 @@ neume export -i pattern.json -o out.mid -f midi
 
 The `export` subcommand also accepts JSON-shaped `Pattern<MidiEvent>` on stdin or as a file. This is useful when you build a pattern programmatically (in Rust, Python via FFI, etc.) and want to render it without going through the `.neu` source.
 
-Module: [`crates/neume-output/src/control.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-output/src/control.rs) for the related control-pattern serialisation used by foreign-view bridges.
+Module: [`crates/neume-output/src/control.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-output/src/control.rs) for the related control-pattern serialisation used by foreign-view bridges.
 
 ## Format compatibility matrix
 
@@ -189,4 +199,4 @@ public API, or executable test that owns them.
 - [Reference: CLI](./cli.md)
 - [Reference: foreign-language bridges](./foreign-languages.md)
 - [How-to: render to MIDI / MusicXML / Reaper RPP / Lilypond](../how-to/render-to-files.md)
-- Implementation: [`crates/neume-output/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-output).
+- Implementation: [`crates/neume-output/`](https://github.com/neume-dev/neume/tree/main/crates/neume-output).

@@ -35,7 +35,7 @@ family; it does not contain the monad laws.
 ## Term and bind
 
 The implementation in
-[`crates/neume-effect/src/term.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/term.rs)
+[`crates/neume-effect/src/term.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-effect/src/term.rs)
 is:
 
 ```rust,ignore

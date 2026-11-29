@@ -1,14 +1,17 @@
 # Explanation
 
-The reference tells you what a feature does; the explanation chapters tell you *why*, *how it fits the whole*, and *what model it implements*. Read these when you want to understand the design, when you want the categorical / algebraic justification, or when you want to know what the trade-offs were.
-
-Each chapter follows the panproto convention of opening with an *In plain terms* section that any reader can follow, then moving into the formal treatment for readers who want the rigor.
+What happens between a line of source and the note you hear? The
+[architecture](./architecture.md) follows that path. Read the chapters
+below to see how Neume represents structure, decides what to play,
+and records the choice. The formal semantics give the evaluation
+rules when you need their exact meaning.
 
 ## Map
 
 | Chapter | What you will understand |
 | --- | --- |
-| [Architecture](./architecture.md) | The current source-to-sound dataflow and the structural compilation boundary being introduced before materialization. |
+| [Architecture](./architecture.md) | The path from source through structural compilation and materialization to sound. |
+| [How the book groups concepts](./documentation-graph.md) | How prerequisites and shared workflows determine which concepts belong on one reference page. |
 | [Theory-indexed musical structure](./generalized-musical-structure.md) | Why diagrams, regions, typed transforms, correspondences, and realization form a tradition-neutral kernel with tradition-rich packages. |
 | [Theory-indexed diagrams and explicit context](./theory-indexed-diagrams.md) | How implemented theory/model/context scope, typed hypergraphs, regions, stable identity, and construction invariants prevent accidental semantic mixing. |
 | [Analysis is not material](./analysis-and-material.md) | Why zero or more provenance-bearing interpretations can coexist without owning or mutating their subject. |
@@ -21,6 +24,7 @@ Each chapter follows the panproto convention of opening with an *In plain terms*
 | [Ergonomic syntax and explicit core](./ergonomic-surface.md) | Why concise authoring forms lower to explicit routing and transform operations without discarding registry-backed abstractions. |
 | [Why activation is a ten-stage claim](./activation-contract.md) | Why registration alone is insufficient and how the 70-cell executable gate protects the complete application path. |
 | [Scheduling and real-time safety](./scheduling-and-rt-safety.md) | How the engine pumps audio blocks at 48 kHz without allocating on the audio thread. |
+| [Audio clock domains](./audio-clock-domains.md) | How the output callback advances transport and how input stays aligned across device clocks. |
 | [Foreign-language bridges as lenses](./foreign-bridges.md) | Why translation between neume and Lilypond / ABC / SuperCollider / Csound / Tidal is bidirectional with information preservation. |
 | [Playback highlighting](./playback-highlighting.md) | The strudel-style per-token highlight system: how it tracks source locations through every language view. |
 | [Recipe sections, projections, and realization lifts](./recipe-section-merge.md) | The section/merge laws and the distinct stronger morphism-level lift abstraction. |

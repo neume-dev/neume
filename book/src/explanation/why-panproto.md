@@ -5,7 +5,7 @@ schema evolution of internal data, model checking, and graph queries.
 Panproto supplies that machinery. It is an interchange boundary, not Neume's
 in-process musical carrier and never an audio-thread representation.
 
-The workspace currently pins Panproto v0.71.0 from one upstream source.
+The workspace currently pins Panproto v0.78.0 from one upstream source.
 `neume-panproto` owns the generalized structural bridges. Some subsystems
 still use Panproto directly for their own protocol-facing work; the
 one-boundary dependency rule remains a consolidation target.

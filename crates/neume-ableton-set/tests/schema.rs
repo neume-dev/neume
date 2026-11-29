@@ -88,6 +88,18 @@ fn unknown_fields_and_malformed_digests_are_rejected() {
 }
 
 #[test]
+fn live_13_step_sequencer_content_cannot_be_imported_as_a_midi_note_list() {
+    let mut scope: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+    scope["clips"][1]["content"] = serde_json::json!({ "kind": "step_sequencer" });
+    let error = SelectedSetScope::from_json(&serde_json::to_vec(&scope).unwrap()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unknown variant `step_sequencer`")
+    );
+}
+
+#[test]
 fn noncanonical_values_and_order_are_rejected() {
     let mut rational: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
     rational["tempo"][0]["at"] = serde_json::json!({ "numerator": 2, "denominator": 2 });

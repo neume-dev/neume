@@ -1,74 +1,66 @@
 # Neume
 
-Neume is a composition and live-performance environment for writing musical
-structure at a high level, realizing it through explicit musical models, and
-rendering or performing the result through MIDI, audio, notation, plugins, and
-foreign music languages.
-
-The workspace combines a typed `.neu` language, theory-neutral structural
-carriers, opt-in tradition packages, deterministic realization, a built-in
-synth and effects engine, command-line tools, and an interactive terminal
-interface.
+Neume is a language and live performance environment for composing music.
+Write a piece in `.neu`, listen through the built-in synth, rearrange its
+clips in the terminal, or export a score for another tool.
 
 > **Status:** Neume is prerelease. APIs, schemas, project files, and `.neu`
 > syntax may change cleanly without compatibility layers.
 
 ## Why Neume
 
-Neume separates three concerns that music software often collapses:
-
-- **Structure:** identities, diagrams, regions, analyses, transforms, and
-  derivations that do not assume one musical tradition.
-- **Musical models:** opt-in packages for tonal, serial, spectral, modal, and
-  cyclic practice, with explicit vocabulary, constraints, and realizers.
-- **Materialization:** concrete events, schedules, MIDI, audio, notation, and
-  live-session state produced from the selected structure and model.
-
-This lets a composer work with high-level concepts without pretending that
-every tradition is a variation of the same chord-and-scale representation.
+Suppose you want to write a bass line that follows a sixteen-bar harmonic
+form. You can supply every note, or let a tonal package choose from
+candidates under the constraints you give it. Neume calls that step
+*realization*. You can inspect the choices, then look at the schedule
+for playback or export. The same structural machinery can work with
+an ordered pitch series, a spectrum, or the roles of a cyclic ensemble.
+[Architecture](book/src/explanation/architecture.md) ·
+[Structural system](book/src/reference/structural-system.md)
 
 ## Quick start
 
-Neume currently targets Rust 1.94 or newer.
+Neume currently targets Rust 1.97 or newer.
 
 ```sh
-git clone https://github.com/aaronstevenwhite/neume
+git clone https://github.com/neume-dev/neume
 cd neume
 cargo build --release --locked -p neume-cli -p neume-tui
 ```
 
-Parse and schedule a complete example:
+Ask the compiler to parse and schedule a fugue from the book.
 
 ```sh
-cargo run -p neume-cli -- parse \
+cargo run --release --locked -p neume-cli -- parse \
   examples/book/fugue/04-complete-fugue.neu
 ```
 
-Render it through the built-in synth:
+Render thirty seconds through the built-in synth and open the WAV in
+your audio player. This step needs no audio device or profile.
 
 ```sh
-cargo run -p neume-cli -- play \
+cargo run --release --locked -p neume-cli -- play \
   examples/book/fugue/04-complete-fugue.neu \
   --output /tmp/neume-fugue.wav \
   --seconds 30
 ```
 
-Open a composition in the terminal interface:
+To see the timeline and edit the source, open a composition in the
+terminal.
 
 ```sh
-cargo run -p neume-tui -- \
-  examples/compositions/microhouse_d_dorian.neu \
-  --audio-profile /path/to/studio.toml
+cargo run --release --locked -p neume-tui -- \
+  examples/compositions/microhouse_d_dorian.neu
 ```
 
-Live playback requires an explicit persistent audio profile or a lock-verified
-project selection. Offline rendering requires neither. See the
-[audio-profile reference](book/src/reference/audio-profiles.md).
+To perform it live, choose an audio device in a profile and pass
+`--audio-profile PROFILE.toml` after the source path. A verified project lock
+can also select the profile. [Audio profiles](book/src/reference/audio-profiles.md)
 
-No Neume release has been published yet. Tagged prereleases will use GitHub
-Release archives for the CLI and TUI, PyPI for the stable ABI Python wheel, and
-the VS Code Marketplace for the editor extension. Every GitHub artifact will
-be covered by the release's `SHA256SUMS` file.
+No Neume release has been published yet. The release plan uses GitHub
+archives for the CLI and TUI, PyPI for Python wheels, the VS Code
+Marketplace for the editor extension, and crates.io for the public Rust
+crates. Each GitHub artifact is covered by the release's `SHA256SUMS` file.
 
 The supported release hosts are Linux x86-64, macOS Intel, macOS Apple
 silicon, and Windows x86-64. Python wheels require Python 3.10 or newer. The
@@ -88,25 +80,21 @@ guide](book/src/how-to/upgrade-prerelease.md) before moving between versions.
 
 ## Documentation
 
-The [accessibility status](book/src/reference/accessibility.md) records tested
-keyboard, color-independent, diagnostic, reduced-motion, and non-audio routes,
-along with the physical screen reader, terminal, clean-host, and extension
-evidence that remains open.
+Start the [Neume book](book/src/index.md) with
+[Your first sound](book/src/tutorials/01-first-sound.md), then choose a
+[tutorial](book/src/tutorials/index.md) by the kind of piece you want
+to make. The [how-to guides](book/src/how-to/index.md) cover specific tasks
+like recording, routing MIDI, and authoring a package.
 
-The [Neume book](book/src/index.md) follows the Diátaxis structure:
+Use the [feature map](book/src/reference/feature-map.md) to look up a feature,
+the page that explains it, and the concepts it builds on. The
+[examples](examples/README.md) include small language programs, complete
+compositions, and integration fixtures.
 
-- [Tutorials](book/src/tutorials/index.md) build complete pieces and studies
-  across multiple genres and traditions.
-- [How-to guides](book/src/how-to/index.md) solve focused tasks such as
-  rendering, routing MIDI, hosting plugins, and authoring packages.
-- [Reference](book/src/reference/index.md) documents the language, commands,
-  transforms, synths, effects, file formats, and structural system.
-- [Explanation](book/src/explanation/index.md) develops the architecture,
-  semantics, categorical boundaries, and modeling choices.
-
-The [example index](examples/README.md) distinguishes compact language
-examples, executable book programs, complete compositions, integration
-fixtures, and renderer goldens.
+When you need a keyboard-only or silent workflow, use
+[Use Neume without relying on audio or the TUI](book/src/how-to/use-neume-nonvisually.md).
+The [accessibility status](book/src/reference/accessibility.md) records what
+we've exercised and which workflows still need external acceptance.
 
 ## Workspace map
 
@@ -203,7 +191,7 @@ The full dependency and responsibility map is in the
 
 ## Development
 
-Run the primary workspace gates from the repository root:
+Run the primary workspace gates from the repository root.
 
 ```sh
 cargo test --workspace --all-features --exclude neume-py
@@ -211,6 +199,7 @@ cargo test -p neume-py
 cargo check -p neume-py --features extension-module
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
+python3 scripts/check-doc-coverage.py
 mdbook test book
 mdbook build book
 ```

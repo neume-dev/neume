@@ -148,7 +148,7 @@ where $P : \mathsf{Schema} \to \{T, F\}$ is a user-supplied predicate. The imple
 
 ## Soundness
 
-The neume-history crate's tests at [`crates/neume-history/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-history/tests) verify:
+The neume-history crate's tests at [`crates/neume-history/tests/`](https://github.com/neume-dev/neume/tree/main/crates/neume-history/tests) verify:
 
 - Round-trip: $\mathsf{schema\_at}(\mathsf{commit}(\mathsf{repo}, s, a)) = s$.
 - Diff symmetry: $\mathsf{diff}(A, B)$ inverts $\mathsf{diff}(B, A)$ (modulo direction).
@@ -173,4 +173,4 @@ supported local term is “three-way schema merge.”
 
 - [Reference: CLI (`history`)](../../reference/cli.md)
 - [Explanation: composition history](../composition-history.md)
-- Implementation: [`crates/neume-history/src/lib.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-history/src/lib.rs).
+- Implementation: [`crates/neume-history/src/lib.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-history/src/lib.rs).

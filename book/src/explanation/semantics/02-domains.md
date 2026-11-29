@@ -40,7 +40,7 @@ $$
 
 A `Pattern<MidiEvent>` is a list of events sorted by start tick, plus an overall span. The span is *not* necessarily $\max_e \mathrm{end\_tick}(e)$: a pattern with $N$ events fitting into one bar has $\mathrm{span} = \mathrm{BAR}$, even when no event lands on the last beat.
 
-The implementation is at [`crates/neume-core/src/pattern.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/pattern.rs).
+The implementation is at [`crates/neume-core/src/pattern.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-core/src/pattern.rs).
 
 ## Pattern operations
 
@@ -150,7 +150,7 @@ $$
 \end{aligned}
 $$
 
-The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/eval.rs).
+The implementation is in [`crates/neume-dsl/src/eval.rs::Value`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/eval.rs).
 Transform applications whose semantics require the scheduler are represented
 by `Value::Opaque` in this pure evaluator, not by a bidirectional lens value.
 

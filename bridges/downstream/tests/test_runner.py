@@ -5,7 +5,10 @@ from __future__ import annotations
 import importlib.util
 import math
 import pathlib
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -45,6 +48,16 @@ class DownstreamRunnerTests(unittest.TestCase):
         tidal = (install / "tidal.sh").read_text()
         self.assertIn("1.10.1", tidal)
         self.assertIn("2025-07-12T00:00:00Z", tidal)
+
+    def test_tidal_version_probe_checks_exact_stdout(self) -> None:
+        profile = RUNNER.profile_by_id("tidal-1.10.1-ghci-v1")
+        compiler = subprocess.CompletedProcess(["ghc"], 0, "9.8.2\n", "")
+        for stdout, stderr in [("1.10.10\n", ""), ("", "1.10.1\n")]:
+            tidal = subprocess.CompletedProcess(["ghc"], 0, stdout, stderr)
+            with self.subTest(stdout=stdout, stderr=stderr), tempfile.TemporaryDirectory() as output:
+                with patch.object(RUNNER, "run_command", side_effect=[compiler, tidal]):
+                    with self.assertRaisesRegex(RUNNER.ContractError, "1.10.1"):
+                        RUNNER.run_version_probes(profile, pathlib.Path(output))
 
 
 if __name__ == "__main__":

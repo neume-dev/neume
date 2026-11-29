@@ -24,7 +24,7 @@ metaphor matters: an isolated rapid line is not the musical foundation.
 ## Read and play the composition
 
 Canonical file:
-[`examples/book/balinese/01-polos-sangsih.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/01-polos-sangsih.neu)
+[`examples/book/balinese/01-polos-sangsih.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/balinese/01-polos-sangsih.neu)
 
 ```neume
 {{#include ../../../../examples/book/balinese/01-polos-sangsih.neu}}

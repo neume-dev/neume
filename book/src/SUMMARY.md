@@ -98,6 +98,7 @@
 - [Drive neume from external MIDI input](how-to/route-midi-in.md)
 - [Synchronise to or from MIDI clock](how-to/sync-midi-clock.md)
 - [Synchronize through Ableton Link](how-to/sync-ableton-link.md)
+- [Control Neume from Ableton Live](how-to/control-neume-from-ableton-live.md)
 - [Prepare the Ableton Extensions audit](how-to/prepare-ableton-extensions.md)
 - [Apply transforms to a voice](how-to/apply-transforms.md)
 - [Compose genres with default-mediated merge](how-to/compose-genres.md)
@@ -122,7 +123,10 @@
 # Reference
 
 - [Overview](reference/index.md)
+- [Feature map](reference/feature-map.md)
 - [CLI](reference/cli.md)
+- [Python API](reference/python.md)
+- [Application control](reference/application-control.md)
 - [TUI](reference/tui.md)
 - [Language server](reference/language-server.md)
 - [Accessibility status](reference/accessibility.md)
@@ -146,6 +150,7 @@
 - [Project file (`.neume-project`)](reference/project-format.md)
 - [Checked project bundles](reference/project-bundles.md)
 - [Release artifacts](reference/release-artifacts.md)
+- [Feature availability and acceptance](reference/roadmap-boundaries.md)
 - [Device profiles](reference/device-profiles.md)
 - [Audio profiles](reference/audio-profiles.md)
 - [OSC control input](reference/osc-control-input.md)
@@ -159,6 +164,7 @@
 
 - [Overview](explanation/index.md)
 - [Architecture](explanation/architecture.md)
+- [How the book groups concepts](explanation/documentation-graph.md)
 - [Theory-indexed musical structure](explanation/generalized-musical-structure.md)
     - [Theory-indexed diagrams and explicit context](explanation/theory-indexed-diagrams.md)
     - [Analysis is not material](explanation/analysis-and-material.md)

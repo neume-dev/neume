@@ -288,20 +288,22 @@ impl History {
 
     /// Load the Schema committed at `rev`.
     pub fn schema_at(&self, rev: Revision) -> Result<Schema> {
-        let store = self.repo.store();
-        let obj = store.get(&rev.0)?;
-        let commit = match obj {
-            Object::Commit(c) => c,
-            other => {
-                return Err(HistoryError::Vcs(panproto_vcs::VcsError::WrongObjectType {
-                    expected: "commit",
-                    found: other.type_name(),
-                }));
+        let commit = self.load_commit(rev)?;
+        Ok(vcs_tree::resolve_commit_schema_dyn(
+            self.repo.store(),
+            &commit,
+        )?)
+    }
+
+    fn load_commit(&self, rev: Revision) -> Result<CommitObject> {
+        match self.repo.store().get(&rev.0)? {
+            Object::Commit(commit) => Ok(commit),
+            other => Err(panproto_vcs::VcsError::WrongObjectType {
+                expected: "commit",
+                found: other.type_name(),
             }
-        };
-        let proto = vcs_tree::project_coproduct_protocol();
-        let schema = vcs_tree::assemble_schema_dyn(store, &commit.schema_id, &proto)?;
-        Ok(schema)
+            .into()),
+        }
     }
 
     /// The olog of the Schema committed at `rev`.
@@ -531,11 +533,33 @@ impl History {
         Ok(vcs_dag::merge_base(self.repo.store(), a.0, b.0)?.map(Revision))
     }
 
-    /// Attribute the introduction (or last modification) of a vertex
-    /// by walking first-parents from `head`.
+    /// Find where an exact vertex ID entered the first-parent chain at `head`.
     pub fn blame_vertex(&self, head: Revision, vertex_id: &str) -> Result<Attribution> {
-        let entry = vcs_blame::blame_vertex(self.repo.store(), head.0, vertex_id)?;
-        Ok(Attribution::from_entry(entry))
+        let mut revision = head;
+        let mut introduction = None;
+        loop {
+            let commit = self.load_commit(revision)?;
+            let schema = vcs_tree::resolve_commit_schema_dyn(self.repo.store(), &commit)?;
+            if !schema.vertices.contains_key(vertex_id) {
+                return introduction.ok_or_else(|| {
+                    panproto_vcs::VcsError::RefNotFound {
+                        name: format!("element not found in commit {}", head.0.short()),
+                    }
+                    .into()
+                });
+            }
+            let attribution = Attribution {
+                revision,
+                author: commit.author,
+                message: commit.message,
+                timestamp: commit.timestamp,
+            };
+            let Some(&parent) = commit.parents.first() else {
+                return Ok(attribution);
+            };
+            introduction = Some(attribution);
+            revision = Revision(parent);
+        }
     }
 
     /// Attribute the introduction of an edge.

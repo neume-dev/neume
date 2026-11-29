@@ -1,6 +1,9 @@
 # Tutorials
 
-The tutorials build skill by building music. Each is a worked example. None of them assume category-theoretic background or experience with live-coding languages. They do assume you have a Rust toolchain installed (`rustup`) and a working audio device.
+We'll start with a kick drum and a loop. Once you have both working,
+choose a piece to build. You can render the first two lessons to WAV
+without configuring an audio device. The TUI performance lessons use a
+persistent audio profile.
 
 ## Path
 
@@ -12,8 +15,8 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 30 min | [Translate by semantic capability](./04-language-views.md) | Select score, pattern, transform, tuning, and harmony routes; handle ambiguity and binary SMF |
 | 20 min | [A live-coding tour of the TUI](./05-tui-tour.md) | The composition / improv modes, the inspectors, scene launching |
 | 90 min | [Compose a Yaman sketch in teental](./06-hindustani/index.md) | A recurring Yaman motif developed from an alap-like opening into a measured gat sketch |
-| 90 min | [Javanese gamelan: compose toward the gong](./07-javanese-gamelan/index.md) | A layered electronic gongan with colotomic punctuation, elaboration, and bounded irama |
-| 90 min | [Balinese kotekan: compose complementary motion](./08-balinese-kotekan/index.md) | Two- and four-role interlocks developed around a slower core and cadential boundaries |
+| 2 hr | [Javanese gamelan: compose toward the gong](./07-javanese-gamelan/index.md) | A layered electronic gongan with colotomic punctuation, elaboration, and bounded irama |
+| 2 hr | [Balinese kotekan: compose complementary motion](./08-balinese-kotekan/index.md) | Two- and four-role interlocks developed around a slower core and cadential boundaries |
 | 90 min | [Compose around son clave](./09-son-clave/index.md) | An eight-cycle canto-to-montuno miniature with bass, guajeo, percussion, and call-response |
 | 90 min | [Compose with Aksak usul as a hierarchy](./10-ottoman-aksak/index.md) | An eight-cycle Rast/Aksak miniature with named usul, darb detail, and melodic dialogue |
 | 90 min | [Compose a melodic study in Maqam Rast](./11-maqam-rast/index.md) | A lower-jins theme, ghammaz-directed question and answer, and composed qafla |
@@ -26,53 +29,23 @@ The tutorials build skill by building music. Each is a worked example. None of t
 | 95 min | [Compose *Evening Canticle* with checked SATB voice leading](./18-satb-counterpoint/index.md) | An original four-part study with authored lines, open alto decisions, named hard rules, global realization, provenance, and a synthetic-choir target |
 | 45 min | [Build one continuous glide and realize it three ways](./19-continuous-pitch/index.md) | One target-independent gesture realized through the built-in synth, ordinary MIDI, and MPE |
 
-A typical path is "first sound" then "first track" to get oriented. Choose
-microhouse for one long production walkthrough, or choose one of the six
-tradition tutorials for a focused path through the newly activated cycle,
-role, modal, ornament, and density abstractions. The tradition tutorials are
-not style generators. Each names the limits of its computational model and
-links to sources and listening beyond the software.
+After your first track, try microhouse if you want to take one piece
+through arrangement, a mix, and performance. If you want to explore a
+musical model, pick a focused study. Each tradition chapter links to
+listening and reading beyond the electronic example.
 
-Choose the fugue tutorial when you want a focused introduction to MIDI-event
-effects. It keeps one subject recognizable while pitch, velocity, onset, and
-event count change around it.
-
-Choose the serial tutorial when ordered pitch-class relations are the
-compositional subject. It keeps row order, unordered set membership, structural
-transformation, and MIDI realization in separate types and stages. The tutorial
-does not present serialism as one historical style or as a chromatic scale.
-
-Choose the spectral tutorial when frequency relationships, partial amplitudes,
-and gradual transformation are the material. It distinguishes measured or
-authored spectra from ratio lattices, then lets instrument capabilities choose
-an exact retuning target or an explicitly documented fixed-MIDI approximation.
-
-Choose the directional Yaman tutorial to work above pitch collections. It keeps
-pole establishment, characteristic approach, dwell, register expansion,
-return, and cadence as structural movements, then renders a deliberately
-bounded listening study while documenting what the model cannot authenticate.
-
-Choose *Bronze Flower* to compose an ensemble through cyclic hierarchy rather
-than by copying bars. It builds a twelve-cycle density arc, globally realizes
-complementary attack roles and punctuation, then adds an explicit electronic
-pelog and paired-synthesis target without claiming to simulate a gamelan.
-
-Choose *Afterglow* to explore Western tonal harmony without collapsing chord
-symbols into fixed MIDI stacks. It carries one original twenty-four-bar form
-through a global keyboard-voicing search, registry-backed bass figuration, and
-an explicitly limited electronic jazz target.
-
-Choose *Evening Canticle* to explore mixed-initiative four-part writing. You
-author harmonic frames and most of four melodic lines, leave selected alto
-notes open, and let the generic realization engine choose one complete path
-through the existing chorale rule set. The tutorial keeps chorale voice
-leading, Fux species, MIDI materialization, and synthetic-choir rendering
-explicitly separate.
+I would pair a study with a second one when you want to compare how
+Neume represents two related ideas. The fugue changes already scheduled
+MIDI events. The serial study transforms a row before scheduling
+assigns pitches to MIDI events. *Afterglow* asks one global search to
+voice a keyboard part over a whole form. In *Evening Canticle*, you put
+the soprano and bass in place and ask a search to complete the missing
+alto notes under four-part rules.
 
 ## Executable activation paths
 
-The long structural tutorials exercise public application surfaces rather
-than package-private demonstrations:
+We run the long structural examples through the same application
+interfaces you'll use in the tutorial.
 
 | Tutorial | Public path | Focused executable contract |
 | --- | --- | --- |
@@ -94,15 +67,16 @@ for the boundary rationale.
 
 ## Setup
 
-Every tutorial assumes a checkout of [neume](https://github.com/aaronstevenwhite/neume):
+The examples below assume a source checkout.
 
 ```text
-git clone https://github.com/aaronstevenwhite/neume
+git clone https://github.com/neume-dev/neume
 cd neume
-cargo build --release
+cargo build --release --locked -p neume-cli -p neume-tui
 ```
 
-The first build takes a few minutes (the panproto stack and tree-sitter parsers compile from source). Subsequent commands are fast.
+The first build compiles Panproto and the tree-sitter parsers. Once it
+finishes, you can run the binaries from `target/release/`.
 
 The CLI lives at `cargo run --release -p neume-cli --` and the TUI at `cargo run --release -p neume-tui --`. Most commands accept `--help`.
 

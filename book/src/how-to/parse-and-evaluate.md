@@ -1,36 +1,52 @@
 # Parse and evaluate a `.neu` file
 
-## Quick check: does it parse?
+Parsing answers whether Neume can read the file. Scheduling answers what
+it will play. We'll do both with the `hello.neu` you wrote in
+[Your first sound](../tutorials/01-first-sound.md), then look inside the
+results.
 
-```text
-cargo run --release -p neume-cli -- parse FILE.neu
+## Check the source and schedule
+
+```console
+neume parse hello.neu
 ```
 
-Output: a one-screen summary of declarations, theory annotations, and metadata. Non-zero exit on parse failure.
+The summary tells you which declarations and metadata Neume found. A
+parse or schedule error reports a diagnostic and returns a nonzero exit
+code. If you just want the parsed syntax tree, use
+`neume parse hello.neu --json`. That form stops after parsing.
 
 ## Inspect the schedule
 
-```text
-cargo run --release -p neume-tui -- FILE.neu --audio-profile PROFILE.toml
+```console
+neume-tui hello.neu
 ```
 
-Open the TUI; press `:` and type `schedule` to dump the resolved `Pattern<MidiEvent>` per voice. Useful for confirming that transform chains and combinators produced what you expect.
+Press `:`, type `schedule`, and press Enter. You'll see the resolved
+`Pattern<MidiEvent>` for each voice. After applying a transform, check
+this view to see which onsets and notes the new expression produced.
 
 ## Inspect the denoted schema
 
-In the TUI: `:denote` prints the panproto Schema the denote pass emits. Each vertex and edge corresponds to one structural element of the program.
+Run `:denote` in the same buffer to see the program's Panproto schema.
+Vertices identify structural elements and edges record their
+relationships. The schema hands that structure to systems like history
+and translation. [Architecture](../explanation/architecture.md)
 
 ## Round-trip the source through the canonical unparser
 
-```text
-cargo run --release -p neume-cli -- unparse FILE.neu
+```console
+neume unparse hello.neu
 ```
 
-Reads `FILE.neu`, walks it to an AST, prints the canonical re-emission to stdout. The output should match the input modulo whitespace; if it does not, the source uses non-canonical formatting (which is fine, but `unparse` normalises it).
+You'll get canonical source on standard output. The compiler reads the
+same declarations from it. To write the ergonomic formatting back to
+your file, use `neume fmt hello.neu --write`.
 
 ## Programmatic API
 
-In Rust:
+The same stages are available from Rust. Here we parse a source string
+and inspect the corresponding schedule.
 
 ```rust,ignore
 {{#include ../../../crates/neume-book-tests/tests/snippets.rs:parse_and_evaluate}}
@@ -38,6 +54,8 @@ In Rust:
 
 ## See also
 
-- [Reference: CLI (`parse`)](../reference/cli.md)
-- [Reference: TUI (ex-commands)](../reference/tui.md)
-- [Explanation: architecture](../explanation/architecture.md)
+- [CLI reference](../reference/cli.md) for command arguments and exit codes.
+- [TUI reference](../reference/tui.md) for schedule, schema, and other
+  inspections from the command bar.
+- [Python reference](../reference/python.md) for parsing and scheduling
+  in Python.

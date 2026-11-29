@@ -158,6 +158,7 @@ pub fn neume_protocol() -> Protocol {
         has_coercions: false,
         has_mergers: false,
         has_policies: false,
+        ..Protocol::default()
     }
 }
 

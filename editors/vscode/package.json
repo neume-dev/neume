@@ -9,7 +9,7 @@
   "main": "./dist/extension.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aaronstevenwhite/neume.git"
+    "url": "https://github.com/neume-dev/neume.git"
   },
   "engines": {
     "vscode": "^1.91.0"

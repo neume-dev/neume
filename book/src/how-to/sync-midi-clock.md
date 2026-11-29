@@ -1,19 +1,24 @@
 # Synchronise to or from MIDI clock
 
+Decide which application owns musical time. If Neume owns it, send
+its clock to the other application. If you want Neume to follow, let
+its transport track the pulses from the other application's output.
+
 ## Become a clock master
 
-Send MIDI clock (`F8` per quarter-24th, plus Start / Continue / Stop / SPP) out a port:
+Use an output port. MIDI clock sends 24 `F8` pulses per quarter note.
 
 ```neume
 @midi-clock master on 'IAC Driver Bus 1'
 @midi-clock send-transport on
 ```
 
-`send-transport on` includes the transport messages (Start / Stop / Continue). With `send-transport off`, only clock pulses flow.
+`send-transport on` includes Start, Stop, Continue, and Song Position
+Pointer messages. Set it to `off` for timing pulses alone.
 
 ## Slave to an external clock
 
-Receive clock from a port and lock the transport to it:
+Use an input port when Neume should follow.
 
 ```neume
 @midi-clock slave on 'IAC Driver Bus 1'
@@ -27,10 +32,19 @@ Receive clock from a port and lock the transport to it:
 
 ## Inspect the PLL state
 
-In the TUI, `Alt-Shift-M` (MIDI monitor) shows incoming clock pulses; the diagnostic pane (F3) shows the current PLL phase error and the active tempo estimate.
+Run `:midi-clock` with no arguments while the runtime is running.
+Its status tells you whether Neume is sending clock, acquiring an
+incoming lock, or locked to an estimated tempo. To select a port from
+the TUI, use `:midi-clock master on 'PORT'` or
+`:midi-clock slave on 'PORT'`. The command updates the source
+directive and reparses it. `:midi-clock off` clears the directive.
+
+The CLI can select the port for one invocation with
+`neume play FILE.neu --audio-profile PROFILE.toml --midi-clock-master PORT`
+or `--midi-clock-slave PORT`.
 
 ## See also
 
 - [Reference: directives (`@midi-clock`)](../reference/directives.md)
 - [Reference: bus targets](../reference/bus-targets.md)
-- Implementation: [`crates/neume-rt/src/midi_clock.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/midi_clock.rs).
+- Implementation: [`crates/neume-rt/src/midi_clock.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/midi_clock.rs).

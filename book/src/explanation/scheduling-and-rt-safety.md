@@ -7,7 +7,7 @@ The audio thread is a hard-real-time context. A glitch at 48 kHz is a deadline m
 Three rules govern neume's host-side audio path:
 
 1. **Bounded host work per callback.** Queue sizes and scratch buffers are fixed before playback. No parsing, package resolution, Panproto checking, realization search, plugin loading, or file I/O runs on the audio thread.
-2. **The control side never stalls the audio thread.** Mutable [`AudioWorld`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs) state is a single-owner token in a capacity-one channel. The device callback only tries to acquire it: if control code briefly owns the token, that block is silence rather than a wait.
+2. **The control side never stalls the audio thread.** Mutable [`AudioWorld`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/runtime.rs) state is a single-owner token in a capacity-one channel. The device callback only tries to acquire it: if control code briefly owns the token, that block is silence rather than a wait.
 3. **UI-polled state is read lock-free.** The read-mostly plugin state the UI polls every frame (parameters, GUI-open flags, MIDI mappings) is published through an [`arc_swap::ArcSwap`] `WorldSnapshot`, so those reads never contend for the world lock. Commands from the UI travel the other way through a non-blocking channel that the audio thread drains at the top of each block.
 
 This is a boundary discipline, not a promise about arbitrary third-party code.
@@ -18,7 +18,7 @@ inside `process`.
 
 ## The schedule
 
-The schedule produced by [`crates/neume-dsl/src/schedule.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/schedule.rs) contains named `Pattern<MidiEvent>` values. Each pattern owns a start-tick-sorted event vector. Session materialization turns those patterns into MIDI clip slots before playback.
+The schedule produced by [`crates/neume-dsl/src/schedule.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/schedule.rs) contains named `Pattern<MidiEvent>` values. Each pattern owns a start-tick-sorted event vector. Session materialization turns those patterns into MIDI clip slots before playback.
 
 Sparse live edits use the same division of labor. `LiveRuntime::apply_delta`
 takes the `AudioWorld` ownership token on the control thread, clones the
@@ -38,7 +38,7 @@ waits instead of allocating or destroying its payload on the audio thread.
 
 ## The audio callback
 
-The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure non-blockingly takes the single-owner `AudioWorld` token and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/runtime.rs). If the token is temporarily on the control side, it fills the block with silence:
+The cpal audio output thread calls the `block_fn` closure installed by `AudioSink::open` with a stereo buffer to fill. That closure non-blockingly takes the single-owner `AudioWorld` token and calls `audio_tick` in [`crates/neume-live/src/runtime.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/runtime.rs). If the token is temporarily on the control side, it fills the block with silence:
 
 ```rust,ignore
 fn audio_tick(
@@ -54,7 +54,7 @@ The driver advances the transport before the call, so `window.start_tick` / `win
 Inside `audio_tick`, the flow is:
 
 1. **Drain commands**: `cmd_rx.try_recv()` is polled non-blocking until empty, applying each UI command (fader moves, mutes, plugin-parameter sets) to `world` before rendering. Prepared schedule swaps are not commands; the control side has already placed them in the audio-owned boundary queue.
-2. **Pump the schedule**: `Engine::pump_block_window_into(start, end, block_size, scratch)` ([`crates/neume-rt/src/engine.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/engine.rs)) drains a bounded channel into the audio-owned fixed-capacity scheduler and writes due events into caller-owned scratch. Overload increments a drop counter instead of growing storage.
+2. **Pump the schedule**: `Engine::pump_block_window_into(start, end, block_size, scratch)` ([`crates/neume-rt/src/engine.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/engine.rs)) drains a bounded channel into the audio-owned fixed-capacity scheduler and writes due events into caller-owned scratch. Overload increments a drop counter instead of growing storage.
 3. **Dispatch events**: each dispatched event is delivered to its bus's host. For built-in synth voices, the event becomes a note-on in the synth's per-channel queue. For plugins, the event becomes a `PluginEvent` in the plugin's `pre_block` queue. For external MIDI, the event becomes a MIDI byte in the midir output buffer.
 4. **Render audio**: each bus's host renders into its per-bus buffer. For the built-in synth this is a per-voice DSP pass (oscillator, envelope, filter, voice mix). For plugins, this is `process(in_buf, out_buf, n_frames)`. For external MIDI, no audio is produced; the events flow to the port.
 5. **Mix**: the mix-down sums the per-bus buffers with their respective `gain`, `pan`, mute / solo state into the master.
@@ -77,7 +77,7 @@ the prepared-swap boundary itself neither materializes nor collects.
 
 ## How parameter changes reach the audio thread
 
-The DSL's `param HOST.PARAM = EXPR` mappings (set up at parse time) become entries in a `ParamRuntime` ([`crates/neume-live/src/param_runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/param_runtime.rs)). The ParamRuntime owns each parameter's evaluator (a constant, an LFO, an envelope, a CC-mapped value, a tempo-locked ramp). On each audio block:
+The DSL's `param HOST.PARAM = EXPR` mappings (set up at parse time) become entries in a `ParamRuntime` ([`crates/neume-live/src/param_runtime.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/param_runtime.rs)). The ParamRuntime owns each parameter's evaluator (a constant, an LFO, an envelope, a CC-mapped value, a tempo-locked ramp). On each audio block:
 
 - The audio thread asks the ParamRuntime for the current parameter values.
 - The ParamRuntime evaluates the LFOs / envelopes / ramps against the transport tick.
@@ -108,22 +108,22 @@ fn frames_to_ticks(frames: u32, sample_rate: u32, bpm: f64, ppq: u32) -> Ticks;
 fn ticks_to_frames(ticks: Ticks, sample_rate: u32, bpm: f64, ppq: u32) -> u64;
 ```
 
-live in [`crates/neume-rt/src/scheduler.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/scheduler.rs). The `ticks_per_second` depends on tempo: at 120 BPM with 480 PPQ, $\mathrm{ticks/sec} = 120 \cdot 480 / 60 = 960$.
+live in [`crates/neume-rt/src/scheduler.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/scheduler.rs). The `ticks_per_second` depends on tempo: at 120 BPM with 480 PPQ, $\mathrm{ticks/sec} = 120 \cdot 480 / 60 = 960$.
 
 ## Drift, jitter, latency
 
 The system targets sub-millisecond jitter. The dominant latencies are:
 
 - **Audio buffer size**: 256 frames at 48 kHz is 5.3 ms; 128 frames is 2.7 ms. This is the round-trip MIDI-to-audio latency for events scheduled inside the buffer.
-- **MIDI clock PLL**: when slaving to external MIDI clock, the PLL ([`crates/neume-rt/src/midi_clock.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/midi_clock.rs)) has a tunable bandwidth (default 0.1) that trades responsiveness against jitter.
+- **MIDI clock PLL**: when slaving to external MIDI clock, the PLL ([`crates/neume-rt/src/midi_clock.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/midi_clock.rs)) has a tunable bandwidth (default 0.1) that trades responsiveness against jitter.
 - **Plugin latency**: each plugin reports a per-process latency in samples; the engine compensates by pre-rolling.
 
 ## Verification
 
 The audio boundary is verified by:
 
-1. **Property tests** in [`crates/neume-live/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live/tests) that compare offline renders against expected event traces.
-2. **Golden WAVs** in [`crates/neume-live/tests/golden_wav.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/tests/golden_wav.rs) that bit-compare the render of a fixed `.neu` file against a checked-in reference.
+1. **Property tests** in [`crates/neume-live/tests/`](https://github.com/neume-dev/neume/tree/main/crates/neume-live/tests) that compare offline renders against expected event traces.
+2. **Golden WAVs** in [`crates/neume-live/tests/golden_wav.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/tests/golden_wav.rs) that bit-compare the render of a fixed `.neu` file against a checked-in reference.
 3. **Manual latency / jitter measurement** through the `meter --realtime` mode, which streams sub-100 ms meter reports to stderr; consistent timings indicate a stable audio thread.
 4. **Source-boundary regression tests** reject callback-side delta application, crossfade construction, due-list collection, and generalized parsing, Panproto, realization, or performance-log dependencies.
 5. **Capacity tests** fill the prepared-swap queue, prove a two-step crossfade is rejected atomically, and assert that both the pending queue and deferred-teardown buffer retain their reserved allocations.
@@ -175,5 +175,5 @@ substitute for device-level latency and dropout measurement.
 ## See also
 
 - [Reference: TUI](../reference/tui.md) for the inspectors that monitor the runtime.
-- Implementation: [`crates/neume-rt/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-rt), [`crates/neume-live/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-live).
+- Implementation: [`crates/neume-rt/`](https://github.com/neume-dev/neume/tree/main/crates/neume-rt), [`crates/neume-live/`](https://github.com/neume-dev/neume/tree/main/crates/neume-live).
 - [Explanation: architecture](./architecture.md) for the full stage-by-stage dataflow.

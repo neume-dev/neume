@@ -1,10 +1,10 @@
 # Save and load a runtime project
 
-A `.neu` file is the composition; a `.neume-project` JSON snapshot is one
-*performance* of that composition (transport state, mixer fader positions,
-plugin parameter values, cooperative native plugin state, insert effects,
-send levels, and references to persisted audio takes). Save and reload it with
-its sibling WAV assets to reproduce a specific live state.
+Suppose you've found the right balance in the mixer and want to
+open it again tomorrow. Save a *performance snapshot* alongside the
+`.neu` source. It records settings such as fader levels, plugin
+parameters, and transport tempo, and refers to any saved WAV takes.
+Keep those audio assets with the project.
 
 ## Save the current state
 
@@ -27,7 +27,7 @@ save can cause a short interruption.
 ## Load a project
 
 ```text
-cargo run --release -p neume-cli -- project load /tmp/state.json
+cargo run --release -p neume-cli -- project load /tmp/state.json --audio-profile studio.toml
 ```
 
 Locates the `.neu` source referenced by the project, boots a runtime against

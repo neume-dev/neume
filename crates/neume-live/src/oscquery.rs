@@ -662,8 +662,15 @@ fn handle_connection(
     limits: OscQueryLimits,
     metrics: &OscQueryMetrics,
 ) {
-    let _ = stream.set_read_timeout(Some(limits.connection_timeout));
-    let _ = stream.set_write_timeout(Some(limits.connection_timeout));
+    // Some platforms inherit the listener's nonblocking mode on accept.
+    if stream
+        .set_nonblocking(false)
+        .and_then(|()| stream.set_read_timeout(Some(limits.connection_timeout)))
+        .and_then(|()| stream.set_write_timeout(Some(limits.connection_timeout)))
+        .is_err()
+    {
+        return;
+    }
     let source = stream.peer_addr().ok();
     let request = match read_request(&mut stream, limits) {
         Ok(request) => request,
@@ -1100,6 +1107,39 @@ mod tests {
         assert!(removed.starts_with("HTTP/1.1 404 Not Found"));
         assert!(removed.contains("ETag: W/\"neume-1\""));
         assert_eq!(body, Value::Null);
+    }
+
+    #[test]
+    fn waits_for_the_rest_of_a_fragmented_http_header() {
+        let publication = Arc::new(EndpointPublication::new(namespace()));
+        let server = OscQueryServer::bind(
+            &publication,
+            OscQueryServerConfig {
+                osc_address: "127.0.0.1:9000".parse().unwrap(),
+                ..OscQueryServerConfig::default()
+            },
+        )
+        .unwrap();
+        let mut stream = TcpStream::connect(server.local_addr()).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        stream
+            .write_all(b"GET /transport/play HTTP/1.1\r\n")
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(1);
+        while server.snapshot().accepted_connections == 0 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "client was not accepted"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        stream.write_all(b"Host: localhost\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
     }
 
     #[test]

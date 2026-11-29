@@ -1,6 +1,6 @@
 # Built-in synth presets
 
-The neume-synth crate ships a library of named presets at [`crates/neume-synth/src/presets.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/presets.rs). Each preset is a fully-specified `Patch` constant resolved by `lookup(name) -> Option<Patch>`.
+The neume-synth crate ships a library of named presets at [`crates/neume-synth/src/presets.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/presets.rs). Each preset is a fully-specified `Patch` constant resolved by `lookup(name) -> Option<Patch>`.
 
 An instrument binds to a preset with a registry symbol:
 
@@ -42,7 +42,7 @@ These use the engine's full unison stack (up to 7 voices), per-voice drift, ladd
 
 ## FM presets
 
-True 6-operator algorithm + per-op envelopes; the implementation in [`crates/neume-synth/src/fm.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/fm.rs).
+True 6-operator algorithm + per-op envelopes; the implementation in [`crates/neume-synth/src/fm.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/fm.rs).
 
 | Preset | Algorithm | Sound |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ True 6-operator algorithm + per-op envelopes; the implementation in [`crates/neu
 
 ## Wavetable presets
 
-Multi-frame morphing wavetables; implementation in [`crates/neume-synth/src/wavetable.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/wavetable.rs).
+Multi-frame morphing wavetables; implementation in [`crates/neume-synth/src/wavetable.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/wavetable.rs).
 
 | Preset | Behaviour |
 | --- | --- |
@@ -68,7 +68,7 @@ Multi-frame morphing wavetables; implementation in [`crates/neume-synth/src/wave
 
 ## Drum-on-tonal-channel presets
 
-These wrap one of the engine's drum patches (defined in [`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs)) as a tonal-channel preset, so a single drum can live on its own bus with dedicated MIDI channel + sends:
+These wrap one of the engine's drum patches (defined in [`crates/neume-synth/src/drums.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/drums.rs)) as a tonal-channel preset, so a single drum can live on its own bus with dedicated MIDI channel + sends:
 
 | Preset | Drum patch |
 | --- | --- |
@@ -87,4 +87,4 @@ Trigger with any note number on the bus: the preset routes through the drum patc
 
 - [Reference: bus targets](./bus-targets.md) for `instrument`, `percussion`, and inline `with` targets.
 - [Reference: declarations](./declarations.md) for the `param` and drum-modifier surface.
-- Implementation: [`crates/neume-synth/src/presets.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/presets.rs).
+- Implementation: [`crates/neume-synth/src/presets.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/presets.rs).

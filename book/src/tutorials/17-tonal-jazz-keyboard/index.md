@@ -1,8 +1,10 @@
 # Compose *Afterglow*, a globally voiced jazz-keyboard study
 
-In this tutorial you will compose *Afterglow*, an original twenty-four-bar
-electronic jazz study for electric piano, walking bass, melody, and drums. It
-is a complete listening piece rather than a catalogue of chord shapes:
+Play the same chord on two different parts of the keyboard and it
+can lead into the next chord very differently. We'll use that fact
+to voice *Afterglow*, a twenty-four-bar piece for electric piano,
+walking bass, melody, and drums. We'll give the search the whole
+form so that choices can carry across phrase boundaries.
 
 ```text
 A1, bars 1-8     statement and secondary-dominant return

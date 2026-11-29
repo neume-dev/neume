@@ -1,12 +1,10 @@
 # Compose around son clave
 
-Time budget: about ninety minutes, divided into four playable chapters.
-
-This tutorial no longer asks you to judge Cuban son from a naked five-stroke
-loop. Each chapter adds or changes an ensemble relationship: clave orientation,
-continuous subdivision, anticipated bass motion, a syncopated plucked guide,
-bongó-like dialogue, melodic call and response, and a sectional lift into a
-montuno-labelled passage.
+What happens to a bass pickup when we hear the two sides of clave in
+the opposite order? We'll work that out in a small ensemble over four
+playable chapters. We'll add a continuous subdivision, anticipated bass
+motion, a plucked guide, bongó-like dialogue, and a call and response
+that opens into a montuno-labelled passage. Allow about ninety minutes.
 
 The result is still a software miniature, not an authentic son performance.
 Neume's built-in synth and General MIDI drum kit cannot reproduce Cuban

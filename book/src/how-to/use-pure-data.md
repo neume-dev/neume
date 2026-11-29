@@ -168,4 +168,4 @@ patch headlessly without object, graph, or parse diagnostics. Run the manual
 workflow above for complete audible bidirectional acceptance on your hardware.
 
 For operational details and the complete limitation matrix, see the
-[integration README](../../../examples/integrations/pure-data/README.md).
+[integration README](https://github.com/neume-dev/neume/blob/main/examples/integrations/pure-data/README.md).

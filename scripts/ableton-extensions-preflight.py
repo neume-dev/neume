@@ -25,6 +25,7 @@ MAX_PATH_BYTES = 4096
 MAX_METADATA_BYTES = 512
 VERSION_PATTERN = re.compile(r"(?<!\d)(\d+)\.(\d+)(?:\.(\d+))?")
 BUILD_PATTERN = re.compile(r"\(([^()]+)\)")
+BETA_PATTERN = re.compile(r"\bbeta\b|(?<!\d)\d+\.\d+(?:\.\d+)?b\d+\b", re.IGNORECASE)
 
 
 class PreflightError(RuntimeError):
@@ -84,7 +85,10 @@ def read_live_plist(app: Path) -> dict[str, Any]:
         if metadata.st_size > MAX_PLIST_BYTES:
             raise PreflightError(f"Live Info.plist exceeds {MAX_PLIST_BYTES} bytes")
         with path.open("rb") as source:
-            value = plistlib.load(source)
+            payload = source.read(MAX_PLIST_BYTES + 1)
+        if len(payload) > MAX_PLIST_BYTES:
+            raise PreflightError(f"Live Info.plist exceeds {MAX_PLIST_BYTES} bytes")
+        value = plistlib.loads(payload)
     except PreflightError:
         raise
     except (OSError, plistlib.InvalidFileException) as error:
@@ -104,11 +108,12 @@ def infer_live_edition(app: Path, override: str | None) -> str | None:
     return None
 
 
-def infer_live_channel(app: Path, raw_version: str | None, override: str | None) -> str:
+def infer_live_channel(
+    app: Path, raw_version: str | None, raw_build: str | None, override: str | None
+) -> str:
     if override:
         return override
-    evidence = f"{app.name} {raw_version or ''}".lower()
-    if "beta" in evidence or re.search(r"\d+b\d+", evidence):
+    if BETA_PATTERN.search(f"{app.name} {raw_version or ''} {raw_build or ''}"):
         return "public_beta"
     return "stable_or_unknown"
 
@@ -132,6 +137,7 @@ def inspect_live(
     is_directory, is_symlink, path_error = regular_directory(app)
     present = is_directory and not is_symlink
     raw_version = version_override
+    raw_build = build_override
     build = build_override
     metadata_error = path_error
     metadata_source = "override" if version_override else None
@@ -143,21 +149,19 @@ def inspect_live(
             if isinstance(raw_value, str):
                 raw_version = bounded_text(raw_value, "Live version metadata", MAX_METADATA_BYTES)
             if build is None:
-                raw_build = plist.get("CFBundleVersion")
-                if isinstance(raw_build, str):
+                build_value = plist.get("CFBundleVersion")
+                if isinstance(build_value, str):
+                    raw_build = bounded_text(build_value, "Live build metadata", MAX_METADATA_BYTES)
+                    assert raw_build is not None
                     match = BUILD_PATTERN.search(raw_build)
-                    build = bounded_text(
-                        match.group(1) if match else raw_build,
-                        "Live build metadata",
-                        MAX_METADATA_BYTES,
-                    )
+                    build = match.group(1) if match else raw_build
             metadata_source = "macos_info_plist"
         except PreflightError as error:
             metadata_error = str(error)
 
     parsed_version = parse_version(raw_version)
     edition = infer_live_edition(app, edition_override)
-    channel = infer_live_channel(app, raw_version, channel_override)
+    channel = infer_live_channel(app, raw_version, raw_build, channel_override)
     return {
         "path": str(app),
         "present": present,
@@ -257,7 +261,10 @@ def blockers(live: dict[str, Any], node: dict[str, Any], sdk: dict[str, Any]) ->
         if not live["edition_compatible"]:
             add("live_suite_required", "the Extensions beta requires the Suite edition")
         if not live["channel_compatible"]:
-            add("live_public_beta_required", "the Extensions SDK requires the 12.4.5 public beta")
+            add(
+                "live_public_beta_required",
+                "the Extensions SDK requires the Live 12.4.5 public beta or a later beta",
+            )
     if not node["present"]:
         add("node_missing", "Node could not be executed")
     elif node["version"] is None:
@@ -351,10 +358,14 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def write_report(path: Path, payload: str) -> None:
-    if path.exists() or path.is_symlink():
-        raise PreflightError(f"refusing to overwrite preflight evidence: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(payload, encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8") as destination:
+            destination.write(payload)
+    except FileExistsError as error:
+        raise PreflightError(f"refusing to overwrite preflight evidence: {path}") from error
+    except OSError as error:
+        raise PreflightError(f"cannot write preflight evidence: {error}") from error
 
 
 def main(argv: list[str] | None = None) -> int:

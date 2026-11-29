@@ -1,0 +1,27 @@
+name: Install pinned book tools
+description: Install mdBook, its KaTeX preprocessor, and the rendered HTML link checker on Ubuntu x64
+
+runs:
+  using: composite
+  steps:
+    - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      with:
+        tool: mdbook@0.5.4
+        fallback: none
+    - name: Install the KaTeX preprocessor
+      shell: bash
+      run: cargo install --locked --version 0.10.0 mdbook-katex
+    - name: Install Hyperlink
+      shell: bash
+      run: |
+        version=0.3.2
+        platform=hyperlink-x86_64-unknown-linux-gnu
+        archive="$RUNNER_TEMP/$platform.tar.xz"
+        curl --fail --silent --show-error --location --retry 3 \
+          "https://github.com/untitaker/hyperlink/releases/download/$version/$platform.tar.xz" \
+          --output "$archive"
+        printf '%s  %s\n' 6288d997456128908905074663b8494617798547a511185a2a9cd8b7d3e32af1 "$archive" \
+          | sha256sum --check
+        mkdir -p "$RUNNER_TEMP/neume-book-bin"
+        tar -xf "$archive" --strip-components=1 -C "$RUNNER_TEMP/neume-book-bin" "$platform/hyperlink"
+        printf '%s\n' "$RUNNER_TEMP/neume-book-bin" >> "$GITHUB_PATH"

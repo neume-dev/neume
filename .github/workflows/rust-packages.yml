@@ -1,8 +1,7 @@
 name: Rust packages
 
 on:
-  pull_request:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -10,13 +9,29 @@ permissions:
 
 jobs:
   verify:
-    name: Verify public crates in dependency order
-    runs-on: ubuntu-latest
+    name: Build and verify the public crate archives
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      CARGO_TARGET_DIR: target/rust-release
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          key: public-package-verification
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: public-package-verification
+          workspaces: . -> target/rust-release
+      - name: Test publication contracts
+        run: python3 -m unittest discover -s scripts/tests -p test_crate_release.py
       - run: ./scripts/verify-public-packages.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-rust-packages
+          path: target/rust-release/package/neume-*.crate
+          if-no-files-found: error
+          retention-days: 14

@@ -113,7 +113,7 @@ thisProcess.openUDPPort(~neume[\languagePort]);
 
 ~neume[\freeMappedNodes] = {
     var server = ~neume[\server];
-    ~neume[\voices].valuesDo({ |voice|
+    ~neume[\voices].do({ |voice|
         server.sendMsg(\n_free, voice[\nodeID]);
     });
     server.sendMsg(\n_free, ~neume[\groupID]);
@@ -128,7 +128,7 @@ thisProcess.openUDPPort(~neume[\languagePort]);
             ~neume[\synthDefs].do({ |definition| definition.send(server) });
             server.sync;
             server.sendMsg(\g_new, ~neume[\groupID], 0, 0);
-            ~neume[\voices].valuesDo({ |voice|
+            ~neume[\voices].do({ |voice|
                 server.sendMsg(
                     \s_new,
                     voice[\synthDef],
@@ -156,14 +156,10 @@ thisProcess.openUDPPort(~neume[\languagePort]);
 ~neume[\connect] = {
     var server = ~neume[\server];
     if(~neume[\mode] == \start, {
-        server.startAliveThread(0);
         server.waitForBoot({ ~neume[\installServerGraph].value });
-        server.boot;
     }, {
         server.startAliveThread(0);
         server.doWhenBooted({ ~neume[\installServerGraph].value });
-        server.notify;
-        server.status;
         "Neume SuperCollider edge is attaching to scsynth UDP 57111".postln;
     });
 };

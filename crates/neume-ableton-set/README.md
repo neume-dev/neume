@@ -18,6 +18,12 @@ transaction behavior, or its redistribution terms.
 current fixture. A future licensed SDK audit must establish the adapter that
 constructs these values and applies their patches.
 
+The `midi` clip variant represents ordinary MIDI Notes clips. Live 13 beta
+exposes Step Sequencer clips as a separate kind and restricts the usual note
+calls. If an adapter encounters one, account for it as an unsupported clip
+in its scope or operation report. An empty MIDI Notes clip is a valid
+distinct value. [Live 13 beta release notes](https://www.ableton.com/en/release-notes/live-13-beta/)
+
 ## Highlights
 
 - Stable selection, track, scene, clip, note, placement, lane, device,

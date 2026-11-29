@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Check the book's feature graph and its generated map."""
+
+import argparse
+from collections import defaultdict
+from itertools import combinations
+from pathlib import Path, PurePosixPath
+import re
+import sys
+import tomllib
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BOOK = ROOT / "book"
+SOURCE = BOOK / "src"
+MANIFEST = BOOK / "feature-graph.toml"
+INDEX = SOURCE / "reference/feature-map.md"
+STATES = {"available": "Implemented", "conditional": "Requires external setup", "planned": "Planned"}
+ID = re.compile(r"[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*")
+SUMMARY_LINK = re.compile(r"\]\(([^)]+\.md)\)")
+HEADING = re.compile(r"^#{1,6} +(.+)$", re.MULTILINE)
+FENCE = re.compile(r"^(?:`{3,}|~{3,}).*?^(?:`{3,}|~{3,})[ \t]*$", re.MULTILINE | re.DOTALL)
+TUI_REGISTRATION = re.compile(r'\.register\(\s*"([^"\n]+)",\s*&\[([^\]]*)\]')
+TUI_ALIAS_GROUP = re.compile(r"for alias in \[([^\]]*)\]")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def local_path(root, relative):
+    path = PurePosixPath(relative)
+    require(not path.is_absolute() and ".." not in path.parts and bool(path.parts),
+            f"expected a local path under {root.name}: {relative}")
+    result = root / path
+    require(result.is_file(), f"missing file: {result.relative_to(ROOT)}")
+    return result
+
+
+def evidence(identifier, spec):
+    relative, _, phrase = spec.partition("::")
+    path = local_path(ROOT, relative)
+    if phrase:
+        require(phrase in path.read_text(encoding="utf-8"),
+                f"{identifier}: source phrase {phrase!r} missing from {relative}")
+
+
+def slug(heading):
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
+def page_link(section, prefix=".."):
+    relative, _, heading = section.partition("::")
+    return f"{prefix}/{relative}#{slug(heading)}"
+
+
+def concept_order(concepts):
+    visited, active, order = set(), set(), []
+
+    def visit(identifier):
+        if identifier in visited:
+            return
+        require(identifier not in active, f"prerequisite cycle at {identifier}")
+        active.add(identifier)
+        for requirement in concepts[identifier]["needs"]:
+            visit(requirement)
+        active.remove(identifier)
+        visited.add(identifier)
+        order.append(identifier)
+
+    for identifier in concepts:
+        visit(identifier)
+    return order
+
+
+def command_variants(rust, enum):
+    body = rust.split(f"pub enum {enum} {{", 1)[1].split("\n}", 1)[0]
+    variants = re.findall(r"^    ([A-Z][A-Za-z0-9]*)[ ,(\n]", body, re.MULTILINE)
+    require(variants, f"empty command inventory for {enum}")
+    return {re.sub(r"(?<!^)(?=[A-Z])", "-", variant).lower() for variant in variants}
+
+
+def check_cli_subcommands(cli_reference):
+    groups = {
+        "project": {"ProjectCommand": "project", "ProjectBundleCommand": "project bundle"},
+        "inspect": {"InspectAction": "inspect"},
+        "packages": {"PackagesAction": "packages"},
+        "history": {"HistoryAction": "history"},
+        "plugin": {"PluginCommand": "plugin"},
+        "recipes": {"RecipesAction": "recipes"},
+        "olog": {"OlogAction": "olog", "OlogInstanceQuery": "olog query"},
+        "genres": {"GenresAction": "genres", "ActivationAction": "genres punctuations"},
+        "transforms": {"TransformsAction": "transforms"},
+        "tunings": {"TuningsAction": "tunings"},
+        "midi": {"MidiCommand": "midi"},
+    }
+    for module, inventories in groups.items():
+        rust = (ROOT / f"crates/neume-cli/src/{module}.rs").read_text(encoding="utf-8")
+        for enum, path in inventories.items():
+            prefixes = ("genres punctuations", "genres role-schemes") if enum == "ActivationAction" else (path,)
+            for command in command_variants(rust, enum):
+                for prefix in prefixes:
+                    route = f"{prefix} {command}"
+                    alternatives = [route]
+                    if enum in {"InspectAction", "HistoryAction", "OlogAction", "PluginCommand", "MidiCommand"}:
+                        alternatives.append(command)
+                    elif enum == "OlogInstanceQuery":
+                        alternatives.append(f"query {command}")
+                    elif enum == "RecipesAction":
+                        alternatives.append(f"{prefix} --axis AXIS {command}")
+                    pattern = "|".join(map(re.escape, alternatives))
+                    require(re.search(rf"[`|](?:neume )?(?:{pattern})(?=[ `|])", cli_reference),
+                            f"CLI reference omits {route}")
+
+
+def check_tui_commands():
+    command_dir = ROOT / "crates/neume-tui/src/commands"
+    commands = set()
+    for path in sorted(command_dir.glob("*.rs")):
+        rust = path.read_text(encoding="utf-8")
+        for name, aliases in TUI_REGISTRATION.findall(rust):
+            commands.add(name)
+            commands.update(re.findall(r'"([^"\n]+)"', aliases))
+        for aliases in TUI_ALIAS_GROUP.findall(rust):
+            commands.update(re.findall(r'"([^"\n]+)"', aliases))
+    require(commands, "empty TUI command inventory")
+    tui_reference = (SOURCE / "reference/tui.md").read_text(encoding="utf-8")
+    for command in sorted(commands):
+        require(re.search(rf"`:{re.escape(command)}(?=[ `])", tui_reference),
+                f"TUI reference omits :{command}")
+
+
+def validate(manifest):
+    require(manifest["version"] == 1, "unknown graph version")
+    concepts = manifest["concepts"]
+    contexts = manifest["contexts"]
+    summary = (SOURCE / "SUMMARY.md").read_text(encoding="utf-8")
+    navigation = set(SUMMARY_LINK.findall(summary))
+    require("reference/feature-map.md" in navigation, "feature map is absent from SUMMARY.md")
+
+    compatibility = set()
+    memberships = defaultdict(set)
+    for name, context in contexts.items():
+        evidence(name, context["source"])
+        members = context["members"]
+        require(len(members) == len(set(members)), f"{name}: repeated context members")
+        require(set(members) <= concepts.keys(), f"{name}: unknown context member")
+        require(context["reason"].strip(), f"{name}: explain the co-teaching relation")
+        for member in members:
+            memberships[member].add(name)
+        compatibility.update(frozenset(pair) for pair in combinations(members, 2))
+
+    pages = defaultdict(list)
+    for identifier, concept in concepts.items():
+        require(ID.fullmatch(identifier), f"malformed concept ID: {identifier}")
+        require(concept["status"] in STATES, f"{identifier}: unknown feature status")
+        require(concept["title"].strip(), f"{identifier}: missing title")
+        needs = concept["needs"]
+        require(len(set(needs)) == len(needs), f"{identifier}: duplicate prerequisite")
+        require(set(needs) <= concepts.keys(), f"{identifier}: unknown prerequisite")
+        require(memberships[identifier], f"{identifier}: no source-anchored context")
+        if concept["status"] == "available":
+            require(all(concepts[need]["status"] != "planned" for need in needs),
+                    f"{identifier}: implemented feature depends on a planned prerequisite")
+        evidence(identifier, concept["source"])
+        for need in needs:
+            compatibility.add(frozenset((identifier, need)))
+
+        relative, separator, heading = concept["page"].partition("::")
+        require(separator and heading, f"{identifier}: supply an exact Markdown heading")
+        require(relative in navigation, f"{identifier}: {relative} is absent from SUMMARY.md")
+        path = local_path(SOURCE, relative)
+        headings = HEADING.findall(FENCE.sub("", path.read_text(encoding="utf-8")))
+        require(heading in headings, f"{identifier}: heading {heading!r} not present in {relative}")
+        pages[relative].append(identifier)
+
+    order = concept_order(concepts)
+    for relative, members in pages.items():
+        for first, second in combinations(members, 2):
+            require(frozenset((first, second)) in compatibility,
+                    f"{relative}: {first} and {second} have no co-teaching edge")
+
+    # These inventories have finite machine-readable boundaries. Their
+    # exact membership is checked independently of the editorial graph.
+    members = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["members"]
+    require(set(manifest["workspace"]["members"]) == set(members), "workspace crate inventory changed")
+    crate_map = (SOURCE / "reference/crate-map.md").read_text(encoding="utf-8")
+    for member in members:
+        require(member.rsplit("/", 1)[1] in crate_map, f"crate map omits {member}")
+
+    cli = (ROOT / "crates/neume-cli/src/lib.rs").read_text(encoding="utf-8")
+    actual_cli = command_variants(cli, "Command")
+    declared_cli = set(manifest["cli"]["commands"])
+    require(actual_cli == declared_cli, f"CLI inventory changed: {sorted(actual_cli ^ declared_cli)}")
+    cli_reference = (SOURCE / "reference/cli.md").read_text(encoding="utf-8")
+    for command in declared_cli:
+        require(re.search(rf"`(?:neume )?{re.escape(command)}(?:[ `]|$)", cli_reference, re.MULTILINE),
+                f"CLI reference omits {command}")
+    check_cli_subcommands(cli_reference)
+    check_tui_commands()
+
+    python = (ROOT / "crates/neume-py/src/lib.rs").read_text(encoding="utf-8")
+    actual_python = set(re.findall(r"wrap_pyfunction!\((\w+),", python))
+    declarations = manifest["python"]["functions"]
+    require(actual_python == declarations.keys(),
+            f"Python exported function inventory changed: {sorted(actual_python ^ declarations.keys())}")
+    python_reference = (SOURCE / "reference/python.md").read_text(encoding="utf-8")
+    for function in declarations.values():
+        require(f"`{function}" in python_reference, f"Python reference omits {function}")
+    for cls in re.findall(r"add_class::<Py(\w+)>\(", python):
+        require(re.search(rf"`{cls}(?=[(`])", python_reference), f"Python reference omits {cls}")
+
+    return concepts, order, pages
+
+
+def render(manifest, concepts, order, pages):
+    lines = [
+        "# Feature map",
+        "",
+        "<!-- Generated by scripts/check-doc-coverage.py. Edit book/feature-graph.toml. -->",
+        "",
+        "Look up a feature to find its reference and the ideas it builds on.",
+        "A page can cover several neighboring features. The order below puts",
+        "each prerequisite ahead of the features that use it.",
+        "",
+        f"The map covers {len(concepts)} concepts across {len(pages)} canonical pages.",
+        f"The [crate map](crate-map.md) covers all {len(manifest['workspace']['members'])} workspace crates.",
+        "The [graph design](../explanation/documentation-graph.md) gives the grouping rules.",
+        "",
+    ]
+    for identifier in order:
+        concept = concepts[identifier]
+        prerequisites = ", ".join(f"[{concepts[need]['title']}](#{need})" for need in concept["needs"])
+        section = concept["page"]
+        lines += [
+            f'<a id="{identifier}"></a>',
+            f"## {concept['title']}",
+            "",
+            f"[{section.split('::', 1)[1]}]({page_link(section)}). {STATES[concept['status']]}.",
+        ]
+        if prerequisites:
+            lines.append(f"Builds on {prerequisites}.")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="regenerate the feature map after editing the graph")
+    args = parser.parse_args()
+    try:
+        manifest = tomllib.loads(MANIFEST.read_text(encoding="utf-8"))
+        concepts, order, pages = validate(manifest)
+        generated = render(manifest, concepts, order, pages)
+        if args.write:
+            INDEX.write_text(generated, encoding="utf-8")
+        else:
+            require(INDEX.is_file() and INDEX.read_text(encoding="utf-8") == generated,
+                    "feature map is stale; run python3 scripts/check-doc-coverage.py --write")
+    except (ValueError, OSError, KeyError, AttributeError, TypeError, IndexError) as error:
+        print(f"Documentation coverage: {error}", file=sys.stderr)
+        return 1
+    print(f"Documentation coverage: {len(concepts)} concepts on {len(pages)} canonical pages")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

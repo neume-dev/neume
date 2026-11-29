@@ -253,12 +253,13 @@ sclang -v
 scsynth -v
 ```
 
-Both commands must report `3.14.1`. Run the private-server workflow and confirm
-that `sclang` prints all of the following:
+Both commands must report `3.14.1`. Run the private-server workflow. After
+the graph is installed, evaluate `~neume[\status].value` in `sclang` and
+confirm these messages.
 
 ```text
-Neume SuperCollider graph installed on UDP 57111 with 0.05 second latency
 Neume SuperCollider edge observed scsynth boot
+Neume SuperCollider graph installed on UDP 57111 with 0.05 second latency
 Neume mode start, sclang UDP 9012, scsynth UDP 57111, running true, latency 0.05 seconds
 ```
 

@@ -21,6 +21,12 @@ def load_script(name: str, path: Path):
 
 
 class ReleaseRehearsalContract(unittest.TestCase):
+    def test_python_and_editor_packages_carry_the_canonical_license(self) -> None:
+        license_text = (ROOT / "LICENSE").read_bytes()
+        for package in ("crates/neume-py", "editors/vscode"):
+            with self.subTest(package=package):
+                self.assertEqual((ROOT / package / "LICENSE").read_bytes(), license_text)
+
     def test_packaged_assets_have_exact_provenance(self) -> None:
         package = load_script(
             "package_release_rehearsal", ROOT / "scripts/package-release-rehearsal.py"
@@ -38,21 +44,12 @@ class ReleaseRehearsalContract(unittest.TestCase):
                 self.assertEqual(record["license"], "MIT")
                 self.assertEqual(record["sha256"], package.sha256(path))
 
-    def test_ableton_acceptance_remains_blocked_without_signoff(self) -> None:
+    def test_native_rehearsal_fixture_is_unsigned_and_has_no_blockers(self) -> None:
         acceptance = json.loads(
             (ROOT / "release/rehearsal/acceptance.json").read_text(encoding="utf-8")
         )
-        self.assertIs(acceptance["release_signoff"], False)
         self.assertEqual(
-            acceptance["blocked"],
-            [
-                {
-                    "surface": "ableton_extension",
-                    "status": "blocked",
-                    "blocked_by": "ABL-003",
-                    "reason": "No distributable Ableton Extension or licensed SDK acceptance artifact exists yet.",
-                }
-            ],
+            acceptance, {"schema_version": 1, "release_signoff": False, "blocked": []}
         )
 
     def test_checksum_manifest_excludes_itself(self) -> None:

@@ -391,7 +391,7 @@ When a structural replacement lands:
    does not promise compatibility with old prerelease schemas.
 
 The detailed implementation sequence and deletion owners are recorded in the
-[architecture backlog](../../../plans/generalized-musical-architecture-backlog.md).
+[architecture backlog](https://github.com/neume-dev/neume/blob/main/plans/generalized-musical-architecture-backlog.md).
 
 ## See also
 

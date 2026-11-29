@@ -82,8 +82,7 @@ For a hand-authored phase set, prefer one-based positions over a Boolean
 string:
 
 ```neume
-voice guide on drums =
-  hits([1, 5, 9, 13], pitch=:bd, velocity=88, steps=16)
+voice guide on drums = hits([1, 5, 9, 13], pitch=:bd, velocity=88, steps=16)
 ```
 
 Keep a Boolean `onsets` mask when the mask itself is imported data or the
@@ -96,8 +95,7 @@ Name numeric arguments whose positions are easy to confuse:
 
 ```neume
 let dense = source |> laya(numerator=3, denominator=2)
-voice pulse on drums =
-  punctuation(:usul_aksak_9_8, strength=0.74)
+voice pulse on drums = punctuation(:usul_aksak_9_8, strength=0.74)
 ```
 
 Short, conventional transformations such as `swing(7, 16)` may remain

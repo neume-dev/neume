@@ -1,10 +1,10 @@
 # Compose *Evening Canticle* with checked SATB voice leading
 
-In this tutorial you will compose *Evening Canticle*, an original eight-bar
-four-part study. You will author harmonic frames, a soprano melody, a bass
-line, and a tenor scaffold. Four alto notes remain open. Neume must select
-those notes as part of one legal path, materialize all four structural voices,
-and render a synthetic-choir listening target.
+We'll write the soprano and bass of an eight-bar study, add a tenor
+scaffold, and leave four alto notes open. A choice for one of those
+notes changes how its neighbors can move. We'll let Neume check the
+whole path under the four-part rules, then render all four voices as
+a synthetic choir.
 
 ```text
 bars 1-4    C-G7 | C-G | Dm-Am | G-C

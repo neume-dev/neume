@@ -18,9 +18,9 @@ different job: beat-synchronous ducking.
 
 ## Per-voice drum modifiers
 
-The drum bus and the kick bus host synthesised drum voices defined in [`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs). Each drum voice exposes a `DrumModifiers` struct: per-voice `tune` (semitone), `click` (transient layer level), `decay` (body decay scale), `drive` (saturator pre-gain), `pan`, and `bright` (high-shelf gain). The DSL reaches these via `param VOICE.FIELD = VALUE`.
+The drum bus and the kick bus host synthesised drum voices defined in [`crates/neume-synth/src/drums.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/drums.rs). Each drum voice exposes a `DrumModifiers` struct: per-voice `tune` (semitone), `click` (transient layer level), `decay` (body decay scale), `drive` (saturator pre-gain), `pan`, and `bright` (high-shelf gain). The DSL reaches these via `param VOICE.FIELD = VALUE`.
 
-Append the drum modifier block from [`microhouse_d_dorian.neu:236-257`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L236-L257):
+Append the drum modifier block from [`microhouse_d_dorian.neu:236-257`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L236-L257):
 
 ```neume
 param kick.tune       = 0

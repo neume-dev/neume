@@ -1,63 +1,53 @@
 # Genre registry
 
-A *genre* is a coherent multi-axis bundle of recipes plus a few axis-spanning parameters (groove templates, bass cells, position patterns). The registry lives at [`crates/neume-genres/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-genres).
-
-Genres are first-class composable: two genres can be combined with a
-default-mediated merge to produce a hybrid genre.
+A *genre* is a bundle of feature records. One record can tell us about
+pitch, another about rhythm, and a third about groove. A genre can also
+carry parameter values and preferences that apply across those axes.
+Inspect two bundles before you merge them to see which values the
+result inherits.
 
 ## Surface
 
-The DSL has no top-level `genre` declaration. Genres are imported as recipes through the `import 'genres/<name>'` form or referenced directly in `theory` declarations when a genre's per-axis recipes are needed:
+Use the CLI to list the compiled genre bundles, read one record, or
+combine a group of named bundles.
 
-```neume
-import 'genres/techno'
-
-theory pitch  : western_12tet
-theory rhythm : four_on_floor
-theory groove : detroit_techno_pocket
+```console
+neume genres list
+neume genres show techno
+neume genres compose techno dub
 ```
 
-CLI inspection:
-
-```text
-neume genres                            -- list every registered genre
-neume genres list --parent house        -- list children of `house`
-neume genres show techno                -- dump techno's recipe bindings
-neume genres tree techno                -- inheritance / extension chain
-neume genres path techno detroit_techno -- shared ancestors between two genres
-neume genres compose techno dub         -- merge two genres
-```
+In a `.neu` file, a `theory` declaration selects a recipe on an axis.
+Use `import 'genres/techno'` when you have a source module at
+`genres/techno.neu`. That path resolves a file, so the bindings you get
+are the ones the file declares. [Recipes](recipes.md) · [Source modules](https://github.com/neume-dev/neume/tree/main/examples/modules)
 
 ## Genre as a record
 
-```rust,ignore
-pub struct Genre {
-    pub name: String,
-    pub description: String,
-    pub axes: HashMap<Axis, RecipeName>,
-    pub parameters: serde_json::Value,
-}
-```
-
-The `axes` field binds one recipe per axis. The `parameters` field carries axis-spanning data (groove templates, bass cells, position patterns) that does not fit cleanly into a single per-axis recipe.
+The Rust `Genre` type exposes `name`, `description`, and an optional
+feature record for each of the nine axes. A missing record leaves that
+axis unconstrained. `parameter_bindings` supplies values keyed by
+`axis.parameter`. `pattern_preferences`, `interaction_recipes`, and
+`generator_preferences` describe choices an application can make.
+`refines` lists upstream genres and `references` records sources.
+Run `neume genres show techno` to see those fields together.
 
 ## Bundled mathematical genres
 
-The registry ships mathematical primitives only; specific cultural conventions live in user `.neu` files. Bundled:
+The table gives examples from the compiled registry. Use
+`neume genres list --json` for the complete inventory.
 
 | Genre | Description |
 | --- | --- |
-| `western_12tet` | 12-tone equal temperament with major scale defaults; the default genre when no other is selected. |
-| `tonal` | Western functional harmony with i-IV-V cadential gravity. |
-| `modal` | A modal context with no fixed cadential gravity; the mode is parameterised. |
-| `atonal_pc_set` | Free atonal pitch-class set theory in the Forte-Lewin formalisation @forte1973structure. |
-| `serial_12_tone` | Twelve-tone-row composition. |
-| `microtonal_22` | 22-shruti microtonal context. |
-| `microtonal_arabic` | Arabic-maqam quartertonal context. |
-| `gamelan` | Indonesian gamelan with both pelog and slendro tunings registered. |
-| `geometric_voice_leading` | Tymoczko-style minimal-distance voice-leading @tymoczko2011geometry. |
+| `western_12tet` | Western 12-TET, 4/4 meter, and sectional pop form. |
+| `free_atonal` | A context for free atonal composition. |
+| `arabic_maqam` | A feature bundle informed by Arabic maqam. |
+| `modal_jazz` | A feature bundle informed by modal jazz. |
+| `techno`, `dub` | Production-oriented bundles that we use in the merge example. |
 
-User-defined genres (techno, house, microhouse, jazz, fugue, raga, ...) live in `.neu` files that compose these mathematical primitives. See [How-to: add a recipe](../how-to/add-recipe.md).
+Each record describes selected musical features. See the sources and
+modeling limits before using a bundle to describe a tradition.
+[Representing musical traditions](../explanation/representing-traditions.md)
 
 ## Composition by default-mediated merge
 
@@ -85,7 +75,7 @@ colimit. See [Explanation: genre merge algebra](../explanation/genre-merge.md).
 
 ## Conflict policies
 
-Registered in [`crates/neume-genres/src/conflict_policies.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/conflict_policies.rs):
+Registered in [`crates/neume-genres/src/conflict_policies.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-genres/src/conflict_policies.rs):
 
 | Policy | Conflict resolution | Scalar laws |
 | --- | --- | --- |
@@ -103,4 +93,4 @@ These laws describe the scalar resolvers. Ordered array union remains noncommuta
 - [Reference: recipes](./recipes.md) for per-axis recipes.
 - [Explanation: genre merge algebra](../explanation/genre-merge.md)
 - [How-to: compose genres](../how-to/compose-genres.md)
-- Implementation: [`crates/neume-genres/src/genre.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-genres/src/genre.rs).
+- Implementation: [`crates/neume-genres/src/genre.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-genres/src/genre.rs).

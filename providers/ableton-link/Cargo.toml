@@ -2,7 +2,7 @@
 name = "neume-ableton-link-provider"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.97"
 license = "GPL-2.0-or-later"
 publish = false
 description = "Separately licensed Ableton Link provider for Neume"

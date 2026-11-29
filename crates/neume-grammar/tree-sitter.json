@@ -19,8 +19,8 @@
       }
     ],
     "links": {
-      "repository": "https://github.com/aaronstevenwhite/neume",
-      "homepage": "https://github.com/aaronstevenwhite/neume/tree/main/grammars/neu"
+      "repository": "https://github.com/neume-dev/neume",
+      "homepage": "https://github.com/neume-dev/neume/tree/main/grammars/neu"
     }
   },
   "bindings": {

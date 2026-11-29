@@ -89,6 +89,7 @@ pub fn midi_to_annotated_migration() -> Result<Migration, SchemaError> {
         resolver: HashMap::new(),
         hyper_resolver: HashMap::new(),
         expr_resolvers: HashMap::new(),
+        coercions: HashMap::new(),
         domain: None,
         codomain: None,
     })
@@ -133,6 +134,7 @@ pub fn annotated_to_midi_migration() -> Result<Migration, SchemaError> {
         resolver: HashMap::new(),
         hyper_resolver: HashMap::new(),
         expr_resolvers: HashMap::new(),
+        coercions: HashMap::new(),
         domain: None,
         codomain: None,
     })
@@ -169,6 +171,7 @@ fn identity_on_shared_names(
         resolver: HashMap::new(),
         hyper_resolver: HashMap::new(),
         expr_resolvers: HashMap::new(),
+        coercions: HashMap::new(),
         domain: None,
         codomain: None,
     }

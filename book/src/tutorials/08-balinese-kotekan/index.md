@@ -1,11 +1,11 @@
 # Balinese Kotekan: Compose Complementary Motion
 
-Time budget: about two hours, divided into three chapters.
-
-This tutorial builds three original electronic miniatures. Each has a slower
-core, directed phrase motion,
-register and dynamic contrast, a formal return, and complementary activity
-derived through Neume's existing role schemes.
+Play a quick figure as one line, then ask what happens if two parts
+take turns playing its attacks. We'll use Neume's role schemes to
+develop that complementary motion around a slower core. Across three
+electronic miniatures we'll change the register, dynamics, and density
+of the interlock and give each piece a place to return. Allow about
+two hours.
 
 The pieces are pedagogical approximations, not Balinese compositions or
 transcriptions. Their MIDI-key material is original, their tuning tables are

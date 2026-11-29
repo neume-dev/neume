@@ -44,7 +44,7 @@ pub use instance::{
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use panproto_gat::{Name, Theory};
-use panproto_schema::{Constraint, Edge, Schema, Vertex};
+use panproto_schema::{Constraint, Edge, Schema, SchemaDeclarations, Vertex};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -134,6 +134,7 @@ impl Olog {
                 mergers: HashMap::new(),
                 defaults: HashMap::new(),
                 policies: HashMap::new(),
+                declarations: SchemaDeclarations::default(),
                 outgoing: HashMap::new(),
                 incoming: HashMap::new(),
                 between: HashMap::new(),

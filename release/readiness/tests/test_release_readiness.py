@@ -59,8 +59,8 @@ class AcceptedFixture:
                     "schema_version": 1,
                     "version": VERSION,
                     "target": target,
-                    "status": "accepted",
-                    "release_signoff": True,
+                    "status": "repository_ready_checks_passed",
+                    "release_signoff": False,
                     "artifacts": [
                         {"name": name, "sha256": self.artifact_digests[name]}
                     ],
@@ -134,11 +134,11 @@ class AcceptedFixture:
 
 
 class ReleaseReadinessTests(unittest.TestCase):
-    def test_exact_complete_candidate_is_accepted(self) -> None:
+    def test_exact_complete_candidate_is_prepared_for_a_separate_review(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = AcceptedFixture(Path(temporary))
             result = fixture.verify()
-            self.assertEqual(result["status"], "accepted")
+            self.assertEqual(result["status"], "awaiting_approval")
             self.assertEqual(set(result["clean_host_targets"]), readiness.EXPECTED_TARGETS)
             self.assertEqual(
                 {entry["item"] for entry in result["evidence"]}, readiness.EXPECTED_ITEMS
@@ -162,7 +162,7 @@ class ReleaseReadinessTests(unittest.TestCase):
                         {"name": name, "sha256": fixture.artifact_digests[name]}
                     ],
                     "checks": ["installed_paths"],
-                    "blocked": [{"blocked_by": "ABL-003", "status": "blocked"}],
+                    "blocked": [],
                 },
             )
             output = fixture.root / "branch-bound.json"
@@ -206,11 +206,13 @@ class ReleaseReadinessTests(unittest.TestCase):
                 with self.assertRaises(readiness.ReadinessError):
                     fixture.verify()
 
-    def test_nonaccepted_report_states_fail_closed(self) -> None:
+    def test_invalid_automated_observations_fail_closed(self) -> None:
         cases = (
-            ("status", "repository_ready_checks_passed"),
-            ("release_signoff", False),
-            ("blocked", [{"blocked_by": "ABL-003"}]),
+            ("status", "accepted"),
+            ("release_signoff", True),
+            ("blocked", None),
+            ("blocked", [{"surface": "wheel", "reason": "Import failed"}]),
+            ("blocked", [{"surface": "ableton_extension", "blocked_by": "ABL-003"}]),
         )
         for field, value in cases:
             with self.subTest(field=field), tempfile.TemporaryDirectory() as temporary:
@@ -223,7 +225,7 @@ class ReleaseReadinessTests(unittest.TestCase):
                 with self.assertRaises(readiness.ReadinessError):
                     fixture.verify()
 
-    def test_accepted_report_must_cover_every_required_rehearsal_check(self) -> None:
+    def test_prepared_candidate_must_cover_every_required_rehearsal_check(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             fixture = AcceptedFixture(Path(temporary))
             target = sorted(readiness.EXPECTED_TARGETS)[0]
@@ -376,6 +378,49 @@ class ReleaseReadinessTests(unittest.TestCase):
                     commit=COMMIT,
                 )
 
+    def test_approval_binds_exact_candidate_and_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = AcceptedFixture(Path(temporary))
+            candidate = fixture.root / "release-candidate.json"
+            reviews = fixture.root / "reviews.json"
+            write_json(candidate, fixture.verify())
+            digest = readiness.sha256(candidate)
+            approval = {
+                "state": "approved",
+                "environments": [readiness.APPROVAL_ENVIRONMENT],
+                "reviewer": "separate-reviewer",
+                "reviewer_type": "User",
+            }
+            write_json(reviews, {"reviews": [approval]})
+            result = readiness.authorize_candidate(
+                candidate, digest, reviews, initiator="operator", run_id="123", run_attempt="1"
+            )
+            self.assertEqual(result["status"], "accepted")
+            self.assertEqual(result["approval"]["prepared_candidate_sha256"], digest)
+            self.assertEqual(result["approval"]["reviewers"], ["separate-reviewer"])
+
+            for review in (
+                [],
+                [{**approval, "reviewer": "Operator"}],
+                [{**approval, "environments": ["other"]}],
+                [{**approval, "reviewer_type": "Bot"}],
+                [approval, {**approval, "state": "rejected"}],
+            ):
+                with self.subTest(review=review):
+                    write_json(reviews, {"reviews": review})
+                    with self.assertRaises(readiness.ReadinessError):
+                        readiness.authorize_candidate(
+                            candidate, digest, reviews, initiator="operator", run_id="123", run_attempt="1"
+                        )
+
+            write_json(reviews, {"reviews": [approval]})
+            for candidate_digest, attempt in (("0" * 64, "1"), (digest, "2")):
+                with self.subTest(attempt=attempt):
+                    with self.assertRaises(readiness.ReadinessError):
+                        readiness.authorize_candidate(
+                            candidate, candidate_digest, reviews, initiator="operator", run_id="123", run_attempt=attempt
+                        )
+
     def test_workflow_has_one_tag_gate_for_every_publisher(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 
@@ -393,10 +438,14 @@ class ReleaseReadinessTests(unittest.TestCase):
             )
             return workflow[start:match]
 
+        preparation = job("release-candidate")
+        self.assertIn("pattern: release-rehearsal-*", preparation)
+        self.assertIn("verify-release-readiness.py verify", preparation)
+        self.assertIn("name: release-candidate", preparation)
         gate = job("release-readiness")
         self.assertIn("if: github.ref_type == 'tag'", gate)
-        self.assertIn("pattern: release-rehearsal-*", gate)
-        self.assertIn("verify-release-readiness.py verify", gate)
+        self.assertIn("name: release-acceptance", gate)
+        self.assertIn("verify-release-readiness.py authorize", gate)
         self.assertIn("release-readiness-result", gate)
         self.assertNotIn("actions/checkout", gate)
         for publisher in (

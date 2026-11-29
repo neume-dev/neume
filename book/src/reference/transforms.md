@@ -1,6 +1,6 @@
 # Transform catalogue
 
-A *transform* is a function `Pattern<MidiEvent> -> Pattern<MidiEvent>`. Transforms are the workhorses of musical transformation in neume: timing wobble, swing, fades, accents, ghosts, transposition, repeat, strip, parameter-driven shapes. The transform registry lives in [`crates/neume-pattern-transform/src/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-pattern-transform) and is wired into the DSL through [`crates/neume-pattern-transform/src/instances.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
+A *transform* is a function `Pattern<MidiEvent> -> Pattern<MidiEvent>`. Transforms are the workhorses of musical transformation in neume: timing wobble, swing, fades, accents, ghosts, transposition, repeat, strip, parameter-driven shapes. The transform registry lives in [`crates/neume-pattern-transform/src/`](https://github.com/neume-dev/neume/tree/main/crates/neume-pattern-transform) and is wired into the DSL through [`crates/neume-pattern-transform/src/instances.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
 
 This page enumerates the registry by name with the signature each transform accepts in the DSL (the PatternTransformArg shape), what it does, and where the implementation lives.
 
@@ -9,7 +9,7 @@ The pipe `|>` is the application operator: `pattern |> transform` is the transfo
 ## Catalogue (thirty-three registered transforms)
 
 ### `transpose(semitones: i32)`
-Shift every event's pitch by `semitones`. Negative numbers transpose down. Source: [`instances.rs#Transpose`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
+Shift every event's pitch by `semitones`. Negative numbers transpose down. Source: [`instances.rs#Transpose`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
 
 ### `octave(octaves: i32)`
 Shift every event by `octaves * 12` semitones. Convenience over `transpose`.
@@ -24,13 +24,16 @@ Concatenate `n` copies of the pattern. Span becomes `n * input_span`.
 Route every event to MIDI channel `n` (`n & 0xF`). Use to redirect a voice's events to a different channel mid-chain.
 
 ### `humanize(timing_ticks: u32, velocity: u32, [seed: u64])`
-Uniform timing noise (up to `timing_ticks`) and velocity noise (up to `velocity`). With a seed, deterministic; without, varies per run. Source: [`humanize.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/humanize.rs).
+Uniform noise up to `timing_ticks` in timing and up to `velocity`
+in velocity. A seed fixes the random stream explicitly. Otherwise the
+registered transform derives it from the composition's seed and its
+occurrence. [Registered transform](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/instances.rs)
 
 ### `swing(swing_ticks: i32, [grid: i32 = ppq])`
-Shift events on odd positions of `grid`-tick subdivisions by `swing_ticks`. With the default grid (one PPQ = quarter), `swing(15)` produces a classic shuffle at 480 PPQ. Source: [`swing.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/swing.rs).
+Shift events on odd positions of `grid`-tick subdivisions by `swing_ticks`. With the default grid (one PPQ = quarter), `swing(15)` produces a classic shuffle at 480 PPQ. Source: [`swing.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/swing.rs).
 
 ### `fade_in(start_bar: i32, end_bar: i32, min_velocity: u32)`
-Linear velocity fade from `min_velocity` to full across `[start_bar, end_bar)`. Events before `start_bar` are clamped to `min_velocity`. Source: [`fade.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/fade.rs).
+Linear velocity fade from `min_velocity` to full across `[start_bar, end_bar)`. Events before `start_bar` are clamped to `min_velocity`. Source: [`fade.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/fade.rs).
 
 ### `fade_out(start_bar: i32, end_bar: i32, min_velocity: u32)`
 Mirror of `fade_in`: linear fade to `min_velocity` across the window.
@@ -42,22 +45,22 @@ Crescendo-decrescendo: ramp from `min_scale` of velocity at the edges to full at
 Tape / vinyl-style pitch and timing wobble. `amount` controls magnitude.
 
 ### `strip(start_bar: i32, end_bar: i32)`
-Delete every event in `[start_bar, end_bar)`. Used to punch silence into a window. Source: [`strip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/strip.rs).
+Delete every event in `[start_bar, end_bar)`. Used to punch silence into a window. Source: [`strip.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/strip.rs).
 
 ### `accent(velocity_offsets: [i32], [grid: i32 = ppq/4], [strength: f64 = 1.0])`
 Apply a cyclic velocity-offset pattern across successive grid cells, resetting at each bar. For example, `accent([8, -3, 2, -2], 480, 0.65)` emphasizes the first quarter-note cell and relaxes the next when PPQ is 480. `strength` blends between the original velocity and the full offsets.
 
 ### `ghost(positions: [i64], velocity: u32, [grid: i32 = ppq/4], [duration_ticks: i64])`
-Insert low-velocity hits at the given grid positions per bar. Ghost notes inherit the bar's modal pitch. Source: [`ghost.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/ghost.rs).
+Insert low-velocity hits at the given grid positions per bar. Ghost notes inherit the bar's modal pitch. Source: [`ghost.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/ghost.rs).
 
 ### `grace(probability: f64, interval: i32, [pre_ticks: i64], [velocity_drop: i32 = 20], [direction: :above|:below|:either], [seed: u64])`
-With probability `probability`, add a grace note `interval` semitones from each primary event, placed `pre_ticks` before the event and dropped `velocity_drop` in velocity. `direction` chooses whether the grace note sits `:above`, `:below`, or `:either` side of the target (default `:above`). Source: [`grace.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/grace.rs).
+With probability `probability`, add a grace note `interval` semitones from each primary event, placed `pre_ticks` before the event and dropped `velocity_drop` in velocity. `direction` chooses whether the grace note sits `:above`, `:below`, or `:either` side of the target (default `:above`). Source: [`grace.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/grace.rs).
 
 ### `approach(target_pos: i64, [offset: i64 = ppq/4], [velocity: f64 = 60], [duration: i64 = ppq/4], [every: i64 = 1], [direction: i32 = -1])`
-Insert a chromatic approach tone `offset` ticks before the event at `target_pos`, one every `every` bars. `direction` (`-1` below, `+1` above) sets the approach side; `velocity` and `duration` shape the inserted tone. Source: [`approach.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/approach.rs).
+Insert a chromatic approach tone `offset` ticks before the event at `target_pos`, one every `every` bars. `direction` (`-1` below, `+1` above) sets the approach side; `velocity` and `duration` shape the inserted tone. Source: [`approach.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/approach.rs).
 
 ### `phrase(contour: :SYM, length_bars: u32, strength: f64)`
-Apply a phrase contour to event velocity over a window of `length_bars`. Contours: `:breathe` (sine in and out), `:swell` (slow rise, fast tail), `:accent_one` (single-bar accent), and the others defined in [`crates/neume-pattern-transform/src/dynamic.rs#DynamicShape`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/dynamic.rs). `strength` is the fractional swing on velocity.
+Apply a phrase contour to event velocity over a window of `length_bars`. Contours: `:breathe` (sine in and out), `:swell` (slow rise, fast tail), `:accent_one` (single-bar accent), and the others defined in [`crates/neume-pattern-transform/src/dynamic.rs#DynamicShape`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/dynamic.rs). `strength` is the fractional swing on velocity.
 
 ### `noise(target: :SYM, [amplitude: f64 = 1.0], [seed: u64])`
 Uniform noise on a chosen axis: `:onset`, `:velocity`, `:pitch` (default `:velocity`). Used internally by `humanize`.
@@ -72,7 +75,7 @@ Probabilistic note substitution: with probability `chance`, replace an event's p
 Deterministic-per-seed pattern emission. Generates `density`-fraction of the grid positions filled with the given notes at the given velocity.
 
 ### `note_walk(step: i32, [lo: i32, hi: i32], [seed: u64])`
-Walk each event's pitch by `±step` semitones, reflecting off the `[lo, hi]` bounds. Unlike `random_walk`, it preserves the input pattern's rhythm and only drifts the pitches. Source: [`note_walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/note_walk.rs).
+Walk each event's pitch by `±step` semitones, reflecting off the `[lo, hi]` bounds. Unlike `random_walk`, it preserves the input pattern's rhythm and only drifts the pitches. Source: [`note_walk.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/note_walk.rs).
 
 ### `punctuate(strokes, bindings, [strength: f64 = 1.0])`
 
@@ -188,7 +191,7 @@ GetPut, PutGet, and PutPut do not apply to it. Built-ins have
 operation-specific tests.
 
 The checker at
-[`crates/neume-dsl/src/transform_checks.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/transform_checks.rs)
+[`crates/neume-dsl/src/transform_checks.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/transform_checks.rs)
 checks recoverability, complement disjointness, and single-use rebinding for
 long-form one-way rewrites. These are structural validity checks, not
 round-trip laws. See
@@ -219,4 +222,4 @@ evidence](../explanation/semantics/06-transforms-and-optics.md) for the formal b
 - [Tutorial: drums chapter](../tutorials/03-microhouse/02-drums.md) for a worked use of `humanize`, `swing`, `ghost`, `velocity_arc`, `vinyl_drift`, `push_pull`, `phrase`.
 - [Tutorial: fugue and MIDI effects](../tutorials/12-fugue-midi-effects/index.md) for an audible comparison of pitch, velocity, timing, and note-insertion transforms.
 - [Explanation: transforms, lenses, and round-trip evidence](../explanation/semantics/06-transforms-and-optics.md)
-- Implementation: [`crates/neume-pattern-transform/src/instances.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).
+- Implementation: [`crates/neume-pattern-transform/src/instances.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/instances.rs).

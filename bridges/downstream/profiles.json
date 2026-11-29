@@ -19,11 +19,13 @@
       "version_probes": [
         {
           "command": ["ghc", "--numeric-version"],
-          "expected": "9.8.2"
+          "expected": "9.8.2",
+          "exact_stdout": true
         },
         {
-          "command": ["ghc-pkg", "--package-env", "downstream-bridges", "field", "tidal", "version", "--simple-output"],
-          "expected": "1.10.1"
+          "command": ["ghc", "-ignore-dot-ghci", "-package-env", "downstream-bridges", "-e", "putStrLn (Data.Version.showVersion Paths_tidal.version)"],
+          "expected": "1.10.1",
+          "exact_stdout": true
         }
       ]
     },
@@ -59,7 +61,7 @@
       "invocation_profile": "csound-6.18.1-render-v1",
       "generator_profile": "csound",
       "representative": "bridges/downstream/fixtures/csound/representative.csd",
-      "representative_sha256": "aa14072d1aa350907339cc3768b9c10a99ede16431fdc716f7962b1ecc96309c",
+      "representative_sha256": "ddb40fe94e618d3f3cc71089462a9e9ecb8342bfa41e333fc49746c0f15254e6",
       "known_invalid": "bridges/downstream/fixtures/csound/known-invalid.csd",
       "known_invalid_sha256": "316416d905d86166d8bffc3ac5a92106929c6f5a3c44acdbef28acc1a4864e68",
       "golden": "bridges/downstream/fixtures/csound/golden.json",
@@ -85,7 +87,7 @@
       "invocation_profile": "lilypond-2.24.4-engrave-v1",
       "generator_profile": "lilypond",
       "representative": "bridges/downstream/fixtures/lilypond/representative.ly",
-      "representative_sha256": "49355042cedc42509d9f349a9f1f2bc1a42247c59046571e286c1a65420b0e9b",
+      "representative_sha256": "ff105c32a8396b5d4eb4d4a644333bc807320ab6dec4d4a0746e21b12cd9008b",
       "known_invalid": "bridges/downstream/fixtures/lilypond/known-invalid.ly",
       "known_invalid_sha256": "041c410da9a5b0c6748ca4bb4286271c397d801ecb7017720cf22550dc242c11",
       "version_probes": [

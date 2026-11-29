@@ -35,4 +35,4 @@ multiple destinations.
 
 - [Reference: bus targets (`midi`)](../reference/bus-targets.md#midi)
 - [How-to: drive neume from external MIDI input](./route-midi-in.md)
-- Implementation: [`crates/neume-rt/src/midi_out.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-rt/src/midi_out.rs).
+- Implementation: [`crates/neume-rt/src/midi_out.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-rt/src/midi_out.rs).

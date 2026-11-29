@@ -1,9 +1,10 @@
 # Project file (`.neume-project`)
 
-This format is the mutable performance snapshot. It is not the declarative
-[`*.neume-spec.toml` project specification](./project-specification.md) and it
-is not the deterministic `*.neume-lock.json` project lock. The three suffixes
-name distinct schemas with distinct owners.
+Save a `.neume-project` when you want to bring back a performance's
+mixer and other runtime settings. The
+[`*.neume-spec.toml` project specification](./project-specification.md)
+declares the inputs, and the `*.neume-lock.json` project lock records
+the exact inputs Neume verified.
 
 A `.neume-project` is a JSON snapshot of the runtime state for a `.neu`
 source file: per-track mixer settings, send slots, insert effects,
@@ -12,7 +13,7 @@ audio-take references, group
 (VCA / submix) mixer state, click-track state, per-channel synth-preset
 assignments, and transport BPM plus launch quantization. The format is
 defined in
-[`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
+[`crates/neume-live/src/project.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/project.rs).
 
 Conceptually: the `.neu` file is the *composition*, the `.neume-project` is the *performance state*. The same composition can be performed many ways; each performance saves a different project.
 
@@ -64,13 +65,13 @@ parameter snapshots.
 ## Reading a project
 
 ```text
-neume project load PROJECT.json
+neume project load PROJECT.json --audio-profile PROFILE.toml
 ```
 
 Locates `PROJECT.json`'s referenced `.neu` source, activates candidate plugin
 hosts as part of runtime startup, validates and restores exact-identity native
 state, and applies the project's parameter and other overrides through
-[`Project::apply_with_source`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
+[`Project::apply_with_source`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/project.rs).
 The convenience [`Project::apply`] wraps `apply_with_source` using the
 project's own recorded SHA.
 
@@ -232,7 +233,7 @@ The click synth lives on the audio thread outside the session, so this is read b
 neume project diff BEFORE.json AFTER.json
 ```
 
-Prints a human-readable diff: which transport, meter, click, synth-program, group, and per-track fields changed. The implementation is at [`crates/neume-cli/src/diff_project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-cli/src/diff_project.rs).
+Prints a human-readable diff: which transport, meter, click, synth-program, group, and per-track fields changed. The implementation is at [`crates/neume-cli/src/diff_project.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-cli/src/diff_project.rs).
 
 Use case: at the end of a live set you save a project; at the start of the next set you save another; the diff shows what changed during the performance.
 
@@ -283,4 +284,4 @@ When loading a project against a modified `.neu` source, the SHA mismatch warnin
 - [Reference: CLI](./cli.md) for the `project save`, `project load`, and
   `project diff` subcommands.
 - [How-to: save and load a runtime project](../how-to/save-load-project.md).
-- Implementation: [`crates/neume-live/src/project.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/project.rs).
+- Implementation: [`crates/neume-live/src/project.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/project.rs).

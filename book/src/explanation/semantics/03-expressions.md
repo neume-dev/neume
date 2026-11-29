@@ -8,7 +8,7 @@ $$
 
 ## Surface and abstract syntax
 
-The surface is in [Reference: expressions](../../reference/expressions.md). The abstract syntax follows the surface one-to-one; `Expr` is a tagged enum at [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
+The surface is in [Reference: expressions](../../reference/expressions.md). The abstract syntax follows the surface one-to-one; `Expr` is a tagged enum at [`crates/neume-dsl/src/ast.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/ast.rs).
 
 ## Semantic domain
 
@@ -139,7 +139,7 @@ $$
 \end{aligned}
 $$
 
-The `Evaluator` value is a parameter-stream generator; it lives in [`crates/neume-live/src/param_runtime.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-live/src/param_runtime.rs).
+The `Evaluator` value is a parameter-stream generator; it lives in [`crates/neume-live/src/param_runtime.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-live/src/param_runtime.rs).
 
 ### Mini-notation atom
 
@@ -173,17 +173,17 @@ $$
 \dfrac{\Gamma \vdash p_1 : \mathsf{Pattern} \quad \Gamma \vdash p_2 : \mathsf{Pattern}}{\Gamma \vdash p_1 \mathsf{||} p_2 : \mathsf{Pattern}} \quad (\text{stack})
 $$
 
-The full typing rules are in the walker; the system is undecidable in general (because of `match` plus records) but the conservative checker in [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) covers every case the grammar admits without explicit type annotations.
+The full typing rules are in the walker; the system is undecidable in general (because of `match` plus records) but the conservative checker in [`crates/neume-dsl/src/walk.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/walk.rs) covers every case the grammar admits without explicit type annotations.
 
 ## Soundness
 
-The implementation in [`crates/neume-dsl/src/eval.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/eval.rs) computes the same values as the denotation function. We claim:
+The implementation in [`crates/neume-dsl/src/eval.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/eval.rs) computes the same values as the denotation function. We claim:
 
 $$
 \Gamma \vdash e : \tau \implies \forall \rho \models \Gamma.\ \mathsf{eval}(e, \rho) = \llbracket e \rrbracket\,\rho.
 $$
 
-This is verified by the property-test harness at [`crates/neume-dsl/tests/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-dsl/tests) (`ast_shape_drift.rs`, `round_trip.rs`).
+This is verified by the property-test harness at [`crates/neume-dsl/tests/`](https://github.com/neume-dev/neume/tree/main/crates/neume-dsl/tests) (`ast_shape_drift.rs`, `round_trip.rs`).
 
 ## What is intentionally not modelled
 

@@ -1,6 +1,8 @@
 # Apply transforms to a voice
 
-The pipe operator `|>` applies a transform to its left operand. Multiple transforms chain left-to-right:
+Start with two kick hits. To change their timing, put a transform to
+the right of the pipe operator. A second pipe operates on the pattern
+produced by the first.
 
 ```neume
 voice kick on drums = "bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
@@ -24,19 +26,21 @@ voice hat   on drums = "hh*8"        |> groove
 
 ## Seeded transforms
 
-Transforms that introduce randomness (humanize, vinyl_drift, ghost, color) accept a seed argument:
+For example, humanization accepts an explicit seed.
 
 ```neume
 voice hat on drums = "hh*8" |> humanize(4, 3, 17)
 ```
 
-Seed `17` makes the wobble identical on every render. Without a seed the wobble varies per run.
+Seed 17 fixes the random stream for this call. Without an explicit
+seed, scheduling derives that stream from the composition's seed and
+the transform occurrence.
 
 ## Order matters
 
 ```neume
-"bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
-"bd ~ bd ~" |> swing(7, 16) |> humanize(4, 3)
+voice before on drums = "bd ~ bd ~" |> humanize(4, 3) |> swing(7, 16)
+voice after on drums = "bd ~ bd ~" |> swing(7, 16) |> humanize(4, 3)
 ```
 
 These produce different patterns: the first humanises the un-swung events, then shifts the odd ones; the second shifts the odd ones, then humanises the shifted events. Convention: structural shifts before timing wobble.
@@ -46,10 +50,15 @@ These produce different patterns: the first humanises the un-swung events, then 
 Transforms compose with `>>` and `||`:
 
 ```neume
-voice drums = (intro >> (main_groove |> repeat(12)) >> outro) |> phrase(:breathe, 16, 0.18)
+let intro = "bd ~ ~ ~"
+let main_groove = "bd ~ bd hh"
+let outro = "bd ~ ~ hh"
+voice drums on kit = (intro >> (main_groove |> repeat(12)) >> outro) |> phrase(:breathe, 16, 0.18)
 ```
 
-The pipe binds tighter than `>>` and `||`, so use parentheses to disambiguate.
+The pipe binds more loosely than sequencing and stacking. The inner
+parentheses apply the repetition to the middle pattern. The outer
+pair applies the phrase contour to the whole sequence.
 
 ## See also
 

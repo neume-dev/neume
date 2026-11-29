@@ -43,7 +43,7 @@ fn stable_seed(name: &str, transform_name: &str) -> u32 {
     // FNV-1a makes the stochastic recipes reproducible without relying on
     // `DefaultHasher`, whose output is deliberately unspecified.
     name.bytes()
-        .chain([b':'])
+        .chain(std::iter::once(b':'))
         .chain(transform_name.bytes())
         .fold(0x811c_9dc5_u32, |hash, byte| {
             (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)

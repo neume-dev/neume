@@ -7,6 +7,10 @@ on:
     - cron: "41 9 * * 2"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   NIGHTLY_TOOLCHAIN: nightly-2026-07-20
@@ -17,45 +21,53 @@ permissions:
 jobs:
   miri:
     name: Miri safe Rust kernels
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
         with:
           toolchain: nightly-2026-07-20
           components: miri
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo +${NIGHTLY_TOOLCHAIN} miri setup
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: cargo "+${NIGHTLY_TOOLCHAIN}" miri setup
       - name: Interpret event and pattern kernels
-        run: cargo +${NIGHTLY_TOOLCHAIN} miri test -p neume-core --lib pattern::tests
+        run: cargo "+${NIGHTLY_TOOLCHAIN}" miri test --locked -p neume-core --lib pattern::tests
       - name: Interpret finite serial algebra
         run: >-
-          cargo +${NIGHTLY_TOOLCHAIN} miri test
+          cargo "+${NIGHTLY_TOOLCHAIN}" miri test --locked
           -p neume-cat --lib instances::series::tests
 
   address-sanitizer:
     name: Address sanitizer boundary smoke
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
       RUSTFLAGS: -Zsanitizer=address
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
         with:
           toolchain: nightly-2026-07-20
           components: rust-src
           targets: x86_64-unknown-linux-gnu
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Install Linux audio headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
       - name: Exercise the Wasm extension boundary
         run: >-
-          cargo +${NIGHTLY_TOOLCHAIN} test -Zbuild-std
+          cargo "+${NIGHTLY_TOOLCHAIN}" test --locked -Zbuild-std
           --target x86_64-unknown-linux-gnu
           -p neume-ext --test extension
       - name: Exercise plugin-host boundary carriers
         run: >-
-          cargo +${NIGHTLY_TOOLCHAIN} test -Zbuild-std
+          cargo "+${NIGHTLY_TOOLCHAIN}" test --locked -Zbuild-std
           --target x86_64-unknown-linux-gnu
           -p neume-rt --lib plugin_host::tests

@@ -1,6 +1,8 @@
 # How-to guides
 
-Each guide is a focused recipe for a specific task. They assume you have read [Tutorial: your first sound](../tutorials/01-first-sound.md) (or equivalent). Where a recipe needs deeper context, it links to the relevant reference or explanation page.
+Use these guides when you know what you want to do with a piece or an
+installation. If you have an empty file, make one sound first and
+come back with a working example. [Your first sound](../tutorials/01-first-sound.md)
 
 ## Setup
 
@@ -10,43 +12,47 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 - [Install the VS Code extension](./install-vscode-extension.md)
 - [Use Neume without relying on audio or the TUI](./use-neume-nonvisually.md)
 
-## Working with `.neu` files
+## Edit and inspect a piece
 
 - [Parse and evaluate a `.neu` file](./parse-and-evaluate.md)
 - [Write idiomatic `.neu` source](./write-idiomatic-source.md)
+- [Apply transforms to a voice](./apply-transforms.md)
+- [Switch semantic translation routes in the TUI](./switch-language-views.md)
+- [Diff and merge composition history](./composition-history.md)
+
+## Work with packages and registries
+
 - [Build and realize structure with a package](./use-structural-packages.md)
 - [Verify a structural package from source to inspection](./verify-package-activation.md)
 - [Author an external musical package](./author-external-package.md)
-- [Apply transforms to a voice](./apply-transforms.md)
-- [Write an effect chain](./write-effect-chain.md)
 - [Compose genres with default-mediated merge](./compose-genres.md)
 - [Add a recipe to the registry](./add-recipe.md)
-
-## Playing and recording
-
-- [Play through the built-in synth](./play-with-builtin-synth.md)
-- [Host CLAP and VST3 plugins](./host-plugins.md)
-- [Use Neume with Pure Data vanilla](./use-pure-data.md)
-- [Use Neume with SuperCollider](./use-supercollider.md)
-- [Route events to external MIDI](./route-midi-out.md)
-- [Drive neume from external MIDI input](./route-midi-in.md)
-- [Synchronise to or from MIDI clock](./sync-midi-clock.md)
-- [Record audio input as a clip](./record-audio-input.md)
-
-## TUI workflow
-
-- [Switch semantic translation routes in the TUI](./switch-language-views.md)
-- [Save and load a runtime project](./save-load-project.md)
-
-## Export and version control
-
-- [Render to MIDI / MusicXML / Reaper RPP / Lilypond](./render-to-files.md)
-- [Diff and merge composition history](./composition-history.md)
 - [Generate an olog of a registry](./generate-olog.md)
 
-## Device integration
+## Play and record
 
+- [Play through the built-in synth](./play-with-builtin-synth.md)
+- [Write an effect chain](./write-effect-chain.md)
+- [Host CLAP and VST3 plugins](./host-plugins.md)
+- [Configure audio input and output](./configure-duplex-audio.md)
+- [Record audio input as a clip](./record-audio-input.md)
+- [Save and load a runtime project](./save-load-project.md)
+
+## Connect an instrument or another application
+
+- [Route events to external MIDI](./route-midi-out.md)
+- [Drive Neume from external MIDI input](./route-midi-in.md)
+- [Synchronize to or from MIDI clock](./sync-midi-clock.md)
 - [Register a device profile](./register-device.md)
+- [Control Neume from Ableton Live](./control-neume-from-ableton-live.md)
+- [Share tempo, phase, or audio through Ableton Link](./sync-ableton-link.md)
+- [Prepare the licensed Ableton Extensions audit](./prepare-ableton-extensions.md)
+- [Use Neume with Pure Data vanilla](./use-pure-data.md)
+- [Use Neume with SuperCollider](./use-supercollider.md)
+
+## Export
+
+- [Render MIDI, MusicXML, Reaper RPP, or Lilypond](./render-to-files.md)
 
 ## Documentation
 
@@ -54,6 +60,5 @@ Each guide is a focused recipe for a specific task. They assume you have read [T
 
 ## See also
 
-- [Tutorials](../tutorials/index.md) for guided walkthroughs.
-- [Reference](../reference/index.md) for exact specifications.
-- [Explanation](../explanation/index.md) for the design.
+- [Feature map](../reference/feature-map.md) for the references and
+  prerequisites for each feature.

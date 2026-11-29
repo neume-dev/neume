@@ -6,7 +6,7 @@ The sub is the cheapest part of the track to write and the easiest to mess up. A
 
 ## The design choice: park on D
 
-Most house and techno tracks let the bass move with the chords. Microhouse, and rominimal especially, does the opposite: the bass holds the tonic, and the chord layer comments on it from above. The source file's comment block at [lines 116-119](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L116-L119) calls this the *Romanian-school root anchor* and gives the reason in one line: with the bass parked on D, the chord progression can cycle through Dm, C, G, Dm in the pad and stab voices above without ever pulling the harmonic floor out from under the breakdowns.
+Most house and techno tracks let the bass move with the chords. Microhouse, and rominimal especially, does the opposite: the bass holds the tonic, and the chord layer comments on it from above. The source file's comment block at [lines 116-119](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L116-L119) calls this the *Romanian-school root anchor* and gives the reason in one line: with the bass parked on D, the chord progression can cycle through Dm, C, G, Dm in the pad and stab voices above without ever pulling the harmonic floor out from under the breakdowns.
 
 You will hear the choice clearly in the first breakdown. At bar 48 the kick, clap, and upper percussion drop out, but the syncopated sub keeps rolling on D under the pad and air drone. That continuity matters here: the breakdown removes the transient shell without stopping the low-frequency clock. When the kick punches back in at bar 56, it locks onto a bass pulse that never went away, giving the return the satisfying inevitability that the rominimal aesthetic is built around.
 
@@ -16,7 +16,7 @@ The MIDI note doing this work is `38`. On the deep_bass preset (declared in chap
 
 The bass is built from four one-bar patterns. Three of them are pure D root; one drops a fifth (A1, MIDI 33) on the last slot, and one drops a minor third (F2, MIDI 41) on the last slot. The variety is tiny: in a 16-slot bar, the differences are confined to one or two positions out of sixteen.
 
-Append the four atoms, two four-bar phrases, and their eight-bar cycle from [`microhouse_d_dorian.neu:120-128`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L120-L128):
+Append the four atoms, two four-bar phrases, and their eight-bar cycle from [`microhouse_d_dorian.neu:120-128`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L120-L128):
 
 ```neume
 let sub_a    = "~ 38 38 ~ 38 ~ 38 38 ~ 38 ~ 38 38 ~ 38 ~"
@@ -77,7 +77,7 @@ The drums and sub now play together. You should hear the bass enter at bar 8 wit
 
 ### A note for musicologists
 
-The push-pull transform is the transform-categorical witness of the *micro-timing displacement* that musicology has tried to formalise as *expressive timing* or *participatory discrepancy* (Charles Keil's term). Lewin's Generalised Interval System [@lewin1987gmit] would model push-pull as a group action of $(\mathbb{Z}, +)$ on the time axis of the pattern; the transform implementation at [`crates/neume-pattern-transform/src/timing.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-pattern-transform/src/timing.rs) is exactly that action restricted to a finite four-beat orbit. The implementation is in tens of lines of code; the resulting feel is the difference between a record that "sits" and one that "drags".
+The push-pull transform is the transform-categorical witness of the *micro-timing displacement* that musicology has tried to formalise as *expressive timing* or *participatory discrepancy* (Charles Keil's term). Lewin's Generalised Interval System [@lewin1987gmit] would model push-pull as a group action of $(\mathbb{Z}, +)$ on the time axis of the pattern; the transform implementation at [`crates/neume-pattern-transform/src/timing.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-pattern-transform/src/timing.rs) is exactly that action restricted to a finite four-beat orbit. The implementation is in tens of lines of code; the resulting feel is the difference between a record that "sits" and one that "drags".
 
 ## What you have so far
 

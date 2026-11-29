@@ -1,9 +1,10 @@
 # Compose with ordered series and pitch-class sets
 
-In this tutorial you will build a small post-tonal composition from an ordered
-twelve-pitch-class series. You will derive related forms, inspect interval and
-partition relationships, and then realize the structure as a rhythmically
-shaped, two-channel MIDI study.
+Keep the order of a twelve-pitch-class series in mind as you play with
+its rhythm. We can leave rests, move notes between registers, or change
+accents while keeping that order. We'll derive related rows, look at
+their intervals and partitions, then hear two of the resulting lines
+in a MIDI study.
 
 The result is not twelve chromatic notes played evenly up a keyboard. Its
 source phrase has asymmetrical rhythm, accents, rests, leaps, and a registral

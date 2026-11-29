@@ -442,7 +442,7 @@ signal theories where possible.
 
 ## Panproto integration
 
-The workspace currently pins the Panproto stack at one version, v0.71.0. The
+The workspace currently pins the Panproto stack at one version, v0.78.0. The
 new architecture uses its components for distinct responsibilities.
 
 ### `panproto-schema`

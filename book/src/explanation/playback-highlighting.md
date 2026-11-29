@@ -38,7 +38,7 @@ Plus, for views with token-level resolution:
 
 - **Voice event spans**: which byte range corresponds to each *firing event* (not just the voice as a whole).
 
-The implementations live in [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs) (the cross-reference logic) and [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs) (the per-language span extractors).
+The implementations live in [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-tui/src/playback_highlight.rs) (the cross-reference logic) and [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs) (the per-language span extractors).
 
 ## How spans are extracted
 
@@ -51,12 +51,12 @@ fn extract_voice_event_spans_for_language(lang: Language, src: &str) -> VoiceEve
 
 walks the parsed schema of the source and computes per-voice and per-event byte ranges:
 
-- **Neume**: the walker finds each `voice_decl` AST node and reads its start / end byte. For voices whose body is a linear mini-string, the per-event spans come from `linear_event_token_offsets` in [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs): the mini parser already knows the byte offset of each token in the string.
+- **Neume**: the walker finds each `voice_decl` AST node and reads its start / end byte. For voices whose body is a linear mini-string, the per-event spans come from `linear_event_token_offsets` in [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs): the mini parser already knows the byte offset of each token in the string.
 - **SuperCollider**: the walker finds native `Pdef` regions and the sounding values in each `\midinote` sequence.
 - **Csound**: the walker groups native score `i` statements by named instrument and highlights pitch p-fields.
 - **ABC**: the walker maps each tune to its `T:` title and highlights native note nodes.
 - **Lilypond**: the walker finds each `\new Voice = "encoded-label" { music }` block, decodes its voice identity, and reads the music tokens' byte ranges directly.
-- **Tidal Cycles**: the walker finds each `p "name" $ s "MINI"` binding, then the per-event spans inside the `"MINI"` string. The implementation in [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs) uses the Haskell tree-sitter AST + the mini-notation byte offsets.
+- **Tidal Cycles**: the walker finds each `p "name" $ s "MINI"` binding, then the per-event spans inside the `"MINI"` string. The implementation in [`crates/neume-foreign/src/views/voice_spans.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-foreign/src/views/voice_spans.rs) uses the Haskell tree-sitter AST + the mini-notation byte offsets.
 - **TidalMini**: the whole source is one voice; the per-event spans are the per-token byte offsets in the mini-string.
 
 ## Strudel comparison
@@ -69,7 +69,7 @@ The strudel-style highlight @roos2023strudel implements the same idea for in-bro
 
 Neume's implementation is functionally identical:
 
-- Each parsed `MidiEvent` could carry an optional `SourceSpan` (see `AnnotatedMidiEvent` in [`crates/neume-core/src/annotated_event.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-core/src/annotated_event.rs)).
+- Each parsed `MidiEvent` could carry an optional `SourceSpan` (see `AnnotatedMidiEvent` in [`crates/neume-core/src/annotated_event.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-core/src/annotated_event.rs)).
 - In practice the schedule pass produces `MidiEvent`s without span annotations (the schedule pass is one-way; spans are recovered at render time by `voice_event_spans`).
 - The render path looks up each firing event's source span by matching event index against the precomputed `voice_event_spans` table.
 
@@ -101,4 +101,4 @@ A separate hard rule (R3, from the foreign-bridges architecture) governs the hig
 - [Reference: foreign-language bridges](../reference/foreign-languages.md).
 - [Explanation: foreign bridges as lenses](./foreign-bridges.md).
 - [@roos2023strudel] for the prior art in browser-Tidal.
-- Implementation: [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
+- Implementation: [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).

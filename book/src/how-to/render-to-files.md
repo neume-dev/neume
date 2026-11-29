@@ -1,5 +1,10 @@
 # Render to MIDI / MusicXML / Reaper RPP / Lilypond
 
+Start with a piece you can already schedule. I'll use the book's
+microhouse example because its voices make it easy to see what
+each writer carries. In the checkout, copy it to `microhouse.neu`
+or substitute your own source path in the commands below.
+
 ```text
 neume export -i FILE.neu -o OUT.PATH -f FORMAT [--track-name VOICE] [--bpm N] [--ppq N]
 ```
@@ -22,14 +27,14 @@ composition has a tempo timeline.
 ## MPE
 
 ```text
-neume export -i microhouse.neu -o /tmp/microhouse-mpe.mid -f mpe
 neume export -i microhouse.neu -o /tmp/pad-mpe.mid -f mpe --track-name pad
 ```
 
-Without a filter, Neume combines all scheduled notes and controls into one
-Type 0 MPE track. Overlapping notes receive exclusive member channels and
-channel-local pitch bends under the active tuning. Use `--track-name` when
-you need one source voice rather than the combined MPE performance.
+Overlapping notes receive exclusive member channels and channel-local
+pitch bends under the active tuning. Without a voice selector, Neume
+combines all scheduled notes and controls into one Type 0 MPE track.
+A dense passage can exhaust the member channels. The full microhouse
+arrangement reaches that limit, so we'll export just its pad line.
 
 ## MusicXML
 
@@ -48,25 +53,32 @@ reads work-title metadata from the source; there are no `--title` or
 
 ```text
 neume export -i microhouse.neu -o /tmp/microhouse-pad.ly -f lilypond --track-name pad
+lilypond -o /tmp/microhouse-pad /tmp/microhouse-pad.ly
 ```
 
-The score-export command writes one selected scheduled pattern as a Lilypond
-expression block with pitches, rests, and durations. A multi-voice source
-requires `--track-name`; tempo, metadata, bus labels, and other voices are not
-included.
+The export writes an expression block for one selected pattern.
+Notes and rests use supported reciprocal durations and overlapping
+events are written in event order. A multi-voice source requires
+`--track-name` for this path. The command above was exercised with
+LilyPond 2.24.4 on macOS.
 
-This differs from the capability-indexed LilyPond score route in
-`neume-foreign`. `neume convert --from neume --to lilypond --capability score`
-projects the supported finite annotated score, applies the target loss policy,
-and emits a complete LilyPond document. Use `convert` for semantic score
-translation and `export` for one selected scheduled pattern.
+When you want a complete score with separate voices or simultaneous
+notation, use the semantic score conversion. Save this small finite
+example as `route_score.neu`.
 
-Pipe to `lilypond` to render a PDF:
-
-```text
-neume export -i microhouse.neu -o /tmp/microhouse-pad.ly -f lilypond --track-name pad
-lilypond /tmp/microhouse-pad.ly
+```neume
+@bpm 120
+voice lead on synth = "c4 e4 g4 b4"
 ```
+
+```console
+neume convert --from neume --to lilypond --capability score route_score.neu --output route_score.ly
+lilypond route_score.ly
+```
+
+The score adapter applies its target loss policy as it translates the
+document. See the [score route](../reference/foreign-languages.md#score-route)
+for the supported forms.
 
 ## Reaper RPP
 

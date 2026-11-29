@@ -1,8 +1,6 @@
 name: python wheels
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             manylinux: "2014"
             artifact: linux-x86_64
@@ -25,7 +23,7 @@ jobs:
             target: universal2-apple-darwin
             manylinux: "off"
             artifact: macos-universal2
-          - os: windows-latest
+          - os: windows-2025
             target: x86_64-pc-windows-msvc
             manylinux: "off"
             artifact: windows-x86_64
@@ -54,22 +52,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             artifact: linux-x86_64
             python: "3.10"
           - os: macos-latest
             artifact: macos-universal2
             python: "3.10"
-          - os: windows-latest
+          - os: windows-2025
             artifact: windows-x86_64
             python: "3.10"
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             artifact: linux-x86_64
             python: "3.14"
           - os: macos-latest
             artifact: macos-universal2
             python: "3.14"
-          - os: windows-latest
+          - os: windows-2025
             artifact: windows-x86_64
             python: "3.14"
     steps:
@@ -94,7 +92,7 @@ jobs:
   api-docs:
     name: Generate installed Python API documentation
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

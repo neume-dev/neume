@@ -1,8 +1,6 @@
 name: binary archives
 
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -17,41 +15,39 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             executable_suffix: ""
             archive_suffix: tar.gz
-            smoke: true
           - os: macos-15-intel
             target: x86_64-apple-darwin
             executable_suffix: ""
             archive_suffix: tar.gz
-            smoke: true
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             executable_suffix: ""
             archive_suffix: tar.gz
-            smoke: false
-          - os: windows-latest
+          - os: windows-2025
             target: x86_64-pc-windows-msvc
             executable_suffix: .exe
             archive_suffix: zip
-            smoke: true
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94.0
+      - uses: dtolnay/rust-toolchain@1.97.0
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: binary-${{ matrix.target }}
+      - name: Install ALSA development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Build CLI and TUI
         run: >-
           cargo build --release --locked
           --target ${{ matrix.target }}
           -p neume-cli -p neume-tui
       - name: Smoke-test native binaries
-        if: matrix.smoke
         shell: pwsh
         run: |
           & "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" --version

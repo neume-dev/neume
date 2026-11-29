@@ -1,24 +1,29 @@
 # Expressions
 
-The expression grammar covers every right-hand-side position in the language: voice bodies, transform definitions, `let` bindings, `param` values, section modifiers, every `EXPR` placeholder elsewhere. The grammar's `_expr` non-terminal is large; this page enumerates the forms in precedence order.
+An *expression* produces a value. In a voice body the value is usually a
+pattern. In a `let` binding it might be a number, a record, or a typed
+structural value. Read `EXPR` in other pages as a placeholder for the
+forms here. The precedence table tells you how they group.
 
 ## Precedence table
 
-In order from highest to lowest, matching the `PREC` constants in [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js):
+In order from highest to lowest, matching the `PREC` constants in [`crates/neume-grammar/grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js):
 
 | Tier | Operators / forms | Associativity |
 | --- | --- | --- |
-| 14 (highest) | function call `f(a, kw=v)`, field `a.b`, index `a[i]` | left |
-| 13 | unary `-`, `!` | prefix |
-| 12 | `*`, `/` | left |
-| 11 | `+`, `-` | left |
-| 10 | `<`, `<=`, `>`, `>=` | left |
-| 9 | `==`, `!=` | left |
-| 8 | `&&` | left |
-| 7 | `\|\|` (stack in patterns; boolean OR elsewhere) | right (patterns); left (boolean) |
-| 6 | `>>` (sequential composition) | left |
-| 5 | `\|>` (pipe / transform application) | left |
-| 14 | `at` selector | postfix |
+| 14 | Named argument `key=value` inside a call | Binding |
+| 13 | Function call `f(a, kw=v)` | Call |
+| 12 | Field `a.b`, index `a[i]` | Left |
+| 11 | Unary `-`, `!` | Prefix |
+| 10 | `*`, `/` | Left |
+| 9 | `+`, `-` | Left |
+| 8 | `<`, `<=`, `>`, `>=` | Left |
+| 7 | `==`, `!=` | Left |
+| 6 | `&&` | Left |
+| 4 | `..` in range forms | Range |
+| 3 | `\|\|` (parallel stack) | Left |
+| 2 | `>>` (sequential composition) | Left |
+| 1 | `\|>` (transform application) | Left |
 
 Parentheses override precedence. Mini-notation strings (`"..."`) are atomic; the inner mini grammar has its own precedence.
 
@@ -66,9 +71,9 @@ The source constructors `punctuation`, `hits`, and `mode_walk` build patterns
 without a dummy input:
 
 ```neume
-punctuation(:son_clave_3_2)
-hits([1, 5, 9, 13], pitch=:bd, velocity=96, steps=16)
-mode_walk(:rast, steps=16, step=1)
+let clave = punctuation(:son_clave_3_2)
+let kick_hits = hits([1, 5, 9, 13], pitch=:bd, velocity=96, steps=16)
+let walk = mode_walk(:rast, steps=16, step=1)
 ```
 
 Named arguments are preferred whenever a numeric argument is not
@@ -147,8 +152,8 @@ voice NAME bars LO..HI
 ```
 
 ```neume
-phrase at section 'main'
-humanize(4, 3) at voice kick
+let focused = phrase at section 'main'
+let loosen = humanize(4, 3) at voice kick
 ```
 
 ### Effects
@@ -183,7 +188,15 @@ cycle EXPR
 weighted_choice [EXPR, EXPR, ...]
 ```
 
-`loop forever EXPR` repeats `EXPR` indefinitely (used in coalgebraic stream sources). `cycle EXPR` does the same with explicit cycle semantics. `weighted_choice [...]` is a stochastic chooser over a weighted list.
+The finite scheduler expands `loop forever EXPR` to sixteen copies
+and `cycle EXPR` to four. Each repetition uses the longer of the
+body's span and one bar as its period. A top-level
+[`loop` declaration](declarations.md#loop) makes a clip that can
+repeat while a live session plays.
+
+`weighted_choice [...]` chooses from weighted alternatives using
+the current seed context. An optional label gives the choice a
+named seed path.
 
 ### Modulation sources
 

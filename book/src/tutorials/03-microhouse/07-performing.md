@@ -33,7 +33,7 @@ The transport keys are designed to work from any focus, including when the curso
 | **F6** | Rewind transport to bar 0. |
 | **F2** | Switch between composition mode and improv mode. |
 
-Press F5. The transport starts. The status line's bar counter advances. As the playhead crosses bar 8, the source pane lights up the `voice sub on sub = ...` line in a brighter colour: that is the playback highlight, computed by [`neume_tui::playback_highlight`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs) from the schedule and the active language view. For the mini-string atoms (the drum atoms and the bass atoms) the highlight is finer-grained still: the individual sixteenth token being played right now is highlighted, in the manner of Strudel [@roos2023strudel].
+Press F5. The transport starts. The status line's bar counter advances. As the playhead crosses bar 8, the source pane lights up the `voice sub on sub = ...` line in a brighter colour: that is the playback highlight, computed by [`neume_tui::playback_highlight`](https://github.com/neume-dev/neume/blob/main/crates/neume-tui/src/playback_highlight.rs) from the schedule and the active language view. For the mini-string atoms (the drum atoms and the bass atoms) the highlight is finer-grained still: the individual sixteenth token being played right now is highlighted, in the manner of Strudel [@roos2023strudel].
 
 When the transport reaches bar 32 the pad enters; the `voice pad on pad = ...` line lights up. At bar 48 the kick, clap, stab, and upper-percussion lines go dim for the first breakdown while the sub line remains active. At bar 56 the removed layers return. The visual map makes the continuous root anchor easy to distinguish from an accidental dropout.
 
@@ -81,7 +81,7 @@ corpus [@foster2007combinators].
 
 ## Ex-commands
 
-Type `:` to open the command bar (vim convention). Type `Alt-x` to open it the emacs way. Both reach the same registry of commands defined in [`crates/neume-tui/src/commands/`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/commands).
+Type `:` to open the command bar (vim convention). Type `Alt-x` to open it the emacs way. Both reach the same registry of commands defined in [`crates/neume-tui/src/commands/`](https://github.com/neume-dev/neume/blob/main/crates/neume-tui/src/commands).
 
 The export commands that matter today:
 
@@ -103,7 +103,7 @@ The shape is `:export <format> <path> [--voice NAME] [--bpm N] [--ppq N]`. The o
 A few other useful ex-commands:
 
 - `:parse`: re-runs the parser and shows the declaration summary at the bottom of the screen.
-- `:goto SECTION_NAME`: jumps the transport to the start of the named section on the next bar boundary.
+- `:goto BAR` moves the composition view to a bar. Use `:seek BAR` to move the transport.
 - `:save` / `:open PATH`: write or read the current source.
 - `:schedule`: dumps the schedule pass output (every voice's resolved `Pattern<MidiEvent>`).
 - `:theory`: shows the active theory model with axiom check results.

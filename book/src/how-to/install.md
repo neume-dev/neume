@@ -10,7 +10,7 @@ checked-in release workflow will publish for the first tagged prerelease.
 
 ## Prerequisites
 
-- **Rust**: stable toolchain 1.94 or newer. Install it through
+- **Rust**: stable toolchain 1.97 or newer. Install it through
   [rustup](https://rustup.rs):
 
   ```text
@@ -32,7 +32,7 @@ checked-in release workflow will publish for the first tagged prerelease.
 ## Build applications from source
 
 ```text
-git clone https://github.com/aaronstevenwhite/neume
+git clone https://github.com/neume-dev/neume
 cd neume
 cargo build --release --locked -p neume-cli -p neume-tui -p neume-lsp
 ```
@@ -263,7 +263,7 @@ neume play /path/to/composition.neu --audio-profile /path/to/studio.toml
 - **`linker error: unable to find framework CoreAudio`** on macOS: install Xcode command-line tools via `xcode-select --install`.
 - **`alsa: cannot open default device`** on Linux: install `libasound2-dev` and ensure your user is in the `audio` group.
 - **A source build needs an unavailable dependency**: update to the exact
-  Rust 1.94 toolchain, keep `Cargo.lock`, and rebuild with the `--locked`
+  Rust 1.97 toolchain, keep `Cargo.lock`, and rebuild with the `--locked`
   commands above. Panproto is pinned by tag in the workspace.
 - **`pip` cannot find a matching wheel**: confirm that Python is at least 3.10
   and that the platform is Linux x86-64, macOS Intel or Apple silicon, or

@@ -1,9 +1,11 @@
 # Compose a melodic study in Maqam Rast
 
-This tutorial replaces octave traversals with a short electronic composition
-organized around Jins Rast, the ghammaz, phrase pauses, an upper region, and a
-composed return. It teaches what Neume can make inspectable; it does not claim
-to generate an authentic taqsim or dulab.
+We can stay near the lower Jins Rast for a whole phrase before we
+ask an upper region to answer it. We'll write that departure and
+return as a short electronic study. Listen for the ghammaz and the
+pauses that make each part of the phrase intelligible. The examples
+let us inspect a small part of the framework. The recordings give
+you music made within its wider practice.
 
 [MaqamWorld's maqam overview](https://www.maqamworld.com/en/maqam.php)
 defines maqam as a framework of scale material, habitual phrases, modulation,

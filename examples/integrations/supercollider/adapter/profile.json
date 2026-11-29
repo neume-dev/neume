@@ -163,7 +163,7 @@
   ],
   "artifacts": {
     "support_code": "neume-supercollider.scd",
-    "support_code_sha256": "22c5723014a1931d5815f5ec0b4ed210bba9428a892f59634bebf816b094153f",
+    "support_code_sha256": "a4b4be93868186258a46697942f97fc45939de79548cec7568722b96a1388a7c",
     "score": "../score.neu",
     "score_sha256": "dfa0970f17df443c24573e6807735a47f87fbafda383cf145edce515a2f1d0db"
   }

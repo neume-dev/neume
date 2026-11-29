@@ -27,7 +27,7 @@ the listening sequence below.
 ## Read and play the finished composition
 
 Canonical file:
-[`examples/book/balinese/03-core-and-interlock.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/03-core-and-interlock.neu)
+[`examples/book/balinese/03-core-and-interlock.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/balinese/03-core-and-interlock.neu)
 
 ```neume
 {{#include ../../../../examples/book/balinese/03-core-and-interlock.neu}}

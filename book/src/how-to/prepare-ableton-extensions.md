@@ -1,24 +1,24 @@
 # Prepare the Ableton Extensions audit
 
-Neume does not yet claim an Ableton Extensions SDK integration. The first
-step is a restricted capability and licensing audit against an exact
-compatible beta, not implementation based on inferred endpoint names.
+The *Extensions SDK* is Ableton's interface for tools that read or edit a
+Live Set. To establish which edits Neume can support, we need to review
+the capabilities and license terms for one exact SDK release and Live build.
 
-Ableton's [public Extensions page](https://ableton.github.io/extensions-sdk/)
-currently states that the SDK works only with the Live 12.4.5 public beta.
-The repository's recorded SDK toolchain baseline requires the Suite edition
-and Node 24.16.0 or later.
+Ableton lists Live 12.4.5 public beta and subsequent beta releases. The
+repository's recorded toolchain baseline calls for the Suite edition and
+Node 24.16.0 or later. [Ableton Extensions SDK][extensions]
 
 ## Obtain the prerequisites
 
-Join Ableton's beta program, install the latest compatible Suite beta, and
-download the matching SDK and documentation through the authorized channel.
+Join Ableton's beta program, install a compatible Suite beta, and download
+the SDK and documentation for that build through the authorized channel.
 Keep the SDK outside the Neume repository. Do not put its contents in shell
 logs, public issues, CI artifacts, or source control.
 
 ## Run the content-blind preflight
 
-From the repository root, run:
+From the repository root, run the probe with the path to your Live app and
+the SDK directory. To review a Live 13 beta, substitute its app path.
 
 ```console
 ./scripts/ableton-extensions-preflight.py \
@@ -35,6 +35,10 @@ evidence names the direct access boundary.
 Set `ABLETON_LIVE_APP` and `ABLETON_EXTENSIONS_SDK` to avoid repeating paths.
 Use `--output new-record.json` to retain a report. Existing evidence is never
 overwritten.
+
+On Windows, supply the four values from the installed build using
+`--live-version`, `--live-build`, `--live-edition`, and
+`--live-channel public_beta`, along with `--sdk-path`.
 
 ## Interpret the result
 
@@ -60,10 +64,11 @@ fixtures, compiled artifacts, API summaries, logs, and build outputs may be
 distributed. Restricted source and descriptions remain private unless the
 review explicitly permits them.
 
-Only then may a maintainer check in a reviewed public matrix and choose the
-handoff used by the thin Extension. MIDI export, Max for Live, Link, and Link
-Audio are distinct capabilities and cannot substitute for SDK round-trip
-evidence.
+Use the reviewed matrix to choose the handoff used by the thin Extension.
+On a Live 13 beta, check MIDI Notes clips and Step Sequencer clips separately.
+The actual round trip should capture the selected scope, preview and apply
+an edit, reread the affected objects, then verify undo and redo in Live.
+For transport control today, use the [Max for Live example][osc].
 
 ## Verify the preflight itself
 
@@ -74,3 +79,6 @@ python3 -m unittest discover -s scripts/tests \
 
 These tests use temporary fake bundles and SDK directories. They never need
 the restricted SDK.
+
+[extensions]: https://ableton.github.io/extensions-sdk/
+[osc]: control-neume-from-ableton-live.md

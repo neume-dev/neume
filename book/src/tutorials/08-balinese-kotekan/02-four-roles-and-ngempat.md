@@ -25,7 +25,7 @@ turn the algorithm into ngempat.
 ## Read and play the composition
 
 Canonical file:
-[`examples/book/balinese/02-four-role-partition.neu`](https://github.com/aaronstevenwhite/neume/blob/main/examples/book/balinese/02-four-role-partition.neu)
+[`examples/book/balinese/02-four-role-partition.neu`](https://github.com/neume-dev/neume/blob/main/examples/book/balinese/02-four-role-partition.neu)
 
 ```neume
 {{#include ../../../../examples/book/balinese/02-four-role-partition.neu}}

@@ -1,12 +1,13 @@
 # A live-coding tour of the TUI
 
-Time budget: about twenty minutes.
-
-The TUI is the workshop. The CLI is what you reach for to ship a track; the TUI is where you write it. This tutorial walks through the two modes (composition / improv), the key surfaces, the inspectors, and the scene-launching workflow.
+In the terminal editor we can change a voice, see the schedule change,
+and play the same composition. We'll spend about twenty minutes opening
+a piece, looking at its schedule, and using the live controls.
 
 ## Open something
 
-Take any of your saved `.neu` files (from the earlier tutorials or from the bundled examples) and open it in the TUI:
+I'll use the microhouse piece from the checkout so we have several
+voices to inspect. Substitute your own `.neu` file if you have one.
 
 ```text
 cargo run --release -p neume-tui -- examples/compositions/microhouse_d_dorian.neu \
@@ -15,6 +16,7 @@ cargo run --release -p neume-tui -- examples/compositions/microhouse_d_dorian.ne
 
 Use the profile you created in
 [Play through the built-in synth](../how-to/play-with-builtin-synth.md).
+You can omit `--audio-profile` while you're editing and inspecting.
 
 The screen splits into three regions:
 
@@ -28,7 +30,9 @@ The transport starts paused. The mode indicator says `composition`.
 
 **Composition mode** (the default) treats the source pane as your primary surface. You edit the `.neu` file, you save (`Alt-s`), you reparse (`Alt-r`), you play (`F5`). The TUI behaves like a text editor that happens to play music.
 
-**Improv mode** flips the priority. The source pane is still visible but the inspector panel takes more screen real estate, and the keymap shifts: function keys directly fire scenes, mute / solo tracks, change BPM, launch loops. The TUI behaves like a session-view DAW (think Ableton's session view) that happens to be a text-driven interface.
+**Improv mode** makes room for the scene grid. Use its cursor to choose
+which clip to launch or which track to mute. The regular function keys
+still open the inspectors and control playback.
 
 Switch with **F2**. Try both. Composition mode is what you use while building a track; improv mode is what you use during a live set.
 
@@ -100,7 +104,7 @@ swap policy.
 | `:swap-policy session \| cut \| boundary ... \| crossfade ticks` | Select the sparse live-swap policy. |
 | `:schedule` | Print the resolved schedule (every voice's `Pattern<MidiEvent>`). |
 | `:theory` | Show the active theory model with axiom-check results. |
-| `:goto NAME` | Jump the transport to the named section on the next bar boundary. |
+| `:goto BAR` | Move the composition view to a bar. To move the transport, use `:seek BAR`. |
 | `:export <fmt> <path>` | Export to MIDI / Lilypond / MusicXML / Reaper. |
 | `:save [path]` | Save the buffer. |
 | `:open <path>` | Open a different file. |
@@ -119,20 +123,29 @@ Tab cycles completions. The command bar has its own history (Up / Down arrows).
 
 Press **F2** to switch. The session-grid widget expands. You see a matrix of *tracks* (one per voice in the loaded program) crossed with *scenes* (named launchable cell groups). Improv mode is for performing the loaded file rather than editing it.
 
-The improv-mode keybindings reshape what the function keys do. The relevant ones:
+Move the cursor into the scene grid and try these commands.
 
 | Key | Action |
 | --- | --- |
-| **Space** | Launch the scene under the cursor on the next quantize boundary. |
+| **Space** | Toggle play or stop outside the source editor. |
+| **Enter** | Launch the clip under the cursor. |
+| **Shift-Enter** | Launch the whole scene under the cursor. |
 | **Arrow keys** | Move the cursor through the scene grid. |
 | **m** | Mute the track under the cursor. |
 | **s** | Solo the track under the cursor. |
 
-The command bar's improv-mode commands (typed with `:`) include `:launch SCENE`, `:rec`, `:tap` (tap-tempo), `:mute TRACK`, `:vol TRACK DB`, `:pan TRACK X`, and `:send TRACK SEND_NAME AMOUNT`.
+Use the command bar when you already know the scene or track name. For
+instance, `:launch SCENE` launches a named scene and
+`:vol TRACK DB` changes a track's fader. The full list includes
+recording, tempo, and sends. [TUI commands](../reference/tui.md#ex-command-bar)
 
 ## Live launching
 
-In improv mode, sessions launch on a *quantize boundary*: the next 1, 2, 4, 8, or 16-bar boundary depending on the session's launch quantize setting. Set it with `:quantize 1` (immediate), `:quantize 4` (the default; launch on the next 4-bar boundary), or `:quantize 16` (next 16-bar boundary, the rominimal-DJ default).
+A *quantize boundary* gives a launch a shared point in musical time.
+`:quantize 1` chooses the next bar, the initial setting in improv
+mode. Choose `none` for immediate launch, `1/16` for the next
+sixteenth-note boundary, `1/4` for the next beat, or `1/2` for the
+next half-bar. Press `q` in the scene grid to cycle among these settings.
 
 Each track has a row of cells; each scene is a column. The launcher fires every cell in a scene's column when you launch the scene, with the configured quantize.
 

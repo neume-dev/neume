@@ -1,9 +1,10 @@
 # Audio profiles
 
-An audio profile is the strict, persistent description of the physical streams
-used by live playback. `neume-rt` owns this schema and its negotiation laws.
-The profile does not contain session, mixer, transport, plugin, MIDI, or device
-profile state.
+An *audio profile* specifies which physical streams the runtime opens.
+For instance, you can ask it to send the mix to one interface and read
+a microphone on another. The profile gives each stream its device ID,
+rate, buffer, and physical channel map. Use a project snapshot to store
+the state of the resulting performance. [Project file](project-format.md)
 
 The schema version is currently `3`. Unknown fields, invalid identifiers,
 duplicate roles, roles outside the requested channel count, and zero-valued

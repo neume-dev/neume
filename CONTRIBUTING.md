@@ -71,13 +71,28 @@ Run the checks relevant to the edited crates and artifacts. Before merging a
 workspace-wide change, run at least:
 
 ```console
-cargo fmt --all -- --check
-cargo test --workspace
-cargo deny check licenses sources
-cargo audit --deny warnings
+cargo fmt --all --check
+cargo test --locked --workspace --all-features --exclude neume-py
+cargo test --locked -p neume-py
+cargo check --locked -p neume-py --features extension-module
+cargo deny --locked check licenses sources
+cargo audit --deny warnings --file Cargo.lock
+cargo audit --no-fetch --deny warnings --file fuzz/Cargo.lock
+cargo audit --no-fetch --deny warnings --file providers/ableton-link/Cargo.lock
+python3 scripts/check-doc-coverage.py
 mdbook build book
+mdbook test book
 git diff --check
 ```
+
+`CI required` rolls up formatting, repository and editor contracts, lints,
+dependency policy, Rust tests on Linux, macOS, and Windows, and the book build.
+Use this check in the branch protection or merge queue rules for `main`.
+The test jobs exercise the workspace's Rust doctests and test the Python
+bindings as a Rust library. Linux also builds and installs a debug wheel,
+runs the Python API tests, and compares its MIDI output with the Rust CLI.
+The macOS and Windows jobs compile the extension module. On Ubuntu, install
+`libasound2-dev` and `pkg-config` before compiling the audio features.
 
 Generated grammar artifacts, snapshots, book examples, and rendered examples
 must be regenerated or updated whenever their source of truth changes.
@@ -100,7 +115,7 @@ The hardening workflow also interprets suitable safe Rust kernels under Miri
 and runs the Wasm extension and plugin-host smoke suites under Address
 Sanitizer. These jobs use the nightly toolchain pinned in
 `.github/workflows/hardening.yml`; the normal workspace contract remains Rust
-1.94.
+1.97.
 
 The coverage workflow runs the behavioral suite with branch instrumentation
 and publishes machine-readable JSON, a browsable HTML report, and a text
@@ -110,8 +125,9 @@ tests, and the workflow deliberately has no percentage gate.
 
 ## Releases
 
-Release pull requests execute the same artifact construction used by a tag,
-without receiving publication permissions. Maintainers should follow
+Apply the `release-candidate` label to run tag-equivalent artifact construction
+and installation checks on a release pull request. Publication requires a
+protected tag and environment approval. Maintainers should follow
 [Releasing Neume](RELEASING.md) for version identity, environment setup,
 artifact verification, tag creation, and failure handling. Merge and release
 authority are defined by [Governance](GOVERNANCE.md), and unresolved private

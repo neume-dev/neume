@@ -1,8 +1,10 @@
 # Grammar
 
-The neume `.neu` language is parsed by a hand-written tree-sitter grammar at [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js). The grammar is the canonical authority: when this reference page diverges from `grammar.js`, the grammar wins.
-
-This page is a paraphrase, organised by category. For exact production rules, read the grammar file directly.
+The grammar tells us which strings form a `.neu` program and how the
+parser groups them. For instance, a newline separates top-level
+statements, while indentation tells the parser that a line belongs to
+the current block. The tree-sitter grammar gives the exact productions.
+[`grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js)
 
 ## Lexical conventions
 
@@ -58,7 +60,10 @@ vst3   'PATH' [plugin 'CLS'] [preset 'NAME']
 clap   'PATH' [plugin 'CLS'] [preset 'NAME']
 ```
 
-The second form (`bus NAME = EXPR`) is a *projection*: the bus IS the output of an expression, typically a transform chain over another bus.
+The second form (`bus NAME = EXPR`) retains a projection expression. In the
+current runtime, the new bus inherits the first resolved source bus route.
+Use an insert, send, or group for a working effects chain.
+[Projection form](bus-targets.md#projection-form)
 
 Built-in instruments have a shorter, typed spelling. Registry names use
 symbols, so preset names are easy to distinguish from filesystem paths and
@@ -69,7 +74,7 @@ instrument NAME = synth [:PRESET]
 percussion NAME = kit [:PRESET]
 ```
 
-Use `bus` for external targets, explicit channel pinning, and projections.
+Use `bus` for external targets, explicit channel pinning, and route aliases.
 Use `instrument` or `percussion` for the normal built-in cases.
 
 ## Voices and role families
@@ -166,7 +171,7 @@ has its own grammar; see [Reference: mini-notation](./mini-notation.md).
 
 ## External scanner
 
-Three tokens are emitted by the C scanner at [`crates/neume-grammar/src/scanner.c`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/src/scanner.c):
+Three tokens are emitted by the C scanner at [`crates/neume-grammar/src/scanner.c`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/src/scanner.c):
 
 - `_newline`: the end of a statement. Significant.
 - `_indent`: the start of an indented block (used by `record_decl`, `module_decl`, hook bodies, etc.).
@@ -202,4 +207,4 @@ If you need to use one of these as an identifier (for instance, a voice named `m
 - [Reference: expressions](./expressions.md)
 - [Reference: mini-notation](./mini-notation.md)
 - [Reference: composition operators](./composition-operators.md)
-- Authoritative source: [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js)
+- Authoritative source: [`crates/neume-grammar/grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js)

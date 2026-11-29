@@ -4,11 +4,11 @@ This directory prepares ABL-001 without copying, summarizing, or guessing any
 access-gated Ableton Extensions SDK material. It is not an Extension and does
 not claim that Neume can edit a Live Set through the SDK yet.
 
-Ableton's public landing page states that the Extensions SDK works only with
-the Live 12.4.5 public beta. The repository's recorded SDK toolchain baseline
-also requires Node 24.16.0 or later. The SDK and its documentation must be
-obtained by an authorized maintainer through Ableton's beta program and kept
-outside this repository until the licensing review says what may be shared.
+Ableton lists Live 12.4.5 public beta and subsequent beta releases. The
+repository's recorded toolchain requires the Suite edition and Node 24.16.0
+or later. Obtain the SDK and its documentation through Ableton's beta
+program and keep them outside this repository until the licensing review
+determines which outputs may be shared. [Ableton Extensions SDK](https://ableton.github.io/extensions-sdk/)
 
 ## Run the prerequisite preflight
 
@@ -32,10 +32,9 @@ The report contract is [`preflight.schema.json`](./preflight.schema.json).
 licensing review can begin. Every report contains `abl_001_complete: false`.
 The script cannot mark the backlog item complete.
 
-The current local record is
-[`evidence/local-preflight-2026-08-22.json`](./evidence/local-preflight-2026-08-22.json).
-It records Suite 12.4, Node 24.10.0, and no supplied SDK path, so the audit
-remains blocked.
+The November 29 local preflight found stable Live Suite 12.4.2, Node
+24.10.0, and an unspecified SDK path. The audit remains blocked.
+[November 29 report](./evidence/local-preflight-2026-11-29.json)
 
 ## Conduct the restricted audit
 
@@ -48,8 +47,10 @@ public issues, commits, logs, or build artifacts.
 Only a reviewed distributable result may enter this repository. It must state
 the exact Live build, SDK release, invocation context, verified operations,
 limits, transaction and undo behavior, transport permissions, unsupported
-operations, and redistribution decision. Unknown fields remain unknown. A
-MIDI export or Link Audio exchange is not SDK round-trip evidence.
+operations, and redistribution decision. Unknown fields remain unknown.
+Capture SDK round-trip evidence in that exact Live installation. The
+[Max for Live example](../ableton-osc/README.md) covers transport and
+read-only clip inspection separately.
 
 ## Test the preflight contract
 

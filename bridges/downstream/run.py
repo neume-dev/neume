@@ -174,6 +174,8 @@ def validate_profile(profile: dict[str, Any]) -> None:
             raise ContractError(f"{profile['id']}: invalid version probe command")
         if not isinstance(probe.get("expected"), str) or not probe["expected"]:
             raise ContractError(f"{profile['id']}: version probe expectation is empty")
+        if not isinstance(probe.get("exact_stdout", False), bool):
+            raise ContractError(f"{profile['id']}: exact_stdout must be a boolean")
 
     for path_field, digest_field in (
         ("representative", "representative_sha256"),
@@ -239,6 +241,8 @@ def validate_csound_golden(profile: dict[str, Any]) -> None:
         raise ContractError("Csound p4 tuning control is not explicit")
     if controls.get("p5") != "linear_amplitude_from_velocity_divided_by_635":
         raise ContractError("Csound p5 amplitude control is not explicit")
+    if controls.get("orchestra_full_scale") != "0dbfs=1" or "0dbfs=1" not in source.splitlines():
+        raise ContractError("Csound score must interpret p5 relative to full scale")
     score_profile = golden.get("score_profile", {})
     for field in ("native", "normalized", "retained", "rejected"):
         if not isinstance(score_profile.get(field), list) or not score_profile[field]:
@@ -334,7 +338,13 @@ def run_version_probes(
         )
         require_success(result, f"{profile['id']} version probe {index}")
         output = command_output(result)
-        if probe["expected"] not in output:
+        expected = probe["expected"]
+        matches = (
+            result.stdout.strip() == expected
+            if probe.get("exact_stdout", False)
+            else expected in output
+        )
+        if not matches:
             raise ContractError(
                 f"{profile['id']} version probe did not report {probe['expected']!r}"
             )
@@ -439,9 +449,7 @@ def run_tidal(
         "-ignore-dot-ghci",
         "-v0",
         "-package-env",
-        os.environ.get("NEUME_TIDAL_PACKAGE_ENV", "downstream-bridges"),
-        "-package",
-        "tidal",
+        "downstream-bridges",
     ]
     valid = run_command(
         command,
@@ -474,6 +482,7 @@ def tidal_session(source: str, sentinel: str) -> str:
         [
             ':set prompt ""',
             ':set prompt-cont ""',
+            ":set -XOverloadedStrings",
             "import Sound.Tidal.Context",
             "let p _ value = value",
             "let setcps = id",
@@ -506,9 +515,18 @@ def run_supercollider(
             + '\n"NEUME_SC_BAD".postln;\n0.exit;\n',
             encoding="utf-8",
         )
+        # An error in the daemon's entry file leaves sclang waiting.
+        # Catch and report the error in a valid wrapper so the process exits.
+        invalid_wrapper = temp / "probe-invalid.scd"
+        invalid_wrapper.write_text(
+            f"try {{ thisProcess.interpreter.executeFile({json.dumps(str(invalid_script))}); }}"
+            " { |error| error.reportError; };\n1.exit;\n",
+            encoding="utf-8",
+        )
         environment = dict(os.environ)
         environment["HOME"] = str(temp)
-        environment["QT_QPA_PLATFORM"] = "offscreen"
+        if sys.platform != "darwin":
+            environment["QT_QPA_PLATFORM"] = "offscreen"
         base = ["sclang", "-D"]
         config = os.environ.get("NEUME_SCLANG_CONFIG")
         if config:
@@ -527,7 +545,7 @@ def run_supercollider(
                 "SuperCollider representative did not reach the acceptance sentinel"
             )
         rejected = run_command(
-            [*base, str(invalid_script)],
+            [*base, str(invalid_wrapper)],
             output_dir=output_dir,
             log_name="known-invalid",
             environment=environment,
@@ -663,14 +681,19 @@ def analyze_csound_wav(path: pathlib.Path, golden: dict[str, Any]) -> dict[str, 
                 f"Csound pitch {note['midi_pitch']} measured {frequency:.3f} Hz, "
                 f"expected {expected_frequency:.3f} Hz"
             )
-        if rms <= 1e-5:
-            raise ContractError(f"Csound pitch {note['midi_pitch']} rendered silence")
+        expected_rms = float(note["amplitude_p5"]) / math.sqrt(2)
+        if not math.isclose(rms, expected_rms, rel_tol=float(golden["rms_relative_tolerance"])):
+            raise ContractError(
+                f"Csound pitch {note['midi_pitch']} measured RMS {rms:.6f}, "
+                f"expected {expected_rms:.6f}"
+            )
         measured_notes.append(
             {
                 "midi_pitch": note["midi_pitch"],
                 "expected_frequency_hz": expected_frequency,
                 "measured_frequency_hz": frequency,
                 "rms": rms,
+                "expected_rms": expected_rms,
                 "velocity": note["velocity"],
                 "amplitude_p5": note["amplitude_p5"],
             }

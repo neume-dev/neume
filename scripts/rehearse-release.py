@@ -138,7 +138,13 @@ def verify_wav(
         raise RuntimeError(f"rendered WAV is empty or silent: {path}")
 
 
-def verify_wheel(wheel: Path, source: Path, version: str, results: Path) -> None:
+def verify_wheel(
+    wheel: Path, source: Path, version: str, results: Path, license_text: bytes
+) -> None:
+    with zipfile.ZipFile(wheel) as archive:
+        packaged_license = f"neume-{version}.dist-info/licenses/LICENSE"
+        if archive.read(packaged_license) != license_text:
+            raise RuntimeError("packaged wheel license mismatch")
     environment = results / "python-environment"
     venv.EnvBuilder(with_pip=True, system_site_packages=True).create(environment)
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -153,11 +159,13 @@ def verify_wheel(wheel: Path, source: Path, version: str, results: Path) -> None
         raise RuntimeError(f"installed wheel smoke mismatch: {evidence}")
 
 
-def verify_vsix(vsix: Path, version: str, results: Path) -> None:
+def verify_vsix(vsix: Path, version: str, results: Path, license_text: bytes) -> None:
     destination = results / "vsix"
     with zipfile.ZipFile(vsix) as archive:
         archive.extractall(destination)
     extension = destination / "extension"
+    if (extension / "LICENSE.txt").read_bytes() != license_text:
+        raise RuntimeError("packaged VSIX license mismatch")
     manifest = json.loads((extension / "package.json").read_text(encoding="utf-8"))
     if manifest.get("version") != version or manifest.get("main") != "./dist/extension.js":
         raise RuntimeError("packaged VSIX manifest mismatch")
@@ -169,14 +177,17 @@ def verify_vsix(vsix: Path, version: str, results: Path) -> None:
         raise RuntimeError("packaged VSIX language server mismatch")
 
 
-def verify_documentation(archive: Path, results: Path) -> None:
+def verify_documentation(archive: Path, results: Path, license_text: bytes) -> None:
     destination = results / "documentation"
     with tarfile.open(archive, "r:gz") as package:
         package.extractall(destination, filter="data")
     book = destination / "book"
     if not (book / "index.html").is_file():
         raise RuntimeError("documentation archive has no book entry point")
-    if not any((book / "python-api").glob("*.html")):
+    if (book / "LICENSE").read_bytes() != license_text:
+        raise RuntimeError("documentation archive license mismatch")
+    python_docs = book / "python-api"
+    if not (python_docs / "index.html").is_file() or not (python_docs / "neume.html").is_file():
         raise RuntimeError("documentation archive has no installed Python API")
 
 
@@ -257,12 +268,11 @@ def main() -> None:
     rehearsal = installation / "share/neume/rehearsal"
     verify_provenance(rehearsal)
     acceptance = json.loads((rehearsal / "acceptance.json").read_text(encoding="utf-8"))
-    blocked = acceptance.get("blocked", [])
-    if acceptance.get("release_signoff") is not False or not any(
-        item.get("blocked_by") == "ABL-003" and item.get("status") == "blocked"
-        for item in blocked
+    if (
+        acceptance != {"schema_version": 1, "release_signoff": False, "blocked": []}
+        or acceptance["release_signoff"] is not False
     ):
-        raise RuntimeError("Ableton Extension acceptance is not explicitly blocked by ABL-003")
+        raise RuntimeError("native rehearsal fixture must be unsigned and free of blockers")
 
     archive_suffix = "zip" if os.name == "nt" else "tar.gz"
     native = one(assets, f"neume-{arguments.version}-{arguments.target}.{archive_suffix}")
@@ -275,12 +285,13 @@ def main() -> None:
         required.append(documentation)
         required.extend(one(assets, f"{name}-{arguments.version}.crate") for name in PUBLIC_CRATES)
     artifacts = verify_checksums(assets, required)
+    license_text = (installation / "LICENSE").read_bytes()
     cli, _ = verify_native(installation, rehearsal, arguments.version, results)
-    verify_wheel(wheel_file, rehearsal / "first-sound.neu", arguments.version, results)
-    verify_vsix(vsix, arguments.version, results)
+    verify_wheel(wheel_file, rehearsal / "first-sound.neu", arguments.version, results, license_text)
+    verify_vsix(vsix, arguments.version, results, license_text)
     if arguments.extended:
         assert documentation is not None
-        verify_documentation(documentation, results)
+        verify_documentation(documentation, results, license_text)
         verify_crates(assets, arguments.version, results)
         if not arguments.csound:
             raise RuntimeError("extended rehearsal requires --csound")
@@ -304,7 +315,7 @@ def main() -> None:
             "audio_profile",
         ]
         + (["rust_crates", "documentation", "checksums", "csound_open_engine"] if arguments.extended else []),
-        "blocked": blocked,
+        "blocked": [],
     }
     (results / "rehearsal-report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"

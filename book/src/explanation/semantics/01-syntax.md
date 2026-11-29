@@ -50,7 +50,7 @@ Mini-notation strings are atomic at the expression level but have their own sub-
 
 ## Abstract syntax
 
-The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs) produces typed `Program`, `Stmt`, `Expr` Rust enums whose constructors mirror the BNF non-terminals one-to-one. We write the abstract syntax with the same names; for instance, the abstract counterpart of a `voice X on Y = E` statement is
+The walker at [`crates/neume-dsl/src/walk.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/walk.rs) produces typed `Program`, `Stmt`, `Expr` Rust enums whose constructors mirror the BNF non-terminals one-to-one. We write the abstract syntax with the same names; for instance, the abstract counterpart of a `voice X on Y = E` statement is
 
 ```text
 Stmt::VoiceDecl {
@@ -60,7 +60,7 @@ Stmt::VoiceDecl {
 }
 ```
 
-The full abstract syntax lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/ast.rs).
+The full abstract syntax lives in [`crates/neume-dsl/src/ast.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/ast.rs).
 
 ## Semantic domain
 
@@ -80,11 +80,11 @@ $$
 \end{cases}
 $$
 
-`ts_parse(s)` is the tree-sitter parser at [`crates/neume-grammar/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-grammar); `walk` is the AST walker. Both are total over their respective inputs (they always return a result), but they may return error variants ($\bot$) for inputs that violate the grammar or the post-parse well-formedness checks.
+`ts_parse(s)` is the tree-sitter parser at [`crates/neume-grammar/`](https://github.com/neume-dev/neume/tree/main/crates/neume-grammar); `walk` is the AST walker. Both are total over their respective inputs (they always return a result), but they may return error variants ($\bot$) for inputs that violate the grammar or the post-parse well-formedness checks.
 
 ## Soundness
 
-The walker's output is grammatically faithful: every parsed `Program` value can be unparsed back to a source string that re-parses to the same `Program` (modulo whitespace). The unparser at [`crates/neume-dsl/src/unparse.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/unparse.rs) and the proptest harness at [`crates/neume-dsl/tests/round_trip.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/tests/round_trip.rs) verify the round-trip property:
+The walker's output is grammatically faithful: every parsed `Program` value can be unparsed back to a source string that re-parses to the same `Program` (modulo whitespace). The unparser at [`crates/neume-dsl/src/unparse.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/unparse.rs) and the proptest harness at [`crates/neume-dsl/tests/round_trip.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/tests/round_trip.rs) verify the round-trip property:
 
 $$
 \forall P \in \mathsf{Program}.\ \llbracket \mathsf{unparse}(P) \rrbracket_{\mathsf{syn}} = P.
@@ -103,5 +103,5 @@ Three deliberate gaps:
 ## See also
 
 - [Reference: grammar](../../reference/grammar.md) for the concrete BNF.
-- Implementation: [`crates/neume-grammar/grammar.js`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-grammar/grammar.js) and [`crates/neume-dsl/src/walk.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/walk.rs).
+- Implementation: [`crates/neume-grammar/grammar.js`](https://github.com/neume-dev/neume/blob/main/crates/neume-grammar/grammar.js) and [`crates/neume-dsl/src/walk.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/walk.rs).
 - Next: [Semantic domains](./02-domains.md).

@@ -12,14 +12,14 @@ What sections give you is *names for time*. They serve four roles:
 
 1. The TUI's status line shows the active section name as the transport advances. Reading "main" is more informative than reading "bar 67".
 2. The MIDI / MusicXML / Reaper exporters carry section names through as track markers (MIDI) or rehearsal marks (MusicXML / Reaper) so downstream DAWs and scoring software can show the arrangement plan.
-3. The improv-mode TUI (`F2`) uses sections as launch quanta: pressing `:goto rebuild` jumps the transport to bar 104 on the next bar boundary.
+3. In the TUI, use `:seek 104` to hear the rebuild from its first bar.
 4. The `neume history blame --section main` workflow lets you ask "which commits changed the main section?", treating the section as a versionable unit.
 
 If you skip sections, the piece still plays. If you want any of these four features, you write them.
 
 ## Writing the eleven sections
 
-Append the section block from [`microhouse_d_dorian.neu:371-382`](https://github.com/aaronstevenwhite/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L371-L382):
+Append the section block from [`microhouse_d_dorian.neu:371-382`](https://github.com/neume-dev/neume/blob/main/examples/compositions/microhouse_d_dorian.neu#L371-L382):
 
 ```neume
 section 'intro'      bars   0..8    voices all

@@ -1,18 +1,14 @@
 # TUI
 
-The `neume-tui` binary is a two-mode terminal user interface for editing and
-performing `.neu` programs. Invoke it as
-`cargo run --release -p neume-tui -- FILE.neu --audio-profile PROFILE.toml` in
-development or `neume-tui FILE.neu --audio-profile PROFILE.toml` in an
-installed build. With no `FILE` argument it opens an empty buffer. Editing and
-inspection work without a profile, but live playback does not start until an
-explicit profile is selected.
+Open a `.neu` file with `neume-tui FILE.neu` to edit it and inspect its
+schedule. The same window can turn into a session grid for performance.
+Use `--audio-profile PROFILE.toml` to select the devices for live playback.
+The TUI opens an empty buffer if you omit the file. In a source checkout,
+run it with `cargo run --release -p neume-tui --` followed by the same arguments.
 
 Add `--reduced-motion` to disable animated source playback tinting and limit
 visual redraws to four frames per second. Input and the 30 Hz control loop stay
 responsive.
-
-The authoritative source is [`crates/neume-tui/`](https://github.com/aaronstevenwhite/neume/tree/main/crates/neume-tui); this page enumerates the keybinds, the ex-command surface, and the two modes.
 
 ## Layout
 
@@ -30,7 +26,7 @@ A help overlay (F1) covers the screen with a cheat-sheet of every keybind groupe
 | Mode | What it is for |
 | --- | --- |
 | **Composition** | Editing the `.neu` source. The source pane has primary focus. Most function keys are inspector toggles. |
-| **Improv** | Performing the file as a session. The scene-grid widget gets larger; function keys remap to launch / mute / solo. |
+| **Improv** | Performing the file as a session. The scene grid expands and exposes clip launch and track controls. |
 
 Toggle modes with **F2**. The active mode is shown in the status bar.
 
@@ -106,15 +102,16 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 | Command | Action |
 | --- | --- |
 | `:parse` | Re-parse and show the declaration summary. |
-| `:autoreparse on [MILLISECONDS]` | Opt into debounced reparsing after source edits. The default delay is 150 ms. |
+| `:autoreparse on [MILLISECONDS]` (alias `:auto-parse`) | Opt into debounced reparsing after source edits. The default delay is 150 ms. |
 | `:autoreparse off` | Disable editor-buffer automatic reparsing. This is the default. |
 | `:watch on \| off` | Enable or disable bounded polling of the bound source file. Watching is off by default. |
-| `:swap-policy session` | Follow the scheduled session's launch boundary. This is the default. |
+| `:swap-policy session` (alias `:swap`) | Follow the scheduled session's launch boundary. This is the default. |
 | `:swap-policy cut` | Apply eligible sparse edits at the next audio boundary. |
 | `:swap-policy boundary <none \| 1/16 \| 1/4 \| 1/2 \| 1>` | Apply eligible sparse edits at an explicit musical boundary. |
 | `:swap-policy crossfade TICKS` | Crossfade an eligible sparse edit over a positive tick duration. |
 | `:save [PATH]` (alias `:w`) | Save the buffer. |
-| `:open PATH` (alias `:e`) | Open a different file. |
+| `:open PATH` (alias `:e`) | Open a different file if the buffer has no unsaved changes. |
+| `:open! PATH` (alias `:e!`) | Discard unsaved edits and open a different file. |
 | `:export <fmt> <path> [--voice NAME] [--bpm N] [--ppq N]` | Export to `midi` / `lilypond` / `musicxml` / `rpp`. |
 | `:schedule` | Dump the schedule pass output. |
 | `:denote` | Dump the denote-to-Schema output. |
@@ -123,12 +120,14 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 | `:goto BAR` | Move the composition timeline highlight to a bar number. |
 | `:help` (alias `:h`) | Help overlay. |
 | `:language` (aliases `:lang`, `:view`) | Open the language-view picker. |
-| `:run` | Re-run the live runtime against the current buffer. |
-| `:save-project PATH` | Snapshot runtime state to a `.neume-project`. |
+| `:run` | Switch between composition and improv, like F2. |
+| `:save-project [PATH]` | Snapshot runtime state to a `.neume-project`. |
 | `:load-project PATH` | Apply a `.neume-project` to the runtime. |
 | `:click on \| off` | Click track. |
 | `:count-in BARS` | Arm an N-bar count-in. |
-| `:quit` (alias `:q`) | Exit. |
+| `:panic` | Send a MIDI all-notes-off request to silence stuck notes. |
+| `:quit` (alias `:q`) | Exit if the buffer has no unsaved changes. |
+| `:quit!` (alias `:q!`) | Discard unsaved edits and exit. |
 
 ### Automatic source revisions
 
@@ -157,32 +156,51 @@ not implement a separate swap engine.
 | --- | --- |
 | `:play` / `:stop` | Transport. |
 | `:seek BAR` | Jump transport to bar. |
+| `:rewind [N]` (aliases `:rew`, `:re`) | Rewind to zero or step back N bars. |
+| `:ff N` (aliases `:fast-forward`, `:forward`) | Step forward N bars. |
 | `:bpm N` | Change tempo. |
 | `:meter N/M` | Change time signature. |
-| `:quantize N` | Set launch quantize to N bars. |
+| `:quantize none\|1/16\|1/4\|1/2\|1` | Launch immediately or on the next sixteenth-note, beat, half-bar, or bar boundary. |
 | `:launch SCENE` | Launch a scene by name or index. |
-| `:rec [PATH]` | Begin recording to a WAV at `PATH`. |
+| `:rec arm TRACK` / `:rec disarm TRACK` | Arm a track for input capture or finish its recording. [Record a take](../how-to/record-audio-input.md) |
 | `:tap` | Tap-tempo a beat. |
 | `:mute TRACK` / `:solo TRACK` | Mute / solo a track. |
 | `:vol TRACK DB` / `:pan TRACK X` | Track fader / pan. |
-| `:send TRACK SEND DB` | Set send level. |
-| `:send-add TRACK SEND` / `:send-remove TRACK SEND` | Send slot management. |
-| `:send-mode TRACK SEND pre \| post` | Send mode. |
-| `:send-enable TRACK SEND on \| off` | Send enable. |
+| `:send TRACK SEND_INDEX DB` | Set the level of an existing send. |
+| `:send-add TRACK TARGET AMOUNT_DB [pre\|post]` | Add a send to a bus target. |
+| `:send-remove TRACK SEND_INDEX` | Remove a send by index. |
+| `:send-mode TRACK SEND_INDEX pre \| post` | Select the send tap before or after the fader. |
+| `:send-enable TRACK SEND_INDEX on \| off` | Enable or bypass a send. |
 | `:stop-track TRACK` | Stop a track. |
 | `:save-snapshot PATH` / `:load-snapshot PATH` | Improv-mode state snapshot. |
-| `:audio-profile status` | Show the selected path, exact negotiated input and output facts, and fallback count. |
+| `:audio-profile status` (alias `:aprofile`) | Show the selected path, exact negotiated input and output facts, and fallback count. |
 | `:audio-profile list` | Show the factual device catalog with persistent identities and supported configurations. |
 | `:audio-profile PATH` | Select an explicit profile and intentionally restart the runtime. |
 | `:audio-profile reopen` | Reload the selected profile and reopen only the exact saved configuration. |
 | `:synth-program TRACK PRESET` (alias `:prog`) | Change a track's synth preset live. |
 | `:cue NAME` | Fire a cue. |
 | `:meta` | Show program metadata. |
-| `:cues` / `:mods` / `:automation` / `:sends` / `:constraints` / `:macros` / `:tracks` | List entities. |
+| `:cues` / `:mods` (alias `:modulations`) / `:automation` (alias `:autos`) | List cues, modulators, or automation points. |
+| `:sends` / `:constraints` / `:macros` / `:tracks` | List sends, constraints, macros, or tracks. |
+| `:theory-overrides` (alias `:overrides`) | Show the scoped theory overrides in the source. |
 | `:errors` (alias `:diag`) | Toggle the diagnostic pane. |
 | `:tutorial` | Start the in-TUI tutorial overlay. |
-| `:scope` | Toggle the scope. |
-| `:monitor` (alias `:midi-monitor`) | Toggle the MIDI / plugin event monitor. |
+| `:scope [TRACK\|master\|window\|scale\|trigger]` | Open the waveform scope. Select a track or master tap, or cycle a display setting. |
+| `:monitor [clear\|pause\|filter TEXT]` (alias `:midi-monitor`) | Open the MIDI and plugin event monitor. Optionally clear events, toggle pause, or filter the list. |
+
+### Undo and checkpoints
+
+The TUI keeps a live command history and a source buffer history. If you move
+a fader accidentally, use the command history. If you want to revisit an
+earlier version of the source buffer, use a checkpoint.
+
+| Command | Action |
+| --- | --- |
+| `:undo` / `:redo` | Undo or redo a live command. |
+| `:undo-list` (alias `:edit-log`) | Open the command undo list. |
+| `:undo-buffer` (alias `:buffer-undo`) | Restore the preceding source buffer checkpoint. |
+| `:checkpoint [LABEL]` | Record the current source buffer, optionally with a label. |
+| `:history` | Show the runtime undo log and distinguish undoable entries from view-only entries. |
 
 ### Cross-mode commands
 
@@ -193,10 +211,24 @@ not implement a separate swap engine.
 | `:plugin-map ...` / `:plugin-unmap ...` | Manage MIDI parameter mappings. |
 | `:plugin-midi-map TRACK CC PARAM_INDEX` | Wire a MIDI CC to a plugin parameter. |
 | `:gui TRACK open \| close` | Open / close a plugin's native GUI. |
-| `:genres` / `:recipes` | Genre / recipe registry lookups. |
-| `:group ...` / `:groups` | Submix group management. |
-| `:midi-input`, `:midi-route`, `:midi-activity` | MIDI input + routing. |
-| `:midi-clock master on PORT` / `:midi-clock slave on PORT` / `:midi-clock off` | MIDI clock master / slave. |
+| `:genres list [FILTER]` / `:genres show NAME` | List names, optionally filter by substring or ancestor, or read a genre definition. |
+| `:genres tree NAME` / `:genres path NAME1 NAME2` | Inspect refinement ancestry or list shared ancestors. |
+| `:genres compose NAME1 NAME2 [NAME ...]` | Show the result of a default-mediated genre merge. |
+| `:genres punctuations list` / `:genres role-schemes list` | List registered activations. Substitute `show NAME` for the details of an entry. |
+| `:recipes [-a AXIS] [NAME]` | List recipes on an axis or look up a named recipe. The default axis is pitch. |
+| `:olog concepts` | List registry concepts. |
+| `:olog path QUERY` / `:olog path FROM TO` | Run a named architecture query or find a directed path between two concepts. |
+| `:olog realizes RESULT.json SOURCE_ENTITY` | Follow the correspondence branches from an abstract entity to the concrete entities that realize it. |
+| `:olog introduced-by RESULT.json CONCRETE_ENTITY` | Show which transform introduced a concrete entity. |
+| `:olog competing-analyses OVERLAY.json...` | Find regions with competing analyses. |
+| `:olog doubling REQUEST.json RESULT.json SOURCE_ENTITY` | Inspect the policy and provenance of a one-to-many realization. |
+| `:olog package RESULT.json OPERATION` | Look up the packages attributed to a structural operation. |
+| `:group new NAME TRACK1,TRACK2 [submix]` / `:groups` | Create a group or list the groups. |
+| `:group vol NAME DB` / `:group pan NAME VALUE` | Set a group's gain or pan. |
+| `:group mute NAME` / `:group solo NAME` / `:group rm NAME` | Toggle mute or solo, or remove a group. |
+| `:midi-input list` / `:midi-input open PORT` (alias `:midi-in`) | List inputs or open one whose name contains `PORT`. |
+| `:midi-route SOURCE [FILTER] -> TARGET` / `:midi-activity` | Bind a MIDI route or show input activity. |
+| `:midi-clock master on PORT` / `:midi-clock slave on PORT` / `:midi-clock off` (alias `:mck`) | MIDI clock master or slave. |
 
 ## Inspectors
 
@@ -222,7 +254,7 @@ voices and tokens. The mechanism is documented at [Explanation: playback
 highlighting](../explanation/playback-highlighting.md). When the active
 language view is non-native (Lilypond, ABC, SuperCollider, Csound, Tidal,
 TidalMini), the highlighting follows whichever foreign tokens correspond to
-firing events; see [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
+firing events; see [`crates/neume-tui/src/playback_highlight.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-tui/src/playback_highlight.rs).
 
 With `--reduced-motion`, the tint is disabled and redraw frequency is capped.
 Transport remains explicit text as `PLAYING` or `STOPPED`, and state changes

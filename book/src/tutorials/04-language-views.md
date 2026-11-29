@@ -1,25 +1,19 @@
 # Translate by semantic capability
 
-Time budget: about thirty minutes.
+Suppose you've written four notes and want to send them to SuperCollider.
+Are they a score that ends after the fourth note, or a pattern that comes
+back to the first note? Both readings are possible from the same source.
+We'll start with that small ambiguity and use it to choose a conversion.
 
-In this tutorial you will translate five different kinds of musical document.
-You will see why the same source can have more than one valid meaning, select
-the intended route explicitly, move a score through binary Standard MIDI File
-data, and inspect honest failures.
+A *semantic capability* describes the kind of musical information a
+conversion carries. `score` carries a finite annotated composition.
+`pattern` carries named one-cycle patterns. Both the source and the target
+have to support the capability you choose for the document at hand.
 
-Neume does not translate every language through one universal program type.
-Each successful conversion selects one implemented semantic capability:
-
-- `score` for a finite annotated composition;
-- `pattern` for named one-cycle patterns;
-- `transform` for typed structural pattern transforms;
-- `tuning` for tuning intervals and reference state;
-- `harmony` for ordered spelling-aware tonal chords;
-- `routing` for typed bus identities and attachments; or
-- `automation` for stable parameter automation.
-
-The source and target must both implement the selected capability for the
-specific document.
+We'll spend about thirty minutes moving a score through a binary MIDI
+file and trying patterns, transforms, tunings, and chords. The reference
+also lists the routing and automation routes and each route's limits.
+[Foreign languages](../reference/foreign-languages.md)
 
 ## Create a source with two valid meanings
 
@@ -30,8 +24,8 @@ Create `route_score.neu`:
 voice lead on synth = "c4 e4 g4 b4"
 ```
 
-This source is both a finite score and a one-cycle pattern. Ask Neume to choose
-without further information:
+This source is both a finite score and a one-cycle pattern. Ask Neume
+to choose without further information.
 
 ```sh
 cargo run -p neume-cli -- convert \

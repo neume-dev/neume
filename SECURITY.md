@@ -20,7 +20,7 @@ updated when the first release is published.
 ## Report a vulnerability privately
 
 Use a private
-[GitHub Security Advisory](https://github.com/aaronstevenwhite/neume/security/advisories/new)
+[GitHub Security Advisory](https://github.com/neume-dev/neume/security/advisories/new)
 for suspected vulnerabilities. Include:
 
 - affected commit, component, feature, and platform;

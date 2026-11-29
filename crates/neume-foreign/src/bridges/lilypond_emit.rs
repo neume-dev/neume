@@ -1,36 +1,25 @@
-//! Reverse direction: `Pattern<MidiEvent>` → Lilypond source bytes via
-//! the grammar-driven `decorate` section of the parse/emit lens
-//! introduced in panproto 0.48.0.
+//! Emit MIDI patterns as an ordered LilyPond expression block.
 //!
-//! The mathematical structure (panproto/panproto#102):
-//!
-//! 1. Build a [`panproto_schema::AbstractSchema`] over the Lilypond grammar: vertex
-//!    kinds, `child_of` edges, leaf `literal-value` constraints only.
-//!    No layout decoration (no `start-byte`, no `interstitial-*`, no
-//!    `chose-alt-*`).
-//! 2. Call [`ParserRegistry::pretty_with_protocol`], which is the
-//!    canonical pretty-printer `pretty = emit ∘ decorate`: the right
-//!    inverse of the forgetful functor `U: DecoratedSchema → AbstractSchema`.
-//!
-//! `pretty` satisfies the section law `U ∘ decorate = id_AST` and the
-//! round-trip law `U ∘ parse ∘ pretty = id_AST`. Construction is purely
-//! AST-to-AST (R2): no `String::push_str`, no `format!`-as-source,
-//! no `write!` against a textual buffer.
+//! Build the grammar's structural vertices with the original event order and
+//! the exact byte spans of their tokens and separators. Panproto's source
+//! emitter replays this layout. Inferring a layout for a flat expression block
+//! can regroup repeated punctuation across notes, changing their pitch.
 
 use neume_core::articulation::{Articulation, Side};
 use neume_core::ticks::{BAR, Ticks};
 use neume_core::{AnnotatedMidiEvent, MidiEvent, Pattern};
-use panproto_parse::{LayoutPolicy, ParserRegistry};
 use panproto_schema::{Protocol, SchemaBuilder};
 use thiserror::Error;
+
+use crate::{Language, Registry};
 
 /// Errors raised by the reverse Lilypond bridge.
 #[derive(Debug, Error)]
 pub enum LilypondEmitError {
-    /// Schema construction failed (vertex/edge/abstract-schema validation).
+    /// Schema construction failed.
     #[error("schema construction: {0}")]
     Schema(String),
-    /// Grammar-driven emission (decorate + emit) failed.
+    /// Source emission failed.
     #[error("emit: {0}")]
     Emit(String),
     /// A MIDI pitch could not be expressed as a Lilypond note.
@@ -105,122 +94,18 @@ pub fn ticks_to_lilypond_duration(duration_ticks: Ticks) -> u32 {
     best
 }
 
-/// Emit a `Pattern<MidiEvent>` as Lilypond source bytes via the
-/// `parse / decorate / emit` lens of panproto 0.48.0.
+/// Emit a sequential MIDI pattern as a LilyPond expression block.
 ///
-/// Builds a layout-free [`panproto_schema::AbstractSchema`] whose vertices encode the
-/// abstract Lilypond syntax tree (a `lilypond_program` containing one
-/// `expression_block` containing a sequence of `symbol`,
-/// `punctuation`, and `unsigned_integer` leaves) and hands it to
-/// [`ParserRegistry::pretty_with_protocol`], which walks the Lilypond
-/// grammar's production rules and synthesises the layout fibre.
+/// Notes and rests use the nearest supported reciprocal durations. Use the
+/// semantic score route for notation that retains separate voices.
 ///
 /// # Errors
 ///
-/// Returns [`LilypondEmitError::Schema`] if the abstract schema is
-/// rejected by the builder, [`LilypondEmitError::Emit`] if the grammar
-/// walker cannot render the schema (missing rule, mismatched child kinds),
-/// and [`LilypondEmitError::UnsupportedPitch`] for MIDI pitches outside
-/// the 0 to 127 range.
+/// Returns [LilypondEmitError::Schema] or [LilypondEmitError::Emit] if
+/// schema construction or replay fails, and [LilypondEmitError::UnsupportedPitch]
+/// for MIDI pitches outside the 0 to 127 range.
 pub fn pattern_to_lilypond(pattern: &Pattern<MidiEvent>) -> Result<Vec<u8>, LilypondEmitError> {
-    let protocol = lilypond_protocol();
-    let mut builder = SchemaBuilder::new(&protocol);
-
-    // Root: a lilypond_program containing a single expression_block.
-    builder = builder
-        .vertex("root", "lilypond_program", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-        .vertex("blk", "expression_block", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-        .edge("root", "blk", "child_of", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
-
-    let mut cursor_tick: Ticks = 0;
-    let mut tok_counter: usize = 0;
-    for ev in pattern.events() {
-        if ev.pitch() > 127 {
-            return Err(LilypondEmitError::UnsupportedPitch(ev.pitch()));
-        }
-
-        // Emit `r<dur>` rests to bridge any gap between the cursor and
-        // this event's start tick. Each rest is one of the standard
-        // power-of-two durations Lilypond recognises (1, 2, 4, 8, 16,
-        // 32); a gap that doesn't divide evenly is decomposed
-        // greedily into a sum of standard durations so the cursor
-        // advances exactly to the event's start tick.
-        let gap = ev.start_tick() - cursor_tick;
-        if gap > 0 {
-            for rest_n in decompose_to_lilypond_durations(gap) {
-                let r_id = format!("tok_{tok_counter}");
-                tok_counter += 1;
-                builder = builder
-                    .vertex(&r_id, "symbol", None)
-                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                    .edge("blk", &r_id, "child_of", None)
-                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                    .constraint(&r_id, "literal-value", "r");
-                let dur_id = format!("tok_{tok_counter}");
-                tok_counter += 1;
-                builder = builder
-                    .vertex(&dur_id, "unsigned_integer", None)
-                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                    .edge("blk", &dur_id, "child_of", None)
-                    .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                    .constraint(&dur_id, "literal-value", &rest_n.to_string());
-            }
-            cursor_tick = ev.start_tick();
-        }
-
-        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.pitch());
-        let symbol_literal: String = if accidental.is_empty() {
-            letter.to_string()
-        } else {
-            let mut s = letter.to_string();
-            s.push_str(accidental);
-            s
-        };
-        let sym_id = format!("tok_{tok_counter}");
-        tok_counter += 1;
-        builder = builder
-            .vertex(&sym_id, "symbol", None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .edge("blk", &sym_id, "child_of", None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .constraint(&sym_id, "literal-value", &symbol_literal);
-
-        for ch in octave_punct.chars() {
-            let punct_id = format!("tok_{tok_counter}");
-            tok_counter += 1;
-            let lit = ch.to_string();
-            builder = builder
-                .vertex(&punct_id, "punctuation", None)
-                .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                .edge("blk", &punct_id, "child_of", None)
-                .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-                .constraint(&punct_id, "literal-value", &lit);
-        }
-
-        let dur_n = ticks_to_lilypond_duration(ev.duration_ticks());
-        let dur_id = format!("tok_{tok_counter}");
-        tok_counter += 1;
-        let dur_lit = dur_n.to_string();
-        builder = builder
-            .vertex(&dur_id, "unsigned_integer", None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .edge("blk", &dur_id, "child_of", None)
-            .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
-            .constraint(&dur_id, "literal-value", &dur_lit);
-        cursor_tick += ev.duration_ticks();
-    }
-
-    let abstract_schema = builder
-        .build_abstract()
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
-
-    let registry = ParserRegistry::new();
-    registry
-        .pretty_with_protocol("lilypond", &abstract_schema, &LayoutPolicy::default())
-        .map_err(|e| LilypondEmitError::Emit(format!("{e}")))
+    emit_pattern(pattern.events().iter().map(|event| (event, &[][..])))
 }
 
 /// Decompose a positive tick gap into a greedy sum of Lilypond
@@ -349,148 +234,159 @@ pub fn articulation_to_lilypond_tokens(art: &Articulation) -> Option<Vec<Lilypon
 /// pre-render at a different ticks resolution.
 #[must_use]
 pub fn grace_prefix_tokens(grace_pitch: u8) -> Vec<LilypondToken> {
-    let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(grace_pitch);
-    let symbol_literal = if accidental.is_empty() {
-        letter.to_string()
-    } else {
-        let mut s = letter.to_string();
-        s.push_str(accidental);
-        s
-    };
-    let mut out = vec![
-        LilypondToken::escaped("\\grace"),
-        LilypondToken::symbol(&symbol_literal),
-    ];
-    for ch in octave_punct.chars() {
-        out.push(LilypondToken::punct(&ch.to_string()));
-    }
-    out.push(LilypondToken::integer("8"));
-    out
+    let mut tokens = vec![LilypondToken::escaped("\\grace")];
+    tokens.extend(pitch_tokens(grace_pitch, 8));
+    tokens
 }
 
-fn emit_lilypond_token(
-    builder: SchemaBuilder,
-    token: &LilypondToken,
-    counter: &mut usize,
-) -> Result<SchemaBuilder, LilypondEmitError> {
-    let kind = match token.kind {
-        LilypondTokenKind::Symbol => "symbol",
-        LilypondTokenKind::Punctuation => "punctuation",
-        LilypondTokenKind::UnsignedInteger => "unsigned_integer",
-        LilypondTokenKind::EscapedWord => "escaped_word",
-    };
-    let id = format!("tok_{}", *counter);
-    *counter += 1;
-    builder
-        .vertex(&id, kind, None)
-        .map_err(|error| LilypondEmitError::Schema(error.to_string()))?
-        .edge("blk", &id, "child_of", None)
-        .map_err(|error| LilypondEmitError::Schema(error.to_string()))
-        .map(|builder| builder.constraint(&id, "literal-value", &token.literal))
+fn pitch_tokens(pitch: u8, duration: u32) -> Vec<LilypondToken> {
+    let (letter, accidental, octave) = midi_pitch_to_lilypond(pitch);
+    let mut tokens = vec![LilypondToken::symbol(&format!("{letter}{accidental}"))];
+    tokens.extend(
+        octave
+            .chars()
+            .map(|mark| LilypondToken::punct(&mark.to_string())),
+    );
+    tokens.push(LilypondToken::integer(&duration.to_string()));
+    tokens
 }
 
-/// Emit a `Pattern<AnnotatedMidiEvent>` as Lilypond source bytes,
-/// preserving every recognised articulation as a trailing punctuation
-/// suffix on the corresponding note. Same algorithm as
-/// [`pattern_to_lilypond`] but with extra `punctuation` children
-/// inserted after each duration carrying the articulation marks.
-///
-/// Round-trip law (witnessed by
-/// `round_trip_annotated_emit_parse_recovers_articulations`):
-///
-/// ```text
-/// lilypond_to_annotated_pattern(
-///     parse(annotated_pattern_to_lilypond(p))
-/// ) ≡ p   modulo articulations without one-token Lilypond encoding
-/// ```
+/// Emit a sequential MIDI pattern with note articulations and grace notes.
 ///
 /// # Errors
 ///
-/// As [`pattern_to_lilypond`]; additionally
-/// [`LilypondEmitError::Emit`] when an articulation has no Lilypond
-/// suffix encoding and the caller did not strip it before calling.
+/// As [pattern_to_lilypond]. An articulation without a LilyPond encoding
+/// returns [LilypondEmitError::Emit].
 pub fn annotated_pattern_to_lilypond(
     pattern: &Pattern<AnnotatedMidiEvent>,
 ) -> Result<Vec<u8>, LilypondEmitError> {
+    emit_pattern(
+        pattern
+            .events()
+            .iter()
+            .map(|event| (&event.event, event.decoration.articulations())),
+    )
+}
+
+fn emit_pattern<'a>(
+    events: impl IntoIterator<Item = (&'a MidiEvent, &'a [Articulation])>,
+) -> Result<Vec<u8>, LilypondEmitError> {
+    let mut groups = Vec::new();
+    let mut cursor = 0;
+    for (event, articulations) in events {
+        if event.pitch() > 127 {
+            return Err(LilypondEmitError::UnsupportedPitch(event.pitch()));
+        }
+        let gap = event.start_tick() - cursor;
+        if gap > 0 {
+            groups.extend(
+                decompose_to_lilypond_durations(gap)
+                    .into_iter()
+                    .map(|rest| {
+                        vec![
+                            LilypondToken::symbol("r"),
+                            LilypondToken::integer(&rest.to_string()),
+                        ]
+                    }),
+            );
+            cursor = event.start_tick();
+        }
+
+        let mut note = pitch_tokens(
+            event.pitch(),
+            ticks_to_lilypond_duration(event.duration_ticks()),
+        );
+        for art in articulations {
+            if let Articulation::Grace(pitch) = art {
+                if *pitch > 127 {
+                    return Err(LilypondEmitError::UnsupportedPitch(*pitch));
+                }
+                groups.push(grace_prefix_tokens(*pitch));
+            } else {
+                note.extend(articulation_to_lilypond_tokens(art).ok_or_else(|| {
+                    LilypondEmitError::Emit(format!(
+                        "articulation {art:?} has no LilyPond encoding"
+                    ))
+                })?);
+            }
+        }
+        groups.push(note);
+        cursor += event.duration_ticks();
+    }
+    emit_expression_block(groups)
+}
+
+fn emit_expression_block(groups: Vec<Vec<LilypondToken>>) -> Result<Vec<u8>, LilypondEmitError> {
     let protocol = lilypond_protocol();
-    let mut builder = SchemaBuilder::new(&protocol);
-    builder = builder
+    let schema_error =
+        |error: panproto_schema::SchemaError| LilypondEmitError::Schema(error.to_string());
+    let mut builder = SchemaBuilder::new(&protocol)
         .vertex("root", "lilypond_program", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+        .map_err(schema_error)?
+        .entry("root")
         .vertex("blk", "expression_block", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?
+        .map_err(schema_error)?
         .edge("root", "blk", "child_of", None)
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
+        .map_err(schema_error)?;
 
-    let mut tok_counter: usize = 0;
-    for ev in pattern.events() {
-        if ev.event.pitch() > 127 {
-            return Err(LilypondEmitError::UnsupportedPitch(ev.event.pitch()));
-        }
-
-        // Grace prefix(es): emit a `\grace <pitch>8` block before the
-        // host note for every Grace articulation in the decoration.
-        for art in ev.decoration.articulations() {
-            if let Articulation::Grace(g_pitch) = art {
-                if *g_pitch > 127 {
-                    return Err(LilypondEmitError::UnsupportedPitch(*g_pitch));
-                }
-                for tok in grace_prefix_tokens(*g_pitch) {
-                    builder = emit_lilypond_token(builder, &tok, &mut tok_counter)?;
-                }
+    let mut offset = 0;
+    let mut index = 0;
+    for tokens in groups {
+        let mut layout = if index == 0 { "{\n  " } else { "\n  " };
+        for token in tokens {
+            if !layout.is_empty() {
+                builder = add_layout(builder, index, offset, layout);
+                offset += layout.len();
             }
-        }
 
-        // Host note: symbol + octave punctuation + duration.
-        let (letter, accidental, octave_punct) = midi_pitch_to_lilypond(ev.event.pitch());
-        let symbol_literal: String = if accidental.is_empty() {
-            letter.to_string()
-        } else {
-            let mut s = letter.to_string();
-            s.push_str(accidental);
-            s
-        };
-        builder = emit_lilypond_token(
-            builder,
-            &LilypondToken::symbol(&symbol_literal),
-            &mut tok_counter,
-        )?;
-        for ch in octave_punct.chars() {
-            builder = emit_lilypond_token(
-                builder,
-                &LilypondToken::punct(&ch.to_string()),
-                &mut tok_counter,
-            )?;
-        }
-        let dur_n = ticks_to_lilypond_duration(ev.event.duration_ticks());
-        builder = emit_lilypond_token(
-            builder,
-            &LilypondToken::integer(&dur_n.to_string()),
-            &mut tok_counter,
-        )?;
-
-        // Articulation suffix (non-Grace).
-        for art in ev.decoration.articulations() {
-            if matches!(art, Articulation::Grace(_)) {
-                continue;
-            }
-            let toks = articulation_to_lilypond_tokens(art).ok_or_else(|| {
-                LilypondEmitError::Emit(format!("articulation {art:?} has no Lilypond encoding"))
-            })?;
-            for tok in &toks {
-                builder = emit_lilypond_token(builder, tok, &mut tok_counter)?;
-            }
+            let kind = match token.kind {
+                LilypondTokenKind::Symbol => "symbol",
+                LilypondTokenKind::Punctuation => "punctuation",
+                LilypondTokenKind::UnsignedInteger => "unsigned_integer",
+                LilypondTokenKind::EscapedWord => "escaped_word",
+            };
+            let id = format!("tok_{index}");
+            let end = offset + token.literal.len();
+            builder = builder
+                .vertex(&id, kind, None)
+                .map_err(schema_error)?
+                .edge("blk", &id, "child_of", None)
+                .map_err(schema_error)?
+                .constraint(&id, "literal-value", &token.literal)
+                .constraint(&id, "start-byte", &offset.to_string())
+                .constraint(&id, "end-byte", &end.to_string());
+            offset = end;
+            index += 1;
+            // A command followed by its music argument needs a lexical
+            // boundary. Suffix articulations belong against the note.
+            layout = if token.literal == "\\grace" { " " } else { "" };
         }
     }
 
-    let abstract_schema = builder
-        .build_abstract()
-        .map_err(|e| LilypondEmitError::Schema(format!("{e}")))?;
+    let closing = if index == 0 { "{\n}\n" } else { "\n}\n" };
+    let end = (offset + closing.len()).to_string();
+    let schema = add_layout(builder, index, offset, closing)
+        .constraint("root", "start-byte", "0")
+        .constraint("root", "end-byte", &end)
+        .constraint("blk", "start-byte", "0")
+        .constraint("blk", "end-byte", &end)
+        .build_decorated()
+        .map_err(schema_error)?;
+    Registry::global()
+        .emit(Language::Lilypond, schema.as_schema())
+        .map_err(|error| LilypondEmitError::Emit(error.to_string()))
+}
 
-    let registry = ParserRegistry::new();
-    registry
-        .pretty_with_protocol("lilypond", &abstract_schema, &LayoutPolicy::default())
-        .map_err(|e| LilypondEmitError::Emit(format!("{e}")))
+fn add_layout(builder: SchemaBuilder, index: usize, offset: usize, text: &str) -> SchemaBuilder {
+    let sort = format!("interstitial-{index}");
+    builder
+        .constraint("blk", &sort, text)
+        .constraint("blk", &format!("{sort}-start-byte"), &offset.to_string())
+        .constraint(
+            "blk",
+            &format!("{sort}-end-byte"),
+            &(offset + text.len()).to_string(),
+        )
 }
 
 #[cfg(test)]
@@ -571,7 +467,6 @@ mod tests {
     /// pitch-recovery semantics.
     #[test]
     fn round_trip_emit_then_parse_recovers_pitches() {
-        use crate::{Language, Registry};
         let events: Vec<MidiEvent> = [60, 62, 64, 65]
             .iter()
             .enumerate()
@@ -594,6 +489,28 @@ mod tests {
             "decorate-emit-parse round trip lost pitch information; emitted: {:?}",
             String::from_utf8_lossy(&bytes)
         );
+    }
+
+    #[test]
+    fn long_pattern_preserves_each_notes_octave_and_duration() {
+        let pitches = [62, 69, 60, 36, 84, 48, 73, 59];
+        let durations = [BAR, BAR / 4, BAR / 8, BAR / 16];
+        let mut start = 32 * BAR;
+        let events = (0..128).map(|index| {
+            let duration = durations[index % durations.len()];
+            let event =
+                MidiEvent::new(start, duration, pitches[index % pitches.len()], 100, 0).unwrap();
+            start += duration + BAR / 8;
+            event
+        });
+        let pattern = Pattern::from_events(events, "mixed octaves");
+        let bytes = pattern_to_lilypond(&pattern).unwrap();
+        let parsed = Registry::global()
+            .parse(Language::Lilypond, &bytes, "long-pattern.ly")
+            .unwrap();
+        let recovered = crate::bridges::lilypond::lilypond_to_pattern(&parsed).unwrap();
+
+        assert_eq!(recovered.events(), pattern.events());
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -624,18 +541,7 @@ mod tests {
         let pat: Pattern<AnnotatedMidiEvent> = Pattern::from_events([a], "t");
         let bytes = annotated_pattern_to_lilypond(&pat).unwrap();
         let out = String::from_utf8_lossy(&bytes);
-        // The Lilypond LayoutPolicy::default() formatter inserts a
-        // separator between adjacent punctuation tokens, so the
-        // accent renders as "- >" rather than "->". Both forms parse
-        // back to Articulation::Accent (verified by the round-trip
-        // law tests below); the byte-form check verifies the tokens
-        // are present in source order.
-        let dash_pos = out.find('-').expect("dash in output");
-        let gt_pos = out.find('>').expect("gt in output");
-        assert!(
-            dash_pos < gt_pos,
-            "expected dash before gt for accent encoding; got {out:?}"
-        );
+        assert!(out.contains("c'4->"), "unexpected accent encoding {out:?}");
     }
 
     /// Round-trip law for the `escaped_word` articulations:

@@ -52,7 +52,7 @@ type.
 ## Current law evidence
 
 The unit tests in
-[`crates/neume-effect/src/term.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/src/term.rs)
+[`crates/neume-effect/src/term.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-effect/src/term.rs)
 cover:
 
 - left identity for a pure term;
@@ -61,7 +61,7 @@ cover:
 - construction of a reproducible random-draw term.
 
 The property tests in
-[`crates/neume-effect/tests/observational_laws.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-effect/tests/observational_laws.rs)
+[`crates/neume-effect/tests/observational_laws.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-effect/tests/observational_laws.rs)
 generate bounded sequential programs and continuations spanning all nine
 effect families. They check left identity, right identity, and associativity
 by comparing both the ordered effect/response trace and the final result.
@@ -107,5 +107,5 @@ moving effect requirements into typed transform and realization declarations.
 
 - [Reference: effect families](../../reference/effect-families.md)
 - [Effect terms and handlers](../effect-monad.md)
-- [Categorical claims audit](https://github.com/aaronstevenwhite/neume/blob/main/plans/categorical-claims-audit.md)
+- [Categorical claims audit](https://github.com/neume-dev/neume/blob/main/plans/categorical-claims-audit.md)
 - @plotkin2003algebraic

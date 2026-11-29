@@ -1,10 +1,10 @@
 # Compose a spectral process with exact ratios
 
-In this tutorial you will compose a slow inharmonic sound object in concise
-Neume source. Its exact ratios move through a four-point trajectory and return.
-The playable target produces a fixed-note Standard MIDI File while retaining
-the signed tuning error and exact rational source for every approximated
-entity.
+Listen for a single sound that gradually opens into individual
+partials and closes again. We'll give those partials exact frequency
+ratios at four points in a trajectory. When we export a fixed-note
+MIDI version, we can still read the exact ratio and the signed tuning
+error for every pitch the writer approximated.
 
 This is not an overtone scale. Six partial-like entities enter close enough to
 fuse, remain present through a continuous transformation, and leave in a slow

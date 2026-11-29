@@ -1,6 +1,9 @@
 # Mini-notation
 
-A *mini-notation string* is a `"..."` string literal in a position that expects a `Pattern<MidiEvent>`. The parser at [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs) walks the string and produces a pattern.
+A *mini-notation string* is a double-quoted string where Neume expects
+a `Pattern<MidiEvent>`. In `"bd ~ bd ~"`, the drum named `bd` has
+two onsets and the tildes give it space. The parser turns the string
+into timed events. [Mini-notation parser](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs)
 
 The surface borrows from Tidal Cycles [@mclean2010tidal] and Strudel [@roos2023strudel]. The neume implementation supports the subset shared between the two systems.
 
@@ -65,7 +68,7 @@ The full table from `mini.rs`:
 
 These aliases resolve for a `percussion` or inline `kit` target, where the
 synth engine routes to the drum dispatch in
-[`crates/neume-synth/src/drums.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-synth/src/drums.rs).
+[`crates/neume-synth/src/drums.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-synth/src/drums.rs).
 On pitched instruments the same names parse as identifiers, not drum aliases.
 
 ## Active-frame degrees
@@ -122,4 +125,4 @@ A parsed mini-string is a `Pattern<MidiEvent>` (a list of `MidiEvent`s, each wit
 - [Reference: composition operators](./composition-operators.md) for `>>`, `||`, `|>`.
 - [Reference: transform catalogue](./transforms.md) for transforms applied to mini-notation patterns.
 - [Tutorial: your first track](../tutorials/02-first-track.md) for a worked example.
-- Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/aaronstevenwhite/neume/blob/main/crates/neume-dsl/src/mini.rs).
+- Implementation: [`crates/neume-dsl/src/mini.rs`](https://github.com/neume-dev/neume/blob/main/crates/neume-dsl/src/mini.rs).

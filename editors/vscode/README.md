@@ -64,7 +64,7 @@ code --install-extension aaronstevenwhite.neume
 
 ## Build and install from a checkout
 
-Use Rust 1.94 or newer, Node.js 22, and npm:
+Use Rust 1.97 or newer, Node.js 22, and npm:
 
 ```console
 cargo build --release --locked -p neume-lsp

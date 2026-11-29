@@ -1,12 +1,12 @@
 # Javanese Gamelan: Compose Toward the Gong
 
-Time budget: about two hours, divided into three chapters.
-
-This tutorial builds three original electronic miniatures informed by Central
-Javanese ensemble relationships. They are compositions, not transcriptions:
-the melodic material was written for this book, the synthesizer uses MIDI-key
-stand-ins, and no laptop preset reproduces the tuning, decay, damping,
-embodiment, or social life of a gamelan.
+Start by listening for the gong. It tells us where the larger cycle
+arrives, and the other parts take their shape from that arrival.
+We'll spend about two hours building three electronic miniatures
+around these Central Javanese ensemble relationships. Their melodies
+were written for the book, and the synth uses MIDI-key stand-ins.
+Listen to the cited performances to hear the tuning, damping, and
+ensemble coordination the software study leaves to musicians.
 
 That limitation does not require reducing the examples to scales. Each piece
 has an audible goal, differentiated registers, recurring and varied motives,

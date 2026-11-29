@@ -27,7 +27,7 @@ id = "studio"
 mode = "shared_device"
 ```
 
-Start from [`studio.example.toml`](../../../examples/audio/studio.example.toml)
+Start from [`studio.example.toml`](https://github.com/neume-dev/neume/blob/main/examples/audio/studio.example.toml)
 for a complete profile. Neume rejects `shared_device` if either identity or
 rate differs.
 

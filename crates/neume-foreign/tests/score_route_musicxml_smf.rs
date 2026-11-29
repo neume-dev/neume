@@ -1,8 +1,8 @@
 //! Law and capability witnesses for the MusicXML and SMF score routes.
 
 use neume_core::{
-    AnnotatedMidiEvent, Composition, Meter, MidiEvent, Pattern, PitchBendEvent, Section, TickRange,
-    TimelineMeter, TimelineSegment, Voice,
+    AnnotatedMidiEvent, Composition, Event, Meter, MidiEvent, Pattern, PitchBendEvent, Section,
+    TickRange, TimelineMeter, TimelineSegment, Voice,
 };
 use neume_foreign::Language;
 use neume_foreign::routes::{
@@ -11,7 +11,7 @@ use neume_foreign::routes::{
     TranslationPolicy, musicxml_score_profile, smf_score_profile, translate_musicxml_to_smf,
     translate_smf_to_musicxml,
 };
-use neume_output::{MidiMetadata, write_midi_with_metadata_and_bends};
+use neume_output::{MidiMetadata, write_midi, write_midi_with_metadata_and_bends};
 
 fn event(start: i64, duration: i64, pitch: u8, velocity: u8, channel: u8) -> AnnotatedMidiEvent {
     AnnotatedMidiEvent::from_midi(
@@ -137,6 +137,39 @@ fn concrete_carriers_are_not_interchangeable() {
             ..
         })
     ));
+}
+
+#[test]
+fn smf_import_preserves_timing_at_both_ableton_export_resolutions() {
+    let import = |ppq| {
+        let ticks = i64::from(ppq);
+        let note = MidiEvent::new(ticks / 2, ticks * 3 / 4, 60, 100, 0).unwrap();
+        let pattern = Pattern::from_events([note], "lead");
+        let file = tempfile::NamedTempFile::new().unwrap();
+        write_midi(
+            &pattern,
+            file.path(),
+            120.0,
+            ppq,
+            "lead",
+            &[],
+            Some(4 * ticks),
+        )
+        .unwrap();
+        let document = ScoreDocument::binary(
+            Language::Smf,
+            std::fs::read(file.path()).unwrap(),
+            ScoreComplement::default(),
+        );
+        SmfScoreCodec.project(&document).unwrap().focus
+    };
+    let earlier_live = import(96);
+    assert_eq!(earlier_live, import(480));
+    let section = &earlier_live.sections[0];
+    let note = &section.voices[0].pattern.events()[0];
+    assert_eq!(section.duration_ticks, 1920);
+    assert_eq!(note.start_tick(), 240);
+    assert_eq!(note.duration_ticks(), 360);
 }
 
 #[test]
