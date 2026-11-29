@@ -72,6 +72,37 @@ a PR on GitHub or from the command line. Include the checks you ran and what
 they showed. When a change affects musical output or live behavior, give
 reviewers enough about the fixture and setup to reproduce the result.
 
+## Commit subjects and pull request titles
+
+Use the same form for both.
+
+```text
+type(scope): imperative summary
+```
+
+Pick the type by what changes. Use `feat` for a new capability, `fix` for a
+bug, `docs` for reader-facing documentation, and `perf` for a measured
+performance change. Use `refactor`, `test`, `build`, `ci`, `chore`, `style`, or
+`revert` for the corresponding maintenance work.
+
+Name the owning crate without the `neume-` prefix, such as `dsl`, `rt`, or
+`tui`. Use a stable surface such as `book`, `cli`, `github`, `ci`, or
+`release` for changes owned at that level. For a change across several crates,
+choose the scope that describes the behavior a reader will look up. Start
+the summary with a verb and leave off the final period.
+
+```text
+feat(dsl): expose a package's named transforms
+fix(rt): honor zero-input CLAP instruments
+docs(book): render bibliography citations
+```
+
+Leave a blank line before any commit body. Use the body to explain a decision
+or a migration and use a trailer such as `Refs: #42` to point to related work.
+For a breaking change, put `!` before the colon and explain how to migrate in a
+`BREAKING CHANGE:` footer. When a pull request is squashed, carry its scoped
+title and any migration footer into the resulting commit. [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
+
 ## Validation
 
 Run the checks relevant to the edited crates and artifacts. Before merging a

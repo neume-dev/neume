@@ -27,7 +27,7 @@ from the committed tree so ignored local plans and untracked files stay local.
 ```sh
 reviewed=$(git rev-parse main)
 tree=$(git rev-parse "${reviewed}^{tree}")
-candidate=$(git commit-tree "$tree" -m 'Initial Neume release')
+candidate=$(git commit-tree "$tree" -m 'chore(release): cut Neume v0.1.0')
 test "$(git rev-parse "${candidate}^{tree}")" = "$tree"
 test "$(git rev-list --count "$candidate")" -eq 1
 git ls-tree -r --name-only "$candidate"

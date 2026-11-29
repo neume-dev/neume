@@ -1,3 +1,5 @@
+<!-- Use a scoped title, e.g. docs(book): render bibliography citations. -->
+
 ## Change
 
 <!--

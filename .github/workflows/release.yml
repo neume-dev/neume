@@ -46,6 +46,10 @@ jobs:
               echo "The initial release tag must point to a single root commit." >&2
               exit 1
             fi
+            if [[ "$(git log -1 --format=%s "$GITHUB_SHA")" != "chore(release): cut Neume v$version" ]]; then
+              echo "The initial release commit must use its scoped release subject." >&2
+              exit 1
+            fi
             private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example' \
               integrations/ableton-extensions/evidence examples/integrations/vst3/prophet5-fugue/parameters.txt)"
             if [[ -n "$private_paths" ]]; then
