@@ -10,6 +10,11 @@ const {
   serverBinaryName,
 } = require("../src/server-path");
 
+const platformPaths = [
+  { platform: "linux", paths: path.posix, root: "/" },
+  { platform: "win32", paths: path.win32, root: "C:/" },
+];
+
 test("selects the platform-specific bundled binary", () => {
   assert.equal(serverBinaryName("win32"), "neume-lsp.exe");
   assert.equal(serverBinaryName("linux"), "neume-lsp");
@@ -17,63 +22,67 @@ test("selects the platform-specific bundled binary", () => {
 
   const result = resolveServerCommand({
     configuredPath: "",
-    extensionPath: path.join(path.sep, "extension"),
+    extensionPath: "C:/extension",
     platform: "win32",
     exists: () => true,
   });
   assert.deepEqual(result, {
-    command: path.join(path.sep, "extension", "server", "neume-lsp.exe"),
+    command: path.win32.join("C:/extension", "server", "neume-lsp.exe"),
     source: "bundled",
   });
 });
 
-test("expands workspace and home placeholders in configured paths", () => {
-  assert.equal(
-    expandConfiguredPath(
-      "${workspaceFolder}/target/release/neume-lsp",
-      path.join(path.sep, "music"),
-      path.join(path.sep, "home", "composer"),
-    ),
-    path.join(path.sep, "music", "target", "release", "neume-lsp"),
-  );
-  assert.equal(
-    expandConfiguredPath(
-      `~${path.sep}bin${path.sep}neume-lsp`,
-      undefined,
-      path.join(path.sep, "home", "composer"),
-    ),
-    path.join(path.sep, "home", "composer", "bin", "neume-lsp"),
-  );
-});
+for (const { platform, paths, root } of platformPaths) {
+  const workspace = paths.join(root, "music");
+  const extensionPath = paths.join(root, "extension");
+  const binary = serverBinaryName(platform);
 
-test("configured server overrides the bundled runtime", () => {
-  const configured = path.join(path.sep, "opt", "neume", "neume-lsp");
-  const result = resolveServerCommand({
-    configuredPath: configured,
-    extensionPath: path.join(path.sep, "extension"),
-    exists: (candidate) => candidate === configured,
+  test(`expands workspace and home placeholders on ${platform}`, () => {
+    const home = paths.join(root, "home", "composer");
+    assert.equal(
+      expandConfiguredPath(
+        "${workspaceFolder}/target/release/" + binary, workspace, home, platform,
+      ),
+      paths.join(workspace, "target", "release", binary),
+    );
+    for (const prefix of new Set(["~/", `~${paths.sep}`])) {
+      assert.equal(
+        expandConfiguredPath(`${prefix}bin/${binary}`, undefined, home, platform),
+        paths.join(home, "bin", binary),
+      );
+    }
   });
-  assert.deepEqual(result, { command: configured, source: "configured" });
-});
 
-test("relative configured paths resolve from the workspace", () => {
-  const workspace = path.join(path.sep, "music");
-  const command = path.join(workspace, "tools", "neume-lsp");
-  const result = resolveServerCommand({
-    configuredPath: path.join("tools", "neume-lsp"),
-    extensionPath: path.join(path.sep, "extension"),
-    workspaceFolder: workspace,
-    exists: (candidate) => candidate === command,
+  test(`configured server overrides the bundled runtime on ${platform}`, () => {
+    const configuredPath = paths.join(root, "opt", "neume", binary);
+    const result = resolveServerCommand({
+      configuredPath,
+      extensionPath,
+      platform,
+      exists: (candidate) => candidate === configuredPath,
+    });
+    assert.deepEqual(result, { command: configuredPath, source: "configured" });
   });
-  assert.deepEqual(result, { command, source: "configured" });
-});
+
+  test(`relative configured paths resolve from the workspace on ${platform}`, () => {
+    const command = paths.join(workspace, "tools", binary);
+    const result = resolveServerCommand({
+      configuredPath: paths.join("tools", binary),
+      extensionPath,
+      workspaceFolder: workspace,
+      platform,
+      exists: (candidate) => candidate === command,
+    });
+    assert.deepEqual(result, { command, source: "configured" });
+  });
+}
 
 test("missing runtime reports a configuration remedy", () => {
   assert.throws(
     () =>
       resolveServerCommand({
         configuredPath: "",
-        extensionPath: path.join(path.sep, "extension"),
+        extensionPath: "/extension",
         platform: "linux",
         exists: () => false,
       }),

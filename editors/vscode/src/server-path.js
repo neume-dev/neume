@@ -7,15 +7,20 @@ function serverBinaryName(platform = process.platform) {
   return platform === "win32" ? "neume-lsp.exe" : "neume-lsp";
 }
 
-function expandConfiguredPath(value, workspaceFolder, homeDirectory) {
+function expandConfiguredPath(value, workspaceFolder, homeDirectory, platform = process.platform) {
+  const paths = platform === "win32" ? path.win32 : path.posix;
   let expanded = value.trim();
   if (workspaceFolder) {
-    expanded = expanded.replaceAll("${workspaceFolder}", workspaceFolder);
+    expanded = expanded.replaceAll("${workspaceFolder}", () => workspaceFolder);
   }
-  if (homeDirectory && (expanded === "~" || expanded.startsWith(`~${path.sep}`))) {
-    expanded = path.join(homeDirectory, expanded.slice(2));
+  if (homeDirectory && (
+    expanded === "~" ||
+    expanded.startsWith("~/") ||
+    (platform === "win32" && expanded.startsWith("~\\"))
+  )) {
+    expanded = paths.join(homeDirectory, expanded.slice(2));
   }
-  return path.resolve(workspaceFolder || process.cwd(), expanded);
+  return paths.resolve(workspaceFolder || process.cwd(), expanded);
 }
 
 function resolveServerCommand({
@@ -31,6 +36,7 @@ function resolveServerCommand({
       configuredPath,
       workspaceFolder,
       homeDirectory,
+      platform,
     );
     if (!exists(command)) {
       throw new Error(`Configured Neume language server does not exist: ${command}`);
@@ -38,7 +44,8 @@ function resolveServerCommand({
     return { command, source: "configured" };
   }
 
-  const command = path.join(extensionPath, "server", serverBinaryName(platform));
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const command = paths.join(extensionPath, "server", serverBinaryName(platform));
   if (!exists(command)) {
     throw new Error(
       `This extension does not contain a Neume language server for ${platform}. ` +

@@ -313,12 +313,10 @@ jobs:
           if ($actual -ne $expected) {
             throw "language server identity '$actual' does not match '$expected'"
           }
-      - name: Test and package VSIX
+      - name: Package VSIX with its prepublish checks
         working-directory: editors/vscode
         shell: pwsh
-        run: |
-          npm test
-          npx vsce package --target "${{ matrix.vsce_target }}" --out "dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
+        run: npx vsce package --target "${{ matrix.vsce_target }}" --out "dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
       - name: Smoke-test packaged VSIX
         shell: pwsh
         run: |
