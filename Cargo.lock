@@ -1724,6 +1724,7 @@ dependencies = [
  "neume-dsl",
  "neume-package",
  "neume-pattern-transform",
+ "serde",
  "sha2",
  "thiserror 2.0.20",
 ]

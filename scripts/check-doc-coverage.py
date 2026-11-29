@@ -20,8 +20,8 @@ ID = re.compile(r"[a-z][a-z0-9]*(?:[-.][a-z0-9]+)*")
 SUMMARY_LINK = re.compile(r"\]\(([^)]+\.md)\)")
 HEADING = re.compile(r"^#{1,6} +(.+)$", re.MULTILINE)
 FENCE = re.compile(r"^(?:`{3,}|~{3,}).*?^(?:`{3,}|~{3,})[ \t]*$", re.MULTILINE | re.DOTALL)
-TUI_REGISTRATION = re.compile(r'\.register\(\s*"([^"\n]+)",\s*&\[([^\]]*)\]')
-TUI_ALIAS_GROUP = re.compile(r"for alias in \[([^\]]*)\]")
+TUI_ACTION = re.compile(r'^\s*([A-Z][A-Za-z0-9]*) => "([^"\n]+)", \[([^\]]*)\]', re.MULTILINE)
+TUI_ACTION_BINDING = re.compile(r"\.register_action\(\s*ActionId::([A-Za-z0-9]+)")
 
 
 def require(condition, message):
@@ -115,16 +115,30 @@ def check_cli_subcommands(cli_reference):
 
 
 def tui_command_registrations():
-    command_dir = ROOT / "crates/neume-tui/src/commands"
+    catalog = (ROOT / "crates/neume-app/src/actions.rs").read_text(encoding="utf-8")
     registrations = {}
+    identifiers = set()
+    names = set()
+    for identifier, name, aliases in TUI_ACTION.findall(catalog):
+        aliases = re.findall(r'"([^"\n]+)"', aliases)
+        require(identifier not in identifiers, f"duplicate TUI action identity {identifier}")
+        identifiers.add(identifier)
+        for spelling in (name, *aliases):
+            require(spelling not in names, f"duplicate TUI command spelling :{spelling}")
+            names.add(spelling)
+        registrations[name] = aliases
+    require(registrations, "empty TUI command inventory")
+
+    command_dir = ROOT / "crates/neume-tui/src/commands"
+    bindings = set()
     for path in sorted(command_dir.glob("*.rs")):
         rust = path.read_text(encoding="utf-8")
-        for name, aliases in TUI_REGISTRATION.findall(rust):
-            registrations[name] = re.findall(r'"([^"\n]+)"', aliases)
-        for aliases in TUI_ALIAS_GROUP.findall(rust):
-            name, *aliases = re.findall(r'"([^"\n]+)"', aliases)
-            registrations[name] = aliases
-    require(registrations, "empty TUI command inventory")
+        for identifier in TUI_ACTION_BINDING.findall(rust):
+            require(identifier not in bindings, f"duplicate TUI handler binding for {identifier}")
+            bindings.add(identifier)
+    require(bindings == identifiers,
+            f"TUI handler bindings differ from the catalog. Missing: {sorted(identifiers - bindings)}. "
+            f"Unknown: {sorted(bindings - identifiers)}.")
     return registrations
 
 

@@ -8,12 +8,14 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail};
 use neume_genres::{Genre, compose_genres, genre, list_genres};
 
+use neume_app::actions::ActionId;
+
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install the `:genres` and `:recipes` command set.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("genres", &[], Arc::new(genres));
-    r.register("recipes", &[], Arc::new(recipes));
+    r.register_action(ActionId::Genres, Arc::new(genres));
+    r.register_action(ActionId::Recipes, Arc::new(recipes));
 }
 
 fn genres(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {

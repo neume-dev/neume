@@ -11,13 +11,15 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail};
 use neume_live::session::Group;
 
+use neume_app::actions::ActionId;
+
 use crate::bridge::live::Command;
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every group-management command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("group", &[], Arc::new(group_dispatch));
-    r.register("groups", &[], Arc::new(groups_list));
+    r.register_action(ActionId::Group, Arc::new(group_dispatch));
+    r.register_action(ActionId::Groups, Arc::new(groups_list));
 }
 
 fn group_dispatch(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {

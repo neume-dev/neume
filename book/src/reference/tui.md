@@ -95,7 +95,10 @@ Inside the source pane (focus on the source editor), [tui-textarea](https://gith
 
 ## Ex-command bar
 
-`:` or `Alt-x` opens it. Tab cycles completions. Up / Down navigates history.
+`:` or `Alt-x` opens it. Tab cycles completions, including aliases. Up and Down navigate history.
+Once you type a full command name, the bar shows its arguments and explains
+known prerequisites, such as a missing schedule or unsaved edits. The hint
+stays outside the text you edit.
 
 ### Composition mode commands
 
@@ -211,11 +214,11 @@ compile keeps the draft visible and leaves the previous runtime active.
 
 | Command | Action |
 | --- | --- |
-| `:plugin-list` | List installed plugins. |
+| `:plugin-list [TRACK]` | List a track's plugin parameters. With no track, use the focused plugin. |
 | `:plugin-param TRACK PARAM_INDEX VALUE` | Set a plugin parameter live. |
 | `:plugin-map ...` / `:plugin-unmap ...` | Manage MIDI parameter mappings. |
-| `:plugin-midi-map TRACK CC PARAM_INDEX` | Wire a MIDI CC to a plugin parameter. |
-| `:gui TRACK open \| close` | Open / close a plugin's native GUI. |
+| `:plugin-midi-map [TRACK]` | Show the plugin's reported MIDI-to-parameter mapping for the named track or focused plugin. |
+| `:gui open \| close \| toggle TRACK` | Control a track's native plugin window. |
 | `:genres list [FILTER]` / `:genres show NAME` | List names, optionally filter by substring or ancestor, or read a genre definition. |
 | `:genres tree NAME` / `:genres path NAME1 NAME2` | Inspect refinement ancestry or list shared ancestors. |
 | `:genres compose NAME1 NAME2 [NAME ...]` | Show the result of a default-mediated genre merge. |

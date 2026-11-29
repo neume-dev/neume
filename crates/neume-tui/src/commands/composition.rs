@@ -13,38 +13,33 @@ use neume_output::{
     write_multi_voice_midi, write_multi_voice_musicxml, write_rpp,
 };
 
+use neume_app::actions::ActionId;
+
 use crate::commands::improv::parse_quantize;
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every composition command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register(
-        "parse",
-        &[],
+    r.register_action(
+        ActionId::Parse,
         Arc::new(|ctx, _args| {
             ctx.app.reparse()?;
             Ok(())
         }),
     );
-    r.register(
-        "autoreparse",
-        &["auto-parse"],
-        Arc::new(configure_autoreparse),
-    );
-    r.register("watch", &[], Arc::new(configure_watch));
-    r.register("swap-policy", &["swap"], Arc::new(configure_swap_policy));
-    r.register(
-        "save",
-        &["w"],
+    r.register_action(ActionId::Autoreparse, Arc::new(configure_autoreparse));
+    r.register_action(ActionId::Watch, Arc::new(configure_watch));
+    r.register_action(ActionId::SwapPolicy, Arc::new(configure_swap_policy));
+    r.register_action(
+        ActionId::Save,
         Arc::new(|ctx, args| {
             let path = args.first().map(PathBuf::from);
             ctx.app.save(path.as_deref())?;
             Ok(())
         }),
     );
-    r.register(
-        "open",
-        &["e"],
+    r.register_action(
+        ActionId::Open,
         Arc::new(|ctx, args| {
             let path = args.first().ok_or_else(|| anyhow!("usage: :open <path>"))?;
             if ctx.app.modified() {
@@ -57,9 +52,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "open!",
-        &["e!"],
+    r.register_action(
+        ActionId::OpenForce,
         Arc::new(|ctx, args| {
             let path = args
                 .first()
@@ -68,15 +62,14 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register("export", &[], Arc::new(export));
-    r.register("schedule", &[], Arc::new(schedule_print));
-    r.register("denote", &[], Arc::new(denote_dump));
-    r.register("theory", &[], Arc::new(theory_print));
-    r.register("eval", &[], Arc::new(eval_expr));
-    r.register("goto", &[], Arc::new(goto));
-    r.register(
-        "help",
-        &["h"],
+    r.register_action(ActionId::Export, Arc::new(export));
+    r.register_action(ActionId::Schedule, Arc::new(schedule_print));
+    r.register_action(ActionId::Denote, Arc::new(denote_dump));
+    r.register_action(ActionId::Theory, Arc::new(theory_print));
+    r.register_action(ActionId::Eval, Arc::new(eval_expr));
+    r.register_action(ActionId::Goto, Arc::new(goto));
+    r.register_action(
+        ActionId::Help,
         Arc::new(|ctx, _args| {
             ctx.app.show_help = !ctx.app.show_help;
             Ok(())
@@ -86,17 +79,15 @@ pub fn install(r: &mut CommandRegistry) {
     // language-view picker. This is the keyboard-free fallback for
     // terminals (Terminal.app, VSCode terminal) that intercept the
     // chord at the OS level.
-    r.register(
-        "language",
-        &["lang", "view"],
+    r.register_action(
+        ActionId::Language,
         Arc::new(|ctx, _args| {
             ctx.app.toggle_language_view_menu();
             Ok(())
         }),
     );
-    r.register(
-        "quit",
-        &["q"],
+    r.register_action(
+        ActionId::Quit,
         Arc::new(|ctx, _args| {
             if ctx.app.modified() {
                 ctx.app
@@ -108,34 +99,30 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "quit!",
-        &["q!"],
+    r.register_action(
+        ActionId::QuitForce,
         Arc::new(|ctx, _args| {
             ctx.app.should_quit = true;
             Ok(())
         }),
     );
-    r.register(
-        "run",
-        &[],
+    r.register_action(
+        ActionId::Run,
         Arc::new(|ctx, _args| {
             ctx.app.toggle_mode();
             Ok(())
         }),
     );
-    r.register(
-        "save-project",
-        &[],
+    r.register_action(
+        ActionId::SaveProject,
         Arc::new(|ctx, args| {
             let path = args.first().map(PathBuf::from);
             ctx.app.save_project(path.as_deref())?;
             Ok(())
         }),
     );
-    r.register(
-        "load-project",
-        &[],
+    r.register_action(
+        ActionId::LoadProject,
         Arc::new(|ctx, args| {
             let path = args
                 .first()
@@ -144,9 +131,9 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register("click", &[], Arc::new(click_command));
-    r.register("count-in", &[], Arc::new(count_in_command));
-    r.register("panic", &[], Arc::new(panic_command));
+    r.register_action(ActionId::Click, Arc::new(click_command));
+    r.register_action(ActionId::CountIn, Arc::new(count_in_command));
+    r.register_action(ActionId::Panic, Arc::new(panic_command));
 }
 
 fn configure_autoreparse(

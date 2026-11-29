@@ -13,13 +13,14 @@ use neume_realize::{RealizationRequest, RealizationResult};
 use neume_structure::{AnalysisOverlay, EntityId};
 use serde::de::DeserializeOwned;
 
+use neume_app::actions::ActionId;
+
 use crate::commands::registry::CommandRegistry;
 
 /// Install the `:olog` inspection command.
 pub fn install(registry: &mut CommandRegistry) {
-    registry.register(
-        "olog",
-        &[],
+    registry.register_action(
+        ActionId::Olog,
         Arc::new(|context, args| {
             let rendered = render(args)?;
             context.app.snapshot.popup = Some(format!("structural olog\n\n{rendered}"));

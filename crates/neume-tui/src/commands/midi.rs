@@ -5,13 +5,15 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail};
 
+use neume_app::actions::ActionId;
+
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every MIDI command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("midi-input", &["midi-in"], Arc::new(midi_input));
-    r.register("midi-route", &[], Arc::new(midi_route));
-    r.register("midi-activity", &[], Arc::new(midi_activity));
+    r.register_action(ActionId::MidiInput, Arc::new(midi_input));
+    r.register_action(ActionId::MidiRoute, Arc::new(midi_route));
+    r.register_action(ActionId::MidiActivity, Arc::new(midi_activity));
 }
 
 fn midi_input(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {

@@ -10,6 +10,12 @@ IDs and the native sources for command names, keyboard actions, widgets,
 focus, and synth engines. Aliases follow their registered command.
 Each group names a source owner and the browser work that needs it.
 
+The action catalog owns ex-command names, aliases, argument hints, and
+surface-specific availability. The terminal registers each handler by action
+ID. A typed application client can discover the catalog and translate its
+play and stop routes into application transport commands.
+[Action catalog](../../crates/neume-app/src/actions.rs)
+
 | Assignment | Acceptance target |
 | --- | --- |
 | Exact browser | Reuse the owner and compare its semantic results with the native results. |

@@ -5,14 +5,15 @@ use std::sync::Arc;
 use anyhow::{anyhow, bail};
 use neume_live::LaunchQuantize;
 
+use neume_app::actions::ActionId;
+
 use crate::bridge::live::Command;
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every improv command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register(
-        "play",
-        &[],
+    r.register_action(
+        ActionId::Play,
         Arc::new(|ctx, _| {
             ctx.app.snapshot.request_playing(true);
             ctx.app.push_command(Command::Play);
@@ -20,9 +21,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "stop",
-        &[],
+    r.register_action(
+        ActionId::Stop,
         Arc::new(|ctx, _| {
             ctx.app.snapshot.request_playing(false);
             ctx.app.push_command(Command::Stop);
@@ -34,39 +34,35 @@ pub fn install(r: &mut CommandRegistry) {
     // Bare form resets to bar 0; `:rewind N` rewinds by N bars from
     // the current position (whichever is later between the audio
     // thread's transport tick and the editor cursor), clamped at 0.
-    for alias in ["rewind", "rew", "re"] {
-        r.register(
-            alias,
-            &[],
-            Arc::new(|ctx, args| {
-                if let Some(arg) = args.first() {
-                    let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
-                    let bar_ticks = neume_core::ticks::BAR;
-                    let transport_bar =
-                        (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
-                    let editor_bar = ctx.app.composition.current_bar;
-                    let current_bar = transport_bar.max(editor_bar);
-                    let target_bar = current_bar.saturating_sub(n);
-                    ctx.app.snapshot.request_transport_tick(
-                        neume_core::ticks::Ticks::from(target_bar) * bar_ticks,
-                    );
-                    ctx.app.composition.current_bar = target_bar;
-                    ctx.app.push_command(Command::SeekToBar { bar: target_bar });
-                    ctx.app
-                        .snapshot
-                        .push_message(format!("rewind to bar {target_bar}"), false);
-                    return Ok(());
-                }
-                ctx.app.snapshot.request_transport_tick(0);
-                ctx.app.composition.current_bar = 0;
-                ctx.app.push_command(Command::Rewind);
-                Ok(())
-            }),
-        );
-    }
-    r.register(
-        "seek",
-        &[],
+    r.register_action(
+        ActionId::Rewind,
+        Arc::new(|ctx, args| {
+            if let Some(arg) = args.first() {
+                let n: u32 = arg.parse().map_err(|e| anyhow!("rewind bars parse: {e}"))?;
+                let bar_ticks = neume_core::ticks::BAR;
+                let transport_bar =
+                    (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
+                let editor_bar = ctx.app.composition.current_bar;
+                let current_bar = transport_bar.max(editor_bar);
+                let target_bar = current_bar.saturating_sub(n);
+                ctx.app
+                    .snapshot
+                    .request_transport_tick(neume_core::ticks::Ticks::from(target_bar) * bar_ticks);
+                ctx.app.composition.current_bar = target_bar;
+                ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+                ctx.app
+                    .snapshot
+                    .push_message(format!("rewind to bar {target_bar}"), false);
+                return Ok(());
+            }
+            ctx.app.snapshot.request_transport_tick(0);
+            ctx.app.composition.current_bar = 0;
+            ctx.app.push_command(Command::Rewind);
+            Ok(())
+        }),
+    );
+    r.register_action(
+        ActionId::Seek,
         Arc::new(|ctx, args| {
             let arg = args.first().ok_or_else(|| anyhow!("usage: :seek BAR"))?;
             let bar: u32 = arg.parse().map_err(|e| anyhow!("bar parse: {e}"))?;
@@ -86,36 +82,32 @@ pub fn install(r: &mut CommandRegistry) {
     // forward. `:ff` with no argument is invalid (no "all the way
     // to the end" default, since arrangement end depends on the
     // program); the user supplies an explicit count.
-    for alias in ["ff", "fast-forward", "forward"] {
-        r.register(
-            alias,
-            &[],
-            Arc::new(|ctx, args| {
-                let arg = args
-                    .first()
-                    .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
-                let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
-                let bar_ticks = neume_core::ticks::BAR;
-                let transport_bar =
-                    (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
-                let editor_bar = ctx.app.composition.current_bar;
-                let current_bar = transport_bar.max(editor_bar);
-                let target_bar = current_bar.saturating_add(n);
-                ctx.app
-                    .snapshot
-                    .request_transport_tick(neume_core::ticks::Ticks::from(target_bar) * bar_ticks);
-                ctx.app.composition.current_bar = target_bar;
-                ctx.app.push_command(Command::SeekToBar { bar: target_bar });
-                ctx.app
-                    .snapshot
-                    .push_message(format!("fast-forward to bar {target_bar}"), false);
-                Ok(())
-            }),
-        );
-    }
-    r.register(
-        "bpm",
-        &[],
+    r.register_action(
+        ActionId::FastForward,
+        Arc::new(|ctx, args| {
+            let arg = args
+                .first()
+                .ok_or_else(|| anyhow!("usage: :ff N   (fast-forward by N bars)"))?;
+            let n: u32 = arg.parse().map_err(|e| anyhow!("ff bars parse: {e}"))?;
+            let bar_ticks = neume_core::ticks::BAR;
+            let transport_bar =
+                (ctx.app.snapshot.effective_transport_tick().max(0) / bar_ticks) as u32;
+            let editor_bar = ctx.app.composition.current_bar;
+            let current_bar = transport_bar.max(editor_bar);
+            let target_bar = current_bar.saturating_add(n);
+            ctx.app
+                .snapshot
+                .request_transport_tick(neume_core::ticks::Ticks::from(target_bar) * bar_ticks);
+            ctx.app.composition.current_bar = target_bar;
+            ctx.app.push_command(Command::SeekToBar { bar: target_bar });
+            ctx.app
+                .snapshot
+                .push_message(format!("fast-forward to bar {target_bar}"), false);
+            Ok(())
+        }),
+    );
+    r.register_action(
+        ActionId::Bpm,
         Arc::new(|ctx, args| {
             let bpm: f64 = args
                 .first()
@@ -127,9 +119,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "meter",
-        &[],
+    r.register_action(
+        ActionId::Meter,
         Arc::new(|ctx, args| {
             let spec = args.first().ok_or_else(|| anyhow!("usage: :meter N/M"))?;
             let (n, d) = spec
@@ -143,9 +134,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "quantize",
-        &[],
+    r.register_action(
+        ActionId::Quantize,
         Arc::new(|ctx, args| {
             let raw = args
                 .first()
@@ -156,29 +146,26 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register("launch", &[], Arc::new(launch));
-    r.register("rec", &[], Arc::new(rec));
-    r.register(
-        "mute",
-        &[],
+    r.register_action(ActionId::Launch, Arc::new(launch));
+    r.register_action(ActionId::Rec, Arc::new(rec));
+    r.register_action(
+        ActionId::Mute,
         Arc::new(|ctx, args| {
             let track = parse_track(args, ctx)?;
             ctx.app.push_command(Command::ToggleMute { track });
             Ok(())
         }),
     );
-    r.register(
-        "solo",
-        &[],
+    r.register_action(
+        ActionId::Solo,
         Arc::new(|ctx, args| {
             let track = parse_track(args, ctx)?;
             ctx.app.push_command(Command::ToggleSolo { track });
             Ok(())
         }),
     );
-    r.register(
-        "vol",
-        &[],
+    r.register_action(
+        ActionId::Vol,
         Arc::new(|ctx, args| {
             if args.len() < 2 {
                 bail!("usage: :vol TRACK DB");
@@ -189,9 +176,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "pan",
-        &[],
+    r.register_action(
+        ActionId::Pan,
         Arc::new(|ctx, args| {
             if args.len() < 2 {
                 bail!("usage: :pan TRACK PAN");
@@ -205,9 +191,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "send",
-        &[],
+    r.register_action(
+        ActionId::Send,
         Arc::new(|ctx, args| {
             // Three forms:
             //   :send TRACK SEND_INDEX AMOUNT_DB           (adjust)
@@ -237,9 +222,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "send-add",
-        &[],
+    r.register_action(
+        ActionId::SendAdd,
         Arc::new(|ctx, args| {
             if args.len() < 3 {
                 bail!("usage: :send-add TRACK TARGET AMOUNT_DB [pre|post]");
@@ -261,9 +245,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "send-remove",
-        &[],
+    r.register_action(
+        ActionId::SendRemove,
         Arc::new(|ctx, args| {
             if args.len() < 2 {
                 bail!("usage: :send-remove TRACK SEND_INDEX");
@@ -277,9 +260,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "send-mode",
-        &[],
+    r.register_action(
+        ActionId::SendMode,
         Arc::new(|ctx, args| {
             if args.len() < 3 {
                 bail!("usage: :send-mode TRACK SEND_INDEX pre|post");
@@ -297,9 +279,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "send-enable",
-        &[],
+    r.register_action(
+        ActionId::SendEnable,
         Arc::new(|ctx, args| {
             if args.len() < 3 {
                 bail!("usage: :send-enable TRACK SEND_INDEX on|off");
@@ -321,18 +302,16 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "stop-track",
-        &[],
+    r.register_action(
+        ActionId::StopTrack,
         Arc::new(|ctx, args| {
             let track = parse_track(args, ctx)?;
             ctx.app.push_command(Command::StopTrack { track });
             Ok(())
         }),
     );
-    r.register(
-        "tap",
-        &[],
+    r.register_action(
+        ActionId::Tap,
         Arc::new(|ctx, _| {
             let now = elapsed_seconds();
             if let Some(bpm) = ctx.app.improv.record_tap(now) {
@@ -347,55 +326,47 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register("save-snapshot", &[], Arc::new(save_snapshot));
-    r.register("load-snapshot", &[], Arc::new(load_snapshot));
-    r.register("audio-profile", &["aprofile"], Arc::new(audio_profile));
-    r.register("synth-program", &["prog"], Arc::new(synth_program));
-    r.register("cue", &[], Arc::new(fire_cue));
-    r.register("meta", &[], Arc::new(show_metadata));
-    r.register("cues", &[], Arc::new(show_cues));
-    r.register("mods", &["modulations"], Arc::new(show_modulations));
-    r.register("automation", &["autos"], Arc::new(show_automations));
-    r.register("sends", &[], Arc::new(show_sends));
-    r.register("constraints", &[], Arc::new(show_constraints));
-    r.register("macros", &[], Arc::new(show_macros));
-    r.register(
-        "theory-overrides",
-        &["overrides"],
-        Arc::new(show_theory_overrides),
-    );
-    r.register("tracks", &[], Arc::new(show_tracks));
-    r.register("errors", &["diag"], Arc::new(toggle_diagnostic));
-    r.register("tutorial", &[], Arc::new(start_tutorial_cmd));
-    r.register("scope", &[], Arc::new(scope_cmd));
-    r.register("monitor", &["midi-monitor"], Arc::new(monitor_cmd));
-    r.register(
-        "undo",
-        &[],
+    r.register_action(ActionId::SaveSnapshot, Arc::new(save_snapshot));
+    r.register_action(ActionId::LoadSnapshot, Arc::new(load_snapshot));
+    r.register_action(ActionId::AudioProfile, Arc::new(audio_profile));
+    r.register_action(ActionId::SynthProgram, Arc::new(synth_program));
+    r.register_action(ActionId::Cue, Arc::new(fire_cue));
+    r.register_action(ActionId::Meta, Arc::new(show_metadata));
+    r.register_action(ActionId::Cues, Arc::new(show_cues));
+    r.register_action(ActionId::Mods, Arc::new(show_modulations));
+    r.register_action(ActionId::Automation, Arc::new(show_automations));
+    r.register_action(ActionId::Sends, Arc::new(show_sends));
+    r.register_action(ActionId::Constraints, Arc::new(show_constraints));
+    r.register_action(ActionId::Macros, Arc::new(show_macros));
+    r.register_action(ActionId::TheoryOverrides, Arc::new(show_theory_overrides));
+    r.register_action(ActionId::Tracks, Arc::new(show_tracks));
+    r.register_action(ActionId::Errors, Arc::new(toggle_diagnostic));
+    r.register_action(ActionId::Tutorial, Arc::new(start_tutorial_cmd));
+    r.register_action(ActionId::Scope, Arc::new(scope_cmd));
+    r.register_action(ActionId::Monitor, Arc::new(monitor_cmd));
+    r.register_action(
+        ActionId::Undo,
         Arc::new(|ctx, _| {
             ctx.app.undo_command();
             Ok(())
         }),
     );
-    r.register(
-        "redo",
-        &[],
+    r.register_action(
+        ActionId::Redo,
         Arc::new(|ctx, _| {
             ctx.app.redo_command();
             Ok(())
         }),
     );
-    r.register(
-        "undo-list",
-        &["edit-log"],
+    r.register_action(
+        ActionId::UndoList,
         Arc::new(|ctx, _| {
             ctx.app.toggle_undo_list();
             Ok(())
         }),
     );
-    r.register(
-        "undo-buffer",
-        &["buffer-undo"],
+    r.register_action(
+        ActionId::UndoBuffer,
         Arc::new(|ctx, _| {
             if ctx.app.undo_buffer().is_none() {
                 ctx.app.snapshot.push_message("no buffer history", false);
@@ -403,9 +374,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "checkpoint",
-        &[],
+    r.register_action(
+        ActionId::Checkpoint,
         Arc::new(|ctx, args| {
             let label = args.first().map_or("manual", String::as_str).to_owned();
             ctx.app.checkpoint_source(label);
@@ -415,9 +385,8 @@ pub fn install(r: &mut CommandRegistry) {
             Ok(())
         }),
     );
-    r.register(
-        "history",
-        &[],
+    r.register_action(
+        ActionId::History,
         Arc::new(|ctx, _| {
             let lines: Vec<String> = ctx
                 .app

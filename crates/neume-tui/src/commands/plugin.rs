@@ -21,17 +21,19 @@ use neume_dsl::ast::{Expr, Stmt};
 use neume_live::param_runtime::Evaluator;
 use neume_rt::plugin_host::MidiMappingSource;
 
+use neume_app::actions::ActionId;
+
 use crate::bridge::live::Command;
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install every plugin command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("plugin-list", &[], Arc::new(plugin_list));
-    r.register("plugin-param", &[], Arc::new(plugin_param));
-    r.register("plugin-map", &[], Arc::new(plugin_map));
-    r.register("plugin-unmap", &[], Arc::new(plugin_unmap));
-    r.register("plugin-midi-map", &[], Arc::new(plugin_midi_map));
-    r.register("gui", &[], Arc::new(gui));
+    r.register_action(ActionId::PluginList, Arc::new(plugin_list));
+    r.register_action(ActionId::PluginParam, Arc::new(plugin_param));
+    r.register_action(ActionId::PluginMap, Arc::new(plugin_map));
+    r.register_action(ActionId::PluginUnmap, Arc::new(plugin_unmap));
+    r.register_action(ActionId::PluginMidiMap, Arc::new(plugin_midi_map));
+    r.register_action(ActionId::Gui, Arc::new(gui));
 }
 
 /// `:gui open|close|toggle <track>` --- open or close the native

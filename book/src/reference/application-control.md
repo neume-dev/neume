@@ -35,6 +35,13 @@ Realization and audio capabilities advertise read-only views. Session, mixer,
 built-in synth, plugin, MIDI, browser input, recording, project, sharing, and
 export families advertise `unavailable` in this port.
 
+Rust palette clients can use `neume_app::actions::ACTION_CATALOG` to discover
+stable action IDs and arguments. Evaluate `ActionDefinition::availability`
+with `ActionSurface::Application` and the current context to get the supported
+actions and reasons. A `TransportAction` route converts into a
+`TransportCommand` for the same revision-checked envelope. The catalog
+currently provides typed play and stop routes.
+
 ## Read and edit source
 
 The `document` view exposes the draft, compiled, and sounding revision

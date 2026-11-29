@@ -3,6 +3,10 @@
 use std::io::{self, BufReader, Cursor, Write};
 use std::sync::{Arc, Mutex};
 
+use neume_app::actions::{
+    self, ACTION_CATALOG, ActionAvailability, ActionContext, ActionId, ActionReason, ActionRoute,
+    ActionSurface,
+};
 use neume_bus::{
     EndpointAccess, EndpointDescriptor, EndpointNamespace, EndpointPath, EndpointValue,
     EndpointValueKind,
@@ -247,6 +251,51 @@ fn play() -> ApplicationCommand {
 
 fn stop() -> ApplicationCommand {
     ApplicationCommand::Transport(TransportCommand::Stop {})
+}
+
+#[test]
+fn typed_catalog_consumer_discovers_and_runs_supported_actions() {
+    let encoded = serde_json::to_value(ACTION_CATALOG).unwrap();
+    let app = application(ApplicationPortConfig::default());
+    let mut revision = applied_revision(command(&app, 0, open(SOURCE_ONE)));
+    for (spelling, playing) in [("play", true), ("stop", false)] {
+        let definition = actions::find_action(spelling).unwrap();
+        let serialized = &encoded[definition.id as usize];
+        let id: ActionId = serde_json::from_value(serialized["id"].clone()).unwrap();
+        assert_eq!(id.definition(), definition);
+        assert_eq!(serialized["route"]["kind"], "transport");
+        assert_eq!(serialized["route"]["action"], spelling);
+        assert_eq!(
+            definition.availability(ActionSurface::Application, ActionContext::default()),
+            ActionAvailability::Enabled
+        );
+        assert_eq!(
+            definition.availability(
+                ActionSurface::Application,
+                ActionContext {
+                    source_commit_pending: true,
+                    ..ActionContext::default()
+                }
+            ),
+            ActionAvailability::Disabled(ActionReason::SourceCommitPending)
+        );
+        let ActionRoute::Transport(action) = id.definition().route else {
+            panic!("expected a typed transport route");
+        };
+        revision = applied_revision(command(
+            &app,
+            revision,
+            ApplicationCommand::Transport(action.into()),
+        ));
+        assert_eq!(app.runtime().snapshot().playing, playing);
+    }
+    assert_eq!(
+        ACTION_CATALOG
+            .iter()
+            .filter(|action| matches!(action.route, ActionRoute::Transport(_)))
+            .count(),
+        2
+    );
 }
 
 #[test]

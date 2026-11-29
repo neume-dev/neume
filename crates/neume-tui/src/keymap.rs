@@ -23,6 +23,8 @@
 //! - `M-S-<letter>`: Alt + Shift + the uppercase letter.
 //! - `:name`: the ex-command registered under `name`.
 
+use neume_app::actions::ActionId;
+
 /// One advertised action.
 ///
 /// `label` is the human-facing display string (for example `"M-s / :w"`),
@@ -41,21 +43,21 @@ pub struct KeyBinding {
 /// Toggle the help overlay.
 pub const HELP: KeyBinding = KeyBinding {
     label: "F1",
-    chords: &["F1"],
+    chords: ActionId::Help.definition().default_shortcuts,
     description: "help overlay",
 };
 
 /// Toggle composition / improv mode.
 pub const MODE: KeyBinding = KeyBinding {
     label: "F2",
-    chords: &["F2"],
+    chords: ActionId::Run.definition().default_shortcuts,
     description: "toggle composition / improv",
 };
 
 /// Toggle the diagnostic pane.
 pub const DIAGNOSTIC: KeyBinding = KeyBinding {
     label: "F3",
-    chords: &["F3"],
+    chords: ActionId::Errors.definition().default_shortcuts,
     description: "diagnostic pane",
 };
 
@@ -125,7 +127,7 @@ pub const MIDI_MONITOR: KeyBinding = KeyBinding {
 /// Open the language-view picker.
 pub const LANGUAGE_VIEW: KeyBinding = KeyBinding {
     label: "M-S-v",
-    chords: &["M-S-v"],
+    chords: ActionId::Language.definition().default_shortcuts,
     description: "language-view picker",
 };
 
@@ -146,14 +148,14 @@ pub const PACKAGE_COMPLETION: KeyBinding = KeyBinding {
 /// Save the source buffer to disk.
 pub const SAVE: KeyBinding = KeyBinding {
     label: "M-s / :w",
-    chords: &["M-s", ":w"],
+    chords: ActionId::Save.definition().default_shortcuts,
     description: "save source to disk",
 };
 
 /// Reparse and reschedule the current buffer.
 pub const REPARSE: KeyBinding = KeyBinding {
     label: "M-r / :parse",
-    chords: &["M-r", ":parse"],
+    chords: ActionId::Parse.definition().default_shortcuts,
     description: "reparse & reschedule (with diagnostics)",
 };
 
@@ -181,14 +183,14 @@ pub const FOCUS: KeyBinding = KeyBinding {
 /// Arm a one-bar count-in before the next play.
 pub const COUNT_IN: KeyBinding = KeyBinding {
     label: "M-c / :count-in",
-    chords: &["M-c", ":count-in"],
+    chords: ActionId::CountIn.definition().default_shortcuts,
     description: "arm a count-in before the next play",
 };
 
 /// Silence every sounding note without stopping the transport.
 pub const PANIC: KeyBinding = KeyBinding {
     label: "M-k / :panic",
-    chords: &["M-k", ":panic"],
+    chords: ActionId::Panic.definition().default_shortcuts,
     description: "MIDI panic: cut all notes, keep rolling",
 };
 

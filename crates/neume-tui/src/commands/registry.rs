@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::anyhow;
+use neume_app::actions::{ActionArguments, ActionDefinition, ActionId};
 
 use crate::app::App;
 use crate::commands::{composition, genres, group, improv, midi, midi_clock, olog, plugin};
@@ -22,6 +23,7 @@ pub type CommandFn =
 #[derive(Clone)]
 struct Entry {
     handler: CommandFn,
+    action: Option<ActionId>,
 }
 
 /// In-memory command table.
@@ -55,11 +57,34 @@ impl CommandRegistry {
     /// Register `handler` under `name`. Any aliases also resolve to the
     /// same handler.
     pub fn register(&mut self, name: &'static str, aliases: &[&'static str], handler: CommandFn) {
-        let entry = Entry { handler };
-        self.entries.insert(name.to_owned(), entry.clone());
+        self.register_entry(
+            name,
+            aliases,
+            Entry {
+                handler,
+                action: None,
+            },
+        );
+    }
+
+    /// Bind the native handler for an action to its catalog name and aliases.
+    pub fn register_action(&mut self, action: ActionId, handler: CommandFn) {
+        let definition = action.definition();
+        self.register_entry(
+            definition.command,
+            definition.aliases,
+            Entry {
+                handler,
+                action: Some(action),
+            },
+        );
+    }
+
+    fn register_entry(&mut self, name: &str, aliases: &[&str], entry: Entry) {
         for alias in aliases {
             self.entries.insert((*alias).to_owned(), entry.clone());
         }
+        self.entries.insert(name.to_owned(), entry);
     }
 
     /// Dispatch a single command line.
@@ -77,7 +102,10 @@ impl CommandRegistry {
             .entries
             .get(&head)
             .ok_or_else(|| anyhow!("unknown command `{head}`"))?;
-        if head == "eval" {
+        let preserves_source = entry.action.map_or(head == "eval", |id| {
+            id.definition().arguments == ActionArguments::Expression
+        });
+        if preserves_source {
             // Evaluation consumes DSL source, so preserve quotes and
             // spacing instead of handing it shell-like path tokens.
             let source = line
@@ -100,6 +128,12 @@ impl CommandRegistry {
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
         self.entries.contains_key(name)
+    }
+
+    /// Catalog definition for a bound native command, including its aliases.
+    #[must_use]
+    pub fn registered_action(&self, name: &str) -> Option<&'static ActionDefinition> {
+        self.entries.get(name)?.action.map(ActionId::definition)
     }
 
     /// Completion candidates for a partial line.
@@ -200,5 +234,49 @@ mod tests {
         let registry = CommandRegistry::with_defaults();
         let c = registry.completions("expo");
         assert!(c.contains(&"export".to_owned()));
+    }
+
+    #[test]
+    fn catalog_names_and_aliases_resolve_to_the_same_handler_metadata() {
+        let registry = CommandRegistry::with_defaults();
+        let mut names = Vec::new();
+        for definition in neume_app::actions::ACTION_CATALOG {
+            for name in
+                std::iter::once(definition.command).chain(definition.aliases.iter().copied())
+            {
+                assert_eq!(registry.registered_action(name), Some(definition));
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        assert_eq!(registry.completions(""), names);
+    }
+
+    #[test]
+    fn custom_registrations_keep_dispatch_and_completion() {
+        let mut registry = CommandRegistry::with_defaults();
+        registry.register(
+            "custom",
+            &["new"],
+            Arc::new(|ctx, args| {
+                ctx.app.snapshot.push_message(args.join(", "), false);
+                Ok(())
+            }),
+        );
+        assert_eq!(registry.registered_action("new"), None);
+        assert_eq!(registry.completions("cust"), ["custom"]);
+        let mut app = App::new();
+        registry
+            .dispatch(
+                "new \"quoted text\" other",
+                &mut CommandContext { app: &mut app },
+            )
+            .unwrap();
+        assert_eq!(
+            app.snapshot
+                .last_message()
+                .map(|message| message.text.as_str()),
+            Some("quoted text, other"),
+        );
     }
 }

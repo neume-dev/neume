@@ -20,11 +20,13 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail};
 
+use neume_app::actions::ActionId;
+
 use crate::commands::registry::{CommandContext, CommandRegistry};
 
 /// Install the `:midi-clock` command into `r`.
 pub fn install(r: &mut CommandRegistry) {
-    r.register("midi-clock", &["mck"], Arc::new(handle));
+    r.register_action(ActionId::MidiClock, Arc::new(handle));
 }
 
 fn handle(ctx: &mut CommandContext<'_>, args: &[String]) -> Result<(), anyhow::Error> {

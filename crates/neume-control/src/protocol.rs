@@ -1,5 +1,6 @@
 //! Generation-2 application protocol and its bounded owner projections.
 
+use neume_app::actions::TransportAction;
 use neume_bus::{EndpointDescriptor, EndpointPath, EndpointValue};
 use neume_core::Ticks;
 use neume_realize::{
@@ -247,6 +248,15 @@ pub enum TransportCommand {
     Play {},
     /// Admit transport stop.
     Stop {},
+}
+
+impl From<TransportAction> for TransportCommand {
+    fn from(action: TransportAction) -> Self {
+        match action {
+            TransportAction::Play => Self::Play {},
+            TransportAction::Stop => Self::Stop {},
+        }
+    }
 }
 
 /// Mutations against an exact immutable endpoint namespace.
