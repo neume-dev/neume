@@ -1,0 +1,17 @@
+description = "Neume example instrument for the Daisy Seed over USB MIDI"
+
+[identity]
+vendor_name = "Electrosmith"
+model_name = "Daisy Seed"
+
+[[ports.role]]
+kind = "midi"
+name_glob = "Daisy"
+direction = "out"
+
+[channel_layout]
+auto_channel_default = 0
+
+[[capabilities]]
+firmware_min = [0, 1, 0, 0]
+cc = [{ param = "brightness", cc = 74, value_range = [0, 127] }]

@@ -1941,6 +1941,20 @@ needs = ["native-prepared-sdk"]
 source = "examples/integrations/juce/Processor.cpp"
 page = "reference/integration-contracts.md::JUCE"
 
+[concepts."daisy-firmware"]
+title = "Daisy Seed MIDI and standalone frames"
+status = "conditional"
+needs = ["native-prepared-sdk", "device-profile"]
+source = "examples/integrations/daisy/prepared_score.h"
+page = "reference/integration-contracts.md::Daisy Seed"
+
+[concepts."arduino-controller"]
+title = "Arduino MIDI and leased serial control"
+status = "conditional"
+needs = ["device-profile", "midi-input"]
+source = "examples/integrations/arduino/MinimaController/controller_wire.h"
+page = "reference/integration-contracts.md::Arduino"
+
 [concepts."daw-handoff"]
 title = "Score and aligned-audio DAW handoff"
 status = "available"
@@ -1951,7 +1965,7 @@ page = "reference/integration-contracts.md::DAW handoffs"
 [contexts."host-integration"]
 reason = "The adapters project the same selected Neume owner state into their target carriers."
 source = "examples/integrations/shared/README.md"
-members = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration", "daw-handoff"]
+members = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration", "daisy-firmware", "arduino-controller", "daw-handoff"]
 
 [concepts."atproto-score-revisions"]
 title = "AT Protocol score revision previews and local PDS"

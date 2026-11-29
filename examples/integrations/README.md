@@ -13,6 +13,8 @@ Use the [shared preview fixtures](shared/README.md) to compare both reference
 scores across hosts. Each example lists its own dependencies and what the
 target preserves.
 
+- [Arduino](arduino/README.md) builds a USB MIDI controller and a bounded serial LED example.
+- [Daisy Seed](daisy/README.md) builds a USB MIDI instrument and a standalone prepared score.
 - [DAW handoff](daw/README.md) generates MIDI, MPE, RPP, aligned stems, and DAWproject.
 - [JUCE](juce/README.md) links the prepared renderer into a reference audio processor.
 - [Max](max/README.md) offers a stock patch, loopback app control, and an MSP renderer.

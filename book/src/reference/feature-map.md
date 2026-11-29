@@ -6,7 +6,7 @@ Look up a feature to find its reference and the ideas it builds on.
 A page can cover several neighboring features. The order below puts
 each prerequisite ahead of the features that use it.
 
-The map covers 250 concepts across 45 canonical pages.
+The map covers 252 concepts across 45 canonical pages.
 The [crate map](crate-map.md) covers all 54 workspace crates.
 The [graph design](../explanation/documentation-graph.md) gives the grouping rules.
 
@@ -1490,6 +1490,18 @@ Builds on [Native prepared renderer and C ABI](#native-prepared-sdk), [Standard 
 
 [JUCE](../reference/integration-contracts.md#juce). Requires external setup.
 Builds on [Native prepared renderer and C ABI](#native-prepared-sdk).
+
+<a id="daisy-firmware"></a>
+## Daisy Seed MIDI and standalone frames
+
+[Daisy Seed](../reference/integration-contracts.md#daisy-seed). Requires external setup.
+Builds on [Native prepared renderer and C ABI](#native-prepared-sdk), [External MIDI, CV, and DSP profiles](#device-profile).
+
+<a id="arduino-controller"></a>
+## Arduino MIDI and leased serial control
+
+[Arduino](../reference/integration-contracts.md#arduino). Requires external setup.
+Builds on [External MIDI, CV, and DSP profiles](#device-profile), [Live MIDI input, remapping, and monitoring](#midi-input).
 
 <a id="daw-handoff"></a>
 ## Score and aligned-audio DAW handoff

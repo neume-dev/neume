@@ -171,6 +171,7 @@ jobs:
         run: |
           examples/integrations/shared/check.sh
           examples/integrations/check.sh target/debug/neume
+          examples/integrations/embedded-check.sh
       - name: Verify AT Protocol records and rehearse a disposable PDS
         if: runner.os == 'Linux'
         env:

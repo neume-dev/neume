@@ -61,6 +61,23 @@ caller-owned stereo sample buffers. Build and test the processor offline
 before loading the Standalone or VST3 artifact in a host.
 [JUCE processor and build instructions](https://github.com/neume-dev/neume/tree/main/examples/integrations/juce)
 
+## Daisy Seed
+
+Build the USB MIDI instrument to play notes and a brightness control.
+For standalone playback, generate a firmware header from a checked NEUB
+preview at 48 kHz. The firmware validates the stream before its callback
+starts. The selected excerpt plays once after reset. Its board voices
+use a fixed twelve-tone projection with the declared tuning disposition.
+[Daisy firmware and physical acceptance](https://github.com/neume-dev/neume/issues/35)
+
+## Arduino
+
+The Leonardo controller sends two CCs and a debounced note button over USB
+MIDI. Assign them to controls in the Neume route and inspect the input with
+the MIDI monitor. The UNO R4 Minima example accepts a small acknowledged
+serial session and drives its onboard LED under a renewable lease.
+[Arduino firmware and physical acceptance](https://github.com/neume-dev/neume/issues/36)
+
 ## DAW handoffs
 
 Generate a handoff directory from either shared score. It includes the

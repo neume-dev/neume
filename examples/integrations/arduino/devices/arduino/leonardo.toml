@@ -1,0 +1,21 @@
+description = "Neume Leonardo controller over USB MIDI"
+
+[identity]
+vendor_name = "Arduino"
+model_name = "Leonardo"
+
+[[ports.role]]
+kind = "midi"
+name_glob = "Leonardo"
+direction = "duplex"
+
+[channel_layout]
+auto_channel_default = 0
+
+[[capabilities]]
+firmware_min = [0, 1, 0, 0]
+cc = [
+  { param = "cutoff", cc = 74, value_range = [0, 127] },
+  { param = "resonance", cc = 71, value_range = [0, 127] },
+  { param = "status", cc = 80, value_range = [0, 127] },
+]

@@ -1,0 +1,10 @@
+@bpm 96
+@bars 2
+
+bus keys_voice : synth 'default'
+voice melody on keys_voice = "c4 e4 g4 c5"
+
+input board : midi 'Leonardo' channel 1
+route board note 60 -> keys_voice
+route board cc 74 -> melody.'Cutoff'
+route board cc 71 -> melody.'Resonance'

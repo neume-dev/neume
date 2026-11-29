@@ -666,7 +666,7 @@ parity = "inherently-native"
 workflow = "Use pinned vendor hosts through the prepared renderer and local control transports."
 owner = "book/src/reference/integration-contracts.md"
 work = ["WEB-037"]
-concepts = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration"]
+concepts = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration", "daisy-firmware", "arduino-controller"]
 
 [workflows.external-interchange]
 parity = "companion"

@@ -1,6 +1,9 @@
 //! Integration tests: load real TOML profile fixtures.
 
-use neume_devices::{DeviceRegistry, compose_profiles, profile_from_toml, resolve_capabilities};
+use neume_devices::{
+    DeviceDescriptors, DeviceRegistry, compose_profiles, profile_from_toml, resolve_capabilities,
+    resolve_profile,
+};
 
 const GENERIC: &str = include_str!("data/generic.toml");
 const DIGITAKT: &str = include_str!("data/digitakt_ii.toml");
@@ -90,4 +93,50 @@ fn resolve_capabilities_picks_unbounded_band_for_any_firmware() {
     let resolved = resolve_capabilities(&p.capabilities, [9, 9, 9, 9])
         .expect("digitakt_ii must resolve at any firmware");
     assert!(!resolved.cc.is_empty());
+}
+
+#[test]
+fn embedded_reference_profiles_resolve_their_midi_ports_and_control_numbers() {
+    let fixtures = [
+        (
+            "arduino/leonardo",
+            include_str!("../../../examples/integrations/arduino/devices/arduino/leonardo.toml"),
+            "Arduino Leonardo MIDI",
+            "duplex",
+            &[74, 71, 80][..],
+        ),
+        (
+            "electrosmith/seed_midi",
+            include_str!(
+                "../../../examples/integrations/daisy/devices/electrosmith/seed_midi.toml"
+            ),
+            "Daisy Seed MIDI 1",
+            "out",
+            &[74][..],
+        ),
+    ];
+    let mut registry = DeviceRegistry::new();
+    for (name, toml, _, _, _) in fixtures {
+        registry.register(profile_from_toml(name, toml).unwrap());
+    }
+    for (name, _, port_name, direction, controllers) in fixtures {
+        let profile = resolve_profile(
+            &registry,
+            &DeviceDescriptors {
+                port_name: Some(port_name),
+                udi_reply: None,
+                vid_pid: None,
+            },
+        );
+        assert_eq!(profile.name, name);
+        assert_eq!(profile.ports.role[0].direction, direction);
+        let capabilities = resolve_capabilities(&profile.capabilities, [0, 1, 0, 0]).unwrap();
+        assert!(
+            capabilities
+                .cc
+                .iter()
+                .map(|entry| entry.cc)
+                .eq(controllers.iter().copied().map(Some))
+        );
+    }
 }

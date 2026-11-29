@@ -23,5 +23,6 @@ Cargo.lock.*
 .claude/
 /examples/work
 /examples/integrations/*/build/
+/examples/integrations/daisy/libDaisy/
 **/.neume-history/
 /crates/neume-package/tests/fixtures/external-tradition/Cargo.lock
