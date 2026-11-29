@@ -169,6 +169,18 @@ Run all fixture tests with:
 python3 -m unittest discover -s ops/stage-soak/tests -v
 ```
 
+The OSCQuery multicast fixture checks discovery and withdrawal with a
+separate DNS-SD client on the same host. Run it on a multicast-capable
+LAN. When the default route uses a VPN, set `NEUME_TEST_MDNS_IP` to the
+LAN interface's address before running the command.
+
+```console
+cargo test --locked -p neume-live --lib stock_dns_sd_client_resolves_then_observes_removal -- --ignored
+```
+
+Record the independent LAN client and endpoint checks from the stage
+run in addition to this fixture result. [OSCQuery acceptance](https://github.com/neume-dev/neume/issues/10)
+
 The fixtures cover an accepted physical run, missing topology, unexplained
 stop, silence, fallback, and dropped-update evidence, resource regressions,
 source, audio, credential, token, and path leakage, integrity tampering, path

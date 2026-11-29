@@ -231,7 +231,14 @@ mod tests {
     #[test]
     #[ignore = "requires a host network that delivers IP multicast between mDNS sockets"]
     fn stock_dns_sd_client_resolves_then_observes_removal() {
-        let local_ip = usable_non_loopback_ip().expect("a non-loopback route for multicast");
+        let local_ip = match std::env::var_os("NEUME_TEST_MDNS_IP") {
+            Some(value) => value
+                .to_str()
+                .expect("NEUME_TEST_MDNS_IP must be a UTF-8 IP address")
+                .parse()
+                .expect("NEUME_TEST_MDNS_IP must name the LAN interface address"),
+            None => usable_non_loopback_ip().expect("a non-loopback route for multicast"),
+        };
         let serial = INSTANCE.fetch_add(1, Ordering::Relaxed);
         let service_name = format!("neume-oscquery-{}-{serial}", std::process::id());
         let service_hostname = format!("neume-oscquery-{}-{serial}.local.", std::process::id());
