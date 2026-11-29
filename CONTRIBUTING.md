@@ -123,10 +123,15 @@ mdbook test book
 git diff --check
 ```
 
-`CI required` rolls up formatting, repository and editor contracts, lints,
-dependency policy, Rust tests on Linux, macOS, and Windows, and the book build.
-Use this check in the branch protection or merge queue rules for `main`.
-The test jobs exercise the workspace's Rust doctests and test the Python
+`CI required` runs on Ubuntu for pushes to `main`, pull requests, and the
+merge queue. It checks formatting, repository and editor contracts, and the
+core, portable engine, and application unit tests. Use this check in the
+branch protection or merge queue rules for `main`.
+
+Full CI runs each Monday and before a release. You can also dispatch it from
+the Actions tab. It runs workspace Clippy, dependency audits, WebAssembly and
+browser checks, the book build, and tests on Linux, macOS, and Windows. These
+test jobs exercise the workspace's Rust doctests and test the Python
 bindings as a Rust library. Linux also builds and installs a debug wheel,
 runs the Python API tests, and compares its MIDI output with the Rust CLI.
 The macOS and Windows jobs compile the extension module. On Ubuntu, install
@@ -141,6 +146,9 @@ locally reproducible tool versions and documents how to request a narrowly
 scoped license or source exception.
 
 ## Hardening checks
+
+Coverage, hardening, and performance run on their own weekly schedules. You
+can dispatch each workflow when you need its results on a branch.
 
 The isolated [fuzz workspace](fuzz/README.md) owns targets for every untrusted
 parser boundary. Compile all targets after changing one of those boundaries:
@@ -163,8 +171,8 @@ tests, and the workflow deliberately has no percentage gate.
 
 ## Releases
 
-Apply the `release-candidate` label to run tag-equivalent artifact construction
-and installation checks on a release pull request. Publication requires a
+Apply the `release-candidate` label to run full CI, construct tag-equivalent
+artifacts, and check their installation on a release pull request. Publication requires a
 protected tag and environment approval. Maintainers should follow
 [Releasing Neume](RELEASING.md) for version identity, environment setup,
 artifact verification, tag creation, and failure handling. Merge and release

@@ -60,7 +60,7 @@ since the previous tag.
 ./scripts/generate-release-notes.sh 0.1.0 /tmp/neume-release-notes.md HEAD
 ```
 
-Run the repository checks in [CONTRIBUTING.md](CONTRIBUTING.md). Add `release-candidate` to the candidate PR or dispatch the release workflow on the candidate branch. The normal PR jobs run on every change. The full distribution build runs on labeled PRs, manual dispatches, and version tags.
+Run the repository checks in [CONTRIBUTING.md](CONTRIBUTING.md). Add `release-candidate` to the candidate PR or dispatch the release workflow on the candidate branch. Each runs the full Linux, macOS, and Windows checks and builds the release artifacts. Version tags run the same checks and build. The installed-artifact rehearsal starts after both pass.
 
 Inspect the notes and artifact manifest. The candidate includes four native archives and four inspected, target-specific VSIX files, three Python wheel distributions, five foundational `.crate` archives, and a documentation archive. Linux wheels and source-built native archives have distinct platform contracts. The installation book gives the exact targets. [Release artifacts](book/src/reference/release-artifacts.md)
 

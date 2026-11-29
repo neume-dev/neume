@@ -179,8 +179,9 @@ They are not a separate signature or identity system.
 ## Construction and publication
 
 Label a pull request `release-candidate` or dispatch the workflow on a branch to
-build a candidate for inspection. The resulting GitHub Actions artifacts are
-available for a limited time. Publication runs from a version tag.
+build a candidate for inspection. The workflow runs the full Linux, macOS, and
+Windows checks alongside the builds. The resulting GitHub Actions artifacts
+are available for a limited time. Publication runs from a version tag.
 
 After construction, the workflow creates one exact checksum manifest and
 rehearses downloaded artifacts from temporary installation prefixes on all

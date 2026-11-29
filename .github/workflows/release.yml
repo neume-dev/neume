@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.action == 'labeled' && github.event.label.name != 'release-candidate' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -19,7 +19,10 @@ permissions:
 jobs:
   validate:
     name: Validate release identity and notes
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release-candidate')
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'release-candidate') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'release-candidate'))
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -80,6 +83,10 @@ jobs:
             release/readiness
           if-no-files-found: error
           retention-days: 14
+
+  full-ci:
+    needs: validate
+    uses: ./.github/workflows/full-ci.yml
 
   binaries:
     name: Binary ${{ matrix.target }}
@@ -417,7 +424,7 @@ jobs:
 
   checksums:
     name: Exact candidate checksum manifest
-    needs: [binaries, rust-packages, wheels, wheel-tests, extension, documentation]
+    needs: [full-ci, binaries, rust-packages, wheels, wheel-tests, extension, documentation]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7

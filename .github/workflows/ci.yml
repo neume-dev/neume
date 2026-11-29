@@ -7,8 +7,6 @@ on:
     branches: [main]
   merge_group:
     types: [checks_requested]
-  schedule:
-    - cron: "23 10 * * 1"
   workflow_dispatch:
 
 concurrency:
@@ -78,80 +76,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
 
-  lint:
-    name: Rust lints
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
-        with:
-          toolchain: 1.97.0
-          components: clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Linux audio headers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
-      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-      - name: Check the portable engine and application on WebAssembly
-        env:
-          CC_wasm32_unknown_unknown: clang
-          AR_wasm32_unknown_unknown: llvm-ar
-        run: |
-          cargo tree --locked -p neume-engine -p neume-app --target wasm32-unknown-unknown \
-            --edges normal,build --prefix none > "$RUNNER_TEMP/portable-dependencies"
-          if rg '^(neume-(rt|live)|cpal|midir|alsa|rosc|mdns-sd|libloading|vst3|clack-host|getrandom) v' \
-            "$RUNNER_TEMP/portable-dependencies"; then
-            echo "A native runtime or system entropy dependency entered the portable graph."
-            exit 1
-          fi
-          cargo check --locked -p neume-engine -p neume-app --target wasm32-unknown-unknown
-          cargo run --locked -p neume-app --example semantic_wasm_smoke
-          cargo run --locked -p neume-engine --example scheduled_audio_smoke
-          cargo build --locked -p neume-app --example semantic_wasm_smoke --target wasm32-unknown-unknown
-          cargo build --locked -p neume-engine --example scheduled_audio_smoke --target wasm32-unknown-unknown
-          node --input-type=module - <<'JS'
-          import assert from 'node:assert/strict';
-          import { readFileSync } from 'node:fs';
-          for (const example of ['semantic_wasm_smoke', 'scheduled_audio_smoke']) {
-            const source = readFileSync(`target/wasm32-unknown-unknown/debug/examples/${example}.wasm`);
-            const module = new WebAssembly.Module(source);
-            assert.deepEqual(WebAssembly.Module.imports(module), [], example);
-            const instance = new WebAssembly.Instance(module);
-            const lowPage = new Uint8Array(instance.exports.memory.buffer, 0, 65536).slice();
-            assert.equal(instance.exports.main(0, 0), 0, example);
-            assert.deepEqual(new Uint8Array(instance.exports.memory.buffer, 0, 65536), lowPage, example);
-          }
-          JS
-      - name: Exercise portable browser fixtures
-        run: |
-          cargo test --locked -p neume-engine --example audio_worklet
-          cargo rustc --locked -p neume-engine --example audio_worklet \
-            --target wasm32-unknown-unknown -- \
-            -C link-arg=--initial-memory=16777216 -C link-arg=--max-memory=16777216
-          google-chrome --version
-          node examples/audio-worklet/run.mjs "$(command -v google-chrome)" \
-            target/wasm32-unknown-unknown/debug/examples/audio_worklet.wasm
-          node examples/browser-storage/run.mjs "$(command -v google-chrome)"
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
-        with:
-          tool: cargo-machete@0.9.2
-          fallback: none
-      - run: cargo machete
-
-  dependency-policy:
-    name: Dependency and license policy
+  smoke:
+    name: Portable Rust unit tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -163,129 +89,17 @@ jobs:
           toolchain: 1.97.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          cache-bin: false
-          cache-targets: false
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
-        with:
-          tool: cargo-deny@0.20.2,cargo-audit@0.22.2
-          fallback: none
-      - name: Check licenses and dependency sources
-        run: cargo deny --locked check licenses sources
-      - name: Check RustSec advisories in all three lockfiles
-        run: |
-          database="$RUNNER_TEMP/rustsec-advisory-db"
-          git clone --depth 1 https://github.com/RustSec/advisory-db.git "$database"
-          status=0
-          for lockfile in Cargo.lock fuzz/Cargo.lock providers/ableton-link/Cargo.lock; do
-            printf 'Auditing %s\n' "$lockfile"
-            cargo audit --db "$database" --no-fetch --deny warnings --file "$lockfile" || status=1
-          done
-          exit "$status"
-
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    env:
-      # Preserve Apple's compact unwind tables for Rust panics. Large test
-      # binaries can still trigger the Rust 1.97 linker_messages warning.
-      RUSTFLAGS: ${{ matrix.os == 'macos-15' && '-D warnings -A linker_messages' || '-D warnings' }}
-      RUST_BACKTRACE: "1"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
-        with:
-          toolchain: 1.97.0
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: "3.12"
-      - name: Free space for workspace test binaries
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
-        run: |
-          df -h "$GITHUB_WORKSPACE"
-          sudo rm -rf -- /usr/local/lib/android/sdk
-          df -h "$GITHUB_WORKSPACE"
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
+          key: routine-tests
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Install Linux audio headers
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
-      - run: cargo test --locked --workspace --all-features --exclude neume-py
-      - name: Test the Ableton OSC transport example
-        if: runner.os == 'Linux'
-        run: cargo test --locked -p neume-live --all-features --example ableton_osc_edge
-      # PyO3's extension-module feature leaves Python symbols for the host
-      # interpreter to resolve, so test the library independently.
-      - name: Test Python bindings as a Rust library
-        run: cargo test --locked -p neume-py
-      - name: Compile and test an installed Python wheel
-        if: runner.os == 'Linux'
-        env:
-          NEUME_CLI: ${{ github.workspace }}/target/debug/neume
-        run: |
-          test -x "$NEUME_CLI"
-          venv="$RUNNER_TEMP/neume-python-test"
-          wheelhouse="$RUNNER_TEMP/neume-test-wheel"
-          python -m venv "$venv"
-          "$venv/bin/python" -m pip install --only-binary=:all: \
-            "maturin==1.16.0" "numpy==2.5.5" "pytest==9.2.0"
-          "$venv/bin/maturin" build --locked --profile dev --compatibility linux \
-            --manifest-path crates/neume-py/Cargo.toml \
-            --interpreter "$venv/bin/python" --out "$wheelhouse"
-          "$venv/bin/python" -m pip install --no-index --no-deps "$wheelhouse"/*.whl
-          cd "$RUNNER_TEMP"
-          "$venv/bin/python" -m pytest -q "$GITHUB_WORKSPACE/crates/neume-py/tests"
-      - name: Compile Python extension module
-        if: runner.os != 'Linux'
-        run: cargo check --locked -p neume-py --features extension-module
-      - name: Compile the public downstream package contract
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: >-
-          cargo test --manifest-path
-          crates/neume-package/tests/fixtures/external-tradition/Cargo.toml
-
-  docs:
-    name: Build and test the book
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
-        with:
-          toolchain: 1.97.0
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          cache-targets: false
-          key: mdbook-0.5.4-katex-0.10.0
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/setup-book
-      - name: Build the book and check rendered links and anchors
-        run: |
-          mdbook build book/ --dest-dir "$RUNNER_TEMP/book-build"
-          test -s "$RUNNER_TEMP/book-build/bibliography.html"
-          hyperlink --check-anchors "$RUNNER_TEMP/book-build"
-      - run: mdbook test book/
+      - run: cargo test --locked -p neume-core -p neume-engine -p neume-app --lib
 
   required:
     name: CI required
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     if: ${{ always() }}
-    needs: [contracts, lint, dependency-policy, test, docs]
+    needs: [contracts, smoke]
     steps:
       - name: Require success from every baseline job
         env:
