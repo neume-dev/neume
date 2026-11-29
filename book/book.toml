@@ -31,7 +31,7 @@ enable = true
 level  = 1
 
 [preprocessor.bib]
-bibliography    = "references.bib"
+bibliography    = "../references.bib"
 render-bib      = "cited"
 cached-bib      = false
 order           = "author"

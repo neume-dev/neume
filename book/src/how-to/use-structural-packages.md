@@ -7,10 +7,13 @@ scheduler remain theory-neutral.
 
 ## Import only the vocabulary you intend to use
 
-Add one `use` declaration near the top of the score. Give the package a short
-qualifier and expose only names that remain unambiguous:
+Start with the score below. I've given the tonal package the qualifier
+`tonal`. The `exposing` clause lets us write `chord_symbol`, `plr`, and
+`keyboard_voicing_plan` without repeating the qualifier.
 
+```neume
 {{#include ../../../examples/gis_walk.neu}}
+```
 
 This complete score is an executable workspace example. In its package-aware
 portion:

@@ -276,6 +276,7 @@ jobs:
       - name: Build the book and check rendered links and anchors
         run: |
           mdbook build book/ --dest-dir "$RUNNER_TEMP/book-build"
+          test -s "$RUNNER_TEMP/book-build/bibliography.html"
           hyperlink --check-anchors "$RUNNER_TEMP/book-build"
       - run: mdbook test book/
 

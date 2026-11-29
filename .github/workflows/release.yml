@@ -385,6 +385,7 @@ jobs:
       - name: Build documentation
         run: |
           mdbook build book --dest-dir "$RUNNER_TEMP/book-build"
+          test -s "$RUNNER_TEMP/book-build/bibliography.html"
           mdbook test book
           mkdir -p "$RUNNER_TEMP/neume-documentation/book"
           cp -a "$RUNNER_TEMP/book-build/." "$RUNNER_TEMP/neume-documentation/book/"
