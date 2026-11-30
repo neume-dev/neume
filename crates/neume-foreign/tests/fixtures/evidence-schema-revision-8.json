@@ -1,0 +1,205 @@
+{
+  "revision": 8,
+  "bridges": [
+    {
+      "language": "neume",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "lilypond",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "abc",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "super_collider",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "csound",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "tidal_mini",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "tidal",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "music_xml",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "smf",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    },
+    {
+      "language": "scl",
+      "optic": {"kind": "unavailable", "reason": "schema fixture"},
+      "capabilities": {
+        "grammar_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "exact_source_round_trip": {"result": "unsupported", "reason": "schema fixture"},
+        "semantic_routes": [
+          {"capability": "score", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "pattern", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "transform", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "tuning", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "harmony", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "routing", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}},
+          {"capability": "automation", "route_laws": {"result": "unsupported", "reason": "schema fixture"}, "retained_complement": [], "losses": {"notation_limits": [], "implementation_losses": []}}
+        ]
+      },
+      "downstream_parse": {"status": "not_run", "reason": "schema fixture"},
+      "downstream_execute": {"status": "not_run", "reason": "schema fixture"},
+      "structural_losses": null
+    }
+  ]
+}

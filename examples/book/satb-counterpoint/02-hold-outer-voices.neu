@@ -1,0 +1,13 @@
+@bpm 72
+@meter 4/4
+@bars 1
+
+use org.neume.traditions.counterpoint exposing [frame, ranges, anchor]
+
+bus choir : synth 'choir'
+frames = [frame([0, 4, 7]), frame([2, 5, 7, 11])]
+domains = ranges(bass=[43, 55], tenor=[48, 64], alto=[55, 72], soprano=[72, 81])
+authorship = [anchor(:soprano, 0, 72), anchor(:soprano, 1, 74), anchor(:bass, 0, 48), anchor(:bass, 1, 47)]
+
+voice soprano on choir = "72 74"
+voice bass on choir = "48 47"

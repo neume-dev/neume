@@ -1,0 +1,42 @@
+[package]
+name         = "neume-live"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Session-view live-performance runtime for neume: tracks, scenes, clips, mixer, launch quantization."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-engine = { path = "../neume-engine" }
+arc-swap    = { workspace = true }
+crossbeam-channel = { workspace = true }
+hound       = { workspace = true }
+midir       = { workspace = true }
+mdns-sd     = { workspace = true }
+neume-bus   = { path = "../neume-bus" }
+neume-core  = { path = "../neume-core" }
+neume-devices = { path = "../neume-devices" }
+neume-dsl   = { path = "../neume-dsl" }
+neume-dsp   = { path = "../neume-dsp" }
+neume-output = { path = "../neume-output" }
+neume-rt    = { path = "../neume-rt" }
+neume-solve = { path = "../neume-solve" }
+neume-synth = { path = "../neume-synth" }
+ringbuf     = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+sha2        = { workspace = true }
+thiserror   = { workspace = true }
+
+[dev-dependencies]
+neume-cat = { path = "../neume-cat" }
+panproto-gat = { workspace = true }
+proptest = { workspace = true }
+tempfile = "3"

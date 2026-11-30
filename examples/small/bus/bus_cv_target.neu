@@ -1,0 +1,8 @@
+
+# `cv <pin_id>` targets a CV output pin on the configured DC iface.
+# The pin is a bare identifier (e.g. `pin1`, `out_a`).
+@bpm 120
+
+bus cv1 : cv pin1
+voice ramp on cv1 = "0 4 7 12"
+section 'A' bars 0..4 voices [ramp]

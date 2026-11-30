@@ -1,0 +1,149 @@
+@bpm 60
+@meter 4/4
+@key 'C dorian'
+@title 'Night Axis V: Z(5) Inversion'
+@composer 'Aaron Steven White'
+@album 'Night Axis'
+
+# =============================================================
+# Night Axis, Movement V: Z(5) Inversion (150 bars @ 60 BPM)
+#
+# A'-frame of the ABCBA arch. Mirror inversion of movement I.
+# Where I used Z(0) = {C, Db, F#, G}, V uses its inversion
+# around the C axis: Z(5) = {F, F#, B, C}. Same prime form
+# (0,1,6,7), different absolute pitches; the C axis tone is
+# fixed under reflection.
+#
+# Inversion arithmetic (around C = pitch class 0):
+#   C(0)  -> C(0)
+#   Db(1) -> B(11)
+#   F#(6) -> F#(6)  (tritone is self-symmetric)
+#   G(7)  -> F(5)
+# Z(0) mapped around C = {C, B, F#, F} = Z(5).
+#
+# Acoustic-scale bell fragments are also contour-inverted
+# (descending where I ascended) and thin to silence.
+#
+# Sub-section grid (reverse Fibonacci within 150):
+#   v.a   0..21    21 b   ritardando 84->60; drums/burble cease
+#   v.b   21..89   68 b   Z(5) cluster; sparse inverted-contour bells
+#   v.c   89..130  41 b   pad reduces to two notes (B + C)
+#   v.d   130..150 20 b   single C drone; fade to silence
+# =============================================================
+
+theory pitch  : dorian
+theory rhythm : four_on_floor
+
+@tempo curve 'ease-in-out' from 84 to 60 over 21 bars
+
+bus pad_a  : synth 'warm_pad'
+bus pad_b  : synth 'ambient_drone'
+bus sub    : synth 'deep_bass'
+bus bells  : synth 'glass_bell'
+bus burble : synth 'evolving_bell'
+bus lead   : synth 'soft_lead'
+bus stack  : synth 'ambient_drone'
+
+# No drum buses in mvt V: dissolution movement, no-pulse.
+
+send plate   : reverb decay=2.5 damping=0.45 width=0.95 predelay_ms=25 mix=1.0
+send hall    : reverb decay=4.0 damping=0.55 width=1.00 predelay_ms=40 mix=1.0
+send shimmer : reverb decay=12.0 damping=0.30 width=1.00 predelay_ms=80 mix=1.0
+send slap    : delay  time=0.450 feedback=0.55 cross_feed=0.80 lp_hz=4500 hp_hz=200 mix=1.0
+send tape    : delay  time=0.750 feedback=0.65 cross_feed=0.20 lp_hz=3200 hp_hz=150 mix=1.0
+send glue    : compressor threshold=-16 ratio=2.0 knee=8 attack=20 release=120
+
+transform breathe    = __in__ |> phrase(:breathe, 64, 0.08)
+transform swell      = __in__ |> phrase(:swell, 128, 0.06)
+transform drift      = __in__ |> vinyl_drift(2, 31)
+transform humanize_l = __in__ |> humanize(8, 5, 17)
+transform bell_arc   = __in__ |> velocity_arc(0, 68, 24, 0.85) |> humanize_l
+
+# --- Inverted pitch material ---------------------------------
+# Z(5) = {F, F#, B, C} voiced around the axis. MIDI 65 (F4),
+# 66 (F#4), 71 (B4), 72 (C5). The C5 mirrors mvt I's C4 in
+# Z(0); the F#-tritone is fixed across the inversion.
+let z5_chord = ("65" || "66" || "71" || "72")
+
+# Reduction: B + C only (the inversional-partner dyad of mvt I's
+# C + Db opening cluster).
+let bc_dyad  = ("71" || "72")
+
+# Single C drone for v.d.
+let c5_drone = "72"
+
+# C2 pedal continues through V (the absolute pitch axis of the
+# whole 60-min piece, fixed under the V-mvt inversion).
+let c2_pedal = "36"
+
+# Exact contour-mirror of movement I's bell cells around C5(72).
+# I's m2_lo on Db(73) -> V's m2_lo on B(71) (semitone above C
+# instead of below). I's m2_hi on Bb/A(82,81) -> V's m2_hi on
+# D/Eb(62,63). I's Y-trill on E/F#(76,78) -> V's on Ab/F#(68,66).
+# I's repeated D(74) -> V's repeated Bb(70). The inversional
+# symmetry of the arch becomes audible at the cell level.
+let bell_v_m2_lo  = "71 ~ 71 ~ ~ ~ 71 ~ ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_m2_hi  = "~ ~ ~ ~ 62 63 62 63 ~ ~ ~ ~ ~ ~ ~ ~"
+let bell_v_y_trill= "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 68 66 68 66"
+let bell_v_repeat = "~ ~ ~ ~ 70 ~ ~ 70 ~ ~ ~ ~ ~ ~ ~ ~"
+
+# 68-bar bell phrase for v.b: same cell ordering as I's phrase_c
+# but with mirror-inverted pitches. The arch closes audibly.
+let bell_phrase_v = (bell_v_m2_lo >> bell_v_repeat >> bell_v_y_trill >> bell_v_m2_hi >> bell_v_m2_lo >> bell_v_y_trill >> bell_v_repeat >> bell_v_m2_lo) |> repeat(8)
+
+# Final 4-bar tail of v.d: a single C5 bell at bar 149.
+let bell_final = "~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ 72"
+
+# --- Voices (each sums to 150 bars) --------------------------
+#
+# pad_z5: Z(5) cluster from bar 0 through v.b, reduces to dyad
+# at v.c, single C at v.d, fades by bar 150.
+voice pad_z5 on pad_a = ((z5_chord |> repeat(89) |> breathe |> fade_out(85, 89, 24)) >> (bc_dyad |> repeat(41) |> breathe |> fade_out(126, 130, 16)) >> (c5_drone |> repeat(20) |> fade_out(140, 150, 0)))
+
+# pad_b: ambient_drone holding the C5 tone underneath from v.b
+# to give the dissolution its breath.
+voice pad_atmos on pad_b = (rest(21) >> (c5_drone |> repeat(129) |> swell |> fade_in(21, 55, 0) |> fade_out(140, 150, 0)))
+
+# sub: C2 pedal throughout V. The absolute pitch axis.
+voice sub_pedal on sub = (c2_pedal |> repeat(150) |> fade_out(140, 150, 0))
+
+# bells: 68-bar inverted-contour phrase across v.b, then silence
+# through v.c, then one final isolated C5 at bar 149.
+voice bells on bells = ((rest(21) >> bell_phrase_v |> bell_arc |> drift) >> rest(40) >> bell_final)
+
+# --- Parameter automation ------------------------------------
+# Cutoff lowers across the movement (filter slowly closing as
+# the music dissolves).
+param pad_a.'Cutoff'    = automate :ramp from 0.32 to 0.12 over 150 bars
+param pad_a.'Resonance' = 0.08
+param pad_b.'Cutoff'    = automate :ramp from 0.28 to 0.10 over 150 bars
+param pad_b.'Resonance' = 0.10
+param sub.'Cutoff'      = automate :ramp from 0.020 to 0.010 over 150 bars
+param sub.'Resonance'   = 0.06
+param bells.'Cutoff'    = lfo(rate=0.035, depth=0.06, center=0.50)
+
+# Hall reverb mix increases as the dry signal fades, so the
+# reverb tail carries the final dissolution.
+param hall.'Dry/Wet'    = automate :ramp from 0.42 to 0.85 over 150 bars
+param shimmer.'Dry/Wet' = automate :ramp from 0.32 to 0.65 over 150 bars
+
+# --- Submix groups & routing ---------------------------------
+group pads   submix { pad_z5 pad_atmos } volume -4 pan 0.0
+group lead_b submix { bells }            volume -8 pan 0.0
+
+send pads   -> hall    amount=-6
+send pads   -> shimmer amount=-12
+send pads   -> glue    amount=0
+send sub    -> hall    amount=-18
+send sub    -> glue    amount=0
+send bells  -> hall    amount=-9
+send bells  -> shimmer amount=-9
+send bells  -> tape    amount=-12
+send lead_b -> hall    amount=-9
+send lead_b -> shimmer amount=-12
+
+# --- Arrangement ---------------------------------------------
+section 'v.a' bars   0..21  voices [pad_z5, sub_pedal]
+section 'v.b' bars  21..89  voices [pad_z5, pad_atmos, sub_pedal, bells]
+section 'v.c' bars  89..130 voices [pad_z5, pad_atmos, sub_pedal]
+section 'v.d' bars 130..150 voices [pad_z5, pad_atmos, sub_pedal, bells]

@@ -1,0 +1,35 @@
+{
+  "lexicon": 1,
+  "id": "org.neumelang.score.composition",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "title",
+          "selected",
+          "createdAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 256,
+            "maxGraphemes": 120
+          },
+          "selected": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef",
+            "description": "URI and CID of the selected revision."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      },
+      "description": "A Neume composition with a pointer to the revision selected by its author."
+    }
+  }
+}

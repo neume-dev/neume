@@ -1,0 +1,11 @@
+@bpm 120
+
+percussion drums = kit :default
+instrument bass_synth = synth :bass
+
+let kick_bar = "bd ~ bd ~"
+
+voice kick on drums = kick_bar |> repeat(4)
+voice snare on drums = "~ sd ~ sd" |> repeat(4)
+voice hats on drums = "hh*8" |> repeat(4)
+voice bass on bass_synth = "~ a2 ~ a2 ~ c3 ~ e3" |> repeat(4)

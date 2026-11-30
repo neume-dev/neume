@@ -1,0 +1,23 @@
+[package]
+name = "neume-constraint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Stable multi-voice constraint checking over neume patterns."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-features = { path = "../neume-features" }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

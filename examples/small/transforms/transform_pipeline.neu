@@ -1,0 +1,19 @@
+@bpm 124
+@key 'D minor'
+
+import '../../modules/genres/techno' as techno
+import '../../modules/tradition/carnatic'
+
+theory rhythm : four_on_floor
+theory pitch  : diatonic_minor
+
+bus drums : midi 'Drum Bus'
+device dt2 = elektron.digitakt_ii { channel = 1 }
+
+voice kick on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd" |> humanize(6, 4, 42)
+voice hat on drums = "hh*8" |> swing(1, 16) |> humanize(6, 4, 42)
+
+section 'A' bars 0..16 voices [kick, snare, hat]
+section 'B' bars 16..32 voices [kick, snare, hat]
+

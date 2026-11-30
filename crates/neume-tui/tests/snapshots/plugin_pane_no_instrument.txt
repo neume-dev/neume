@@ -1,0 +1,30 @@
+
+
+
+
+                     ┌ Plugin pane (no instrument on focused track) ──────────────────────────────┐
+                     │track `hat` has no plugin instrument loaded.                                │
+                     │Hint: declare a `bus ... : vst3 'path' plugin 'Name'` and                   │
+                     │route a `voice` through it via `voice X on <bus>`.                          │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     │                                                                            │
+                     └────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

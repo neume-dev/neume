@@ -1,0 +1,5 @@
+@bpm 120
+@meter 4/4
+@bars 1
+bus drums : drumkit
+voice pulse on drums = [bd ~ hh ~]

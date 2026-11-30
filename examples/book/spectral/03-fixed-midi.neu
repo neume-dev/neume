@@ -1,0 +1,16 @@
+@bpm 60
+@meter 4/4
+@bars 1
+use org.neume.ratio_spectral exposing [ratio, partial, partial_spectrum, partial_frequencies, retuning_point, retuning_trajectory, realization_plan, with_retuning, midi_approximation]
+bus resonance : synth 'fm_organ'
+root = partial(ratio(1, over=1), index=1, amplitude=ratio(1, over=1))
+upper = partial(ratio(3, over=2), index=2, amplitude=ratio(1, over=2))
+spectrum = partial_spectrum([root, upper])
+frequencies = partial_frequencies(spectrum)
+origin = retuning_point([ratio(1, over=1), ratio(3, over=2)], tick=0)
+turn = retuning_point([ratio(1, over=1), ratio(8, over=5)], tick=960)
+breath = retuning_trajectory([origin, turn])
+base = realization_plan(spectrum, reference_midi=45)
+shaped = base |> with_retuning(trajectory=breath)
+notes = realize(shaped, with=midi_approximation(), seed=1405)
+voice study on resonance = notes

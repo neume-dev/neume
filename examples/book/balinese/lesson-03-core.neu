@@ -1,0 +1,32 @@
+@bpm 128
+@bars 4
+@tuning :pelog
+
+instrument polos = synth :fm_marimba
+instrument sangsih = synth :fm_bell
+instrument third = synth :micro_pluck
+instrument fourth = synth :harmonic_bell
+param polos.pan = -0.30
+param sangsih.pan = 0.30
+
+# ANCHOR: form
+let figure = bar("60 61 63 62 61 62 64 63")
+let turn = bar("63 64 66 65 63 62 61 ~")
+let interlock = figure >> turn >> figure >> turn
+# ANCHOR_END: form
+voice polos_part on polos = interlock |> role(:kotekan_empat, :polos_a)
+voice sangsih_part on sangsih = interlock |> role(:kotekan_empat, :sangsih_a)
+voice third_part on third = interlock |> role(:kotekan_empat, :polos_b)
+voice fourth_part on fourth = interlock |> role(:kotekan_empat, :sangsih_b)
+
+# ANCHOR: core
+instrument core = synth :harmonic_bell
+voice core_line on core = pattern [
+    "50 ~ 51 ~"
+    "53 ~ 52 ~"
+    "52 ~ 51 ~"
+    "50 ~ ~ ~"
+]
+# ANCHOR_END: core
+section 'opening' bars 0..2 voices all
+section 'return' bars 2..4 voices all

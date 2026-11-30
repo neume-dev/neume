@@ -1,0 +1,32 @@
+@bpm 140
+@meter 4/4
+@title 'Modern genre drums (trap, techno, house, dubstep, dnb, lofi, juke, industrial)'
+
+# Genre-specific kicks and snares with hand-tuned bodies, click
+# levels, and saturation. Industrial uses a saw-wave body shaped
+# through the 2x-oversampled tanh saturator with a one-pole DC blocker.
+# Trap is a long-sustained sub-sine; techno is a tight punchy 909-style
+# kick; house warms the same architecture with extra body and lighter
+# click; lofi softens transients and chops the high end.
+#
+# Extended-range notes:
+#   104 TrapSub        105 TechnoKick   106 HouseKick
+#   107 DubstepSnare   108 DnbSnare     109 LofiKick
+#   110 ReggaetonRim   111 IndustrialKick   112 JukeKick
+
+bus drums @ ch=10 : synth 'default'
+
+voice trap     on drums = "104 ~ ~ ~  ~ ~ 104 ~"
+voice techno   on drums = "105 ~ ~ ~  105 ~ ~ ~"
+voice house    on drums = "106 ~ ~ ~  106 ~ ~ ~"
+voice dubsnr   on drums = "~ ~ 107 ~  ~ ~ 107 ~"
+voice dnbsnr   on drums = "~ ~ ~ 108  ~ ~ ~ ~"
+voice lofi     on drums = "~ ~ ~ ~  ~ 109 ~ ~"
+voice reg      on drums = "~ 110 ~ 110  ~ 110 ~ 110"
+voice indus    on drums = "111 ~ ~ ~  ~ ~ ~ 111"
+voice juke     on drums = "~ ~ 112 ~  ~ 112 ~ ~"
+
+section 'main' bars 0..8 voices [trap, techno, house, dubsnr, dnbsnr, lofi, reg, indus, juke]
+
+loop 'A' voices [techno, dubsnr, lofi]
+loop 'B' voices all

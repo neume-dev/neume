@@ -1,0 +1,8 @@
+
+# `device NAME = profile.path { k = v, k = v }`. Binds a named
+# device instance with attribute overrides; the profile is a
+# qualified identifier resolved against the loaded device DB.
+@bpm 120
+
+device dt = elektron.digitakt_ii { channel = 1, mode = 'live' }
+device ot = elektron.octatrack { channel = 2 }

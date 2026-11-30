@@ -1,0 +1,29 @@
+@bpm 76
+@bars 8
+@tuning :neume_teaching_slendro_5
+
+percussion colotomic = kit :default
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.82)
+
+instrument low = synth :fm_bell
+voice low_outline on low = pattern [
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+] |> repeat(2)
+# ANCHOR: density
+instrument middle = synth :fm_marimba
+instrument upper = synth :fm_bell
+
+let phrase = pattern [
+    "48 ~ 49 ~"
+    "50 ~ 49 48"
+    "49 ~ 51 ~"
+    "48 ~ ~ ~"
+] |> repeat(2)
+
+voice middle_line on middle = phrase
+voice upper_line on upper = phrase |> laya(numerator=2, denominator=1) |> transpose(5)
+# ANCHOR_END: density
+section 'one gongan' bars 0..8 voices all

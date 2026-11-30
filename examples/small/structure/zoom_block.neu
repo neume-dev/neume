@@ -1,0 +1,11 @@
+
+# `zoom <selector> where` opens an indented block that scopes
+# subsequent statements to the selected region.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick on drums = "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]
+
+zoom voice kick where
+    voice kick on drums = "bd"

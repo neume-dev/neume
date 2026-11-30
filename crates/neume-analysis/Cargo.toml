@@ -1,0 +1,29 @@
+[package]
+name = "neume-analysis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Certified, registered musical feature analyzers over neume patterns."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-features = { path = "../neume-features" }
+neume-genres = { path = "../neume-genres" }
+neume-solve = { path = "../neume-solve" }
+neume-structure = { path = "../neume-structure" }
+neume-hierarchy = { path = "../neume-hierarchy" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

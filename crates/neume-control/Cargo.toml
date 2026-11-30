@@ -1,0 +1,35 @@
+[package]
+name = "neume-control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Revisioned live application commands, queries, and bounded subscriptions for Neume."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-app = { path = "../neume-app" }
+neume-bus = { path = "../neume-bus" }
+neume-core = { path = "../neume-core" }
+neume-dsl = { path = "../neume-dsl" }
+neume-jsonrpc = { path = "../neume-jsonrpc" }
+neume-live = { path = "../neume-live" }
+neume-realize = { path = "../neume-realize" }
+neume-rt = { path = "../neume-rt" }
+neume-structure = { path = "../neume-structure" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+neume-cli = { path = "../neume-cli" }
+neume-standard = { path = "../neume-standard" }
+neume-tui = { path = "../neume-tui" }
+tempfile = "3"

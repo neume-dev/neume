@@ -1,0 +1,92 @@
+@bpm 92
+@bars 4
+@meter 4/4
+@title 'Fugue in A minor, voiced through three Prophet 5 V instances'
+
+# Three-voice fugue routed through three independent Arturia
+# Prophet 5 V instances. Per-voice parameter automation shapes each
+# instance differently:
+#
+# - soprano: bright lead patch, moderate cutoff ramp, light vibrato.
+# - alto:    pad patch, slow cutoff sweep around a mid centre, growing resonance.
+# - bass:    bass patch, slow deep cutoff LFO, opening envelope mod for movement.
+#
+# Use `neume plugin list` to find the class for your installed bundle
+# and `neume plugin params` to check its parameter names. Update the
+# bundle paths below for your system. To load a lead patch, append
+# `preset '~/path/to/lead.vstpreset'` to the soprano bus declaration.
+
+bus prophet_soprano : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
+bus prophet_alto    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
+bus prophet_bass    : vst3 '/Library/Audio/Plug-Ins/VST3/Prophet-5 V.vst3' plugin '41727475-4156-4953-5052-4F3550726F63'
+
+# ── Per-voice parameter automation (normalised 0..1) ────────────────
+#
+# Prophet 5 V exposes its full set of synth controls as automatable
+# 0..1 parameters. Each bus owns its own plugin process so these
+# automations are independent. Soprano follows a brightening filter
+# ramp. Alto and bass start from the plugin's default state and form a
+# pad and a bass by clamping their envelope + filter parameters to
+# the static values a hand-built patch would use, plus a slow filter
+# LFO for movement.
+
+# Soprano lead with a brightening cutoff ramp and a slow resonance LFO.
+param prophet_soprano.'Filter Frequency'           = ramp(from=0.55, to=0.80, over=63)
+param prophet_soprano.'Filter Resonance'           = lfo(rate=0.25, depth=0.10, center=0.30)
+
+# Alto: pad voicing. Slow VCA attack + long release give the
+# pad's bloom; moderate cutoff with a slow LFO opens and closes
+# the timbre across the section.
+param prophet_alto.'VCA Attack'                    = 0.45
+param prophet_alto.'VCA Release'                   = 0.62
+param prophet_alto.'VCA Sustain'                   = 0.85
+param prophet_alto.'VCF Attack'                    = 0.38
+param prophet_alto.'VCF Release'                   = 0.55
+param prophet_alto.'Filter Frequency'              = lfo(rate=0.0625, depth=0.18, center=0.55)
+param prophet_alto.'Filter Resonance'              = ramp(from=0.10, to=0.32, over=63)
+param prophet_alto.'Osc 2'                         = 0.55
+
+# Bass: punchy bass voicing. Fast VCA attack + short release for
+# articulation, narrow cutoff opens slightly with filter envelope
+# modulation; a slow deep cutoff LFO adds movement without losing
+# the bass character.
+param prophet_bass.'VCA Attack'                    = 0.0
+param prophet_bass.'VCA Release'                   = 0.18
+param prophet_bass.'VCA Sustain'                   = 0.78
+param prophet_bass.'VCF Attack'                    = 0.0
+param prophet_bass.'VCF Decay'                     = 0.32
+param prophet_bass.'VCF Sustain'                   = 0.25
+param prophet_bass.'Filter Frequency'              = lfo(rate=0.03125, depth=0.18, center=0.32)
+param prophet_bass.'Filter Resonance'              = 0.22
+param prophet_bass.'Filter Envelope Modulation'    = ramp(from=0.35, to=0.70, over=63)
+
+# ── Theory: subjects, countersubjects, episodes ──────────────────
+#
+# This routing study retains the unornamented score from which the
+# executable book fugue was developed. The current built-in-synth
+# tutorial lives at `examples/book/fugue/04-complete-fugue.neu`.
+
+let subj = "a4 [c5 b4] c5 [d5 e5] e5 [d5 c5] b4 [a4 g4] a4 [b4 c5] d5 e5 [d5 c5] b4 a4 a4"
+
+let answer = subj |> transpose(7)
+
+let csub = "[c5 d5] [e5 d5] [c5 b4] [a4 g4] [a4 b4] c5 [d5 c5] [b4 a4] [c5 d5] [e5 d5] c5 b4 [a4 g4] [a4 b4] [c5 b4] a4"
+
+let csub2 = "[a4 b4] c5 [d5 c5] b4 [a4 g4] [a4 b4] c5 [d5 e5] [d5 c5] b4 a4 g4 [a4 b4] [c5 b4] a4 g4"
+
+let bridge = "[a5 g5] [e5 d5] [c5 b4] [a4 g4] [a4 b4] [c5 d5] [e5 g5] [a5 b5] c5 b4 a4 g4 [e5 d5] [c5 b4] a4 g4"
+
+let cadence = "a4 b4 c5 d5 e5 d5 c5 b4 [c5 b4] [a4 g4] [e4 d4] c4 ~ ~ a4 a4"
+
+# ── Voices ───────────────────────────────────────────────────────────
+#
+# Each voice owns its own Prophet 5 V instance; the three plugin
+# processes run in parallel and their outputs sum at the mixer.
+
+voice soprano on prophet_soprano = subj >> csub >> csub2 >> bridge >> csub >> cadence
+
+voice alto    on prophet_alto    = rest(4) >> answer >> csub >> csub2 >> answer >> cadence
+
+voice bass    on prophet_bass    = rest(8) >> (subj |> octave(-1)) >> (csub |> octave(-1)) >> (bridge |> octave(-1)) >> (cadence |> octave(-1))
+
+section 'fugue' bars 0..24 voices all

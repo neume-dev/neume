@@ -1,0 +1,14 @@
+@bpm 58
+@bars 2
+# ANCHOR: frame
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+# ANCHOR_END: frame
+
+# ANCHOR: phrase
+instrument melody = synth :soft_lead
+let motif = bar("~ ^7 ^9 ^10")
+voice lead on melody = motif |> repeat(2)
+# ANCHOR_END: phrase
+section 'motif' bars 0..2 voices all

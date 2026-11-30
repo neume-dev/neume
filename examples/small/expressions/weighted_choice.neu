@@ -1,0 +1,7 @@
+
+# `weighted_choice [<items>]`: pick stochastically from a list.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick on drums = weighted_choice ["bd ~ bd ~", "bd bd ~ bd", "~ bd bd ~"]
+section 'A' bars 0..4 voices [kick]

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Keys</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>480</divisions></attributes>
+      <harmony>
+        <offset>0</offset>
+        <root><root-step>D</root-step><root-alter>-1</root-alter></root>
+        <kind>major-seventh</kind>
+      </harmony>
+      <harmony>
+        <offset>480</offset>
+        <root><root-step>G</root-step></root>
+        <kind>dominant</kind>
+      </harmony>
+      <harmony>
+        <offset>960</offset>
+        <root><root-step>C</root-step></root>
+        <kind>minor-ninth</kind>
+      </harmony>
+    </measure>
+  </part>
+</score-partwise>

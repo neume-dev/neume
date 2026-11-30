@@ -1,0 +1,18 @@
+@bpm 76
+@bars 2
+@seed 19
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument melody = synth :micro_pluck
+voice lead on melody = pattern [
+    "^1@2 [^2 ^3] ^4 ^3"
+    "^2 ~ [^3 ^4] ^1@2"
+]
+# ANCHOR: walk
+instrument shadow = synth :hollow_flute
+voice seeded_shadow on shadow = mode_walk(:rast, steps=8, step=2)
+param shadow.gain = 0.13
+# ANCHOR_END: walk
+section 'lower phrase' bars 0..2 voices all

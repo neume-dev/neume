@@ -1,0 +1,12 @@
+@bpm 90
+@meter 4/4
+@title 'Single-drum isolation test'
+
+bus drums @ ch=10 : synth 'default'
+
+# Single kick every beat - isolates whether one drum hit is clean.
+voice kick on drums = "36 ~ ~ ~  36 ~ ~ ~  36 ~ ~ ~  36 ~ ~ ~"
+
+section 'main' bars 0..4 voices [kick]
+loop 'A' voices [kick]
+loop 'B' voices all

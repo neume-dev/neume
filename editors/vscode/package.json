@@ -1,0 +1,154 @@
+{
+  "name": "neume",
+  "displayName": "neume",
+  "description": "Language support and colour theme for the neume DSL (.neu).",
+  "version": "0.1.0",
+  "preview": true,
+  "publisher": "aaronstevenwhite",
+  "license": "MIT",
+  "main": "./dist/extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neume-lang/neume.git"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "scripts": {
+    "build": "esbuild src/extension.js --bundle --platform=node --format=cjs --external:vscode --outfile=dist/extension.js",
+    "check": "npm run build && npm test && npm run verify-runtime && vsce ls",
+    "package": "npm run check && vsce package",
+    "test": "node --test test/*.test.js",
+    "verify-runtime": "node scripts/verify-runtime.js",
+    "vscode:prepublish": "npm run build && npm test && npm run verify-runtime"
+  },
+  "activationEvents": [
+    "onLanguage:neume",
+    "onCommand:neume.restartLanguageServer",
+    "onCommand:neume.showServerOutput",
+    "onCommand:neume.packageHelp",
+    "onCommand:neume.describeLanguageServerStatus"
+  ],
+  "dependencies": {
+    "vscode-languageclient": "10.1.0"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "3.9.2",
+    "esbuild": "0.28.1"
+  },
+  "categories": [
+    "Programming Languages",
+    "Themes"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "neume",
+        "aliases": [
+          "neume",
+          "neu"
+        ],
+        "extensions": [
+          ".neu"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "neume",
+        "scopeName": "source.neu",
+        "path": "./syntaxes/neume.tmLanguage.json"
+      }
+    ],
+    "themes": [
+      {
+        "label": "neume Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/neume-dark.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "neume.restartLanguageServer",
+        "title": "Neume: Restart Language Server",
+        "category": "Neume"
+      },
+      {
+        "command": "neume.showServerOutput",
+        "title": "Neume: Show Language Server Output",
+        "category": "Neume"
+      },
+      {
+        "command": "neume.packageHelp",
+        "title": "Neume: Show Package Help",
+        "category": "Neume"
+      },
+      {
+        "command": "neume.describeLanguageServerStatus",
+        "title": "Neume: Describe Language Server Status",
+        "category": "Neume"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "neume.restartLanguageServer",
+          "when": "editorLangId == neume"
+        },
+        {
+          "command": "neume.showServerOutput",
+          "when": "editorLangId == neume"
+        },
+        {
+          "command": "neume.packageHelp",
+          "when": "editorLangId == neume"
+        },
+        {
+          "command": "neume.describeLanguageServerStatus",
+          "when": "editorLangId == neume"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Neume",
+      "properties": {
+        "neume.server.path": {
+          "type": "string",
+          "default": "",
+          "scope": "window",
+          "markdownDescription": "Path to a `neume-lsp` executable. Leave empty to use the server bundled with this platform-specific extension."
+        },
+        "neume.server.arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "window",
+          "description": "Additional arguments passed to the Neume language server."
+        },
+        "neume.server.environment": {
+          "type": "object",
+          "default": {},
+          "scope": "window",
+          "description": "Environment variables added when launching the Neume language server.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "neume.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "scope": "window",
+          "description": "Trace messages exchanged with the Neume language server."
+        }
+      }
+    }
+  }
+}

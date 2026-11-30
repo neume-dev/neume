@@ -1,0 +1,11 @@
+
+# A bus can be defined as a projection over another bus using `=`
+# instead of `: <target>`. The rhs is an expression - here a pipe
+# applying a transform to the source bus.
+@bpm 120
+
+bus drums @ ch=10 : synth 'default'
+bus master = drums |> humanize(4, 3)
+
+voice kick on master = "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]

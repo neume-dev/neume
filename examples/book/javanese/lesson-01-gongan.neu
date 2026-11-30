@@ -1,0 +1,22 @@
+# ANCHOR: cycle
+@bpm 76
+@bars 8
+
+percussion colotomic = kit :default
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.82)
+# ANCHOR_END: cycle
+
+# ANCHOR: tuning
+@tuning :neume_teaching_slendro_5
+# ANCHOR_END: tuning
+
+# ANCHOR: outline
+instrument low = synth :fm_bell
+voice low_outline on low = pattern [
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+] |> repeat(2)
+# ANCHOR_END: outline
+section 'one gongan' bars 0..8 voices all

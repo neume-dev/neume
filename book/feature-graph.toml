@@ -1,0 +1,2208 @@
+# Feature dependencies and source-anchored contexts for the Neume book.
+# See book/src/explanation/documentation-graph.md for maintenance instructions.
+version = 1
+
+[feature_map.source]
+title = "Write and arrange a score"
+pages = [
+  "index.md",
+  "reference/directives.md",
+  "reference/declarations.md",
+  "reference/mini-notation.md",
+  "reference/expressions.md",
+  "reference/composition-operators.md",
+  "reference/grammar.md",
+]
+
+[feature_map.structure]
+title = "Transform patterns and realize musical structure"
+pages = [
+  "reference/transforms.md",
+  "reference/pitch-gestures.md",
+  "reference/structural-system.md",
+  "reference/generative-surfaces.md",
+  "reference/package-activation.md",
+  "reference/genres.md",
+  "reference/recipes.md",
+]
+
+[feature_map.tools]
+title = "Use the terminal or an editor"
+pages = [
+  "reference/cli.md",
+  "reference/tui.md",
+  "reference/language-server.md",
+  "reference/accessibility.md",
+  "reference/release-artifacts.md",
+]
+
+[feature_map.audio]
+title = "Route audio, play, and record"
+pages = [
+  "reference/bus-targets.md",
+  "reference/audio-profiles.md",
+  "reference/synth-presets.md",
+  "reference/dsp-effects.md",
+  "reference/effect-families.md",
+  "how-to/record-audio-input.md",
+]
+
+[feature_map.connect]
+title = "Connect instruments and other applications"
+pages = [
+  "how-to/route-midi-out.md",
+  "how-to/route-midi-in.md",
+  "how-to/sync-midi-clock.md",
+  "reference/device-profiles.md",
+  "reference/osc-control-input.md",
+  "how-to/control-neume-from-ableton-live.md",
+  "how-to/sync-ableton-link.md",
+  "how-to/prepare-ableton-extensions.md",
+  "reference/integration-contracts.md",
+  "reference/roadmap-boundaries.md",
+]
+
+[feature_map.export]
+title = "Export, translate, or share a score"
+pages = [
+  "reference/file-formats.md",
+  "reference/offline-stems.md",
+  "reference/foreign-languages.md",
+  "reference/score-sharing.md",
+]
+
+[feature_map.projects]
+title = "Save a session and move it between computers"
+pages = [
+  "reference/project-specification.md",
+  "reference/project-format.md",
+  "reference/project-bundles.md",
+]
+
+[feature_map.embed]
+title = "Embed Neume in an application"
+pages = [
+  "reference/python.md",
+  "reference/application-control.md",
+  "reference/browser-runtime.md",
+  "explanation/scheduling-and-rt-safety.md",
+]
+
+[concepts."source"]
+title = "Neume source files"
+status = "available"
+needs = []
+source = "crates/neume-grammar/grammar.js"
+page = "index.md::Neume"
+
+[concepts."layout"]
+title = "Lexical conventions and significant layout"
+status = "available"
+needs = ["source"]
+source = "crates/neume-grammar/grammar.js::_pipe_continuation"
+page = "reference/grammar.md::Lexical conventions"
+
+[concepts."grammar"]
+title = "Tree-sitter statement and expression grammar"
+status = "available"
+needs = ["source", "layout"]
+source = "crates/neume-grammar/grammar.js::_statement:"
+page = "reference/grammar.md::Top-level statements"
+
+[concepts."scanner"]
+title = "External scanner and pipeline continuation"
+status = "available"
+needs = ["layout", "grammar"]
+source = "crates/neume-grammar/src/scanner.c"
+page = "reference/grammar.md::External scanner"
+
+[concepts."metadata"]
+title = "Composition metadata, tempo, and meter"
+status = "available"
+needs = ["source"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/directives.md::Metadata directives"
+
+[concepts."timing-grid"]
+title = "Beats, bars, and pulses per quarter"
+status = "available"
+needs = ["metadata"]
+source = "crates/neume-core/src/ticks.rs"
+page = "reference/directives.md::Metadata directives"
+
+[concepts."click-count-in"]
+title = "Click and count-in"
+status = "available"
+needs = ["metadata"]
+source = "crates/neume-live/src/from_program.rs"
+page = "reference/directives.md::Click and count-in"
+
+[concepts."midi-clock-directives"]
+title = "MIDI clock directives"
+status = "available"
+needs = ["metadata"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/directives.md::MIDI clock"
+
+[concepts."tempo-automation"]
+title = "Tempo automation"
+status = "available"
+needs = ["metadata"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/directives.md::Tempo automation"
+
+[concepts."hooks"]
+title = "Lifecycle hook syntax and structural representation"
+status = "available"
+needs = ["metadata"]
+source = "crates/neume-dsl/src/denote.rs::Stmt::HookDecl"
+page = "reference/directives.md::Lifecycle hooks"
+
+[concepts."theory-declaration"]
+title = "Theory declarations"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-dsl/src/theory.rs"
+page = "reference/declarations.md::theory"
+
+[concepts."instrument-declaration"]
+title = "Instrument and percussion declarations"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-grammar/grammar.js"
+page = "reference/declarations.md::instrument and percussion"
+
+[concepts."bus-declaration"]
+title = "Bus declarations"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::bus"
+
+[concepts."voice-declaration"]
+title = "Voice declarations"
+status = "available"
+needs = ["grammar", "bus-declaration"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::voice"
+
+[concepts."roles"]
+title = "Role-derived voices"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::voices from … using roles"
+
+[concepts."section-declaration"]
+title = "Sections"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::section"
+
+[concepts."loop-declaration"]
+title = "Loop declarations"
+status = "available"
+needs = ["section-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::loop"
+
+[concepts."bindings"]
+title = "Let and reusable values"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::let"
+
+[concepts."transform-declaration"]
+title = "Long-form transforms"
+status = "available"
+needs = ["bindings"]
+source = "crates/neume-dsl/src/transform_checks.rs"
+page = "reference/declarations.md::transform"
+
+[concepts."modules"]
+title = "Imports, exports, and modules"
+status = "available"
+needs = ["bindings"]
+source = "crates/neume-dsl/src/resolver.rs"
+page = "reference/declarations.md::import / export / module"
+
+[concepts."records"]
+title = "Record declarations"
+status = "available"
+needs = ["bindings"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::record"
+
+[concepts."modulation"]
+title = "Modulation sources"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::mod (modulation source)"
+
+[concepts."send-declaration"]
+title = "Send definitions and routing declarations"
+status = "available"
+needs = ["bus-declaration"]
+source = "crates/neume-live/src/from_program.rs"
+page = "reference/declarations.md::send (declaration form)"
+
+[concepts."insert-declaration"]
+title = "Pre-fader insert effect declaration"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsp/src/insert.rs::pub enum InsertEffect"
+page = "reference/declarations.md::fx"
+
+[concepts."group-declaration"]
+title = "Submix group declarations"
+status = "available"
+needs = ["bus-declaration"]
+source = "crates/neume-live/src/from_program.rs"
+page = "reference/declarations.md::group"
+
+[concepts."param-declaration"]
+title = "Parameter mappings"
+status = "available"
+needs = ["bus-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::param (mapping)"
+
+[concepts."scene-declaration"]
+title = "Scene declarations"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-live/src/from_program.rs"
+page = "reference/declarations.md::scene"
+
+[concepts."device-declaration"]
+title = "Device declarations"
+status = "available"
+needs = ["bus-declaration"]
+source = "crates/neume-devices/src/lib.rs"
+page = "reference/declarations.md::device"
+
+[concepts."controller-surface"]
+title = "Controller surfaces and mappings"
+status = "available"
+needs = ["device-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::surface / mapping"
+
+[concepts."cue-declaration"]
+title = "Cues and cue handlers"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::cue / on cue"
+
+[concepts."constraint-declaration"]
+title = "Named constraint rules"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-constraint/src/lib.rs"
+page = "reference/declarations.md::constraint"
+
+[concepts."album-declaration"]
+title = "Albums"
+status = "available"
+needs = ["section-declaration"]
+source = "crates/neume-core/src/album.rs"
+page = "reference/declarations.md::album"
+
+[concepts."improv-kernel"]
+title = "Improv kernels"
+status = "available"
+needs = ["voice-declaration"]
+source = "crates/neume-dsl/src/kernel.rs"
+page = "reference/declarations.md::improv kernel"
+
+[concepts."input-declaration"]
+title = "MIDI source and route declarations"
+status = "available"
+needs = ["device-declaration"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/declarations.md::input / route (MIDI input)"
+
+[concepts."zoom-declaration"]
+title = "Zoom focus declarations"
+status = "available"
+needs = ["section-declaration"]
+source = "crates/neume-dsl/src/walk.rs"
+page = "reference/declarations.md::zoom"
+
+[concepts."macro-declaration"]
+title = "Performance macros"
+status = "available"
+needs = ["param-declaration"]
+source = "crates/neume-live/src/runtime.rs"
+page = "reference/declarations.md::macro"
+
+[concepts."precedence"]
+title = "Expression precedence"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-grammar/grammar.js::const PREC"
+page = "reference/expressions.md::Precedence table"
+
+[concepts."atoms"]
+title = "Atomic literals"
+status = "available"
+needs = ["precedence"]
+source = "crates/neume-dsl/src/to_panproto.rs"
+page = "reference/expressions.md::Atomic expressions"
+
+[concepts."compound-expressions"]
+title = "Compound expressions"
+status = "available"
+needs = ["atoms"]
+source = "crates/neume-dsl/src/to_panproto.rs"
+page = "reference/expressions.md::Compound expressions"
+
+[concepts."pattern-streams"]
+title = "Finite expansion of stream expressions"
+status = "available"
+needs = ["event-pattern"]
+source = "crates/neume-dsl/src/schedule.rs::Expr::LoopForever"
+page = "reference/expressions.md::Streams"
+
+[concepts."weighted-choice"]
+title = "Seeded weighted choice"
+status = "available"
+needs = ["pattern-streams"]
+source = "crates/neume-dsl/src/schedule.rs::Expr::WeightedChoice"
+page = "reference/expressions.md::Streams"
+
+[concepts."sort-expressions"]
+title = "Sort expressions"
+status = "available"
+needs = ["grammar", "theory-declaration"]
+source = "crates/neume-dsl/src/theory.rs"
+page = "reference/expressions.md::Sort expressions"
+
+[concepts."mini"]
+title = "Mini-notation patterns"
+status = "available"
+needs = ["atoms"]
+source = "crates/neume-dsl/src/mini.rs"
+page = "reference/mini-notation.md::Surface"
+
+[concepts."drum-aliases"]
+title = "Drum aliases and rests"
+status = "available"
+needs = ["mini"]
+source = "crates/neume-dsl/src/mini.rs"
+page = "reference/mini-notation.md::Drum alias table"
+
+[concepts."active-degrees"]
+title = "Degrees in an active frame"
+status = "available"
+needs = ["mini"]
+source = "crates/neume-dsl/src/mini.rs"
+page = "reference/mini-notation.md::Active-frame degrees"
+
+[concepts."note-literals"]
+title = "Pitched notes"
+status = "available"
+needs = ["mini"]
+source = "crates/neume-dsl/src/mini.rs"
+page = "reference/mini-notation.md::Pitched notes"
+
+[concepts."mini-grouping"]
+title = "Repetition, subdivisions, and simultaneous events"
+status = "available"
+needs = ["mini"]
+source = "crates/neume-dsl/src/mini.rs"
+page = "reference/mini-notation.md::Examples"
+
+[concepts."event-pattern"]
+title = "Timed event pattern, spans, and ordering"
+status = "available"
+needs = ["timing-grid"]
+source = "crates/neume-core/src/pattern.rs::pub struct Pattern"
+page = "reference/mini-notation.md::Pattern model"
+
+[concepts."pipe"]
+title = "Transform application"
+status = "available"
+needs = ["mini", "precedence"]
+source = "crates/neume-dsl/src/schedule.rs"
+page = "reference/composition-operators.md::`|>` (pipe)"
+
+[concepts."sequential"]
+title = "Sequential composition"
+status = "available"
+needs = ["mini", "precedence"]
+source = "crates/neume-core/src/pattern.rs"
+page = "reference/composition-operators.md::`>>` (sequential composition)"
+
+[concepts."parallel"]
+title = "Parallel stacking"
+status = "available"
+needs = ["mini", "precedence"]
+source = "crates/neume-core/src/pattern.rs"
+page = "reference/composition-operators.md::`||` (parallel stack)"
+
+[concepts."phase-map"]
+title = "Structure-to-schedule phases"
+status = "available"
+needs = ["grammar"]
+source = "crates/neume-app/src/lib.rs"
+page = "reference/structural-system.md::Phase map"
+
+[concepts."schedule"]
+title = "Schedule and materialization of source voices"
+status = "available"
+needs = ["phase-map", "event-pattern"]
+source = "crates/neume-dsl/src/schedule.rs::pub struct Schedule"
+page = "reference/structural-system.md::Phase map"
+
+[concepts."identity"]
+title = "Stable typed identities"
+status = "available"
+needs = ["phase-map"]
+source = "crates/neume-core/src/identity.rs"
+page = "reference/structural-system.md::Stable identities"
+
+[concepts."context"]
+title = "Explicit musical context"
+status = "available"
+needs = ["identity"]
+source = "crates/neume-structure/src/lib.rs"
+page = "reference/structural-system.md::Context"
+
+[concepts."diagram"]
+title = "Diagrams, entities, relations, and regions"
+status = "available"
+needs = ["identity", "context"]
+source = "crates/neume-structure/src/lib.rs"
+page = "reference/structural-system.md::Diagrams, entities, relations, and regions"
+
+[concepts."analysis"]
+title = "Analyses as separate evidence"
+status = "available"
+needs = ["diagram"]
+source = "crates/neume-analysis/src/lib.rs"
+page = "reference/structural-system.md::Analyses"
+
+[concepts."contracts"]
+title = "Package contracts and qualified models"
+status = "available"
+needs = ["diagram", "sort-expressions"]
+source = "crates/neume-package/src/lib.rs"
+page = "reference/structural-system.md::Package contract"
+
+[concepts."typed-transforms"]
+title = "Typed transformations and executable optics"
+status = "available"
+needs = ["diagram", "contracts"]
+source = "crates/neume-transform/src/lib.rs"
+page = "reference/structural-system.md::Typed transforms"
+
+[concepts."realization-policy"]
+title = "Hard rules and soft preferences"
+status = "available"
+needs = ["analysis", "contracts"]
+source = "crates/neume-realize/src/lib.rs"
+page = "reference/structural-system.md::Realization policy"
+
+[concepts."search"]
+title = "Candidate search and deterministic materialization"
+status = "available"
+needs = ["realization-policy"]
+source = "crates/neume-solve/src/lib.rs"
+page = "reference/structural-system.md::Search result and materialization"
+
+[concepts."panproto-codecs"]
+title = "Panproto schema and interchange boundary"
+status = "available"
+needs = ["identity", "diagram"]
+source = "crates/neume-panproto/src/lib.rs"
+page = "reference/structural-system.md::Panproto schemas"
+
+[concepts."structural-types"]
+title = "Structure types in the DSL"
+status = "available"
+needs = ["diagram", "sort-expressions"]
+source = "crates/neume-dsl/src/ast.rs"
+page = "reference/structural-system.md::DSL type forms"
+
+[concepts."structural-diagnostics"]
+title = "Diagnostics for structure and realization"
+status = "available"
+needs = ["search"]
+source = "crates/neume-dsl/src/diagnostic.rs"
+page = "reference/structural-system.md::Diagnostics"
+
+[concepts."projections"]
+title = "Inspect structure, candidates, and provenance"
+status = "available"
+needs = ["analysis", "search"]
+source = "crates/neume-cli/src/inspect.rs"
+page = "reference/structural-system.md::CLI inspection commands"
+
+[concepts."cycle-generation"]
+title = "Cycle, sieve, Euclidean, and onset generation"
+status = "available"
+needs = ["mini", "context"]
+source = "crates/neume-cyclic/src/lib.rs"
+page = "reference/generative-surfaces.md::Cycle and onset generation"
+
+[concepts."complementary-roles"]
+title = "Complementary role realization"
+status = "available"
+needs = ["cycle-generation", "diagram"]
+source = "crates/neume-cyclic/src/lib.rs"
+page = "reference/generative-surfaces.md::Complementary roles"
+
+[concepts."density-transitions"]
+title = "Density and structural transitions"
+status = "available"
+needs = ["cycle-generation", "complementary-roles"]
+source = "crates/neume-cyclic/src/lib.rs"
+page = "reference/generative-surfaces.md::Density and structural transitions"
+
+[concepts."modal-frames"]
+title = "Modal frames and direction"
+status = "available"
+needs = ["context", "active-degrees"]
+source = "crates/neume-modal/src/lib.rs"
+page = "reference/generative-surfaces.md::Modal frames"
+
+[concepts."ornaments"]
+title = "Ornament realization"
+status = "available"
+needs = ["modal-frames"]
+source = "crates/neume-ornament/src/lib.rs"
+page = "reference/generative-surfaces.md::Ornament realization"
+
+[concepts."stochastic"]
+title = "Seeded stochastic carrier walks"
+status = "available"
+needs = ["diagram"]
+source = "crates/neume-stoch/src/lib.rs"
+page = "reference/generative-surfaces.md::Stochastic carrier walks"
+
+[concepts."constraint-search"]
+title = "Constraint search and iterative refinement"
+status = "available"
+needs = ["realization-policy"]
+source = "crates/neume-solve/src/lib.rs"
+page = "reference/generative-surfaces.md::Constraint search and refinement"
+
+[concepts."generator-inspection"]
+title = "Inspect generative evidence"
+status = "available"
+needs = ["stochastic", "constraint-search"]
+source = "crates/neume-cli/src/inspect.rs"
+page = "reference/generative-surfaces.md::Inspection"
+
+[concepts."standard-registry"]
+title = "Frozen standard application package registry"
+status = "available"
+needs = ["contracts"]
+source = "crates/neume-standard/src/lib.rs"
+page = "reference/package-activation.md::Application owner"
+
+[concepts."native-packages"]
+title = "External Rust musical packages"
+status = "available"
+needs = ["standard-registry"]
+source = "crates/neume-package/tests/fixtures/external-tradition/Cargo.toml"
+page = "reference/package-activation.md::Choose an extension level"
+
+[concepts."wasm-activation"]
+title = "Lock-verified sandboxed Wasm activation"
+status = "available"
+needs = ["standard-registry", "project-lock"]
+source = "crates/neume-ext/src/lib.rs"
+page = "reference/package-activation.md::Locked WebAssembly activation"
+
+[concepts."extension-scaffolds"]
+title = "Native, source, and Wasm extension scaffolds"
+status = "available"
+needs = ["wasm-activation", "native-packages"]
+source = "crates/neume-cli/src/project.rs"
+page = "reference/package-activation.md::Maintained scaffolds"
+
+[concepts."activation-evidence"]
+title = "Ten-stage package activation evidence"
+status = "available"
+needs = ["standard-registry", "search"]
+source = "crates/neume-book-tests/tests/reference_registry.rs"
+page = "reference/package-activation.md::Fixture inventory"
+
+[concepts."gesture"]
+title = "Continuous pitch gesture and curve"
+status = "available"
+needs = ["context", "note-literals"]
+source = "crates/neume-core/src/pitch_gesture.rs"
+page = "reference/pitch-gestures.md::Core types"
+
+[concepts."gesture-curve"]
+title = "Gesture interpolation and curve rules"
+status = "available"
+needs = ["gesture"]
+source = "crates/neume-core/src/pitch_gesture.rs"
+page = "reference/pitch-gestures.md::Curve rules"
+
+[concepts."gesture-approximation"]
+title = "Gesture approximation and overflow"
+status = "available"
+needs = ["gesture-curve"]
+source = "crates/neume-core/src/pitch_gesture.rs"
+page = "reference/pitch-gestures.md::Approximation and overflow"
+
+[concepts."gesture-targets"]
+title = "Synth, conventional MIDI, and MPE gesture targets"
+status = "available"
+needs = ["gesture-approximation"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/pitch-gestures.md::Target capabilities"
+
+[concepts."gesture-evidence"]
+title = "Pitch-gesture realization evidence"
+status = "available"
+needs = ["gesture-targets"]
+source = "crates/neume-book-tests/tests/pitch_gesture_tutorial.rs"
+page = "reference/pitch-gestures.md::Evidence fields"
+
+[concepts."transform-registry"]
+title = "Registered pattern transforms"
+status = "available"
+needs = ["pipe"]
+source = "crates/neume-pattern-transform/src/lib.rs"
+page = "reference/transforms.md::Catalogue (thirty-three registered transforms)"
+
+[concepts."transform-functions"]
+title = "Pattern-transform library functions"
+status = "available"
+needs = ["transform-registry"]
+source = "crates/neume-pattern-transform/src/lib.rs"
+page = "reference/transforms.md::Library functions, not registered as DSL transforms"
+
+[concepts."transform-composition"]
+title = "Pattern-transform composition"
+status = "available"
+needs = ["transform-registry"]
+source = "crates/neume-pattern-transform/src/lib.rs"
+page = "reference/transforms.md::Composition"
+
+[concepts."transform-laws"]
+title = "Transform law evidence and scope"
+status = "available"
+needs = ["transform-composition"]
+source = "crates/neume-cat/src/lib.rs"
+page = "reference/transforms.md::Law boundary"
+
+[concepts."effect-families"]
+title = "Typed effect families"
+status = "available"
+needs = ["compound-expressions"]
+source = "crates/neume-effect/src/lib.rs"
+page = "reference/effect-families.md::The nine families"
+
+[concepts."effect-values"]
+title = "Effect values and term encoding"
+status = "available"
+needs = ["effect-families"]
+source = "crates/neume-effect/src/lib.rs"
+page = "reference/effect-families.md::The term encoding"
+
+[concepts."handlers"]
+title = "Handler binding and composition"
+status = "available"
+needs = ["effect-values"]
+source = "crates/neume-effect/src/lib.rs"
+page = "reference/effect-families.md::Handler composition"
+
+[concepts."recipes"]
+title = "Axis-specific recipe registries"
+status = "available"
+needs = ["standard-registry"]
+source = "crates/neume-recipe/src/lib.rs"
+page = "reference/recipes.md::Surface"
+
+[concepts."recipe-merge"]
+title = "Recipe lookup, resolution, and merge"
+status = "available"
+needs = ["recipes"]
+source = "crates/neume-recipe/src/lib.rs"
+page = "reference/recipes.md::Recipe resolution and merge"
+
+[concepts."genres"]
+title = "Bundled genre records"
+status = "available"
+needs = ["recipes"]
+source = "crates/neume-genres/src/lib.rs"
+page = "reference/genres.md::Bundled mathematical genres"
+
+[concepts."genre-merge"]
+title = "Default-mediated genre composition"
+status = "available"
+needs = ["genres", "recipe-merge"]
+source = "crates/neume-genres/src/lib.rs"
+page = "reference/genres.md::Composition by default-mediated merge"
+
+[concepts."genre-policies"]
+title = "Genre conflict policies"
+status = "available"
+needs = ["genre-merge"]
+source = "crates/neume-genres/src/lib.rs"
+page = "reference/genres.md::Conflict policies"
+
+[concepts."cli"]
+title = "Command-line interface"
+status = "available"
+needs = ["source"]
+source = "crates/neume-cli/src/lib.rs::pub enum Command"
+page = "reference/cli.md::Top-level subcommands"
+
+[concepts."source-tools"]
+title = "Parse, unparse, format, expand, and lint commands"
+status = "available"
+needs = ["cli", "grammar"]
+source = "crates/neume-cli/src/ergonomics.rs"
+page = "reference/cli.md::Common subcommand surfaces"
+
+[concepts."voice-check"]
+title = "Rule-based voice checks"
+status = "available"
+needs = ["cli", "constraint-declaration"]
+source = "crates/neume-cli/src/check.rs"
+page = "reference/cli.md::`neume check FILE [--rules NAME] [--json]`"
+
+[concepts."cli-monitoring"]
+title = "Command-line metering and analysis"
+status = "available"
+needs = ["cli"]
+source = "crates/neume-cli/src/meter.rs"
+page = "reference/cli.md::`neume meter`"
+
+[concepts."tunings"]
+title = "Tuning registry and Scala imports"
+status = "available"
+needs = ["cli", "context"]
+source = "crates/neume-cli/src/tunings.rs"
+page = "reference/cli.md::`neume tunings`"
+
+[concepts."history"]
+title = "History revisions, merge, blame, ancestry, and bisect"
+status = "available"
+needs = ["cli", "panproto-codecs"]
+source = "crates/neume-history/src/lib.rs"
+page = "reference/cli.md::`neume history <SUBACTION>`"
+
+[concepts."olog"]
+title = "Workspace and history ologs"
+status = "available"
+needs = ["history"]
+source = "crates/neume-olog/src/lib.rs"
+page = "reference/cli.md::`neume olog <SUBACTION>`"
+
+[concepts."project-tools"]
+title = "Project lock, inspection, save, diff, and bundle commands"
+status = "available"
+needs = ["cli", "project-lock"]
+source = "crates/neume-cli/src/project.rs"
+page = "reference/cli.md::`neume project lock SPECIFICATION [--output LOCK]`"
+
+[concepts."cli-extensions"]
+title = "Verify and activate project extensions from the CLI"
+status = "available"
+needs = ["project-tools", "wasm-activation"]
+source = "crates/neume-cli/src/project.rs::Extensions"
+page = "reference/cli.md::`neume project extensions SPECIFICATION --lock LOCK`"
+
+[concepts."cli-genres"]
+title = "Compose genres and inspect recipes, punctuations, and role schemes"
+status = "available"
+needs = ["cli", "genre-merge"]
+source = "crates/neume-cli/src/genres.rs::pub enum ActivationAction"
+page = "reference/cli.md::Genre and recipe registry commands"
+
+[concepts."performance-replay"]
+title = "Performance log and deterministic replay"
+status = "available"
+needs = ["cli", "voice-declaration"]
+source = "crates/neume-cli/src/replay.rs"
+page = "reference/cli.md::`neume replay PERF --source FILE -o OUT.mid`"
+
+[concepts."plugins"]
+title = "CLAP and VST3 discovery and parameter inspection"
+status = "conditional"
+needs = ["cli", "bus-declaration"]
+source = "crates/neume-cli/src/plugin.rs"
+page = "reference/cli.md::`neume plugin <list|params>`"
+
+[concepts."shell-completions"]
+title = "Shell completion scripts"
+status = "available"
+needs = ["cli"]
+source = "crates/neume-cli/src/completions.rs"
+page = "reference/cli.md::`neume completions SHELL`"
+
+[concepts."manpages"]
+title = "Generated manual pages"
+status = "available"
+needs = ["cli"]
+source = "crates/neume-cli/src/man.rs"
+page = "reference/cli.md::`neume man --dir DIR`"
+
+[concepts."cli-json"]
+title = "Structured output and diagnostic JSON"
+status = "available"
+needs = ["cli"]
+source = "crates/neume-cli/src/diagnostic.rs"
+page = "reference/cli.md::Machine-readable output"
+
+[concepts."exit-codes"]
+title = "Command status and exit codes"
+status = "available"
+needs = ["cli", "cli-json"]
+source = "crates/neume-cli/src/main.rs"
+page = "reference/cli.md::Exit codes"
+
+[concepts."tui"]
+title = "Terminal editor and session app"
+status = "available"
+needs = ["source"]
+source = "crates/neume-tui/src/app.rs"
+page = "reference/tui.md::Layout"
+
+[concepts."tui-modes"]
+title = "Composition and improv modes"
+status = "available"
+needs = ["tui"]
+source = "crates/neume-tui/src/app.rs"
+page = "reference/tui.md::Modes"
+
+[concepts."live-session"]
+title = "Runtime session tracks, scenes, clips, and transport"
+status = "available"
+needs = ["voice-declaration", "event-pattern"]
+source = "crates/neume-live/src/session.rs::pub struct Session"
+page = "reference/tui.md::Modes"
+
+[concepts."tui-keys"]
+title = "Terminal keymaps and pane focus"
+status = "available"
+needs = ["tui-modes"]
+source = "crates/neume-tui/src/keymap.rs"
+page = "reference/tui.md::Universal keybinds"
+
+[concepts."tui-composition"]
+title = "Composition editing, save, syntax, and diagnostics"
+status = "available"
+needs = ["tui-modes", "grammar"]
+source = "crates/neume-tui/src/modes/composition.rs"
+page = "reference/tui.md::Composition-mode keybinds"
+
+[concepts."tui-session"]
+title = "Quantized scenes, clip launch, mute, solo, and arm"
+status = "available"
+needs = ["tui-modes", "live-session"]
+source = "crates/neume-live/src/launcher.rs"
+page = "reference/tui.md::Improv-mode keybinds"
+
+[concepts."tui-commands"]
+title = "Ex commands, completion, evaluation, tempo, recording, and snapshots"
+status = "available"
+needs = ["tui-modes"]
+source = "crates/neume-tui/src/commands/registry.rs"
+page = "reference/tui.md::Ex-command bar"
+
+[concepts."tui-undo"]
+title = "Runtime command history and editor buffer checkpoints"
+status = "available"
+needs = ["tui-commands", "tui-composition"]
+source = "crates/neume-tui/src/commands/improv.rs::checkpoint_source"
+page = "reference/tui.md::Undo and checkpoints"
+
+[concepts."tui-olog"]
+title = "Registry olog and artifact queries in the TUI"
+status = "available"
+needs = ["tui-commands"]
+source = "crates/neume-tui/src/commands/olog.rs::render_realizes"
+page = "reference/tui.md::Cross-mode commands"
+
+[concepts."source-revisions"]
+title = "Manual, debounced, and watched source revisions"
+status = "available"
+needs = ["tui-composition"]
+source = "crates/neume-tui/src/app.rs"
+page = "reference/tui.md::Automatic source revisions"
+
+[concepts."live-replacement"]
+title = "Sparse swap and full session replacement"
+status = "available"
+needs = ["source-revisions"]
+source = "crates/neume-live/src/swap.rs"
+page = "reference/tui.md::Automatic source revisions"
+
+[concepts."tui-inspection"]
+title = "Mix, plugin, spectrum, scope, and structural inspectors"
+status = "available"
+needs = ["tui-modes", "projections"]
+source = "crates/neume-tui/src/widgets/mod.rs"
+page = "reference/tui.md::Inspectors"
+
+[concepts."playback-highlight"]
+title = "Source-synchronized playback highlighting"
+status = "available"
+needs = ["source-revisions", "tui-composition"]
+source = "crates/neume-tui/src/playback_highlight.rs"
+page = "reference/tui.md::Playback highlighting"
+
+[concepts."tui-accessibility"]
+title = "Terminal text status and reduced motion"
+status = "available"
+needs = ["tui-keys"]
+source = "crates/neume-tui/src/main.rs"
+page = "reference/tui.md::Accessibility boundary"
+
+[concepts."lsp"]
+title = "Language server and VS Code integration"
+status = "available"
+needs = ["source", "grammar"]
+source = "crates/neume-lsp/src/workspace.rs"
+page = "reference/language-server.md::Compiler ownership"
+
+[concepts."editor-sync"]
+title = "Open-document synchronization and versions"
+status = "available"
+needs = ["lsp"]
+source = "crates/neume-lsp/src/workspace.rs"
+page = "reference/language-server.md::Document synchronization"
+
+[concepts."hover"]
+title = "Hover and document explanation"
+status = "available"
+needs = ["editor-sync"]
+source = "crates/neume-lsp/src/workspace.rs"
+page = "reference/language-server.md::Hover"
+
+[concepts."editor-completion"]
+title = "Context-aware completion"
+status = "available"
+needs = ["editor-sync", "standard-registry"]
+source = "crates/neume-lsp/src/workspace.rs"
+page = "reference/language-server.md::Completion"
+
+[concepts."editor-navigation"]
+title = "Definitions, references, and rename"
+status = "available"
+needs = ["editor-sync"]
+source = "crates/neume-lsp/src/workspace.rs"
+page = "reference/language-server.md::Navigation and refactoring"
+
+[concepts."editor-format"]
+title = "Source formatting through the language server"
+status = "available"
+needs = ["editor-sync", "grammar"]
+source = "crates/neume-lsp/src/lib.rs"
+page = "reference/language-server.md::Formatting"
+
+[concepts."editor-tokens"]
+title = "Context-aware semantic tokens"
+status = "available"
+needs = ["editor-sync"]
+source = "crates/neume-lsp/src/lib.rs"
+page = "reference/language-server.md::Semantic tokens"
+
+[concepts."editor-package-help"]
+title = "Registry-backed package help in editors"
+status = "available"
+needs = ["lsp", "standard-registry"]
+source = "crates/neume-lsp/src/lib.rs"
+page = "reference/language-server.md::Package help extension"
+
+[concepts."editor-project-metadata"]
+title = "Project metadata through the language server"
+status = "available"
+needs = ["lsp", "project-lock"]
+source = "crates/neume-lsp/src/lib.rs"
+page = "reference/language-server.md::Project metadata extension"
+
+[concepts."python"]
+title = "Python stable-ABI extension"
+status = "available"
+needs = ["source", "schedule", "standard-registry"]
+source = "crates/neume-py/src/lib.rs"
+page = "reference/python.md::Parse and schedule"
+
+[concepts."python-pattern"]
+title = "Python Pattern and Event API"
+status = "available"
+needs = ["python"]
+source = "crates/neume-py/src/pattern.rs"
+page = "reference/python.md::Patterns and events"
+
+[concepts."python-transform"]
+title = "Python registered transforms"
+status = "available"
+needs = ["python-pattern", "transform-registry"]
+source = "crates/neume-py/src/transform.rs"
+page = "reference/python.md::Registered transforms"
+
+[concepts."python-evidence"]
+title = "Python schedule, automation, trace, and provenance"
+status = "available"
+needs = ["python", "schedule"]
+source = "crates/neume-py/src/schedule.rs"
+page = "reference/python.md::Schedule inspection"
+
+[concepts."python-export"]
+title = "Python MIDI and MusicXML export"
+status = "available"
+needs = ["python-pattern", "python-evidence"]
+source = "crates/neume-py/src/io.rs"
+page = "reference/python.md::Export and render"
+
+[concepts."midi-file"]
+title = "Standard MIDI File and multi-voice output"
+status = "available"
+needs = ["schedule", "cli"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::Standard MIDI File"
+
+[concepts."mpe-file"]
+title = "MPE MIDI output"
+status = "available"
+needs = ["midi-file", "gesture"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::MPE MIDI"
+
+[concepts."musicxml"]
+title = "MusicXML scores"
+status = "available"
+needs = ["schedule"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::MusicXML 4.0"
+
+[concepts."lilypond"]
+title = "Lilypond notation output"
+status = "available"
+needs = ["schedule"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::Lilypond"
+
+[concepts."reaper"]
+title = "Reaper RPP output"
+status = "available"
+needs = ["schedule"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::Reaper RPP"
+
+[concepts."wav"]
+title = "Offline stereo PCM WAV output"
+status = "available"
+needs = ["schedule"]
+source = "crates/neume-cli/src/play.rs"
+page = "reference/file-formats.md::16-bit stereo WAV (offline render)"
+
+[concepts."control-pattern"]
+title = "Control-pattern JSON interchange"
+status = "available"
+needs = ["event-pattern"]
+source = "crates/neume-output/src/lib.rs"
+page = "reference/file-formats.md::Control patterns (JSON)"
+
+[concepts."stems"]
+title = "Offline stem taps and stages"
+status = "available"
+needs = ["wav"]
+source = "crates/neume-live/src/stems.rs"
+page = "reference/offline-stems.md::Stage reference"
+
+[concepts."stem-recombination"]
+title = "Stem alignment and recombination boundaries"
+status = "available"
+needs = ["stems"]
+source = "crates/neume-live/src/stems.rs"
+page = "reference/offline-stems.md::Recombine at a declared boundary"
+
+[concepts."stem-manifest"]
+title = "Stem manifest and contribution ownership"
+status = "available"
+needs = ["stems"]
+source = "crates/neume-live/src/stems.rs"
+page = "reference/offline-stems.md::Read the manifest"
+
+[concepts."foreign-documents"]
+title = "Grammar-backed foreign documents and optics"
+status = "available"
+needs = ["grammar", "panproto-codecs"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Public document API"
+
+[concepts."foreign-score"]
+title = "Semantic score routes"
+status = "available"
+needs = ["foreign-documents", "midi-file"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Score route"
+
+[concepts."foreign-pattern"]
+title = "Semantic pattern routes"
+status = "available"
+needs = ["foreign-documents", "mini"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Pattern route"
+
+[concepts."foreign-transform"]
+title = "Semantic transform routes"
+status = "available"
+needs = ["foreign-documents", "transform-registry"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Transform route"
+
+[concepts."foreign-tuning"]
+title = "Semantic tuning routes"
+status = "available"
+needs = ["foreign-documents", "tunings"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Tuning route"
+
+[concepts."foreign-harmony"]
+title = "Semantic harmony routes"
+status = "available"
+needs = ["foreign-documents", "analysis"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Harmony route"
+
+[concepts."foreign-routing"]
+title = "Semantic routing routes"
+status = "available"
+needs = ["foreign-documents", "bus-declaration"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Routing route"
+
+[concepts."foreign-automation"]
+title = "Semantic automation routes"
+status = "available"
+needs = ["foreign-documents", "tempo-automation"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Automation route"
+
+[concepts."foreign-ambiguity"]
+title = "Route selection and ambiguity"
+status = "available"
+needs = ["foreign-documents"]
+source = "crates/neume-foreign/src/lib.rs"
+page = "reference/foreign-languages.md::Ambiguity"
+
+[concepts."foreign-evidence"]
+title = "Bridge laws, bounded corpora, and downstream evidence"
+status = "available"
+needs = ["foreign-documents"]
+source = "crates/neume-foreign/src/evidence.rs"
+page = "reference/foreign-languages.md::Evidence revision 8"
+
+[concepts."bus-targets"]
+title = "Synth, plugin, MIDI, OSC, CV, and device targets"
+status = "available"
+needs = ["bus-declaration"]
+source = "crates/neume-live/src/routing.rs"
+page = "reference/bus-targets.md::Target forms"
+
+[concepts."bus-projection"]
+title = "Projection syntax and inherited routes"
+status = "available"
+needs = ["bus-targets"]
+source = "crates/neume-live/src/routing.rs"
+page = "reference/bus-targets.md::Projection form"
+
+[concepts."sends"]
+title = "Runtime sends and pre/post placement"
+status = "available"
+needs = ["send-declaration", "bus-targets"]
+source = "crates/neume-live/src/mixer.rs"
+page = "reference/bus-targets.md::Sends"
+
+[concepts."groups"]
+title = "Runtime submix groups"
+status = "available"
+needs = ["group-declaration", "bus-targets"]
+source = "crates/neume-live/src/mixer.rs"
+page = "reference/bus-targets.md::Groups"
+
+[concepts."parameter-routing"]
+title = "Parameter mapping and control lanes"
+status = "available"
+needs = ["param-declaration", "bus-targets"]
+source = "crates/neume-live/src/param_runtime.rs"
+page = "reference/bus-targets.md::Parameter mapping"
+
+[concepts."audio-profile"]
+title = "Persistent audio devices and profiles"
+status = "available"
+needs = ["bus-targets"]
+source = "crates/neume-rt/src/audio_profile.rs"
+page = "reference/audio-profiles.md::Complete profile"
+
+[concepts."audio-catalog"]
+title = "Device catalog and negotiated properties"
+status = "available"
+needs = ["audio-profile"]
+source = "crates/neume-rt/src/audio_profile.rs"
+page = "reference/audio-profiles.md::Fields"
+
+[concepts."profile-resolution"]
+title = "Profile selection and exact negotiation"
+status = "available"
+needs = ["audio-profile"]
+source = "crates/neume-rt/src/audio_profile.rs"
+page = "reference/audio-profiles.md::Resolution precedence"
+
+[concepts."audio-fallback"]
+title = "Profile fallback policy"
+status = "available"
+needs = ["profile-resolution"]
+source = "crates/neume-rt/src/audio_profile.rs"
+page = "reference/audio-profiles.md::Fallback policy"
+
+[concepts."duplex-clock"]
+title = "Clock ownership, latency, and drift"
+status = "available"
+needs = ["profile-resolution"]
+source = "crates/neume-rt/src/lib.rs"
+page = "reference/audio-profiles.md::Duplex clock policy"
+
+[concepts."audio-measurements"]
+title = "Runtime audio measurements"
+status = "available"
+needs = ["duplex-clock"]
+source = "crates/neume-live/src/runtime.rs"
+page = "reference/audio-profiles.md::Runtime measurements"
+
+[concepts."audio-channels"]
+title = "Multichannel bus and physical maps"
+status = "available"
+needs = ["profile-resolution", "bus-targets"]
+source = "crates/neume-live/src/hardware_routing.rs"
+page = "reference/audio-profiles.md::Explicit physical channel maps"
+
+[concepts."audio-reopen"]
+title = "Exact device reopen"
+status = "available"
+needs = ["profile-resolution"]
+source = "crates/neume-rt/src/audio_profile.rs"
+page = "reference/audio-profiles.md::Reopening"
+
+[concepts."audio-recovery"]
+title = "Device fault recovery and no silent reroute"
+status = "available"
+needs = ["audio-reopen"]
+source = "crates/neume-live/src/runtime.rs"
+page = "reference/audio-profiles.md::Recovery after a stream fault"
+
+[concepts."device-profile"]
+title = "External MIDI, CV, and DSP profiles"
+status = "available"
+needs = ["device-declaration"]
+source = "crates/neume-devices/src/lib.rs"
+page = "reference/device-profiles.md::TOML schema"
+
+[concepts."profile-composition"]
+title = "Device registration and profile composition"
+status = "available"
+needs = ["device-profile"]
+source = "crates/neume-devices/src/lib.rs"
+page = "reference/device-profiles.md::Profile composition"
+
+[concepts."udi"]
+title = "Universal Device Inquiry"
+status = "available"
+needs = ["device-profile"]
+source = "crates/neume-devices/src/lib.rs"
+page = "reference/device-profiles.md::UDI (Universal Device Inquiry)"
+
+[concepts."project-spec"]
+title = "Declarative project specification"
+status = "available"
+needs = ["source", "standard-registry"]
+source = "crates/neume-project/src/lib.rs"
+page = "reference/project-specification.md::Specification schema"
+
+[concepts."project-lock"]
+title = "Deterministic project lock and provenance"
+status = "available"
+needs = ["project-spec"]
+source = "crates/neume-project/src/lib.rs"
+page = "reference/project-specification.md::Canonical lock"
+
+[concepts."project-verification"]
+title = "Project verification and machine-readable diagnostics"
+status = "available"
+needs = ["project-lock"]
+source = "crates/neume-project/src/lib.rs"
+page = "reference/project-specification.md::Verification and diagnostics"
+
+[concepts."project-lsp"]
+title = "Editor project metadata request"
+status = "available"
+needs = ["project-lock", "lsp"]
+source = "crates/neume-lsp/src/lib.rs"
+page = "reference/project-specification.md::Language server request"
+
+[concepts."runtime-snapshot"]
+title = "Runtime project snapshots"
+status = "available"
+needs = ["live-session"]
+source = "crates/neume-live/src/project.rs"
+page = "reference/project-format.md::What a project does and does not capture"
+
+[concepts."plugin-state"]
+title = "Opaque CLAP and VST3 plugin state"
+status = "conditional"
+needs = ["runtime-snapshot", "plugins"]
+source = "crates/neume-live/src/project.rs"
+page = "reference/project-format.md::Schema"
+
+[concepts."recorded-take"]
+title = "Recorded clip and source identity"
+status = "available"
+needs = ["runtime-snapshot", "audio-channels"]
+source = "crates/neume-live/src/project.rs"
+page = "reference/project-format.md::Schema"
+
+[concepts."project-diff"]
+title = "Snapshot diff and apply diagnostics"
+status = "available"
+needs = ["runtime-snapshot"]
+source = "crates/neume-live/src/project.rs"
+page = "reference/project-format.md::Diffing two projects"
+
+[concepts."audio-arm"]
+title = "TUI recording arm and disarm"
+status = "conditional"
+needs = ["live-session", "duplex-clock"]
+source = "crates/neume-tui/src/commands/improv.rs::fn rec"
+page = "how-to/record-audio-input.md::In the TUI improv mode"
+
+[concepts."audio-take"]
+title = "Admit, launch, and persist an audio take"
+status = "conditional"
+needs = ["audio-arm", "recorded-take"]
+source = "crates/neume-tui/src/app.rs::take_asset_path"
+page = "how-to/record-audio-input.md::Play and save the take"
+
+[concepts."bundle"]
+title = "Portable project bundle creation"
+status = "available"
+needs = ["project-lock", "runtime-snapshot"]
+source = "crates/neume-bundle/src/lib.rs"
+page = "reference/project-bundles.md::Pack a project"
+
+[concepts."bundle-requirements"]
+title = "External asset and plugin requirements"
+status = "available"
+needs = ["bundle"]
+source = "crates/neume-bundle/src/lib.rs"
+page = "reference/project-bundles.md::Distributable and external content"
+
+[concepts."bundle-inspect"]
+title = "Checked bundle inspection"
+status = "available"
+needs = ["bundle"]
+source = "crates/neume-bundle/src/lib.rs"
+page = "reference/project-bundles.md::Inspect compatibility"
+
+[concepts."bundle-unpack"]
+title = "Checked bundle unpack on a compatible host"
+status = "available"
+needs = ["bundle-inspect"]
+source = "crates/neume-bundle/src/lib.rs"
+page = "reference/project-bundles.md::Unpack on a compatible host"
+
+[concepts."endpoints"]
+title = "Canonical endpoint namespace"
+status = "available"
+needs = ["live-session", "parameter-routing"]
+source = "crates/neume-live/src/endpoint.rs"
+page = "reference/osc-control-input.md::Ownership and flow"
+
+[concepts."osc-input"]
+title = "OSC input and typed value admission"
+status = "available"
+needs = ["endpoints"]
+source = "crates/neume-live/src/osc_input.rs"
+page = "reference/osc-control-input.md::Address and value mapping"
+
+[concepts."osc-bundles"]
+title = "OSC bundle timing and overload limits"
+status = "available"
+needs = ["osc-input"]
+source = "crates/neume-live/src/osc_input.rs"
+page = "reference/osc-control-input.md::Bundles and timetags"
+
+[concepts."osc-authorization"]
+title = "OSC network authorization"
+status = "available"
+needs = ["osc-input"]
+source = "crates/neume-live/src/osc_input.rs"
+page = "reference/osc-control-input.md::Network authorization"
+
+[concepts."endpoint-publication"]
+title = "Revisioned publication of endpoint metadata"
+status = "available"
+needs = ["endpoints"]
+source = "crates/neume-live/src/endpoint_publication.rs::pub struct EndpointPublication"
+page = "reference/osc-control-input.md::OSCQuery discovery"
+
+[concepts."oscquery"]
+title = "OSCQuery metadata discovery, revisions, and DNS-SD"
+status = "available"
+needs = ["endpoint-publication", "osc-authorization"]
+source = "crates/neume-live/src/oscquery.rs::pub struct OscQueryServer"
+page = "reference/osc-control-input.md::OSCQuery discovery"
+
+[concepts."application-port"]
+title = "Application port and revision-checked commands"
+status = "available"
+needs = ["standard-registry", "endpoints"]
+source = "crates/neume-control/src/application.rs"
+page = "reference/application-control.md::Commands and revisions"
+
+[concepts."subscriptions"]
+title = "Application query, delta, and subscription contracts"
+status = "available"
+needs = ["application-port"]
+source = "crates/neume-control/src/application.rs"
+page = "reference/application-control.md::Queries and subscriptions"
+
+[concepts."application-jsonrpc"]
+title = "Local authenticated JSON-RPC framing and transport contract"
+status = "available"
+needs = ["subscriptions"]
+source = "crates/neume-control/src/jsonrpc.rs"
+page = "reference/application-control.md::Local JSON-RPC adapter"
+
+[concepts."synth"]
+title = "Built-in synth and preset registry"
+status = "available"
+needs = ["bus-targets"]
+source = "crates/neume-synth/src/lib.rs"
+page = "reference/synth-presets.md::Categories"
+
+[concepts."synth-subtractive"]
+title = "Subtractive instrument presets"
+status = "available"
+needs = ["synth"]
+source = "crates/neume-synth/src/lib.rs"
+page = "reference/synth-presets.md::Flagship subtractive presets"
+
+[concepts."synth-fm"]
+title = "FM instrument presets"
+status = "available"
+needs = ["synth"]
+source = "crates/neume-synth/src/lib.rs"
+page = "reference/synth-presets.md::FM presets"
+
+[concepts."synth-wavetable"]
+title = "Wavetable instrument presets"
+status = "available"
+needs = ["synth"]
+source = "crates/neume-synth/src/lib.rs"
+page = "reference/synth-presets.md::Wavetable presets"
+
+[concepts."synth-drum"]
+title = "Drum presets on tonal channels"
+status = "available"
+needs = ["synth"]
+source = "crates/neume-synth/src/lib.rs"
+page = "reference/synth-presets.md::Drum-on-tonal-channel presets"
+
+[concepts."dsp-effects"]
+title = "Built-in DSP effect registry"
+status = "available"
+needs = ["synth", "bus-targets"]
+source = "crates/neume-dsp/src/lib.rs"
+page = "reference/dsp-effects.md::Effect surface"
+
+[concepts."effect-parameters"]
+title = "DSP effect parameters"
+status = "available"
+needs = ["dsp-effects"]
+source = "crates/neume-dsp/src/lib.rs"
+page = "reference/dsp-effects.md::Per-effect parameters"
+
+[concepts."reverb"]
+title = "FDN reverb parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/reverb.rs"
+page = "reference/dsp-effects.md::Reverb (FDN)"
+
+[concepts."delay"]
+title = "Stereo delay parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/delay.rs"
+page = "reference/dsp-effects.md::Delay"
+
+[concepts."compressor"]
+title = "Compressor parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/compressor.rs"
+page = "reference/dsp-effects.md::Compressor"
+
+[concepts."equalizer"]
+title = "Eight-band equalizer parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/eq.rs"
+page = "reference/dsp-effects.md::EQ (8-band)"
+
+[concepts."saturator"]
+title = "Saturator parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/saturator.rs"
+page = "reference/dsp-effects.md::Saturator"
+
+[concepts."limiter"]
+title = "Limiter parameters"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/limiter.rs"
+page = "reference/dsp-effects.md::Limiter"
+
+[concepts."bit-crusher"]
+title = "Bit depth and rate reduction return"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/bit_crush.rs"
+page = "reference/dsp-effects.md::Bit crusher"
+
+[concepts."coarse-pitch"]
+title = "Semitone shift return"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/coarse_pitch.rs"
+page = "reference/dsp-effects.md::Coarse pitch"
+
+[concepts."formant"]
+title = "Formant filter return"
+status = "available"
+needs = ["effect-parameters"]
+source = "crates/neume-dsp/src/formant.rs"
+page = "reference/dsp-effects.md::Formant"
+
+[concepts."loudness"]
+title = "Integrated and short-term loudness, true peak"
+status = "available"
+needs = ["dsp-effects"]
+source = "crates/neume-dsp/src/lufs.rs"
+page = "reference/dsp-effects.md::LUFS meter"
+
+[concepts."spectrum"]
+title = "FFT spectrum analysis"
+status = "available"
+needs = ["dsp-effects"]
+source = "crates/neume-dsp/src/spectrum.rs"
+page = "reference/dsp-effects.md::Spectrum"
+
+[concepts."effect-chains"]
+title = "Effect chains and routing placement"
+status = "available"
+needs = ["dsp-effects", "sends", "insert-declaration"]
+source = "crates/neume-dsp/src/lib.rs"
+page = "reference/dsp-effects.md::Effect chain"
+
+[concepts."midi-output"]
+title = "Live external MIDI output"
+status = "conditional"
+needs = ["event-pattern", "bus-targets"]
+source = "crates/neume-rt/src/midi_out.rs"
+page = "how-to/route-midi-out.md::Route events to external MIDI"
+
+[concepts."midi-input"]
+title = "Live MIDI input, remapping, and monitoring"
+status = "conditional"
+needs = ["input-declaration", "live-session"]
+source = "crates/neume-tui/src/commands/midi.rs"
+page = "how-to/route-midi-in.md::Drive neume from external MIDI input"
+
+[concepts."midi-clock"]
+title = "MIDI clock master and slave"
+status = "conditional"
+needs = ["midi-clock-directives"]
+source = "crates/neume-tui/src/commands/midi_clock.rs"
+page = "how-to/sync-midi-clock.md::Synchronise to or from MIDI clock"
+
+[concepts."pure-data"]
+title = "Pure Data vanilla control and status"
+status = "conditional"
+needs = ["osc-input"]
+source = "book/src/how-to/use-pure-data.md"
+page = "reference/roadmap-boundaries.md::Installed and external capabilities"
+
+[concepts."supercollider"]
+title = "SuperCollider score and live integration"
+status = "conditional"
+needs = ["foreign-score", "osc-input"]
+source = "book/src/how-to/use-supercollider.md"
+page = "reference/roadmap-boundaries.md::Installed and external capabilities"
+
+[concepts."stage-acceptance"]
+title = "Test a live setup before a performance"
+status = "conditional"
+needs = ["audio-recovery"]
+source = "ops/stage-soak/README.md"
+page = "reference/roadmap-boundaries.md::Performance and release verification"
+
+[concepts."web"]
+title = "Browser companion, workbench, and performance application"
+status = "planned"
+needs = ["application-port", "browser-render-batches"]
+source = "docs/architecture/README.md::runs the portable runtime in an AudioWorklet"
+page = "reference/browser-runtime.md::Applications"
+
+[concepts."browser-render-batches"]
+title = "Portable binary render batches"
+status = "available"
+needs = ["schedule", "synth"]
+source = "crates/neume-engine/src/render_batch.rs::pub struct RenderBatch"
+page = "explanation/scheduling-and-rt-safety.md::Browser render batches"
+
+[concepts."browser-worklet"]
+title = "Scheduled audio in a browser AudioWorklet"
+status = "available"
+needs = ["browser-render-batches"]
+source = "examples/audio-worklet/check.js"
+page = "reference/browser-runtime.md::Render a schedule"
+
+[concepts."browser-project-storage"]
+title = "Versioned browser project storage with OPFS and IndexedDB"
+status = "available"
+needs = ["project-lock"]
+source = "examples/browser-storage/check.js"
+page = "reference/browser-runtime.md::Store a project revision"
+
+[concepts."live-extension"]
+title = "Licensed Ableton Extension handoff"
+status = "planned"
+needs = ["foreign-documents"]
+source = "integrations/ableton-extensions/README.md"
+page = "reference/roadmap-boundaries.md::Installed and external capabilities"
+
+[concepts."hook-execution"]
+title = "Lifecycle hook execution"
+status = "available"
+needs = ["hooks"]
+source = "crates/neume-dsl/src/lifecycle.rs::pub fn stage"
+page = "reference/directives.md::Lifecycle hooks"
+
+[concepts."computed-projections"]
+title = "Evaluation of computed bus projections"
+status = "available"
+needs = ["bus-projection"]
+source = "crates/neume-dsl/src/bus_projection.rs::pub fn resolve_buses"
+page = "reference/bus-targets.md::Projection form"
+
+[concepts."ableton-link"]
+title = "Ableton Link tempo and phase provider"
+status = "conditional"
+needs = ["audio-profile"]
+source = "providers/ableton-link/README.md"
+page = "how-to/sync-ableton-link.md::Build the provider"
+
+[concepts."link-audio"]
+title = "Link Audio exchange and evidence"
+status = "conditional"
+needs = ["ableton-link", "audio-channels"]
+source = "providers/ableton-link/LINK-AUDIO.md"
+page = "how-to/sync-ableton-link.md::Exchange audio on localhost"
+
+[concepts."live-transport"]
+title = "Max for Live transport to Neume OSC"
+status = "conditional"
+needs = ["osc-input"]
+source = "crates/neume-live/examples/ableton_osc_edge.rs"
+page = "how-to/control-neume-from-ableton-live.md::Map Live transport to OSC"
+
+[concepts."live-clips"]
+title = "Read-only Live Object Model clip capability inspection"
+status = "conditional"
+needs = ["live-transport"]
+source = "integrations/ableton-osc/neume-transport.maxpat"
+page = "how-to/control-neume-from-ableton-live.md::Inspect a clip"
+
+[concepts."live-compatibility"]
+title = "Ableton Live 11 through the Live 13 beta"
+status = "conditional"
+needs = ["live-clips", "ableton-link", "midi-file"]
+source = "scripts/tests/test_ableton_osc_reference.py"
+page = "how-to/control-neume-from-ableton-live.md::Compatible Live versions"
+
+[concepts."live-sdk-preflight"]
+title = "Ableton Extensions SDK preflight"
+status = "conditional"
+needs = ["source"]
+source = "scripts/ableton-extensions-preflight.py"
+page = "how-to/prepare-ableton-extensions.md::Run the content-blind preflight"
+
+[concepts."release-channels"]
+title = "Distribution channels and prerelease identity"
+status = "available"
+needs = ["cli"]
+source = ".github/workflows/release.yml"
+page = "reference/release-artifacts.md::Canonical channels"
+
+[concepts."native-archives"]
+title = "Native archive targets"
+status = "available"
+needs = ["release-channels"]
+source = ".github/workflows/release.yml"
+page = "reference/release-artifacts.md::Native archive matrix"
+
+[concepts."wheels"]
+title = "Stable ABI Python wheels"
+status = "available"
+needs = ["python", "release-channels"]
+source = ".github/workflows/release.yml"
+page = "reference/release-artifacts.md::Python wheel matrix"
+
+[concepts."vsix"]
+title = "Target-specific VS Code extension"
+status = "available"
+needs = ["lsp", "release-channels"]
+source = "editors/vscode/package.json"
+page = "reference/release-artifacts.md::VS Code artifact"
+
+[concepts."book-publication"]
+title = "Built and verified documentation artifact"
+status = "available"
+needs = ["release-channels"]
+source = ".github/workflows/release.yml"
+page = "reference/release-artifacts.md::Documentation"
+
+[concepts."public-crates"]
+title = "Public Rust foundational packages"
+status = "available"
+needs = ["native-packages", "release-channels"]
+source = "scripts/verify-public-packages.sh"
+page = "reference/release-artifacts.md::Public Rust crates"
+
+[concepts."checksums"]
+title = "Artifact checksums and release rehearsal"
+status = "available"
+needs = ["release-channels"]
+source = ".github/workflows/release.yml"
+page = "reference/release-artifacts.md::Checksum contract"
+
+[concepts."accessibility"]
+title = "Keyboard, text, and nonvisual access"
+status = "available"
+needs = ["tui-accessibility", "cli-json", "editor-sync"]
+source = "book/src/how-to/use-neume-nonvisually.md"
+page = "reference/accessibility.md::Interface guarantees in repository tests"
+
+[contexts."source-syntax"]
+reason = "One source file lets us observe tokenization, layout, statement selection, and precedence together."
+source = "crates/neume-grammar/grammar.js"
+members = ["source", "layout", "grammar", "scanner"]
+
+[contexts."source-metadata"]
+reason = "The source-wide directives are scheduled together before any individual voice reaches a target."
+source = "crates/neume-dsl/src/schedule.rs"
+members = ["metadata", "timing-grid", "click-count-in", "midi-clock-directives", "tempo-automation", "hooks", "hook-execution"]
+
+[contexts."declared-structure"]
+reason = "The AST's top-level statement constructors give one vocabulary for assembling a composition."
+source = "crates/neume-dsl/src/ast.rs"
+members = ["theory-declaration", "instrument-declaration", "bus-declaration", "voice-declaration", "roles", "section-declaration", "loop-declaration", "bindings", "transform-declaration", "modules", "records", "modulation", "send-declaration", "insert-declaration", "group-declaration", "param-declaration", "scene-declaration", "device-declaration", "controller-surface", "cue-declaration", "constraint-declaration", "album-declaration", "improv-kernel", "input-declaration", "zoom-declaration", "macro-declaration"]
+
+[contexts."expressions"]
+reason = "The grammar's expression layer combines literals, binding forms, and qualified sorts inside a declared value."
+source = "crates/neume-dsl/src/to_panproto.rs"
+members = ["precedence", "atoms", "compound-expressions", "pattern-streams", "weighted-choice", "sort-expressions"]
+
+[contexts."literal-patterns"]
+reason = "The mini-notation parser reads event tokens and timing instructions inside the same string."
+source = "crates/neume-dsl/src/mini.rs"
+members = ["mini", "drum-aliases", "active-degrees", "note-literals", "mini-grouping", "event-pattern"]
+
+[contexts."pattern-operators"]
+reason = "Pipeline, concatenation, and stacking can be read off a single ordered voice expression."
+source = "crates/neume-grammar/grammar.js::const PREC"
+members = ["pipe", "sequential", "parallel"]
+
+[contexts."typed-structure"]
+reason = "The structural system's shared types explain how a diagram becomes a scheduled event with inspectable evidence."
+source = "crates/neume-realize/src/lib.rs"
+members = ["phase-map", "schedule", "identity", "context", "diagram", "analysis", "contracts", "typed-transforms", "realization-policy", "search", "panproto-codecs", "structural-types", "structural-diagnostics", "projections"]
+
+[contexts."generators"]
+reason = "One package-aware schedule can combine cyclic, modal, stochastic, and constraint-based material inside a voice or ensemble."
+source = "crates/neume-book-tests/tests/snippets.rs"
+members = ["cycle-generation", "complementary-roles", "density-transitions", "modal-frames", "ornaments", "stochastic", "constraint-search", "generator-inspection"]
+
+[contexts."public-packages"]
+reason = "An application admits packages and extensions against a checked registry and project lock."
+source = "crates/neume-book-tests/tests/reference_registry.rs"
+members = ["standard-registry", "native-packages", "wasm-activation", "extension-scaffolds", "activation-evidence"]
+
+[contexts."tuning-gesture"]
+reason = "One continuous source gesture can be inspected before selecting among three output representations."
+source = "crates/neume-book-tests/tests/pitch_gesture_tutorial.rs"
+members = ["gesture", "gesture-curve", "gesture-approximation", "gesture-targets", "gesture-evidence"]
+
+[contexts."registered-transforms"]
+reason = "The transform registry dispatches uniform pattern operations and reports their checked law boundaries."
+source = "crates/neume-book-tests/tests/reference_registry.rs"
+members = ["transform-registry", "transform-functions", "transform-composition", "transform-laws"]
+
+[contexts."effect-handlers"]
+reason = "The same handler model supports each typed effect family during term evaluation."
+source = "crates/neume-effect/src/lib.rs"
+members = ["effect-families", "effect-values", "handlers"]
+
+[contexts."registry-recipes"]
+reason = "Recipes are selected and composed within the same axis-specific record model."
+source = "crates/neume-recipe/src/lib.rs"
+members = ["recipes", "recipe-merge"]
+
+[contexts."registry-genres"]
+reason = "A genre combines per-axis recipes and can record an explicit conflict policy for merges."
+source = "crates/neume-genres/src/lib.rs"
+members = ["genres", "genre-merge", "genre-policies"]
+
+[contexts."application-cli"]
+reason = "The CLI command tree exposes authoring, inspection, output, and environment operations as one shell interface."
+source = "crates/neume-cli/src/lib.rs::pub enum Command"
+members = ["cli", "source-tools", "voice-check", "cli-monitoring", "tunings", "history", "olog", "project-tools", "cli-extensions", "cli-genres", "performance-replay", "plugins", "shell-completions", "manpages", "cli-json", "exit-codes"]
+
+[contexts."application-tui"]
+reason = "The terminal application's two modes operate on one edited source and bound runtime."
+source = "crates/neume-tui/src/app.rs"
+members = ["tui", "tui-modes", "live-session", "tui-keys", "tui-composition", "tui-session", "tui-commands", "tui-undo", "tui-olog", "source-revisions", "live-replacement", "tui-inspection", "playback-highlight", "tui-accessibility"]
+
+[contexts."editor-lsp"]
+reason = "The language server publishes compiler information for an open document through one editor session."
+source = "crates/neume-lsp/src/workspace.rs"
+members = ["lsp", "editor-sync", "hover", "editor-completion", "editor-navigation", "editor-format", "editor-tokens", "editor-package-help", "editor-project-metadata"]
+
+[contexts."python-workflow"]
+reason = "A notebook can iterate, transform, inspect, and export the same scheduled Rust events."
+source = "crates/neume-py/tests/test_pipeline.py"
+members = ["python", "python-pattern", "python-transform", "python-evidence", "python-export"]
+
+[contexts."output-targets"]
+reason = "A frozen schedule is the input to all file writers, each with a different representable event set."
+source = "crates/neume-cli/src/export.rs"
+members = ["midi-file", "mpe-file", "musicxml", "lilypond", "reaper", "wav", "control-pattern"]
+
+[contexts."stem-rendering"]
+reason = "One frozen mixer graph provides aligned stem taps and one manifest."
+source = "crates/neume-live/src/stems.rs"
+members = ["stems", "stem-recombination", "stem-manifest"]
+
+[contexts."semantic-interop"]
+reason = "One translation dispatch requires a route capability and returns scoped evidence and losses."
+source = "crates/neume-foreign/src/lib.rs"
+members = ["foreign-documents", "foreign-score", "foreign-pattern", "foreign-transform", "foreign-tuning", "foreign-harmony", "foreign-routing", "foreign-automation", "foreign-ambiguity", "foreign-evidence"]
+
+[contexts."routing-graph"]
+reason = "Bus targets, groups, and parameter projections inhabit the same runtime routing graph."
+source = "crates/neume-live/src/routing.rs"
+members = ["bus-targets", "bus-projection", "computed-projections", "sends", "groups", "parameter-routing"]
+
+[contexts."audio-profile"]
+reason = "One audio profile determines concrete stream selection, maps, clock policy, and recovery."
+source = "crates/neume-rt/src/audio_profile.rs"
+members = ["audio-profile", "audio-catalog", "profile-resolution", "audio-fallback", "duplex-clock", "audio-measurements", "audio-channels", "audio-reopen", "audio-recovery"]
+
+[contexts."device-profile"]
+reason = "An external profile connects device identity, authored declarations, and capability projection."
+source = "crates/neume-devices/src/lib.rs"
+members = ["device-profile", "profile-composition", "udi"]
+
+[contexts."project-lock"]
+reason = "Declarative project specifications and their lock records establish one environment for resolution."
+source = "crates/neume-project/src/lib.rs"
+members = ["project-spec", "project-lock", "project-verification", "project-lsp"]
+
+[contexts."project-state"]
+reason = "A runtime snapshot can be written, checked, applied, and compared through its versioned schema."
+source = "crates/neume-live/src/project.rs"
+members = ["runtime-snapshot", "plugin-state", "recorded-take", "project-diff"]
+
+[contexts."recording-session"]
+reason = "One armed input track becomes a finished take, an admitted clip slot, and a persisted WAV asset."
+source = "crates/neume-tui/src/app.rs::collect_finished_recordings"
+members = ["audio-arm", "audio-take"]
+
+[contexts."project-bundle"]
+reason = "A bundle seals a lock, snapshot, and distributable project content in one archive."
+source = "crates/neume-bundle/src/lib.rs"
+members = ["bundle", "bundle-requirements", "bundle-inspect", "bundle-unpack"]
+
+[contexts."osc-admission"]
+reason = "One bounded input worker validates a message through the endpoint namespace used by the live runtime."
+source = "crates/neume-live/src/osc_input.rs"
+members = ["endpoints", "osc-input", "osc-bundles", "osc-authorization", "endpoint-publication", "oscquery"]
+
+[contexts."app-control"]
+reason = "One Rust application port exposes revision-checked commands, typed views, and finite subscription queues."
+source = "crates/neume-control/tests/application_port.rs"
+members = ["application-port", "subscriptions", "application-jsonrpc"]
+
+[contexts."audio-engine"]
+reason = "Synth presets are selectable voices in one instrument registry."
+source = "crates/neume-synth/src/lib.rs"
+members = ["synth", "synth-subtractive", "synth-fm", "synth-wavetable", "synth-drum"]
+
+[contexts."effects-chain"]
+reason = "The mixer applies ordered DSP effects to a voice or group below the routing graph."
+source = "crates/neume-dsp/src/lib.rs"
+members = ["dsp-effects", "effect-parameters", "reverb", "delay", "compressor", "equalizer", "saturator", "limiter", "bit-crusher", "coarse-pitch", "formant", "loudness", "spectrum", "effect-chains"]
+
+[contexts."midi-output"]
+reason = "A physical MIDI port realizes a timed voice through an explicit target binding."
+source = "crates/neume-rt/src/midi_out.rs"
+members = ["midi-output"]
+
+[contexts."midi-input"]
+reason = "An attached MIDI device and a route feed one runtime track or mapped parameter."
+source = "crates/neume-tui/src/commands/midi.rs"
+members = ["midi-input"]
+
+[contexts."midi-sync"]
+reason = "One clock mode chooses how transport and tempo advance in a MIDI setup."
+source = "crates/neume-tui/src/commands/midi_clock.rs"
+members = ["midi-clock"]
+
+[contexts."external-hosts"]
+reason = "External hosts get an explicit control or score interface with scoped test evidence."
+source = "crates/neume-live/src/osc_input.rs::pub struct OscControlInput"
+members = ["pure-data", "supercollider", "stage-acceptance", "live-extension"]
+
+[contexts."browser-rendering"]
+reason = "The Chromium fixture uses prepared frame batches to hand scheduled events to its AudioWorklet."
+source = "docs/architecture/browser-render-abi.md"
+members = ["browser-render-batches", "browser-worklet", "web"]
+
+[contexts."browser-storage"]
+reason = "A browser host can store the source revision alongside the schedule it renders."
+source = "docs/architecture/browser-storage.md"
+members = ["project-lock", "browser-project-storage", "browser-worklet", "web"]
+
+[contexts."link-provider"]
+reason = "One separately built provider supports tempo/phase sync and its documented audio exchange."
+source = "providers/ableton-link/README.md"
+members = ["ableton-link", "link-audio"]
+
+[contexts."live-control"]
+reason = "The same Max for Live patch reads LOM properties for transport and clip capabilities on the installed Live build."
+source = "integrations/ableton-osc/neume-transport.maxpat"
+members = ["live-transport", "live-clips", "live-compatibility"]
+
+[contexts."sdk-readiness"]
+reason = "The preflight observes prerequisite metadata for the licensed SDK audit."
+source = "integrations/ableton-extensions/README.md"
+members = ["live-sdk-preflight"]
+
+[contexts."release-candidate"]
+reason = "One checksum manifest ties the release artifact surface to independently rehearsed packages."
+source = ".github/workflows/release.yml"
+members = ["release-channels", "native-archives", "wheels", "vsix", "book-publication", "public-crates", "checksums"]
+
+[contexts."accessible-workflow"]
+reason = "Non-audio and keyboard workflows share task-level acceptance across the CLI, TUI, and editor."
+source = "book/src/how-to/use-neume-nonvisually.md"
+members = ["accessibility"]
+
+[concepts."native-prepared-sdk"]
+title = "Native prepared renderer and C ABI"
+status = "available"
+needs = ["browser-render-batches", "schedule"]
+source = "crates/neume-sdk/include/neume_sdk.h"
+page = "reference/integration-contracts.md::Shared prepared previews"
+
+[concepts."max-msp-integration"]
+title = "Standalone Max control and MSP rendering"
+status = "conditional"
+needs = ["native-prepared-sdk", "application-jsonrpc", "oscquery"]
+source = "examples/integrations/max/neume.maxpat"
+page = "reference/integration-contracts.md::Standalone Max"
+
+[concepts."rack-integration"]
+title = "VCV Rack MIDI patches and prepared CV"
+status = "conditional"
+needs = ["native-prepared-sdk", "midi-file"]
+source = "examples/integrations/vcv-rack/ScoreCv.cpp"
+page = "reference/integration-contracts.md::VCV Rack"
+
+[concepts."juce-integration"]
+title = "JUCE prepared audio processor"
+status = "conditional"
+needs = ["native-prepared-sdk"]
+source = "examples/integrations/juce/Processor.cpp"
+page = "reference/integration-contracts.md::JUCE"
+
+[concepts."daw-handoff"]
+title = "Score and aligned-audio DAW handoff"
+status = "available"
+needs = ["midi-file", "mpe-file", "reaper", "stems"]
+source = "examples/integrations/daw/prepare.py::def add_dawproject"
+page = "reference/integration-contracts.md::DAW handoffs"
+
+[contexts."host-integration"]
+reason = "The adapters project the same selected Neume owner state into their target carriers."
+source = "examples/integrations/shared/README.md"
+members = ["native-prepared-sdk", "max-msp-integration", "rack-integration", "juce-integration", "daw-handoff"]
+
+[concepts."atproto-score-revisions"]
+title = "AT Protocol score revision previews and local PDS"
+status = "available"
+needs = ["native-packages", "application-port"]
+source = "crates/neume-atproto/src/main.rs"
+page = "reference/score-sharing.md::Preview and verify a revision"
+
+[concepts."atproto-music-services"]
+title = "AT Protocol music-service handoffs"
+status = "conditional"
+needs = ["atproto-score-revisions", "stems"]
+source = "integrations/atproto/README.md"
+page = "reference/score-sharing.md::Share a recording or a listen"
+
+[concepts."atproto-repository"]
+title = "Publish and import score revisions on a local PDS"
+status = "available"
+needs = ["atproto-score-revisions"]
+source = "integrations/atproto/score-repo.mjs::export class ScoreRepo"
+page = "reference/score-sharing.md::Publish and import on a test server"
+
+[concepts."atproto-program"]
+title = "Read and edit a Neume program as AT Protocol JSON"
+status = "available"
+needs = ["source", "atproto-score-revisions"]
+source = "crates/neume-atproto/src/program.rs"
+page = "reference/score-sharing.md::Editable program JSON"
+
+[concepts."atproto-attachments"]
+title = "Verify recording and project attachments"
+status = "available"
+needs = ["atproto-score-revisions"]
+source = "crates/neume-atproto/src/artifacts.rs::pub fn verify_attachment"
+page = "reference/score-sharing.md::Attach audio or a checked project"
+
+[concepts."atproto-remix"]
+title = "Save a verified revision for remixing"
+status = "available"
+needs = ["atproto-repository", "atproto-attachments"]
+source = "integrations/atproto/score-repo.mjs::export async function saveRemix"
+page = "reference/score-sharing.md::Attach audio or a checked project"
+
+[concepts."atproto-discovery"]
+title = "Browse and preview verified score revisions"
+status = "available"
+needs = ["atproto-repository"]
+source = "integrations/atproto/discovery.mjs::export class DiscoveryIndex"
+page = "reference/score-sharing.md::Browse verified revisions"
+
+[contexts."score-publication"]
+reason = "Score publication keeps the source, derived previews, attachments, and import tied to an exact revision."
+source = "crates/neume-atproto/src/main.rs"
+members = ["atproto-score-revisions", "atproto-repository", "atproto-program", "atproto-attachments", "atproto-remix", "atproto-discovery", "atproto-music-services"]
+
+[workspace]
+members = [
+    "crates/neume-ableton-set",
+    "crates/neume-analysis",
+    "crates/neume-app",
+    "crates/neume-atproto",
+    "crates/neume-cat",
+    "crates/neume-constraint",
+    "crates/neume-corpus",
+    "crates/neume-recipe",
+    "crates/neume-bus",
+    "crates/neume-bundle",
+    "crates/neume-book-tests",
+    "crates/neume-effect",
+    "crates/neume-ext",
+    "crates/neume-ext-contract",
+    "crates/neume-foreign",
+    "crates/neume-cli",
+    "crates/neume-core",
+    "crates/neume-cyclic",
+    "crates/neume-devices",
+    "crates/neume-dsl",
+    "crates/neume-dsp",
+    "crates/neume-engine",
+    "crates/neume-features",
+    "crates/neume-genres",
+    "crates/neume-grammar",
+    "crates/neume-hierarchy",
+    "crates/neume-history",
+    "crates/neume-pattern-transform",
+    "crates/neume-olog",
+    "crates/neume-ornament",
+    "crates/neume-package",
+    "crates/neume-panproto",
+    "crates/neume-project",
+    "crates/neume-live",
+    "crates/neume-control",
+    "crates/neume-jsonrpc",
+    "crates/neume-lsp",
+    "crates/neume-modal",
+    "crates/neume-output",
+    "crates/neume-py",
+    "crates/neume-rt",
+    "crates/neume-solve",
+    "crates/neume-sdk",
+    "crates/neume-spectral",
+    "crates/neume-standard",
+    "crates/neume-steer",
+    "crates/neume-stoch",
+    "crates/neume-structure",
+    "crates/neume-serial",
+    "crates/neume-transform",
+    "crates/neume-tonal",
+    "crates/neume-realize",
+    "crates/neume-synth",
+    "crates/neume-tui",
+]
+
+[cli]
+commands = [
+    "check",
+    "parse",
+    "unparse",
+    "fmt",
+    "expand",
+    "lint",
+    "export",
+    "convert",
+    "genres",
+    "recipes",
+    "packages",
+    "tunings",
+    "play",
+    "meta",
+    "plugin",
+    "project",
+    "meter",
+    "midi",
+    "gui",
+    "olog",
+    "history",
+    "inspect",
+    "transforms",
+    "replay",
+    "completions",
+    "man",
+]
+
+[python.functions]
+parse = "neume.parse"
+schedule = "neume.schedule"
+apply_transform = "neume.apply_transform"
+export_pattern = "neume.export"
+render = "neume.render"

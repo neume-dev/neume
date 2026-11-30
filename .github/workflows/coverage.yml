@@ -1,0 +1,64 @@
+name: coverage
+
+on:
+  schedule:
+    - cron: "17 11 * * 3"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  NIGHTLY_TOOLCHAIN: nightly-2026-07-20
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    name: Line and branch coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: nightly-2026-07-20
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        with:
+          tool: cargo-llvm-cov@0.8.6
+          fallback: none
+      - name: Install Linux audio headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev pkg-config
+      - name: Run the behavioral suite with branch instrumentation
+        run: >-
+          cargo "+${NIGHTLY_TOOLCHAIN}" llvm-cov
+          --locked --workspace --all-features --exclude neume-py
+          --branch --no-report
+      - name: Write machine-readable line and branch results
+        run: >-
+          cargo "+${NIGHTLY_TOOLCHAIN}" llvm-cov report
+          --branch --json
+          --output-path target/llvm-cov/coverage.json
+      - name: Write the browsable report
+        run: cargo "+${NIGHTLY_TOOLCHAIN}" llvm-cov report --branch --html
+      - name: Write the human-readable summary
+        run: >-
+          cargo "+${NIGHTLY_TOOLCHAIN}" llvm-cov report --branch
+          > target/llvm-cov/summary.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: neume-line-and-branch-coverage
+          path: |
+            target/llvm-cov/coverage.json
+            target/llvm-cov/html
+            target/llvm-cov/summary.txt
+          if-no-files-found: error
+          retention-days: 30

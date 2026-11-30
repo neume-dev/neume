@@ -1,0 +1,24 @@
+@bpm 96
+@meter 4/4
+@bars 2
+use org.neume.structure.cyclic_interlocking exposing [pointed_cycle, density_level, cycle_section, cycle_hierarchy, role_tree, complementary_role, boundary_stroke, boundary_plan, source_event, ensemble_capabilities, ensemble_plan, ensemble]
+bus bronze : synth 'fm_bell'
+pointed = pointed_cycle([2, 2], anchor=0, labels=[:anchor, :stressed], pulse_ticks=480)
+a = source_event(69, channel=0, duration_ticks=360, phase=0, pulse_ticks=480, velocity=96)
+b = source_event(71, channel=0, duration_ticks=360, phase=1, pulse_ticks=480, velocity=96)
+c = source_event(70, channel=0, duration_ticks=360, phase=2, pulse_ticks=480, velocity=96)
+d = source_event(73, channel=0, duration_ticks=360, phase=3, pulse_ticks=480, velocity=96)
+source = [a, b, c, d]
+half = density_level(1, name='half-density', over=2)
+full = density_level(1, name='full-density', over=1)
+enter = cycle_section(half, cycles=1, name='entry')
+flower = cycle_section(full, cycles=1, name='full-interlock')
+form = cycle_hierarchy([enter, flower], label='four-pulse-study')
+roles = role_tree(['polos', 'sangsih'], name='kotekan')
+left = complementary_role([0, 2], channel=0, name='polos', velocity_denominator=10, velocity_numerator=9)
+right = complementary_role([1, 3], channel=2, name='sangsih', velocity_denominator=1, velocity_numerator=1)
+gong = boundary_stroke(0, channel=4, level=2, pitch=62, role='cycle-gong', velocity=112)
+markers = boundary_plan([gong])
+plan = ensemble_plan(source, boundary=markers, capabilities=ensemble_capabilities(4), cycle_form=pointed, hierarchy=form, role_tree=roles, roles=[left, right], source_name='four-pulse-study')
+notes = realize(plan, with=ensemble(), seed=3017)
+voice flower on bronze = notes

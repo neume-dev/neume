@@ -1,0 +1,21 @@
+@bpm 82
+@bars 4
+@cycle :aksak_9_8
+
+percussion usul = kit :default
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72)
+    |> repeat(4)
+percussion strokes = kit :default
+voice dum_starts on strokes = hits([1, 5], pitch=36, velocity=82, steps=9) |> repeat(4)
+voice te_starts on strokes = hits([3, 7], pitch=37, velocity=68, steps=9) |> repeat(4)
+voice ke_starts on strokes = hits([4, 9], pitch=42, velocity=54, steps=9) |> repeat(4)
+# ANCHOR: counterphrase
+instrument melody = synth :micro_pluck
+voice counterphrase on melody = pattern [
+    "d4 ~ e4 ~ f4 ~ ~ g4 ~"
+    "f4 ~ e4 ~ d4 ~ ~ a4 ~"
+    "g4 ~ a4 ~ f4 ~ ~ e4 ~"
+    "f4 ~ e4 ~ d4 ~ ~ ~ d4"
+]
+# ANCHOR_END: counterphrase
+section 'four cycles' bars 0..4 voices all

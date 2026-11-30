@@ -1,0 +1,62 @@
+[package]
+name        = "neume-tui"
+version     = { workspace = true }
+edition     = { workspace = true }
+rust-version = { workspace = true }
+license     = { workspace = true }
+authors     = { workspace = true }
+repository  = { workspace = true }
+homepage    = { workspace = true }
+description = "Terminal user interface for neume: composition and improv modes."
+publish     = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "neume-tui"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+neume-app = { path = "../neume-app" }
+neume-engine = { path = "../neume-engine" }
+neume-constraint = { path = "../neume-constraint" }
+neume-core   = { path = "../neume-core" }
+neume-dsl    = { path = "../neume-dsl" }
+neume-dsp    = { path = "../neume-dsp" }
+neume-genres = { path = "../neume-genres" }
+neume-history = { path = "../neume-history" }
+neume-live   = { path = "../neume-live" }
+neume-olog   = { path = "../neume-olog" }
+neume-output  = { path = "../neume-output" }
+neume-package = { path = "../neume-package" }
+neume-realize = { path = "../neume-realize" }
+neume-recipe  = { path = "../neume-recipe" }
+neume-structure = { path = "../neume-structure" }
+neume-standard = { path = "../neume-standard" }
+neume-foreign = { path = "../neume-foreign" }
+neume-grammar = { path = "../neume-grammar" }
+neume-rt      = { path = "../neume-rt" }
+tree-sitter  = { workspace = true }
+
+ratatui              = { workspace = true }
+crossterm            = { workspace = true }
+tui-textarea         = { workspace = true }
+
+crossbeam-channel    = { workspace = true }
+ringbuf              = { workspace = true }
+regex                = "1"
+serde                = { workspace = true }
+serde_json           = { workspace = true }
+toml                 = { workspace = true }
+thiserror            = { workspace = true }
+anyhow               = { workspace = true }
+clap                 = { workspace = true }
+
+[dev-dependencies]
+neume-cli = { path = "../neume-cli" }
+neume-transform = { path = "../neume-transform" }
+tempfile = "3"

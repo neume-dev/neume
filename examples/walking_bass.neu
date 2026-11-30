@@ -1,0 +1,12 @@
+@bpm 120
+@bars 3
+@key 'C major'
+@root 'C2'
+
+use org.neume.tonal.western as tonal exposing [chord_symbol, walking_bass_plan]
+
+bus synth : synth 'default'
+
+bass_plan = walking_bass_plan([chord_symbol('Dm7'), chord_symbol('G7'), chord_symbol('Cmaj7')], low=36, high=60, accent=104, main=92, ghost=64, maximum_candidates=24)
+
+voice bass on synth = bass_plan

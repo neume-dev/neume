@@ -1,0 +1,25 @@
+@bpm 110
+@meter 6/8
+@title 'African percussion demo'
+
+# Djembe: shared modal membrane with different stroke-position mode
+# gains. The Bass stroke favours the (0,1) Helmholtz-like fundamental;
+# the Tone stroke emphasises the (m,1) modes around ~380 Hz; the Slap
+# concentrates energy in the higher modes plus a HPF noise burst.
+# Talking Drum: Karplus-Strong delay + bent modal pair with a large
+# upward pitch sweep that emulates the squeeze-cord effect.
+#
+# Extended-range notes:
+#   118 DjembeBass   119 DjembeTone   120 DjembeSlap   121 TalkingDrum
+
+bus drums @ ch=10 : synth 'default'
+
+voice bass  on drums = "118 ~ ~  118 ~ ~"
+voice tone  on drums = "~ 119 119  ~ 119 119"
+voice slap  on drums = "~ ~ 120  ~ ~ 120"
+voice talk  on drums = "~ ~ ~  ~ ~ 121"
+
+section 'main' bars 0..8 voices [bass, tone, slap, talk]
+
+loop 'A' voices [bass, tone, slap]
+loop 'B' voices all

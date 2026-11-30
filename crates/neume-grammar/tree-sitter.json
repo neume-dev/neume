@@ -1,0 +1,35 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "neume",
+      "scope": "source.neu",
+      "file-types": ["neu"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.1.0",
+    "license": "MIT",
+    "description": "Tree-sitter grammar for the neume DSL (.neu).",
+    "authors": [
+      {
+        "name": "Aaron Steven White",
+        "email": "aaronstevenwhite@gmail.com"
+      }
+    ],
+    "links": {
+      "repository": "https://github.com/neume-lang/neume",
+      "homepage": "https://github.com/neume-lang/neume/tree/main/crates/neume-grammar"
+    }
+  },
+  "bindings": {
+    "c": true,
+    "go": false,
+    "node": false,
+    "python": false,
+    "rust": true,
+    "swift": false,
+    "zig": false
+  }
+}

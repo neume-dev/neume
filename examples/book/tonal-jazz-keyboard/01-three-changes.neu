@@ -1,0 +1,12 @@
+@bpm 108
+@meter 4/4
+@bars 3
+use org.neume.tonal.western exposing [chord_symbol]
+bus bass : synth 'bass'
+changes = [chord_symbol('Dm9'), chord_symbol('G13'), chord_symbol('Cmaj9')]
+let roots = pattern [
+    "50"
+    "55"
+    "48"
+]
+voice roots on bass = roots

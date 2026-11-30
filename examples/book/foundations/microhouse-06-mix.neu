@@ -1,0 +1,39 @@
+@bpm 122
+
+use org.neume.tonal.western as tonal exposing [chord_symbol, keyboard_voicing_plan]
+
+bus kick_bus @ ch=11 : synth 'kick909_bus'
+percussion drums = kit :default
+instrument sub = synth :deep_bass
+instrument keys = synth :warm_pad
+
+let kick_bar = "bd*4"
+let hats_bar = "~ hh ~ hh ~ hh ~ hh"
+let snare_bar = "~ sd ~ sd"
+let sub_a = "~ d2 ~ d2 ~ d2 ~ d2"
+let sub_b = "~ d2 ~ d2 ~ d2 ~ f2"
+transform late_hats = __in__ |> swing(7, 240)
+
+d_minor = chord_symbol('Dm7')
+c_major_nine = chord_symbol('Cmaj9')
+g_major = chord_symbol('G')
+changes = [d_minor, c_major_nine, g_major, d_minor]
+pad_plan = keyboard_voicing_plan(changes, texture=:drop2)
+
+let kick_phrase = kick_bar |> repeat(4)
+let hats_phrase = hats_bar |> late_hats |> repeat(4)
+let snare_phrase = snare_bar |> repeat(4)
+
+voice kick on kick_bus = kick_phrase >> rest(4) >> kick_phrase
+voice hats on drums = hats_phrase >> rest(4) >> hats_phrase
+voice snare on drums = snare_phrase >> rest(4) >> snare_phrase
+voice sub on sub = (sub_a >> sub_a >> sub_a >> sub_b) |> repeat(3)
+voice pad on keys = pad_plan |> repeat(3)
+
+section 'groove' bars 0..4 voices all
+section 'break' bars 4..8 voices all
+section 'return' bars 8..12 voices all
+
+group kit_mix submix { hats snare } volume -8 pan 0.0
+send slap : delay time=0.369 feedback=0.30 mix=1.0
+send pad -> slap amount=-12

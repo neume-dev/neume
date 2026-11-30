@@ -1,0 +1,118 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/brand/mark-light.svg">
+  <img alt="" src=".github/brand/mark-dark.svg" width="88" height="88">
+</picture>
+
+<h1>Neume</h1>
+
+[![CI](https://github.com/neume-lang/neume/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/neume-lang/neume/actions/workflows/ci.yml)
+[![Book](https://img.shields.io/badge/docs-Neume%20book-405875)](book/src/index.md)
+[![Releases](https://img.shields.io/badge/releases-GitHub-405875)](https://github.com/neume-lang/neume/releases)
+[![Rust 1.97](https://img.shields.io/badge/Rust-1.97-813a25)](Cargo.toml)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Start here](book/src/tutorials/01-first-sound.md) ·
+[Installation](book/src/how-to/install.md) ·
+[How-to guides](book/src/how-to/index.md) ·
+[Reference](book/src/reference/index.md)
+
+</div>
+
+Neume is a language for composing and performing music. Write the
+notes of a piece in a `.neu` file, or describe the relationships
+you want a part to satisfy and let a package choose the notes.
+For instance, you can write out the notes of a chord or specify its
+root, voicing, and instrument register. From the same source you can
+render audio, export MIDI, or launch clips in the terminal. [Musical structure](book/src/reference/structural-system.md)
+
+## Installation
+
+Use an archive from [GitHub Releases](https://github.com/neume-lang/neume/releases)
+if one is available for your platform. It contains both `neume` and
+`neume-tui`. To build from a checkout, install Rust 1.97 or newer and
+the native prerequisites for your operating system, then run:
+
+```sh
+git clone https://github.com/neume-lang/neume.git
+cd neume
+cargo build --release --locked -p neume-cli -p neume-tui
+```
+
+The binaries are in `target/release/`. The install guide also covers
+Python, the VS Code extension, and sound device setup.
+[Installation and native prerequisites](book/src/how-to/install.md) ·
+[Release targets and checksums](book/src/reference/release-artifacts.md)
+
+Neume is prerelease software. Check the upgrade guide before opening a project
+with a different version. [Upgrade a prerelease installation](book/src/how-to/upgrade-prerelease.md)
+
+## Quick start
+
+Save this as `hello.neu`. Each entry in the quoted pattern occupies
+one beat here. The two `~` entries give the kick a beat of rest
+after each hit.
+
+```neume
+@bpm 120
+
+percussion drums = kit :default
+voice kick on drums = "bd ~ bd ~"
+```
+
+```sh
+neume play hello.neu --output hello.wav --seconds 2
+```
+
+Open `hello.wav` and listen for the kicks at zero and one second.
+This command renders to a file without opening an audio device.
+If you built from the checkout, use `target/release/neume` in place of
+`neume` (or the corresponding `.exe` on Windows).
+[Add a bass part](book/src/tutorials/02-first-track.md)
+
+## Documentation
+
+| If you want to | Read |
+| --- | --- |
+| Build a piece one part at a time | [Tutorials](book/src/tutorials/index.md) and [lesson order](book/src/tutorials/sequence.md) |
+| Solve a task with a score open | [How-to guides](book/src/how-to/index.md) |
+| Look up a language construct, command, or setting | [Feature map](book/src/reference/feature-map.md), [CLI](book/src/reference/cli.md), and [TUI](book/src/reference/tui.md) |
+| Play on your hardware or record a take | [Audio profiles](book/src/reference/audio-profiles.md) and [MIDI routing](book/src/how-to/route-midi-out.md) |
+| Work with another application or share a score | [Host integrations](book/src/reference/integration-contracts.md), [export](book/src/how-to/render-to-files.md), and [AT Protocol sharing](book/src/reference/score-sharing.md) |
+| Use Neume in code | [Python API](book/src/reference/python.md), [Rust crate map](book/src/reference/crate-map.md), and [application control](book/src/reference/application-control.md) |
+| Work without a mouse, the TUI, or audio | [Nonvisual workflows](book/src/how-to/use-neume-nonvisually.md) and [accessibility](book/src/reference/accessibility.md) |
+
+To see complete pieces and host fixtures, start in [examples](examples/README.md).
+For the system behind the language, see [architecture](book/src/explanation/architecture.md).
+
+## Rust packages
+
+The [crate map](book/src/reference/crate-map.md) lists the whole workspace.
+The foundational Rust packages are the ones designated for crates.io.
+
+| Crate | Use it for |
+| --- | --- |
+| [`neume-core`](crates/neume-core/README.md) | Musical events, time, patterns, and tuning |
+| [`neume-cat`](crates/neume-cat/README.md) | Categories and structure-preserving maps |
+| [`neume-hierarchy`](crates/neume-hierarchy/README.md) | Nested rhythmic structure |
+| [`neume-bus`](crates/neume-bus/README.md) | Typed routing and device endpoints |
+| [`neume-package`](crates/neume-package/README.md) | Declaring and registering musical vocabulary |
+
+## Contributing
+
+To build or test a change, start with [Contributing](CONTRIBUTING.md)
+and the [contributor architecture](docs/architecture/README.md).
+For a bug or a question, see [Support](SUPPORT.md). Use
+[Security](SECURITY.md) for a vulnerability or
+[Code of Conduct](CODE_OF_CONDUCT.md) for a conduct concern.
+
+Project decisions, dependency changes, and publication are covered in
+[Governance](GOVERNANCE.md), [Dependency policy](DEPENDENCY_POLICY.md),
+and [Releases](RELEASING.md).
+
+## License
+
+Neume is distributed under the [MIT License](LICENSE). The optional
+[Ableton Link provider](providers/ableton-link/README.md) is a separate
+workspace licensed under GPL-2.0-or-later.

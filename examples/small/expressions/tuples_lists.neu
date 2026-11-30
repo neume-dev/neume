@@ -1,0 +1,8 @@
+
+# Tuples `(a, b, c)` and lists `[a, b, c]` as atomic expressions.
+@bpm 120
+
+let pair  = (1, 2)
+let trip  = (1, 2, 3)
+let xs    = [10, 20, 30]
+let empty = []

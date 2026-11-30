@@ -1,0 +1,54 @@
+@title 'Yaman Gat Sketch in Teental'
+@composer 'Neume documentation'
+@bpm 86
+@bars 8
+@seed 47
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+@cycle :hindustani_teental
+
+# Distinct electronic stand-ins keep melody, drone, and drum roles audible.
+instrument melody = synth :soft_lead
+instrument drone = synth :ambient_drone
+percussion tabla = kit :default
+
+param gat.cutoff = lfo(rate=0.055, depth=0.031, center=0.214)
+param gat.resonance = 0.12
+param gat.amp_attack = 0.025
+param gat.amp_release = 0.34
+param gat.portamento = 0.045
+param gat.gain = 0.70
+param tonal_center.cutoff = 720
+param tonal_center.gain = 0.075
+
+send chamber : reverb decay=2.4 damping=0.64 width=0.74 predelay_ms=22 mix=1.0
+send gat -> chamber amount=-13
+send tonal_center -> chamber amount=-19
+send theka -> chamber amount=-23
+
+voice tonal_center on drone = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+] |> phrase(:breathe, 8, 0.06)
+
+voice gat on melody = pattern [
+    "~ ^7 [^9 ^10] ^10 ^11 ^10 ^9"
+    "^7 ^9 ^8/2 ~ [^9 ^10] ^12"
+    "^10 ^11 [^12 ^14] ^13 ^12 ^11 ^10"
+    "^9 ~ [^7 ^9] ^10 [^12 ^10] ^9 ^8"
+    "^8 [^9 ^10] ^11 ^12 [^14 ^13] ^12 ^10"
+    "^11 ^10 ^9 ~ ^7 [^9 ^10] ^12"
+    "^14 [^13 ^12] ^11 ^10 [^12 ^10] ^9 ^7"
+    "[^9 ^10] ^12 [^10 ^9] ^7 ^9 ^8/2 ~"
+] |> phrase(:swell, 8, 0.28) |> humanize(3, 3)
+
+voice theka on tabla = punctuation(:theka_teental, strength=0.84) |> humanize(2, 4)
+
+section 'gat sketch' bars 0..8 voices all

@@ -1,0 +1,62 @@
+# Ordered Crossing Lines
+#
+# Four checked row forms share an asymmetrical rhythmic identity. Register
+# paths, rhythms, partitions, and targets are explicit realization data.
+
+@bpm 96
+@meter 4/4
+@bars 7
+
+use org.neume.theory.pitch_class_set_serial exposing [pitch_class_set, ordered_series, interval_class_vector, set_class_relations, series_invert, series_multiply, series_retrograde, register_path, event_rhythm, realization_plan, ordered_midi]
+
+bus primary @ ch=1 : synth 'fm_epiano'
+bus answering @ ch=2 : synth 'fm_marimba'
+
+# ANCHOR: serial_carriers
+source = ordered_series([0, 1, 4, 2, 7, 6, 9, 8, 3, 5, 11, 10])
+sonority = pitch_class_set([0, 1, 4, 6, 0])
+intervals = interval_class_vector(sonority)
+# ANCHOR_END: serial_carriers
+
+# ANCHOR: serial_forms
+prime = source
+inversion = source |> series_invert(parameter=3)
+multiplied = source |> series_multiply(parameter=5)
+returning = source |> series_retrograde()
+# ANCHOR_END: serial_forms
+
+# ANCHOR: serial_experiment
+alternate = source |> series_multiply(parameter=7) |> series_invert(parameter=2)
+# ANCHOR_END: serial_experiment
+
+# ANCHOR: serial_relations
+z15 = pitch_class_set([0, 1, 4, 6])
+z29 = pitch_class_set([0, 1, 3, 7])
+z_relation = set_class_relations(z15, other=z29)
+# ANCHOR_END: serial_relations
+
+# ANCHOR: serial_targets
+prime_registers = register_path([60, 61, 64, 74, 67, 66, 69, 80, 75, 65, 71, 82])
+answer_registers = register_path([48, 49, 52, 62, 55, 54, 57, 68, 63, 53, 59, 70])
+prime_timing = event_rhythm([0, 240, 480, 840, 960, 1320, 1560, 1920, 2160, 2640, 2880, 3360], durations=[180, 180, 300, 90, 300, 180, 300, 420, 180, 180, 300, 420], velocities=[82, 72, 90, 66, 86, 70, 92, 68, 84, 70, 88, 76])
+answer_timing = event_rhythm([960, 1200, 1440, 1800, 1920, 2280, 2520, 2880, 3120, 3600, 3840, 4320], durations=[180, 180, 300, 90, 300, 180, 300, 420, 180, 180, 300, 420], velocities=[70, 64, 78, 60, 76, 64, 80, 62, 74, 64, 78, 68])
+middle_timing = event_rhythm([4320, 4560, 4800, 5160, 5280, 5640, 5880, 6240, 6480, 6960, 7200, 7680], durations=[180, 180, 300, 90, 300, 180, 300, 420, 180, 180, 300, 420], velocities=[86, 76, 94, 70, 90, 74, 96, 72, 88, 74, 92, 80])
+return_timing = event_rhythm([8160, 8400, 8640, 9000, 9120, 9480, 9720, 10080, 10320, 10800, 11040, 11520], durations=[180, 180, 300, 90, 300, 180, 300, 420, 180, 180, 300, 420], velocities=[76, 68, 84, 62, 80, 68, 86, 64, 78, 66, 82, 72])
+# ANCHOR_END: serial_targets
+
+# ANCHOR: serial_realization
+prime_plan = realization_plan(prime, source=source, form=:prime, parameter=0, partitions=[6, 6], registers=prime_registers, timing=prime_timing)
+inversion_plan = realization_plan(inversion, source=source, form=:invert, parameter=3, partitions=[6, 6], registers=answer_registers, timing=answer_timing)
+middle_plan = realization_plan(multiplied, source=source, form=:multiply, parameter=5, partitions=[6, 6], registers=prime_registers, timing=middle_timing)
+return_plan = realization_plan(returning, source=source, form=:retrograde, parameter=0, partitions=[6, 6], registers=prime_registers, timing=return_timing)
+
+prime_events = realize(prime_plan, with=ordered_midi(), seed=101)
+inversion_events = realize(inversion_plan, with=ordered_midi(), seed=102)
+middle_events = realize(middle_plan, with=ordered_midi(), seed=103)
+return_events = realize(return_plan, with=ordered_midi(), seed=104)
+
+voice statement on primary = prime_events
+voice answer on answering = inversion_events
+voice development on primary = middle_events
+voice reprise on answering = return_events
+# ANCHOR_END: serial_realization

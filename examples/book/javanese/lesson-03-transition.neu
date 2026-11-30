@@ -1,0 +1,51 @@
+@bpm 92
+@bars 8
+@tuning :neume_teaching_slendro_5
+
+percussion colotomic = kit :default
+# ANCHOR: boundary
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.82)
+    |> transition(:returning_light_expansion, :boundary)
+# ANCHOR_END: boundary
+
+instrument low = synth :fm_bell
+voice low_outline on low = pattern [
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+] |> repeat(2)
+instrument middle = synth :fm_marimba
+instrument upper = synth :fm_bell
+
+let phrase = pattern [
+    "48 ~ 49 ~"
+    "50 ~ 49 48"
+    "49 ~ 51 ~"
+    "48 ~ ~ ~"
+] |> repeat(2)
+
+voice middle_line on middle = phrase
+# ANCHOR: elaboration
+voice upper_line on upper = phrase
+    |> transpose(5)
+    |> transition(:returning_light_expansion, :elaboration)
+instrument leader = synth :soft_lead
+voice answering_line on leader = phrase |> transpose(9)
+    |> transition(:returning_light_expansion, :melodic_direction)
+# ANCHOR_END: elaboration
+
+# ANCHOR: cue
+percussion cue = kit :default
+voice leadership on cue = pattern [
+    "~"
+    "~"
+    "~ ~ ~ 36"
+    "38 ~ 40 38"
+    "~ 38 ~ 40"
+    "36 ~ 38 ~"
+    "~ ~ 36 ~"
+    "~"
+] |> transition(:returning_light_expansion, :leader)
+# ANCHOR_END: cue
+section 'one gongan' bars 0..8 voices all

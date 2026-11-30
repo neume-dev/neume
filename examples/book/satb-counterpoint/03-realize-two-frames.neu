@@ -1,0 +1,18 @@
+@bpm 72
+@meter 4/4
+@bars 1
+
+use org.neume.traditions.counterpoint exposing [frame, ranges, anchor, satb_plan, satb]
+
+bus choir : synth 'choir'
+
+domains = ranges(bass=[43, 55], tenor=[48, 64], alto=[55, 72], soprano=[72, 81])
+
+frames = [frame([0, 4, 7]), frame([2, 5, 7, 11])]
+
+authorship = [anchor(:soprano, 0, 72), anchor(:soprano, 1, 74), anchor(:bass, 0, 48), anchor(:bass, 1, 47)]
+
+canticle = satb_plan(frames, ranges=domains, anchors=authorship, rules=:chorale, motion_weight=2, maximum_candidates=4096)
+realized = realize(canticle, with=satb(), seed=3390512158)
+
+voice ensemble on choir = realized

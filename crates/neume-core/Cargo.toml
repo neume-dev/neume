@@ -1,0 +1,29 @@
+[package]
+name         = "neume-core"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Algebraic spine of neume: Event, Pattern, Voice, Section, Composition, Album."
+publish     = true
+readme      = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+panproto-gat    = { workspace = true }
+panproto-mig    = { workspace = true }
+panproto-schema = { workspace = true }
+serde     = { workspace = true }
+sha2      = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+panproto-vcs = { workspace = true }
+proptest   = { workspace = true }
+serde_json = { workspace = true }
+tempfile   = "3"

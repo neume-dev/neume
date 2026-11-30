@@ -1,0 +1,14 @@
+@bars 2
+
+use org.neume.theory.pitch_class_set_serial exposing [ordered_series, series_retrograde, register_path, event_rhythm, realization_plan, ordered_midi]
+
+bus keys : synth 'fm_epiano'
+
+source = ordered_series([0, 1, 4, 2])
+row = source |> series_retrograde()
+register_target = register_path([60, 64, 67, 72])
+timing_target = event_rhythm([0, 240, 600, 960], durations=[180, 300, 180, 420], velocities=[84, 70, 90, 76])
+plan = realization_plan(row, source=source, form=:retrograde, parameter=0, partitions=[2, 2], registers=register_target, timing=timing_target)
+realized = realize(plan, with=ordered_midi(), seed=23)
+
+voice line on keys = realized

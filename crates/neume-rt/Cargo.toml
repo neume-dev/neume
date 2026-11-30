@@ -1,0 +1,49 @@
+[package]
+name         = "neume-rt"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Sample-accurate real-time runtime for neume: transport, scheduler, audio / MIDI / OSC I/O."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-engine = { path = "../neume-engine" }
+neume-core        = { path = "../neume-core" }
+neume-bus         = { path = "../neume-bus" }
+neume-synth       = { path = "../neume-synth" }
+clack-host        = { workspace = true }
+clack-extensions  = { workspace = true }
+cpal              = { workspace = true }
+libloading        = { workspace = true }
+vst3              = { workspace = true }
+midir             = { workspace = true }
+rosc              = { workspace = true }
+ringbuf           = { workspace = true }
+crossbeam-channel = { workspace = true }
+arc-swap          = { workspace = true }
+thiserror         = { workspace = true }
+serde             = { workspace = true }
+toml              = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc              = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2                 = { workspace = true }
+objc2-app-kit         = { workspace = true, features = ["NSApplication", "NSWindow", "NSView", "NSResponder", "NSGraphicsContext"] }
+objc2-foundation      = { workspace = true, features = ["NSGeometry", "NSString", "NSThread"] }
+objc2-core-foundation = { workspace = true, features = ["CFRunLoop"] }
+
+[dev-dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-stoch = { path = "../neume-stoch" }
+panproto-gat = { workspace = true }
+proptest = { workspace = true }
+serde_json = { workspace = true }

@@ -1,0 +1,12 @@
+@bpm 96
+@meter 4/4
+@bars 1
+use org.neume.structure.cyclic_interlocking exposing [pointed_cycle, source_event]
+bus bronze : synth 'fm_bell'
+pointed = pointed_cycle([2, 2], anchor=0, labels=[:anchor, :stressed], pulse_ticks=480)
+a = source_event(69, channel=0, duration_ticks=360, phase=0, pulse_ticks=480, velocity=96)
+b = source_event(71, channel=0, duration_ticks=360, phase=1, pulse_ticks=480, velocity=96)
+c = source_event(70, channel=0, duration_ticks=360, phase=2, pulse_ticks=480, velocity=96)
+d = source_event(73, channel=0, duration_ticks=360, phase=3, pulse_ticks=480, velocity=96)
+source = [a, b, c, d]
+voice sketch on bronze = "69 71 70 73"

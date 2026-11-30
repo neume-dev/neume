@@ -1,0 +1,14 @@
+@bpm 82
+@bars 4
+@cycle :aksak_9_8
+
+percussion usul = kit :default
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72)
+    |> repeat(4)
+# ANCHOR: starts
+percussion strokes = kit :default
+voice dum_starts on strokes = hits([1, 5], pitch=36, velocity=82, steps=9) |> repeat(4)
+voice te_starts on strokes = hits([3, 7], pitch=37, velocity=68, steps=9) |> repeat(4)
+voice ke_starts on strokes = hits([4, 9], pitch=42, velocity=54, steps=9) |> repeat(4)
+# ANCHOR_END: starts
+section 'four cycles' bars 0..4 voices all

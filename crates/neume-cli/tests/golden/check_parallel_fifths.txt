@@ -1,0 +1,2 @@
+check: failed rules=fux_species voices=2 violations=1
+violation tick=960 voices=lower,upper rule=0 kind=parallel(interval_pc=7,motion=parallel)

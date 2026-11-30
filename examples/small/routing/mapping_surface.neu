@@ -1,0 +1,14 @@
+
+# `surface` declares a control surface with its layout, protocol,
+# and capabilities. `mapping <surface> := ...` binds sensor patterns
+# to expressions (binding rules) and event triggers (event rules).
+@bpm 120
+
+surface lp
+    layout grid_8x8
+    control_protocol 'launchpad'
+    caps [grid, leds]
+
+mapping lp :=
+    pad 36 -> bus_kick
+    on press pad 37 : trigger

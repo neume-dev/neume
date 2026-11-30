@@ -1,0 +1,41 @@
+{
+  "header": {
+    "source_hash": "0f5476948ffc8a9402e1828f20231f5229c3ef75e04c606e2e4b4bee8cd04c46",
+    "project_hash": "",
+    "seed": 0,
+    "head_revision": null,
+    "created_ns": 0
+  },
+  "entries": [
+    {
+      "tick": 0,
+      "wall_ns": 0,
+      "cmd": {
+        "type": "play"
+      }
+    },
+    {
+      "tick": 0,
+      "wall_ns": 1,
+      "cmd": {
+        "type": "set_launch_quantize",
+        "quantize": "none"
+      }
+    },
+    {
+      "tick": 0,
+      "wall_ns": 2,
+      "cmd": {
+        "type": "launch_scene",
+        "scene": 0
+      }
+    },
+    {
+      "tick": 7680,
+      "wall_ns": 3,
+      "cmd": {
+        "type": "stop"
+      }
+    }
+  ]
+}

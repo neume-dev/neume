@@ -1,0 +1,9 @@
+@bpm 94
+@bars 1
+# ANCHOR: clave
+@cycle :son_clave_3_2
+
+percussion clave = kit :default
+voice son_clave on clave = punctuation(:son_clave_3_2)
+# ANCHOR_END: clave
+section 'one cycle' bars 0..1 voices all

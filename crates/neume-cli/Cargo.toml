@@ -1,0 +1,70 @@
+[package]
+name         = "neume-cli"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "The `neume` command-line tool: parse, unparse, convert, and export neume DSL programs and patterns."
+publish     = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "neume"
+path = "src/main.rs"
+
+[dependencies]
+neume-engine = { path = "../neume-engine" }
+neume-bus     = { path = "../neume-bus" }
+neume-bundle  = { path = "../neume-bundle" }
+neume-cat     = { path = "../neume-cat" }
+neume-constraint = { path = "../neume-constraint" }
+neume-core    = { path = "../neume-core" }
+neume-cyclic  = { path = "../neume-cyclic" }
+neume-dsl     = { path = "../neume-dsl" }
+neume-foreign = { path = "../neume-foreign" }
+neume-dsp     = { path = "../neume-dsp" }
+neume-ext     = { path = "../neume-ext" }
+neume-genres  = { path = "../neume-genres" }
+neume-history = { path = "../neume-history" }
+neume-pattern-transform    = { path = "../neume-pattern-transform" }
+neume-live    = { path = "../neume-live" }
+neume-modal   = { path = "../neume-modal" }
+neume-olog    = { path = "../neume-olog" }
+neume-package = { path = "../neume-package" }
+neume-project = { path = "../neume-project" }
+neume-realize = { path = "../neume-realize" }
+neume-recipe  = { path = "../neume-recipe" }
+neume-serial  = { path = "../neume-serial" }
+neume-standard = { path = "../neume-standard" }
+panproto-gat  = { workspace = true }
+panproto-vcs  = { workspace = true }
+neume-output  = { path = "../neume-output" }
+neume-rt      = { path = "../neume-rt" }
+neume-structure = { path = "../neume-structure" }
+neume-synth   = { path = "../neume-synth" }
+neume-tonal   = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
+clap          = { workspace = true }
+clap_complete = "4"
+clap_mangen   = "0.2"
+ctrlc         = "3"
+hound         = { workspace = true }
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+thiserror     = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = "0.11"
+
+[dev-dependencies]
+assert_cmd = "2"
+midly      = { workspace = true }
+neume-app  = { path = "../neume-app" }
+predicates = "3"
+sha2       = { workspace = true }
+tempfile   = "3"

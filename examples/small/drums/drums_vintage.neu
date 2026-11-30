@@ -1,0 +1,26 @@
+@bpm 100
+@meter 4/4
+@title 'CR-78 / Simmons / LinnDrum demo'
+
+# CR-78 Kick / Snare / Hat: smaller-amplitude bridged-T analog circuits
+# with softer noise components. Simmons SDS-V tom: pitched VCO sweeping
+# from ~180 Hz to ~60 Hz with noise click and a slight saturator.
+# LinnDrum-style snare: triangle-pair tonal layer plus pink-noise tail
+# (matches real snare-wire 1/f spectral tilt).
+#
+# Extended-range notes:
+#    98 Kick78       99 Snare78    100 HatCR78
+#   101 SimmonsTom  102 LinnSnare
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick   on drums = "98 ~ ~ ~  98 ~ 98 ~"
+voice snare  on drums = "~ ~ 99 ~  ~ ~ 99 ~"
+voice hat    on drums = "100*8"
+voice simm   on drums = "~ ~ ~ ~  ~ 101 ~ 101"
+voice linn   on drums = "~ 102 ~ ~  102 ~ ~ ~"
+
+section 'main' bars 0..8 voices [kick, snare, hat, simm, linn]
+
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all

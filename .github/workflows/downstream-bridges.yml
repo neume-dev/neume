@@ -1,0 +1,182 @@
+name: optional downstream bridge evidence
+
+on:
+  schedule:
+    - cron: "23 8 1 * *"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Pinned downstream profile to run
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - tidal
+          - supercollider
+          - csound
+          - lilypond
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  repository-contract:
+    name: revision 8 repository contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: downstream-bridge-contract
+      - name: Validate profiles, fixtures, and honest local evidence
+        run: python3 bridges/downstream/run.py validate
+      - name: Check revision 8 and target profile alignment
+        run: cargo test -p neume-foreign --test downstream_profiles
+      - name: Check shell runner syntax
+        run: |
+          bash -n bridges/downstream/install/csound.sh
+          bash -n bridges/downstream/install/lilypond.sh
+          bash -n bridges/downstream/install/supercollider.sh
+          bash -n bridges/downstream/install/tidal.sh
+
+  tidal:
+    name: Tidal 1.10.1 with GHC 9.8.2
+    if: github.event_name == 'schedule' || inputs.profile == 'all' || inputs.profile == 'tidal'
+    needs: repository-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: downstream-tidal
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
+        with:
+          ghc-version: "9.8.2"
+          cabal-version: "3.12.1.0"
+      - name: Install the pinned Tidal package
+        run: bridges/downstream/install/tidal.sh
+      - name: Run representative and known-invalid fixtures
+        run: >-
+          python3 bridges/downstream/run.py run
+          --profile tidal-1.10.1-ghci-v1
+          --output-dir downstream-results/tidal
+      - name: Upload Tidal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: downstream-tidal-1.10.1
+          path: downstream-results/tidal
+          if-no-files-found: warn
+          retention-days: 30
+
+  supercollider:
+    name: SuperCollider 3.14.1
+    if: github.event_name == 'schedule' || inputs.profile == 'all' || inputs.profile == 'supercollider'
+    needs: repository-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: downstream-supercollider
+      - name: Build the checksummed SuperCollider release
+        run: bridges/downstream/install/supercollider.sh
+      - name: Run representative and known-invalid fixtures
+        run: >-
+          python3 bridges/downstream/run.py run
+          --profile supercollider-3.14.1-sclang-v1
+          --output-dir downstream-results/supercollider
+      - name: Upload SuperCollider evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: downstream-supercollider-3.14.1
+          path: downstream-results/supercollider
+          if-no-files-found: warn
+          retention-days: 30
+
+  csound:
+    name: Csound 6.18.1 golden render
+    if: github.event_name == 'schedule' || inputs.profile == 'all' || inputs.profile == 'csound'
+    needs: repository-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: downstream-csound
+      - name: Install the exact Csound package
+        run: bridges/downstream/install/csound.sh
+      - name: Run parse, rejection, render, tuning, and control checks
+        run: >-
+          python3 bridges/downstream/run.py run
+          --profile csound-6.18.1-render-v1
+          --output-dir downstream-results/csound
+      - name: Upload Csound evidence and golden render
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: downstream-csound-6.18.1
+          path: downstream-results/csound
+          if-no-files-found: warn
+          retention-days: 30
+
+  lilypond:
+    name: LilyPond 2.24.4 pinned profile
+    if: github.event_name == 'schedule' || inputs.profile == 'all' || inputs.profile == 'lilypond'
+    needs: repository-contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: downstream-lilypond
+      - name: Install the checksummed LilyPond 2.24.4 profile
+        run: bridges/downstream/install/lilypond.sh
+      - name: Run representative and known-invalid fixtures
+        run: >-
+          python3 bridges/downstream/run.py run
+          --profile lilypond-2.24.4-engrave-v1
+          --output-dir downstream-results/lilypond
+      - name: Upload LilyPond evidence and engraving
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: downstream-lilypond-2.24.4
+          path: downstream-results/lilypond
+          if-no-files-found: warn
+          retention-days: 30

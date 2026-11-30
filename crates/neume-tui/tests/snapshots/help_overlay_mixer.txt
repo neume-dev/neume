@@ -1,0 +1,30 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ Per-track mixer                                                              │
+                    │                                                                              │
+                    │   :mute TRACK           toggle mute (Ableton-style)                          │
+                    │   :solo TRACK           toggle solo; any solo silences non-solo tracks       │
+                    │   :vol TRACK DB         set track fader in dB (0 = unity, -inf = off)        │
+                    │   :pan TRACK PAN        set pan in [-1, 1]                                   │
+                    │   :synth-program TRACK PRESETswap the built-in synth preset                  │
+                    │                                                                              │
+                    │   Each track has its own effect chain + fader + pan; the                     │
+                    │   master track (TrackKind::Master) applies its own chain                     │
+                    │   before a final -1 dB lookahead limiter.                                    │
+                    │                                                                              │
+                    │   TRACK can be the track index (0-based) or a substring                      │
+                    │   of the track name (":vol kick -3" is fine).                                │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    │                                                                              │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+

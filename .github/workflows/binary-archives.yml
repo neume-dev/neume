@@ -1,0 +1,90 @@
+name: binary archives
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            executable_suffix: .exe
+            archive_suffix: zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: binary-${{ matrix.target }}
+      - name: Install ALSA development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build CLI and TUI
+        run: >-
+          cargo build --release --locked
+          --target ${{ matrix.target }}
+          -p neume-cli -p neume-tui
+      - name: Smoke-test native binaries
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" --version
+          & "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" --version
+      - name: Assemble archive and checksum
+        id: package
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
+          $version = $metadata.packages[0].version
+          $name = "neume-$version-${{ matrix.target }}"
+          $root = Join-Path "dist" $name
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "LICENSE" $root
+          Copy-Item "vendor/cpal/LICENSE" (Join-Path $root "LICENSE.cpal")
+          Copy-Item "README.md" $root
+          $archive = "$name.${{ matrix.archive_suffix }}"
+          Push-Location "dist"
+          if ("${{ matrix.archive_suffix }}" -eq "zip") {
+            Compress-Archive -Path $name -DestinationPath $archive
+          } else {
+            tar -czf $archive $name
+          }
+          $digest = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          "$digest  $archive" | Set-Content -NoNewline "$archive.sha256"
+          Pop-Location
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-${{ matrix.target }}
+          path: |
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14

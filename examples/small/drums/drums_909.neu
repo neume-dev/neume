@@ -1,0 +1,27 @@
+@bpm 128
+@meter 4/4
+@title 'TR-909 family demo'
+
+# TR-909 lineage: pitched sine kick with click + noise burst, triangle-
+# pair snare with snappy noise band, metallic FM banks for hats/cymbals,
+# multi-tap claps.
+#
+# Standard GM notes mapped to 909 variants:
+#   36 Kick909     40 Snare909    39 Clap909     37 Rimshot909
+# (The full 909 hi-hat / ride / crash / tom set is not GM-addressable;
+#  hear them via the direct DrumKind API or via gm_map(127) etc.)
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick    on drums = "36 ~ ~ ~  36 ~ ~ ~  36 ~ ~ ~  36 ~ ~ ~"
+voice snare   on drums = "~ ~ ~ ~  40 ~ ~ ~  ~ ~ ~ ~  40 ~ ~ ~"
+voice clap    on drums = "~ ~ ~ ~  39 ~ ~ ~  ~ ~ ~ ~  39 ~ ~ ~"
+voice hat     on drums = "42*16"
+voice ophat   on drums = "~ ~ 46 ~  ~ ~ 46 ~"
+voice ride    on drums = "51 ~ 51 ~  51 ~ 51 ~"
+voice rim     on drums = "~ ~ ~ ~  ~ 37 ~ ~"
+
+section 'main' bars 0..8 voices [kick, snare, clap, hat, ophat, ride, rim]
+
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all

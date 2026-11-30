@@ -1,0 +1,19 @@
+@bpm 94
+@bars 4
+@cycle :son_clave_3_2
+
+percussion clave = kit :default
+voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
+instrument bass = synth :deep_bass
+voice bass_pickup on bass = pattern [
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+]
+# ANCHOR: markers
+percussion side_guide = kit :default
+voice side_starts on side_guide = hits([1, 9], pitch=:bd, velocity=48, steps=16)
+    |> repeat(4)
+# ANCHOR_END: markers
+section 'pickup phrase' bars 0..4 voices all

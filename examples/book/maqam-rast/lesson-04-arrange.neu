@@ -1,0 +1,26 @@
+@bpm 76
+@bars 8
+@seed 19
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument melody = synth :micro_pluck
+let departure = pattern [
+    "^1@2 [^2 ^3] ^4 ^3"
+    "^2 ~ [^3 ^4] ^5@2"
+]
+let homeward = pattern [
+    "^5 [^6 ^7] ^8 ^7 [^6 ^5]"
+    "^4 ^3 [^2 ^3] ^2 ^1@2"
+]
+voice lead on melody = (departure >> homeward) |> repeat(2)
+instrument shadow = synth :hollow_flute
+voice seeded_shadow on shadow = mode_walk(:rast, steps=8, step=2)
+param shadow.gain = 0.13
+# ANCHOR: drum
+percussion frame_drum = kit :default
+voice maqsum on frame_drum = punctuation(:iqa_maqsum, strength=0.72) |> repeat(8)
+# ANCHOR_END: drum
+section 'first phrase' bars 0..4 voices all
+section 'returning phrase' bars 4..8 voices all

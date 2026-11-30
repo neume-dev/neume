@@ -1,0 +1,10 @@
+
+# `match <scrutinee> with` opens an indented block of patterns.
+# Patterns may be identifiers, symbols, integers, strings, or `_`.
+@bpm 120
+
+let kind = :hot
+let pat = match kind with
+    :hot  -> "bd bd bd bd"
+    :cool -> "bd ~ ~ ~"
+    _     -> "bd ~ bd ~"

@@ -1,0 +1,170 @@
+{
+  "schema_version": 1,
+  "integration_id": "supercollider-3.14.1",
+  "supercollider_contract": {
+    "distribution": "SuperCollider",
+    "version": "3.14.1",
+    "source_url": "https://github.com/supercollider/supercollider.git",
+    "source_tag": "Version-3.14.1",
+    "source_commit": "426edf6d8742e1cc3bd85b51ca0c4e595d37a903",
+    "verification": "official_release_pinned"
+  },
+  "commands": {
+    "start": "sclang examples/integrations/supercollider/adapter/neume-supercollider.scd start",
+    "attach": "sclang examples/integrations/supercollider/adapter/neume-supercollider.scd attach",
+    "external_server": "scsynth -u 57111 -B 127.0.0.1 -i 0 -o 2 -z 64 -l 1"
+  },
+  "network": {
+    "neume_osc_input": "127.0.0.1:9000",
+    "neume_oscquery_http": "127.0.0.1:5679",
+    "sclang_event_input": "127.0.0.1:9012",
+    "scsynth_server": "127.0.0.1:57111",
+    "transport": "udp",
+    "loopback_only": true
+  },
+  "discovery": {
+    "protocol": "OSCQuery 1.0",
+    "host_info_url": "http://127.0.0.1:5679/?HOST_INFO",
+    "namespace_url": "http://127.0.0.1:5679/",
+    "identity_policy": "canonical_owner_paths_only",
+    "supercollider_strategy": "checked_profile"
+  },
+  "server": {
+    "mode_argument_default": "start",
+    "supported_modes": ["start", "attach"],
+    "protocol": "udp",
+    "block_size_frames": 64,
+    "input_bus_channels": 0,
+    "output_bus_channels": 2,
+    "max_logins": 1,
+    "client_id": 0,
+    "group_id": 2000
+  },
+  "voices": [
+    {
+      "voice": "sc_bass",
+      "source_bus": "sc_bass_events",
+      "osc_path": "/neume/sc/bass",
+      "synthdef": "neumeBass",
+      "node_id": 2101,
+      "group_id": 2000,
+      "frequency_hz": 130.812782650,
+      "pitch": "C3",
+      "gain": 0.18,
+      "pan": -0.25
+    },
+    {
+      "voice": "sc_bell",
+      "source_bus": "sc_bell_events",
+      "osc_path": "/neume/sc/bell",
+      "synthdef": "neumeBell",
+      "node_id": 2102,
+      "group_id": 2000,
+      "frequency_hz": 195.997717991,
+      "pitch": "G3",
+      "gain": 0.12,
+      "pan": 0.25
+    },
+    {
+      "voice": "sc_air",
+      "source_bus": "sc_air_events",
+      "osc_path": "/neume/sc/air",
+      "synthdef": "neumeAir",
+      "node_id": 2103,
+      "group_id": 2000,
+      "frequency_hz": 329.627556913,
+      "pitch": "E4",
+      "gain": 0.08,
+      "pan": 0.05
+    }
+  ],
+  "supercollider_to_neume": [
+    {
+      "control": "play",
+      "endpoint_path": "/transport/play",
+      "osc_type_tags": "",
+      "access": "write_only"
+    },
+    {
+      "control": "stop",
+      "endpoint_path": "/transport/stop",
+      "osc_type_tags": "",
+      "access": "write_only"
+    },
+    {
+      "control": "bpm",
+      "endpoint_path": "/transport/bpm",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    },
+    {
+      "control": "cutoff_hz",
+      "endpoint_path": "/synths/neume_voice/cutoff",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    },
+    {
+      "control": "pan",
+      "endpoint_path": "/tracks/neume_voice/pan",
+      "osc_type_tags": "f",
+      "access": "read_write"
+    }
+  ],
+  "tuning_policy": {
+    "system": "12-EDO",
+    "reference": "A4=440Hz",
+    "realization": "fixed_frequency_per_profile_voice",
+    "agreement_rule": "score_voice_uses_only_the_profile_pitch",
+    "mismatch_policy": "reject_in_acceptance_test"
+  },
+  "gesture_policy": {
+    "input": "normalized_velocity_gate",
+    "note_on": "value_greater_than_zero_sets_gate_one_and_amp_to_value_times_voice_gain",
+    "note_off": "zero_sets_gate_zero",
+    "pitch_change": "not_represented",
+    "continuous_articulation": "not_represented"
+  },
+  "latency": {
+    "neume_to_sclang": "immediate_udp_without_timetag",
+    "sclang_to_scsynth_seconds": 0.050,
+    "scsynth_bundle_policy": "consistent_server_sendBundle_latency",
+    "server_block_frames": 64,
+    "measurement_policy": "report_configured_scheduling_latency_and_server_health_not_unmeasured_round_trip"
+  },
+  "lifecycle": {
+    "start": "sclang owns the private scsynth process and installs SynthDefs plus fixed nodes after boot",
+    "attach": "sclang registers with an existing UDP server and never quits that external process",
+    "server_restart_start_mode": "ServerQuit reports loss and schedules one reconnect through the same Server object",
+    "server_restart_attach_mode": "An unresponsive server is reported lost. A fresh registration and explicit reconnect restore its graph",
+    "neume_restart": "fixed loopback ports preserve the authored mapping and sclang keeps listening",
+    "shutdown": "neume shutdown frees mapped OSCdefs and nodes and quits scsynth only in start mode"
+  },
+  "unsupported": [
+    {
+      "dimension": "event_pitch",
+      "status": "not_represented",
+      "reason": "The existing Neume OSC event bus carries normalized velocity only, so each profile voice has one checked fixed frequency."
+    },
+    {
+      "dimension": "event_timetag",
+      "status": "not_represented",
+      "reason": "The existing Neume OSC event output emits immediate messages without source beat positions or NTP timetags."
+    },
+    {
+      "dimension": "tuning_identity",
+      "status": "not_represented",
+      "reason": "The event payload has no tuning identifier, frequency, cents offset, pitch bend, or MPE state."
+    },
+    {
+      "dimension": "server_value_reflection",
+      "status": "not_represented",
+      "reason": "OSCQuery publishes endpoint metadata but the reference does not create a parallel live-value feedback registry."
+    }
+  ],
+  "artifacts": {
+    "support_code": "neume-supercollider.scd",
+    "support_code_sha256": "7b2848e8233f078fb5c2cb1497837b2e076d8fcb760e404aa801d0d395949611",
+    "score": "../score.neu",
+    "score_sha256": "dfa0970f17df443c24573e6807735a47f87fbafda383cf145edce515a2f1d0db"
+  }
+}

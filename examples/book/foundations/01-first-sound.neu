@@ -1,0 +1,4 @@
+@bpm 120
+
+percussion drums = kit :default
+voice kick on drums = "bd ~ bd ~"

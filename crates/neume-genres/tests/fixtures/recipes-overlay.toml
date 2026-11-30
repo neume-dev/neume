@@ -1,0 +1,14 @@
+[pack]
+name = "recipe-overlay"
+policy = "take_right"
+
+[recipes.groove.local_shuffle]
+name = "local_shuffle"
+deviation_kind = "uneven_subdivision"
+determinism = "deterministic"
+has_swing = true
+swing_ratio = 0.75
+has_anticipation = false
+has_lag = false
+parameters = {}
+notes = "overlay recipe"

@@ -1,0 +1,32 @@
+[package]
+name = "rusty_link"
+version = "0.4.9"
+authors = ["Andreas Mueller <anzbert@gmail.com>"]
+edition = "2024"
+description = "Audited Neume fork of Rust bindings for Ableton Link and Link Audio"
+repository = "https://github.com/anzbert/rusty_link"
+license = "GPL-2.0-or-later"
+keywords = ["ableton", "link", "audio"]
+categories = ["api-bindings", "multimedia::audio"]
+publish = false
+
+[build-dependencies]
+bindgen = "=0.72.1"
+cmake = "=0.1.58"
+
+[package.metadata.neume]
+upstream-package = "rusty_link"
+upstream-version = "0.4.9"
+upstream-repository = "https://github.com/anzbert/rusty_link"
+fork-reason = "Expose Ableton's bundled Link Audio C API and persistent sink identity safely"
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

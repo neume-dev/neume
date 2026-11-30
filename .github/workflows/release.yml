@@ -1,0 +1,818 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.event.action == 'labeled' && github.event.label.name != 'release-candidate' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release identity and notes
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'release-candidate') &&
+        (github.event.action != 'labeled' || github.event.label.name == 'release-candidate'))
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - name: Resolve and validate version
+        id: version
+        shell: bash
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r \
+            '.packages | map(.version) | unique | if length == 1 then .[0] else error("mixed workspace versions") end')"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match workspace version $version" >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "$version" == "0.1.0" ]]; then
+            if [[ "$(git rev-list --count "$GITHUB_SHA")" != "1" ]]; then
+              echo "The initial release tag must point to a single root commit." >&2
+              exit 1
+            fi
+            if [[ "$(git log -1 --format=%s "$GITHUB_SHA")" != "chore(release): cut Neume v$version" ]]; then
+              echo "The initial release commit must use its scoped release subject." >&2
+              exit 1
+            fi
+            private_paths="$(git ls-files -- plans notes .agents .aws .claude .codex .env '.env.*' ':!.env.example' \
+              integrations/ableton-extensions/evidence examples/integrations/vst3/prophet5-fugue/parameters.txt)"
+            if [[ -n "$private_paths" ]]; then
+              echo "The initial release tree contains private or local files." >&2
+              exit 1
+            fi
+          fi
+          python_version="$(python3 -c \
+            'import tomllib; print(tomllib.load(open("crates/neume-py/pyproject.toml", "rb"))["project"]["version"])')"
+          extension_version="$(jq -r .version editors/vscode/package.json)"
+          if [[ "$python_version" != "$version" || "$extension_version" != "$version" ]]; then
+            echo "Rust, Python, and extension versions must match: $version, $python_version, $extension_version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          ./scripts/generate-release-notes.sh "$version" release-notes.md "$GITHUB_SHA"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-metadata
+          path: release-notes.md
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-readiness-inputs
+          path: |
+            scripts/verify-release-readiness.py
+            release/readiness
+          if-no-files-found: error
+          retention-days: 14
+
+  full-ci:
+    needs: validate
+    uses: ./.github/workflows/full-ci.yml
+
+  binaries:
+    name: Binary ${{ matrix.target }}
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            executable_suffix: ""
+            archive_suffix: tar.gz
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            executable_suffix: .exe
+            archive_suffix: zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-binary-${{ matrix.target }}
+      - name: Install ALSA development files
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build CLI and TUI
+        run: >-
+          cargo build --release --locked
+          --target ${{ matrix.target }}
+          -p neume-cli -p neume-tui
+      - name: Smoke-test native binaries
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" --version
+          & "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" --version
+      - name: Assemble archive and checksum
+        id: package
+        shell: pwsh
+        run: |
+          $version = "${{ needs.validate.outputs.version }}"
+          $name = "neume-$version-${{ matrix.target }}"
+          $root = Join-Path "dist" $name
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "target/${{ matrix.target }}/release/neume-tui${{ matrix.executable_suffix }}" (Join-Path $root "bin")
+          Copy-Item "LICENSE" $root
+          Copy-Item "vendor/cpal/LICENSE" (Join-Path $root "LICENSE.cpal")
+          Copy-Item "README.md" $root
+          $rehearsal = Join-Path $root "share/neume/rehearsal"
+          python scripts/package-release-rehearsal.py --output $rehearsal
+          $archive = "$name.${{ matrix.archive_suffix }}"
+          Push-Location "dist"
+          if ("${{ matrix.archive_suffix }}" -eq "zip") {
+            Compress-Archive -Path $name -DestinationPath $archive
+          } else {
+            tar -czf $archive $name
+          }
+          $digest = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          "$digest  $archive" | Set-Content -NoNewline "$archive.sha256"
+          Pop-Location
+          "archive=$archive" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-binary-${{ matrix.target }}
+          path: |
+            dist/${{ steps.package.outputs.archive }}
+            dist/${{ steps.package.outputs.archive }}.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  rust-packages:
+    name: Rust package archives
+    needs: validate
+    uses: ./.github/workflows/rust-packages.yml
+
+  wheels:
+    name: Wheel ${{ matrix.artifact }}
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2014"
+            artifact: linux-x86_64
+          - os: macos-latest
+            target: universal2-apple-darwin
+            manylinux: "off"
+            artifact: macos-universal2
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            manylinux: "off"
+            artifact: windows-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: build
+          maturin-version: v1.16.0
+          rust-toolchain: 1.97.0
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          working-directory: crates/neume-py
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-wheel-${{ matrix.artifact }}
+          path: crates/neume-py/dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
+
+  wheel-tests:
+    name: Wheel test ${{ matrix.artifact }} on Python ${{ matrix.python }}
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: linux-x86_64
+            python: "3.10"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.10"
+          - os: windows-2025
+            artifact: windows-x86_64
+            python: "3.10"
+          - os: ubuntu-24.04
+            artifact: linux-x86_64
+            python: "3.14"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.14"
+          - os: windows-2025
+            artifact: windows-x86_64
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-wheel-${{ matrix.artifact }}
+          path: wheelhouse
+      - name: Install test dependencies
+        run: python -m pip install "numpy>=1.23" "pytest>=8,<10"
+      - name: Install wheel
+        run: >-
+          python -m pip install --no-index
+          --find-links wheelhouse
+          neume
+      - name: Test installed wheel
+        run: python -m pytest crates/neume-py/tests
+
+  extension:
+    name: VS Code extension ${{ matrix.vsce_target }}
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rust_target: x86_64-unknown-linux-gnu
+            vsce_target: linux-x64
+            executable_suffix: ""
+          - os: macos-15-intel
+            rust_target: x86_64-apple-darwin
+            vsce_target: darwin-x64
+            executable_suffix: ""
+          - os: macos-15
+            rust_target: aarch64-apple-darwin
+            vsce_target: darwin-arm64
+            executable_suffix: ""
+          - os: windows-2025
+            rust_target: x86_64-pc-windows-msvc
+            vsce_target: win32-x64
+            executable_suffix: .exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+          targets: ${{ matrix.rust_target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release-extension-${{ matrix.rust_target }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Verify extension version
+        working-directory: editors/vscode
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        run: >-
+          node -e
+          'const p = require("./package.json");
+          if (p.version !== process.env.RELEASE_VERSION) {
+            throw new Error("extension " + p.version + " != release " + process.env.RELEASE_VERSION);
+          }'
+      - name: Install extension dependencies
+        working-directory: editors/vscode
+        run: npm ci
+      - name: Build and stage language server
+        shell: pwsh
+        run: |
+          cargo build --release --locked --target "${{ matrix.rust_target }}" -p neume-lsp
+          New-Item -ItemType Directory -Force -Path "editors/vscode/server"
+          Copy-Item `
+            "target/${{ matrix.rust_target }}/release/neume-lsp${{ matrix.executable_suffix }}" `
+            "editors/vscode/server/neume-lsp${{ matrix.executable_suffix }}"
+      - name: Smoke-test staged language server
+        shell: pwsh
+        run: |
+          $actual = & "editors/vscode/server/neume-lsp${{ matrix.executable_suffix }}" --version
+          $expected = "neume-lsp ${{ needs.validate.outputs.version }}"
+          if ($actual -ne $expected) {
+            throw "language server identity '$actual' does not match '$expected'"
+          }
+      - name: Package VSIX with its prepublish checks
+        working-directory: editors/vscode
+        shell: pwsh
+        run: npx vsce package --target "${{ matrix.vsce_target }}" --out "dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
+      - name: Smoke-test packaged VSIX
+        shell: pwsh
+        run: |
+          $vsix = "editors/vscode/dist/neume-${{ needs.validate.outputs.version }}-${{ matrix.vsce_target }}.vsix"
+          $zip = Join-Path $env:RUNNER_TEMP "neume-${{ matrix.vsce_target }}.zip"
+          $unpacked = Join-Path $env:RUNNER_TEMP "neume-${{ matrix.vsce_target }}"
+          Copy-Item $vsix $zip
+          Expand-Archive -Path $zip -DestinationPath $unpacked
+          $manifest = Get-Content (Join-Path $unpacked "extension/package.json") | ConvertFrom-Json
+          if ($manifest.main -ne "./dist/extension.js") {
+            throw "VSIX does not activate the bundled language client"
+          }
+          if (-not (Test-Path (Join-Path $unpacked "extension/dist/extension.js"))) {
+            throw "VSIX is missing its bundled language client"
+          }
+          $server = Join-Path $unpacked "extension/server/neume-lsp${{ matrix.executable_suffix }}"
+          if ("${{ matrix.executable_suffix }}" -eq "") {
+            chmod +x $server
+          }
+          $actual = & $server --version
+          if ($actual -ne "neume-lsp ${{ needs.validate.outputs.version }}") {
+            throw "packaged language server smoke test failed: $actual"
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-vscode-${{ matrix.vsce_target }}
+          path: editors/vscode/dist/*.vsix
+          if-no-files-found: error
+          retention-days: 14
+
+  documentation:
+    name: Book and Python API documentation
+    needs: [validate, wheels]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+          cache: pip
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-wheel-linux-x86_64
+          path: wheelhouse
+      - uses: ./.github/actions/setup-book
+      - name: Install Python documentation tool and candidate wheel
+        run: python -m pip install "pdoc==16.0.0" wheelhouse/*.whl
+      - name: Build documentation
+        run: |
+          mdbook build book --dest-dir "$RUNNER_TEMP/book-build"
+          test -s "$RUNNER_TEMP/book-build/bibliography.html"
+          mdbook test book
+          mkdir -p "$RUNNER_TEMP/neume-documentation/book"
+          cp -a "$RUNNER_TEMP/book-build/." "$RUNNER_TEMP/neume-documentation/book/"
+          cp LICENSE "$RUNNER_TEMP/neume-documentation/book/LICENSE"
+          pdoc neume -o "$RUNNER_TEMP/neume-documentation/book/python-api"
+          test -f "$RUNNER_TEMP/neume-documentation/book/index.html"
+          bash scripts/stage-pages.sh "$RUNNER_TEMP/neume-documentation"
+          hyperlink --check-anchors "$RUNNER_TEMP/neume-documentation"
+      - name: Assemble documentation archive
+        shell: bash
+        run: |
+          archive="neume-${{ needs.validate.outputs.version }}-documentation.tar.gz"
+          tar -C "$RUNNER_TEMP/neume-documentation" -czf "$archive" book
+          sha256sum "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-documentation
+          path: |
+            neume-${{ needs.validate.outputs.version }}-documentation.tar.gz
+            neume-${{ needs.validate.outputs.version }}-documentation.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: ${{ runner.temp }}/neume-documentation
+
+  checksums:
+    name: Exact candidate checksum manifest
+    needs: [full-ci, binaries, rust-packages, wheels, wheel-tests, extension, documentation]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: neume-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify adjacent checksums
+        working-directory: release-assets
+        run: |
+          for checksum in *.sha256; do
+            sha256sum --check "$checksum"
+          done
+      - name: Create exact candidate checksum manifest
+        working-directory: release-assets
+        run: |
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-checksums
+          path: release-assets/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+
+  clean-host-rehearsal:
+    name: Installed rehearsal ${{ matrix.target }}
+    needs: [validate, checksums]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            archive_suffix: tar.gz
+            wheel_artifact: linux-x86_64
+            vsix_target: linux-x64
+            extended: true
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            archive_suffix: tar.gz
+            wheel_artifact: macos-universal2
+            vsix_target: darwin-x64
+            extended: false
+          - os: macos-15
+            target: aarch64-apple-darwin
+            archive_suffix: tar.gz
+            wheel_artifact: macos-universal2
+            vsix_target: darwin-arm64
+            extended: false
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            archive_suffix: zip
+            wheel_artifact: windows-x86_64
+            vsix_target: win32-x64
+            extended: false
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+        if: matrix.extended
+      - name: Install wheel runtime dependency
+        run: python -m pip install "numpy>=1.23"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-binary-${{ matrix.target }}
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-wheel-${{ matrix.wheel_artifact }}
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-vscode-${{ matrix.vsix_target }}
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-checksums
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-readiness-inputs
+          path: readiness-inputs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: matrix.extended
+        with:
+          name: neume-rust-packages
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: matrix.extended
+        with:
+          name: neume-documentation
+          path: candidate
+      - name: Install pinned Csound open-engine runner
+        if: matrix.extended
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 'csound=1:6.18.1+dfsg-1ubuntu4'
+      - name: Extract exact native archive
+        id: install
+        shell: pwsh
+        run: |
+          $version = "${{ needs.validate.outputs.version }}"
+          $name = "neume-$version-${{ matrix.target }}"
+          $destination = Join-Path $env:RUNNER_TEMP "neume-installed"
+          New-Item -ItemType Directory -Force -Path $destination
+          $archive = Join-Path "candidate" "$name.${{ matrix.archive_suffix }}"
+          if ("${{ matrix.archive_suffix }}" -eq "zip") {
+            Expand-Archive -Path $archive -DestinationPath $destination
+          } else {
+            tar -xzf $archive -C $destination
+          }
+          $root = Join-Path $destination $name
+          "root=$root" >> $env:GITHUB_OUTPUT
+      - name: Rehearse downloaded artifacts through installed paths
+        shell: pwsh
+        run: |
+          $root = "${{ steps.install.outputs.root }}"
+          $driver = Join-Path $root "share/neume/rehearsal/rehearse-release.py"
+          $arguments = @(
+            $driver,
+            "--installation-root", $root,
+            "--assets", (Resolve-Path "candidate"),
+            "--results", (Join-Path $env:RUNNER_TEMP "neume-rehearsal-results"),
+            "--version", "${{ needs.validate.outputs.version }}",
+            "--target", "${{ matrix.target }}",
+            "--vsix-target", "${{ matrix.vsix_target }}"
+          )
+          if ("${{ matrix.extended }}" -eq "true") {
+            $arguments += @("--extended", "--csound", "csound")
+          }
+          python @arguments
+      - name: Bind rehearsal to the exact candidate
+        shell: pwsh
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP "neume-rehearsal-results"
+          python readiness-inputs/scripts/verify-release-readiness.py bind-rehearsal `
+            --source-report (Join-Path $results "rehearsal-report.json") `
+            --output (Join-Path $results "readiness-rehearsal-report.json") `
+            --version "${{ needs.validate.outputs.version }}" `
+            --commit "$env:GITHUB_SHA" `
+            --checksums candidate/SHA256SUMS `
+            --target "${{ matrix.target }}"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: release-rehearsal-${{ matrix.target }}
+          path: ${{ runner.temp }}/neume-rehearsal-results/readiness-rehearsal-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  release-candidate:
+    name: Prepare exact candidate for review
+    if: github.ref_type == 'tag'
+    needs: [validate, checksums, clean-host-rehearsal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      candidate_sha256: ${{ steps.prepare.outputs.candidate_sha256 }}
+      review_url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-readiness-inputs
+          path: readiness-inputs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: release-rehearsal-*
+          path: readiness-reports
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-checksums
+          path: candidate
+      - name: Bind complete automated checks and approved external evidence
+        id: prepare
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          python3 readiness-inputs/scripts/verify-release-readiness.py verify \
+            --reports-root readiness-reports \
+            --records-root readiness-inputs/release/readiness/evidence \
+            --evidence-root readiness-inputs/release/readiness \
+            --checksums candidate/SHA256SUMS --version "$RELEASE_VERSION" \
+            --commit "$GITHUB_SHA" --output release-candidate.json
+          digest=$(sha256sum release-candidate.json | cut -d ' ' -f 1)
+          printf 'candidate_sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf 'Prepared candidate SHA-256 %s\n' "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: upload
+        with:
+          name: release-candidate
+          path: release-candidate.json
+          if-no-files-found: error
+          retention-days: 30
+
+  release-readiness:
+    name: Record protected candidate approval
+    if: github.ref_type == 'tag'
+    needs: release-candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: release-acceptance
+      url: ${{ needs.release-candidate.outputs.review_url }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-readiness-inputs
+          path: readiness-inputs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-candidate
+          path: candidate-review
+      - name: Require a recorded approval from a separate reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA256: ${{ needs.release-candidate.outputs.candidate_sha256 }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '{reviews: map({state, environments: [.environments[].name], reviewer: .user.login, reviewer_type: .user.type})}' \
+            > "$RUNNER_TEMP/release-reviews.json"
+          python3 readiness-inputs/scripts/verify-release-readiness.py authorize \
+            --candidate candidate-review/release-candidate.json --candidate-sha256 "$CANDIDATE_SHA256" \
+            --reviews "$RUNNER_TEMP/release-reviews.json" --initiator "$GITHUB_ACTOR" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --output release-readiness-result.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: release-readiness-result
+          path: release-readiness-result.json
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Publish GitHub prerelease
+    if: github.ref_type == 'tag'
+    needs:
+      [validate, checksums, clean-host-rehearsal, release-readiness]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: neume-*
+          path: release-assets
+          merge-multiple: true
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-metadata
+          path: release-metadata
+      - name: Verify all candidate bytes before publishing
+        working-directory: release-assets
+        run: sha256sum --strict --check SHA256SUMS
+      - name: Publish release and checksummed artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          release-assets/*
+          --verify-tag
+          --prerelease
+          --title "Neume $GITHUB_REF_NAME"
+          --notes-file release-metadata/release-notes.md
+
+  publish-python:
+    name: Publish Python package
+    if: github.ref_type == 'tag'
+    needs: [wheels, wheel-tests, clean-host-rehearsal, release-readiness]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: neume-wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  publish-rust:
+    name: Publish foundational Rust crates
+    if: github.ref_type == 'tag'
+    needs: [validate, rust-packages, checksums, clean-host-rehearsal, release-readiness]
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d1031067263f94b142dd6c0ce24c5eb9d02d52a0 # master
+        with:
+          toolchain: 1.97.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-rust-packages
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-checksums
+          path: candidate
+      - name: Check exact Rust archives before requesting credentials
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+        run: >-
+          ./scripts/publish-public-crates.sh --dry-run
+          --artifacts candidate --checksums candidate/SHA256SUMS
+          --version "$RELEASE_VERSION" --commit "$GITHUB_SHA"
+      - name: Request the crates.io trusted publishing token
+        id: crates-io-auth
+        if: vars.CRATES_IO_BOOTSTRAP != 'true'
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18
+      - name: Publish the verified Rust archives in dependency order
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          BOOTSTRAP: ${{ vars.CRATES_IO_BOOTSTRAP }}
+          BOOTSTRAP_TOKEN: ${{ vars.CRATES_IO_BOOTSTRAP == 'true' && secrets.CRATES_IO_BOOTSTRAP_TOKEN || '' }}
+          TRUSTED_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+        run: |
+          if [[ "$BOOTSTRAP" == true ]]; then
+            export CARGO_REGISTRY_TOKEN="$BOOTSTRAP_TOKEN"
+          else
+            export CARGO_REGISTRY_TOKEN="$TRUSTED_TOKEN"
+          fi
+          ./scripts/publish-public-crates.sh --artifacts candidate \
+            --checksums candidate/SHA256SUMS --version "$RELEASE_VERSION" --commit "$GITHUB_SHA"
+
+  publish-extension:
+    name: Publish VS Code extension
+    if: github.ref_type == 'tag'
+    needs: [extension, clean-host-rehearsal, release-readiness]
+    runs-on: ubuntu-24.04
+    environment: vscode-marketplace
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - name: Install the locked extension publisher
+        working-directory: editors/vscode
+        run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: neume-vscode-*
+          path: dist
+          merge-multiple: true
+      - name: Publish VSIX
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          for vsix in dist/*.vsix; do
+            editors/vscode/node_modules/.bin/vsce publish --packagePath "$vsix"
+          done
+
+  publish-pages:
+    name: Publish documentation
+    if: github.ref_type == 'tag'
+    needs: [documentation, clean-host-rehearsal, release-readiness]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy documentation
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

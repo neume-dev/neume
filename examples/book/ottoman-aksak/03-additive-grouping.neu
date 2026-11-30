@@ -1,0 +1,42 @@
+@title 'Aksak 9/8: grouping, darb, and melodic counterweight'
+@composer 'Neume documentation'
+@bpm 86
+@bars 4
+@cycle :aksak_9_8
+@root 'D'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument bass_guide = synth :fm_bass
+instrument plucked_guide = synth :micro_pluck
+percussion usul = kit :default
+percussion group_guide = kit :default
+
+transform four_cycle_arc = __in__ |> velocity_arc(0, 4, 3, 0.70)
+
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.66) |> repeat(4)
+voice group_starts on group_guide = hits([1, 3, 5, 7], pitch=:rim, velocity=50, steps=9) |> repeat(4)
+voice long_group_motion on group_guide = hits([7, 8, 9], pitch=:sh, velocity=38, steps=9) |> repeat(4)
+voice bass_cadence on bass_guide = pattern [
+    "^1 ~ ^1 ~ ^5 ~ ^4 ~ ^3"
+    "^2 ~ ^3 ~ ^4 ~ ^5 ~ ^5"
+    "^4 ~ ^3 ~ ^2 ~ ^1 ~ ^5"
+    "^1 ~ ~ ^5 ~ ^4 ^3 ^2 ^1"
+]
+voice melodic_counterweight on plucked_guide = pattern [
+    "~ ^3 ^4 ~ ^5 ~ ^4 ^3 ~"
+    "^2 ~ ^3 ^4 ~ ^5 ~ ^6 ^5"
+    "~ ^5 ^4 ~ ^3 ^2 ~ ^1 ~"
+    "^4 ~ ^3 ^2 ~ ^1 ~ ~ ^1"
+] |> four_cycle_arc
+
+param bass_guide.gain = 0.34
+param bass_guide.pan = -0.16
+param plucked_guide.gain = 0.42
+param plucked_guide.pan = 0.18
+param plucked_guide.reverb_send = 0.16
+param usul.gain = 0.54
+param group_guide.gain = 0.30
+param group_guide.pan = 0.22
+
+section 'four-cycle answer' bars 0..4 voices all

@@ -1,0 +1,739 @@
+# Capability comparisons against Strudel’s pinned public documentation.
+version = 1
+upstream_revision = "98b71bcb4d55fce58e562a4940494c23678cfa7a"
+baseline_sha256 = "cecc41296da00756d15d3d58b6223d7b364318ffaf3ad3c70049c6793a057af7"
+
+[capabilities.live-evaluation]
+sources = [
+  "/", "/workshop/getting-started/", "/workshop/first-sounds/", "/technical-manual/repl/",
+  "/blog/", "/reference/",
+]
+reference = [
+  "Pattern#Pattern#hush", "repl~all", "repl~each",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-app/src/lib.rs"
+route = "Evaluate source, update a named playing part, apply one transform to all parts or to each part, and retain the last working section after an error."
+expected_evidence = "Browser interaction fixture compares evaluation scope, simultaneous parts, running playback, syntax recovery, and last-known-good behavior."
+evidence_status = "open"
+
+[capabilities.transport]
+sources = [
+  "/", "/workshop/first-notes/", "/understand/cycles/", "/learn/faq/",
+  "/reference/",
+]
+reference = [
+  "cpm", "getClockTime", "getCps", "getTime",
+  "setcpm",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-engine/src/transport.rs"
+route = "Start, stop, and set a cycle rate or meter through the live transport, with musical position available to typed patterns."
+expected_evidence = "Compare a tempo-change trace and transport reset/stop/start across browser and shared runtime."
+evidence_status = "native-reference"
+native_marker = "pub struct Transport"
+
+[capabilities.project-patterns]
+sources = [
+  "/", "/learn/metadata/", "/learn/faq/", "/blog/",
+  "/reference/",
+]
+reference = [
+  "Pattern#tag",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-project/src/model.rs"
+route = "Store named patterns and project author, title, license, notes, and custom metadata in a local library. Import and export projects with attributed metadata."
+expected_evidence = "Reload several local patterns, verify metadata round-trip, then open and render a documented project without a network."
+evidence_status = "native-reference"
+native_marker = "pub struct ProjectSpecification"
+
+[capabilities.share-projects]
+sources = [
+  "/", "/intro/showcase/", "/technical-manual/project-start/", "/blog/",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-project/src/model.rs"
+route = "Share through an explicit link or project bundle, and make community publishing an opt-in project action."
+expected_evidence = "Verify a source link opens the right revision, bundle retains its licensed assets, and any publishing route requires a distinct opt-in."
+evidence_status = "open"
+
+[capabilities.embed]
+sources = [
+  "/technical-manual/project-start/", "/technical-manual/packages/", "/technical-manual/docs/", "/workshop/getting-started/",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-app/src/lib.rs"
+route = "Embed a small independent workbench in a lesson or third-party page, passing permitted source and playback configuration as data."
+expected_evidence = "Embed fixture proves read, edit, play, stop and permissions under two origins; package documentation lists the public interface."
+evidence_status = "open"
+
+[capabilities.offline-pwa]
+sources = [
+  "/learn/pwa/", "/blog/",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-project/src/lib.rs"
+route = "Install the browser workbench where supported, reopen it offline, and inspect explicit availability of cached project assets."
+expected_evidence = "Verify first-load, refresh, offline reopen, cached sample, cache cleanup, and project preservation across installable and regular browser routes."
+evidence_status = "open"
+
+[capabilities.audio-export]
+sources = [
+  "/learn/faq/", "/blog/",
+]
+claim = "equivalent-workflow"
+tier = "browser-audio"
+owner = "crates/neume-cli/src/play.rs"
+route = "Record browser playback and render a bounded musical range to an audio file, with declared formats and routing."
+expected_evidence = "Capture recording and deterministic offline output, then check channels, duration, sample rate, onset alignment, and interrupted export recovery."
+evidence_status = "native-reference"
+native_marker = "neume_live::runtime::render_offline_with_progress"
+
+[capabilities.editor-settings]
+sources = [
+  "/", "/blog/", "/learn/faq/", "/reference/",
+]
+reference = [
+  "slider",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-tui/src/widgets/source_pane.rs"
+route = "Use a source editor with completion, tooltips and keyboard commands, control visual preferences, select audio settings, and manipulate safe live parameters."
+expected_evidence = "Keyboard, touch and screen-reader fixture tests preference persistence, editor navigation/completion and a live parameter gesture."
+evidence_status = "open"
+
+[capabilities.console]
+sources = [
+  "/", "/technical-manual/repl/", "/blog/", "/reference/",
+]
+reference = [
+  "Pattern#firstCycle", "Pattern#firstCycleValues", "Pattern#log", "Pattern#logValues",
+  "Pattern#showFirstCycle", "drawLine", "print",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-tui/src/widgets/log_pane.rs"
+route = "Inspect diagnostics, logged values and scheduled events through structured views with resettable output."
+expected_evidence = "Evaluate one valid and one invalid pattern, inspect the expected values and diagnostic, and clear or filter the console."
+evidence_status = "open"
+
+[capabilities.examples-reference]
+sources = [
+  "/", "/intro/showcase/", "/de/workshop/getting-started/", "/workshop/getting-started/",
+  "/workshop/first-sounds/", "/workshop/first-notes/", "/workshop/first-effects/", "/workshop/pattern-effects/",
+  "/workshop/recap/", "/recipes/recipes/", "/functions/intro/", "/learn/faq/",
+  "/reference/", "/technical-manual/docs/", "/technical-manual/testing/", "/learn/strudel-vs-tidal/",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-tui/src/widgets/tutorial_overlay.rs"
+route = "Run examples, find language and resource reference from the editor, and follow a workshop using original Neume exercises and patches."
+expected_evidence = "Validate every localized or standalone lesson links to an independently runnable example and every exposed feature has searchable reference or help."
+evidence_status = "open"
+
+[capabilities.mini-notation]
+sources = [
+  "/learn/mini-notation/", "/workshop/first-sounds/", "/workshop/first-notes/", "/workshop/recap/",
+  "/learn/strudel-vs-tidal/", "/reference/",
+]
+reference = [
+  "beat",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-dsl/src/mini.rs"
+route = "Express rests, nested subdivisions, parallel groups, multiplication/division, alternating cycles, elongation, replication, probability, Euclidean offsets, polymeter and value sequences in a compact pattern."
+expected_evidence = "Independent corpus asserts clip durations, rational event arcs, rests, stack cardinality and seeded choices. Cover distinct syntax only when it adds musical behavior."
+evidence_status = "native-reference"
+native_marker = "pub fn parse_mini_ast"
+
+[capabilities.mondo-notation]
+sources = [
+  "/learn/mondo-notation/", "/learn/code/", "/technical-manual/repl/",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-dsl/src/mini.rs"
+route = "Use typed Neume bindings and composable transforms for the musical results of stacked parts, custom functions and operator chaining in Mondo."
+expected_evidence = "Match event traces for nested expressions, per-part transformations, reusable definitions and lexical bindings."
+evidence_status = "open"
+
+[capabilities.factories]
+sources = [
+  "/learn/factories/", "/functions/intro/", "/understand/cycles/", "/workshop/first-notes/",
+  "/reference/",
+]
+reference = [
+  "arrange", "base", "binary", "binaryL",
+  "binaryN", "binaryNL", "parray", "polymeter",
+  "pure", "run", "seq", "seqPLoop",
+  "sequenceP", "silence", "slowcat", "slowcatPrime",
+  "spread", "stack", "stackCenter", "stackLeft",
+  "stackRepeat", "stackRight",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Build constant, numeric and silence patterns and compose sequences, stacks, interleavings and polymeters using rational arcs."
+expected_evidence = "Compare arc values, exact onsets, event lengths and boundaries in independent fixtures for each factory and representative nested compositions."
+evidence_status = "native-reference"
+native_marker = "pub enum TimePattern"
+
+[capabilities.time-transforms]
+sources = [
+  "/learn/time-modifiers/", "/workshop/pattern-effects/", "/understand/cycles/", "/reference/",
+]
+reference = [
+  "Pattern#brak", "Pattern#early", "Pattern#euclid", "Pattern#euclidLegato",
+  "Pattern#euclidLegatoRot", "Pattern#euclidRot", "Pattern#euclidish", "Pattern#fast",
+  "Pattern#iter", "Pattern#iterBack", "Pattern#late", "Pattern#repeatCycles",
+  "Pattern#rev", "Pattern#revv", "Pattern#slow", "clip",
+  "compress", "cyclesPer", "density", "duration",
+  "fastGap", "filterWhen", "focus", "hurry",
+  "inside", "linger", "outside", "palindrome",
+  "per", "perx", "ply", "plyForEach",
+  "plyWith", "press", "pressBy", "ribbon",
+  "segment", "stretch", "swing", "swingBy",
+  "within", "zoom",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Stretch, shift, crop, reverse, resample, swing, rotate, subdivide and reshape discrete event durations without rounding the declared cycle."
+expected_evidence = "Compare ordered onset and duration traces over intersecting rational arcs and under partitioned queries."
+evidence_status = "open"
+
+[capabilities.stepwise]
+sources = [
+  "/learn/stepwise/", "/learn/factories/", "/reference/",
+]
+reference = [
+  "contract", "drop", "expand", "extend",
+  "gap", "grow", "pace", "replicate",
+  "shrink", "stepalt", "stepcat", "take",
+  "tour", "zip",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Compose patterns while preserving or explicitly changing step counts, pacing and step alignment."
+expected_evidence = "Compare event positions and scale factors in unequal-step sequences, expansion, contraction and shifts over three cycles."
+evidence_status = "open"
+
+[capabilities.pattern-values]
+sources = [
+  "/functions/value-modifiers/", "/technical-manual/alignment/", "/workshop/first-effects/", "/reference/",
+]
+reference = [
+  "Pattern#add", "Pattern#and", "Pattern#appBoth", "Pattern#appLeft",
+  "Pattern#appRight", "Pattern#appWhole", "Pattern#asNumber", "Pattern#band",
+  "Pattern#blshift", "Pattern#bor", "Pattern#brshift", "Pattern#bxor",
+  "Pattern#ceil", "Pattern#div", "Pattern#eq", "Pattern#eqt",
+  "Pattern#floor", "Pattern#gt", "Pattern#gte", "Pattern#into",
+  "Pattern#keep", "Pattern#lt", "Pattern#lte", "Pattern#mod",
+  "Pattern#mul", "Pattern#ne", "Pattern#net", "Pattern#or",
+  "Pattern#pow", "Pattern#range", "Pattern#range2", "Pattern#rangex",
+  "Pattern#ratio", "Pattern#removeUndefineds", "Pattern#round", "Pattern#set",
+  "Pattern#sub", "Pattern#withBase", "as", "setDefaultJoin",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Build typed value arithmetic and assign patterned controls, selecting left, right or intersecting event structure when values are combined."
+expected_evidence = "Trace overlapping events for each alignment rule and assert arithmetic, logic, range mapping and record-control assignment across discrete and continuous values."
+evidence_status = "open"
+
+[capabilities.conditional-structure]
+sources = [
+  "/learn/conditional-modifiers/", "/workshop/pattern-effects/", "/reference/",
+]
+reference = [
+  "Pattern#Pattern#mask", "Pattern#Pattern#reset", "Pattern#Pattern#restart", "Pattern#chunk",
+  "Pattern#chunkBack", "Pattern#chunkBackInto", "Pattern#chunkInto", "Pattern#every",
+  "Pattern#fastChunk", "Pattern#filterHaps", "Pattern#filterValues", "Pattern#firstOf",
+  "Pattern#isobite", "Pattern#lastOf", "Pattern#onsetsOnly", "Pattern#struct",
+  "Pattern#when", "apply", "filter", "inhabit",
+  "inhabitmod", "invert", "pick", "pickF",
+  "pickOut", "pickReset", "pickRestart", "pickmod",
+  "pickmodF", "pickmodOut", "pickmodReset", "pickmodRestart",
+  "squeeze",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Apply a transform on selected cycles or spans, mask on another pattern, select a pattern from a collection, restart its clock, or preserve only its onsets."
+expected_evidence = "Compare cycle indices, selected values and event boundaries for conditional, mask, pick, restart/reset and structured rhythmic cases."
+evidence_status = "open"
+
+[capabilities.pattern-layering]
+sources = [
+  "/learn/accumulation/", "/recipes/recipes/", "/reference/",
+]
+reference = [
+  "Pattern#echo", "Pattern#layer", "Pattern#off", "Pattern#superimpose",
+  "echoWith", "jux", "juxBy", "juxFlip",
+  "juxFlipBy", "stut",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Layer independently transformed, offset, echoed and stereo-related variants of an event pattern."
+expected_evidence = "Assert event multiset, offsets, stereo routing and gains of original plus transformed parts."
+evidence_status = "open"
+
+[capabilities.randomness]
+sources = [
+  "/learn/random-modifiers/", "/learn/signals/", "/reference/",
+]
+reference = [
+  "Pattern#Pattern#choose2", "Pattern#almostAlways", "Pattern#almostNever", "Pattern#always",
+  "Pattern#degrade", "Pattern#degradeBy", "Pattern#degradeByWith", "Pattern#never",
+  "Pattern#often", "Pattern#rarely", "Pattern#someCycles", "Pattern#someCyclesBy",
+  "Pattern#sometimes", "Pattern#sometimesBy", "Pattern#undegrade", "Pattern#undegradeBy",
+  "brand", "brandBy", "choose", "chooseCycles",
+  "chooseInWith", "chooseWith", "irand", "rand",
+  "rand2", "randL", "scramble", "seed",
+  "shuffle", "useRNG", "wchoose", "wchooseCycles",
+  "withSeed",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-stoch/src/lib.rs"
+route = "Choose values, cycles, and transforms deterministically from a seed, with weights, probabilistic masks and reproducible Bernoulli streams."
+expected_evidence = "Same seed repeats over partitioned arcs, changed seed varies output, and independent fixtures or distributions verify weighted, gated and shuffled results."
+evidence_status = "open"
+
+[capabilities.signals]
+sources = [
+  "/learn/signals/", "/workshop/first-effects/", "/technical-manual/patterns/", "/technical-manual/repl/",
+  "/reference/",
+]
+reference = [
+  "Pattern#defragmentHaps", "Pattern#discreteOnly", "Pattern#sortHapsByPart", "Pattern#splitQueries",
+  "berlin", "close", "cosine", "cosine2",
+  "fromBipolar", "isaw", "isaw2", "isquare",
+  "isquare2", "itri", "itri2", "open",
+  "perlin", "saw", "saw2", "signal",
+  "sine", "sine2", "square", "square2",
+  "time", "toBipolar", "tri", "tri2",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/signal.rs"
+route = "Query continuous oscillatory, stepped, noise and finite-envelope signals, then sample or compose them with events in musical time."
+expected_evidence = "Compare waveform values at rational sample positions, continuous/discrete intersections and arbitrary interval partitioning."
+evidence_status = "native-reference"
+native_marker = "pub enum SignalSpec"
+
+[capabilities.tonal]
+sources = [
+  "/learn/tonal/", "/understand/pitch/", "/understand/voicings/", "/workshop/first-notes/",
+  "/recipes/recipes/", "/reference/",
+]
+reference = [
+  "Pattern#addVoicings", "Pattern#rootNotes", "Pattern#scale", "Pattern#scaleTranspose",
+  "Pattern#transpose", "Pattern#voicings", "anchor", "arp",
+  "arpWith", "chord", "detune", "dictionary",
+  "fanchor", "freq", "getFrequency", "midi2note",
+  "mode", "n", "note", "octaves",
+  "offset", "voicing",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-tonal/src/lib.rs"
+route = "Convert name, degree, MIDI number and frequency; harmonize with scales, chords, voicings and custom dictionaries; order chord notes as arpeggios."
+expected_evidence = "Trace frequencies, ordering, octave spans and voicing or voice-leading decisions over an independently authored progression."
+evidence_status = "open"
+
+[capabilities.xenharmonic]
+sources = [
+  "/learn/xen/", "/understand/pitch/", "/reference/",
+]
+reference = [
+  "Pattern#ftranspose", "Pattern#tune", "Pattern#xen", "edoScale",
+  "i",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/tuning.rs"
+route = "Pattern notes in equal divisions and non-equal tunings from ratios or imported tuning data, preserving non-integer pitch."
+expected_evidence = "Compare rational or cents interval expectations for 12, 19 and 31 divisions, a ratio tuning and a modulation across tunings."
+evidence_status = "native-reference"
+native_marker = "pub struct TuningTable"
+
+[capabilities.sample-resources]
+sources = [
+  "/learn/samples/", "/learn/faq/", "/learn/pwa/", "/technical-manual/sounds/",
+  "/blog/", "/reference/",
+]
+reference = [
+  "aliasBank", "bank", "getDuration", "pickAndRename",
+  "s", "samples", "soundAlias",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-core/src/sample_bank.rs"
+route = "Select named samples and banks, customize aliases, import local audio and remote maps, and expose load status and duration."
+expected_evidence = "Sample fixtures cover indexing, aliases, import, accepted HTTPS/CORS, locality, caching and source access errors. Verify licensed audio is replaceable."
+evidence_status = "native-reference"
+native_marker = "pub struct SampleBankResolver"
+
+[capabilities.sample-playback]
+sources = [
+  "/learn/samples/", "/recipes/recipes/", "/workshop/recap/", "/reference/",
+]
+reference = [
+  "Pattern#chop", "Pattern#end", "Pattern#loopAt", "Pattern#loopAtCps",
+  "Pattern#scrub", "Pattern#slice", "Pattern#striate", "begin",
+  "bite", "cut", "fit", "irspeed",
+  "loop", "loopBegin", "loopEnd", "speed",
+  "splice",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/sample.rs"
+route = "Trim, choke, repeat, reverse, scan, slice, stretch and fit sampled playback to musical time."
+expected_evidence = "Use independently authored impulse and ramp files to assert source positions, audible restarts, overlapping cut groups and duration at multiple tempi and rates."
+evidence_status = "native-reference"
+native_marker = "pub struct SampleVoice"
+
+[capabilities.soundfonts]
+sources = [
+  "/learn/samples/", "/learn/synths/", "/learn/faq/", "/technical-manual/packages/",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/sample.rs"
+route = "Select a licensable multisample instrument or supported SF2 patch by bank and program, layer by pitch and velocity, and report unsupported bank data."
+expected_evidence = "Render an independently licensed minimal SF2 and compare region choice, envelope, looping, tuning and errors across backends."
+evidence_status = "open"
+
+[capabilities.oscillator-synth]
+sources = [
+  "/learn/synths/", "/workshop/first-sounds/", "/workshop/first-notes/", "/workshop/first-effects/",
+  "/reference/",
+]
+reference = [
+  "Pattern#partials", "Pattern#phases", "fm", "fmattack",
+  "fmdecay", "fmenv", "fmh", "fmrelease",
+  "fmsustain", "fmwave", "noise", "pw",
+  "pwrate", "pwsweep", "unison", "vib",
+  "vibmod",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/patch.rs"
+route = "Pattern periodic oscillators, pulse width, noise, additive partials, FM, unison and vibrato at independently typed controls."
+expected_evidence = "Render each oscillator on a frequency and envelope grid and compare expected spectral peaks, RMS, modulation rate and onset."
+evidence_status = "native-reference"
+native_marker = "pub enum VoiceKindTag"
+
+[capabilities.wavetable]
+sources = [
+  "/learn/synths/", "/recipes/recipes/", "/reference/",
+]
+reference = [
+  "tables", "warp", "warpattack", "warpdc",
+  "warpdecay", "warpdepth", "warpenv", "warpmode",
+  "warprate", "warprelease", "warpshape", "warpskew",
+  "warpsustain", "warpsync", "wt", "wtattack",
+  "wtdc", "wtdecay", "wtdepth", "wtenv",
+  "wtphaserand", "wtrate", "wtrelease", "wtshape",
+  "wtskew", "wtsustain", "wtsync",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/wavetable.rs"
+route = "Choose and import tables, scan frames, warp oscillator phase or wave shape, and automate position or warp through a typed modulation path."
+expected_evidence = "Independent table fixture verifies frame order, expressive changes and expected spectra for warp families with sample-rate and bounds checks."
+evidence_status = "native-reference"
+native_marker = "pub struct WavetableVoice"
+
+[capabilities.procedural-synth]
+sources = [
+  "/learn/synths/", "/technical-manual/sounds/", "/reference/",
+]
+reference = [
+  "Pattern#K", "Pattern#worklet", "byteBeatExpression", "byteBeatStartTime",
+  "chyx", "source",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/patch.rs"
+route = "Produce equivalent bitwise rhythms, parameterized sound effects and modular instruments through independently implemented typed expressions or DSP graphs."
+expected_evidence = "Render authored procedural examples against expected rhythm, duration and spectrum. Compile typed graph within a stated budget and reject unsupported arbitrary node code."
+evidence_status = "open"
+
+[capabilities.voice-engine]
+sources = [
+  "/technical-manual/repl/", "/technical-manual/sounds/", "/learn/synths/", "/blog/",
+  "/reference/",
+]
+reference = [
+  "Pattern#dough", "Pattern#initDough", "setMaxPolyphony",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/patch.rs"
+route = "Select, prepare and switch a playback engine with a visible polyphony limit."
+expected_evidence = "Prove first-note readiness after preload, effective polyphony and deterministic voice allocation at the limit."
+evidence_status = "open"
+
+[capabilities.envelopes-modulation]
+sources = [
+  "/learn/effects/", "/learn/lfo/", "/workshop/first-effects/", "/reference/",
+]
+reference = [
+  "adsr", "attack", "decay", "env",
+  "lfo", "panchor", "pattack", "pcurve",
+  "pdecay", "penv", "prelease", "release",
+  "sustain", "tremolo", "tremolodepth", "tremolophase",
+  "tremoloshape", "tremoloskew", "tremolosync",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/patch.rs"
+route = "Apply amplitude, pitch and named envelopes plus tempo-synced, clocked and nested modulation with depths, offsets, shapes and retrigger modes."
+expected_evidence = "Render a fixed control target under each envelope and LFO shape, then compare rates, phases, depth, endpoints and modulation chains."
+evidence_status = "open"
+
+[capabilities.filters]
+sources = [
+  "/learn/effects/", "/recipes/recipes/", "/reference/",
+]
+reference = [
+  "bpattack", "bpdc", "bpdecay", "bpdepth",
+  "bpdepthfrequency", "bpenv", "bpf", "bpq",
+  "bprate", "bprelease", "bpshape", "bpskew",
+  "bpsustain", "bpsync", "djf", "ftype",
+  "hpattack", "hpdc", "hpdecay", "hpdepth",
+  "hpdepthfrequency", "hpenv", "hpf", "hpq",
+  "hprate", "hprelease", "hpshape", "hpskew",
+  "hpsustain", "hpsync", "lpattack", "lpdc",
+  "lpdecay", "lpdepth", "lpdepthfrequency", "lpenv",
+  "lpf", "lpq", "lprate", "lprelease",
+  "lpshape", "lpskew", "lpsustain", "lpsync",
+  "vowel",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-synth/src/filter.rs"
+route = "Select low, band, high and vowel response and pattern filter frequency, resonance and modulation at voice or effect scope."
+expected_evidence = "Validate independent response sweeps, cutoff trajectories and bounds for resonance or modulation across sample rates."
+evidence_status = "open"
+
+[capabilities.local-effects]
+sources = [
+  "/learn/effects/", "/workshop/first-effects/", "/recipes/recipes/", "/reference/",
+]
+reference = [
+  "Pattern#FX", "asym", "chebyshev", "chorus",
+  "coarse", "compressor", "crush", "cubic",
+  "diode", "distort", "distorttype", "distortvol",
+  "drive", "fold", "gain", "hard",
+  "morph", "pan", "phaser", "phasercenter",
+  "phaserdepth", "phasersweep", "postgain", "setGainCurve",
+  "shape", "sinefold", "soft", "transient",
+  "velocity", "xfade",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-dsp/src/chain.rs"
+route = "Use ordered and patterned gain, pan, compression, transient shaping, distortion, folding, resampling, crossfade and modulation effects."
+expected_evidence = "Use deterministic impulse and spectral tests to compare ordering, gain, pan, latency and transfer curves for each effect family."
+evidence_status = "native-reference"
+native_marker = "pub struct EffectChain"
+
+[capabilities.orbits-and-sends]
+sources = [
+  "/learn/effects/", "/technical-manual/sounds/", "/blog/", "/reference/",
+]
+reference = [
+  "bmod", "bus", "busgain", "channel",
+  "channels", "delay", "delayfeedback", "delaysync",
+  "delaytime", "dry", "duckattack", "duckdepth",
+  "duckonset", "duckorbit", "irbegin", "iresponse",
+  "orbit", "room", "roomdim", "roomfade",
+  "roomlp", "roomsize",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-live/src/routing.rs"
+route = "Route voices to shared outputs, independently send to effects, and use a bus source for modulation, ducking or patterned delay and reverb."
+expected_evidence = "Show cross-channel isolation, sidechain envelope, impulse response tail, tempo-synced delay and change of shared effect parameters during playback."
+evidence_status = "native-reference"
+native_marker = "pub struct MixDown {"
+
+[capabilities.visual-feedback]
+sources = [
+  "/learn/visual-feedback/", "/technical-manual/repl/", "/blog/", "/reference/",
+]
+reference = [
+  "color", "fscope", "hsl", "hsla",
+  "label", "markcss", "pianoroll", "pitchwheel",
+  "scope", "spectrum", "spiral", "wordfall",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-tui/src/widgets/timeline.rs"
+route = "Highlight source spans when events happen and inspect time, pitch, text and audio in synchronized inline and global views."
+expected_evidence = "Compare timeline view data with trace timestamps, note pitches and source spans; test orientation and accessible text equivalents."
+evidence_status = "open"
+
+[capabilities.visual-synthesis]
+sources = [
+  "/learn/hydra/",
+]
+claim = "exact-musical"
+tier = "browser-audio"
+owner = "crates/neume-engine/src/signal_events.rs"
+route = "Route typed patterns to an independent visual engine with time-varying controls and audio/visual modulation in both directions."
+expected_evidence = "Compare parameter traces, bounded frame output and synchronized audio-reactive events for independently authored scenes."
+evidence_status = "open"
+
+[capabilities.keyboard-pointer]
+sources = [
+  "/learn/input-devices/", "/learn/signals/", "/learn/visual-feedback/", "/reference/",
+]
+reference = [
+  "Pattern#keyDown", "Pattern#whenKey", "mousex", "mousey",
+]
+claim = "equivalent-workflow"
+tier = "browser-permission"
+owner = "crates/neume-tui/src/keymap.rs"
+route = "Use key, pointer and gesture state as named typed inputs and distinguish editor shortcuts from performance controls."
+expected_evidence = "Verify focus, remapping, key-up after focus loss, pointer normalization, keyboard access and touch fallback."
+evidence_status = "open"
+
+[capabilities.gamepad-motion]
+sources = [
+  "/learn/input-devices/", "/learn/devicemotion/", "/reference/",
+]
+reference = [
+  "absoluteOrientationAlpha", "absoluteOrientationBeta", "absoluteOrientationGamma", "accelerationX",
+  "accelerationY", "accelerationZ", "gravityX", "gravityY",
+  "gravityZ", "orientationAlpha", "orientationBeta", "orientationGamma",
+  "rotationAlpha", "rotationBeta", "rotationGamma",
+]
+claim = "equivalent-workflow"
+tier = "browser-permission"
+owner = "crates/neume-devices/src/lib.rs"
+route = "Map per-device gamepad buttons, sticks and sequences, and normalized motion, gravity and orientation controls to typed signals."
+expected_evidence = "Test two pads and sensor permission denial, calibration, axis ranges, stale input, reconnection and timestamp alignment on representative hardware."
+evidence_status = "open"
+
+[capabilities.midi]
+sources = [
+  "/learn/input-output/", "/learn/faq/", "/technical-manual/packages/", "/reference/",
+]
+reference = [
+  "MidiInput", "MidiInput#createCC", "Pattern#midi", "ccn",
+  "ccv", "control", "defaultmidimap", "getDevice",
+  "getMidiDeviceNamesString", "midibend", "midichan", "midicmd",
+  "midikeys", "midimaps", "midin", "midiport",
+  "miditouch", "nrpnn", "nrpv", "progNum",
+  "sysex", "sysexdata", "sysexid",
+]
+claim = "equivalent-workflow"
+tier = "browser-permission"
+owner = "crates/neume-rt/src/midi_in.rs"
+route = "Route note, program, CC, transport, clock, pitch bend, touch, NRPN and optionally permitted SysEx; bind signals to selects and named controls."
+expected_evidence = "Compare timestamped MIDI bytes for input, output, mapping, permission tiers, clock and reconnect; verify browser and companion effective port capabilities."
+evidence_status = "native-reference"
+native_marker = "pub enum MidiMessage"
+
+[capabilities.osc-superdirt]
+sources = [
+  "/learn/input-output/", "/learn/faq/", "/technical-manual/packages/", "/reference/",
+]
+reference = [
+  "Pattern#osc", "oschost", "oscport",
+]
+claim = "companion-or-bridge"
+tier = "companion"
+owner = "crates/neume-rt/src/osc_out.rs"
+route = "Use an explicit companion/bridge for OSC address patterns, parameters, delivery latency and the SuperDirt event contract."
+expected_evidence = "Compare packet payload, endpoint selection, timetags, bounded retries or reconnect, and a physical or independent SuperDirt receiver trace."
+evidence_status = "native-reference"
+native_marker = "pub struct OscSink"
+
+[capabilities.mqtt]
+sources = [
+  "/learn/input-output/", "/blog/",
+]
+claim = "equivalent-workflow"
+tier = "browser-permission"
+owner = "crates/neume-devices/src/lib.rs"
+route = "Publish typed values to an allowed broker and receive declared control topics with visible connection state."
+expected_evidence = "Verify deterministic topic/value/timing, secure transport, permission, broker disconnect and reconnect using a test broker."
+evidence_status = "open"
+
+[capabilities.serial]
+sources = [
+  "/learn/input-output/", "/technical-manual/packages/", "/blog/",
+]
+claim = "companion-or-bridge"
+tier = "companion"
+owner = "crates/neume-devices/src/lib.rs"
+route = "Use supported browser serial first, with an explicit companion for systems without a compatible serial capability."
+expected_evidence = "Send and receive typed serial frames against loopback, then exercise permission loss and reconnect with browser and companion hardware routes."
+evidence_status = "open"
+
+[capabilities.csound]
+sources = [
+  "/learn/csound/", "/technical-manual/packages/", "/reference/",
+]
+reference = [
+  "csoundm",
+]
+claim = "companion-or-bridge"
+tier = "companion"
+owner = "crates/neume-foreign/src/bridges/csound.rs"
+route = "Route typed event controls into independently supplied Csound instruments through a sandboxed engine or explicit native bridge."
+expected_evidence = "Render a short authored orchestra and compare score event onset, duration, control mapping and audible output; test invalid instruments and bounded shutdown."
+evidence_status = "native-reference"
+native_marker = "pub fn csound_to_instruments"
+
+[capabilities.typed-extension]
+sources = [
+  "/learn/code/", "/technical-manual/patterns/", "/technical-manual/project-start/", "/technical-manual/repl/",
+  "/technical-manual/sounds/", "/technical-manual/testing/", "/learn/strudel-vs-tidal/", "/reference/",
+]
+reference = [
+  "Pattern", "Pattern#onSchedule", "Pattern#onTriggerTime", "Pattern#queryArc",
+  "Pattern#setContext", "Pattern#stripContext", "Pattern#withContext", "Pattern#withHap",
+  "Pattern#withHapSpan", "Pattern#withHapTime", "Pattern#withHaps", "Pattern#withLoc",
+  "Pattern#withQuerySpan", "Pattern#withQueryTime", "Pattern#withValue", "ref",
+  "register",
+]
+claim = "equivalent-workflow"
+tier = "browser-editor"
+owner = "crates/neume-core/src/time_pattern.rs"
+route = "Express reusable methods, event/query transforms, custom event fields, source spans and observed inputs in typed Neume. Translate the separately specified Strudel notation subset only."
+expected_evidence = "Prove typed transform outputs and provenance via independent fixtures, and require a checked translation route with explicit scope and rejection of arbitrary JavaScript."
+evidence_status = "open"
+
+[capabilities.implementation-helpers]
+sources = [
+  "/technical-manual/packages/", "/technical-manual/docs/", "/technical-manual/testing/", "/reference/",
+]
+reference = [
+  "OLAProcessor#handleOutputBuffersToRetrieve", "OLAProcessor#prepareInputBuffersToSend", "OLAProcessor#readInputs", "OLAProcessor#reallocateChannelsIfNeeded",
+  "OLAProcessor#shiftInputBuffers", "OLAProcessor#shiftOutputBuffers", "OLAProcessor#writeOutputs", "PhaseVocoderProcessor#applyHannWindow",
+  "PhaseVocoderProcessor#computeMagnitudes", "PhaseVocoderProcessor#findPeaks", "PhaseVocoderProcessor#shiftPeaks", "applyGradualLowpass",
+  "reverbGen.generateGraph", "reverbGen.generateReverb",
+]
+claim = "implementation-detail"
+tier = "outside-runtime"
+owner = "crates/neume-dsp/src/chain.rs"
+route = "Treat public documentation of implementation helpers as source context when evaluating musical results of sample stretch and effects."
+expected_evidence = "Reviewer checks this list on each baseline update. User-observable behavior is checked through sample, synthesis and effects rows."
+evidence_status = "open"

@@ -1,0 +1,24 @@
+[package]
+name = "neume-spectral"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Package-owned exact-ratio lattices, partial spectra, and explicit tuning realizations."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-package = { path = "../neume-package" }
+neume-realize = { path = "../neume-realize" }
+neume-structure = { path = "../neume-structure" }
+neume-transform = { path = "../neume-transform" }
+serde = { workspace = true }
+thiserror = { workspace = true }

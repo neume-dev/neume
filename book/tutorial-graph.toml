@@ -1,0 +1,692 @@
+# Tutorial-specific prerequisites and teaching groups. The complete feature inventory lives in feature-graph.toml.
+
+[stages]
+first = "Build a score from a single sound"
+phrases = "Develop and move phrases"
+cycles = "Compose with rhythmic structure"
+pitched = "Shape pitch and realize a target"
+ensemble = "Realize a whole ensemble"
+
+[concepts.voice]
+title = "Voice and sound route"
+needs = []
+
+[concepts.tempo]
+title = "Tempo and beats"
+needs = ["voice"]
+
+[concepts.mini]
+title = "Quoted mini-notation and rests"
+needs = ["voice"]
+
+[concepts.audio]
+title = "Offline WAV render"
+needs = ["tempo", "mini"]
+
+[concepts.bindings]
+title = "Named pattern bindings"
+needs = ["mini"]
+
+[concepts.repeat]
+title = "Pipelines and pattern repetition"
+needs = ["bindings"]
+
+[concepts.layered-voices]
+title = "Layered drum and pitched voices"
+needs = ["voice", "bindings"]
+
+[concepts.bus]
+title = "Explicit bus and synth preset"
+needs = ["layered-voices"]
+
+[concepts.swing]
+title = "Swing in ticks"
+needs = ["bus", "repeat"]
+
+[concepts.named-transform]
+title = "Reusable transform and input placeholder"
+needs = ["swing"]
+
+[concepts.sequential]
+title = "Sequential pattern composition"
+needs = ["bindings", "repeat"]
+
+[concepts.package-scope]
+title = "Package imports and exposed names"
+needs = ["bindings"]
+
+[concepts.chord-symbols]
+title = "Typed chord symbols and progressions"
+needs = ["package-scope"]
+
+[concepts.realize]
+title = "Materializing a package value as events"
+needs = ["chord-symbols", "bus"]
+
+[concepts.rest-bars]
+title = "Whole-bar rests"
+needs = ["sequential"]
+
+[concepts.sections]
+title = "Named section ranges"
+needs = ["rest-bars"]
+
+[concepts.submix]
+title = "Submix group"
+needs = ["bus", "layered-voices"]
+
+[concepts.send]
+title = "Audio effect send"
+needs = ["submix"]
+
+[concepts.tui]
+title = "TUI transport, meter, and highlighting"
+needs = ["sections", "audio"]
+
+[concepts.export]
+title = "MIDI export and voice selection for LilyPond"
+needs = ["sections", "layered-voices"]
+
+[concepts.bar-pattern]
+title = "Multi-bar patterns and nested slots"
+needs = ["mini", "sequential"]
+
+[concepts.transpose]
+title = "Transposed answer"
+needs = ["bar-pattern", "repeat"]
+
+[concepts.imitation]
+title = "Staggered voice entries and register"
+needs = ["transpose", "rest-bars", "layered-voices"]
+
+[concepts.event-effects]
+title = "Velocity and onset transforms"
+needs = ["imitation", "swing"]
+
+[concepts.contrapuntal-form]
+title = "Episode, return, and cadence"
+needs = ["imitation", "sections"]
+
+[concepts.scenes]
+title = "Loop scenes and launch quantization"
+needs = ["sections", "tui"]
+
+[concepts.live-edits]
+title = "TUI editing and reparse"
+needs = ["scenes"]
+
+[concepts.conversion]
+title = "Explicit score and pattern routes"
+needs = ["export", "repeat"]
+
+[concepts.reverse-pattern]
+title = "Reverse the order of a pattern"
+needs = ["repeat"]
+
+[concepts.transform-route]
+title = "Translate a transform as an operation"
+needs = ["conversion", "reverse-pattern"]
+
+[concepts.clave]
+title = "Clave orientation and registered punctuation"
+needs = ["mini", "package-scope"]
+
+[concepts.cycle-recipe]
+title = "Named rhythmic cycle and punctuation lookup"
+needs = ["clave"]
+
+[concepts.repeat-cycle]
+title = "Repeat registered strokes behind a bass line"
+needs = ["cycle-recipe", "bar-pattern"]
+
+[concepts.hits]
+title = "Indexed onsets with hits"
+needs = ["cycle-recipe"]
+
+[concepts.role-assignment]
+title = "Role-based voices and arrangement"
+needs = ["hits", "sections", "layered-voices"]
+
+[concepts.additive-cycle]
+title = "Unequal groups in an additive cycle"
+needs = ["cycle-recipe", "tempo"]
+
+[concepts.grouped-strokes]
+title = "Percussion voices at grouped indices"
+needs = ["additive-cycle", "hits"]
+
+[concepts.counterphrase]
+title = "Offset phrase over grouped pulses"
+needs = ["grouped-strokes", "sequential"]
+
+[concepts.cycle-form]
+title = "Question and return across sections"
+needs = ["counterphrase", "sections"]
+
+[concepts.nested-cycle]
+title = "Nested cyclic layers and colotomic punctuation"
+needs = ["cycle-recipe", "role-assignment"]
+
+[concepts.tuning]
+title = "Choose a named tuning for the cyclic outline"
+needs = ["nested-cycle", "package-scope"]
+
+[concepts.laya]
+title = "Fixed-span density change"
+needs = ["nested-cycle"]
+
+[concepts.irama]
+title = "Coordinated transition between density views"
+needs = ["laya", "cycle-form"]
+
+[concepts.phase-role]
+title = "Two complementary roles on a core pattern"
+needs = ["role-assignment", "nested-cycle"]
+
+[concepts.four-roles]
+title = "Four-role complementary projection"
+needs = ["phase-role"]
+
+[concepts.core-and-roles]
+title = "Core and interlocks through one form"
+needs = ["four-roles", "cycle-form"]
+
+[concepts.pitch-curve]
+title = "Continuous ornament and transport duration"
+needs = ["bar-pattern", "repeat"]
+
+[concepts.pitch-projection]
+title = "Pitch bend, fixed MIDI, and MPE"
+needs = ["pitch-curve", "export"]
+
+[concepts.modal-degree]
+title = "Named scale, tuning, and scale degree"
+needs = ["chord-symbols", "mini", "tuning"]
+
+[concepts.phrase-rhythm]
+title = "Grouping, duration, and silence in a modal phrase"
+needs = ["modal-degree", "bar-pattern"]
+
+[concepts.teental]
+title = "Named teental cycle and stroke roles"
+needs = ["phrase-rhythm", "cycle-recipe"]
+
+[concepts.measured-motif]
+title = "Cadential placement across cycles"
+needs = ["teental", "cycle-form"]
+
+[concepts.modal-ornament]
+title = "A named ornament on a degree"
+needs = ["measured-motif", "pitch-curve"]
+
+[concepts.jins]
+title = "Modal frame and lower-jins degrees"
+needs = ["modal-degree", "package-scope"]
+
+[concepts.mode-walk]
+title = "Seeded, bounded melodic generation"
+needs = ["jins", "phrase-rhythm"]
+
+[concepts.sayr]
+title = "Upper-region emphasis and directional return"
+needs = ["mode-walk", "measured-motif"]
+
+[concepts.modal-arrangement]
+title = "Layer the modal phrase over a second cycle"
+needs = ["sayr", "cycle-form"]
+
+[concepts.ordered-series]
+title = "Ordered pitch-class series and unordered sets"
+needs = ["chord-symbols", "package-scope"]
+
+[concepts.interval-vector]
+title = "Counting interval classes"
+needs = ["ordered-series"]
+
+[concepts.row-action]
+title = "Typed inversion, retrograde, and multiplication"
+needs = ["ordered-series", "transpose"]
+
+[concepts.set-relations]
+title = "Z-relations and positional partitions"
+needs = ["interval-vector", "row-action"]
+
+[concepts.serial-targets]
+title = "Register paths and explicit event rhythm"
+needs = ["set-relations", "realize", "swing"]
+
+[concepts.serial-realization]
+title = "Checked series-to-events plan"
+needs = ["serial-targets"]
+
+[concepts.partials]
+title = "Ordered partials and exact ratios"
+needs = ["pitch-curve", "package-scope"]
+
+[concepts.ratio-lattice]
+title = "Ratio lattice and spectral description"
+needs = ["partials"]
+
+[concepts.retune]
+title = "Tick-stamped retuning trajectory"
+needs = ["ratio-lattice", "row-action"]
+
+[concepts.spectral-target]
+title = "Exact and fixed-pitch realization targets"
+needs = ["retune", "pitch-projection", "realize"]
+
+[concepts.spectral-listen]
+title = "Render exact ratios and compare a MIDI approximation"
+needs = ["spectral-target", "audio"]
+
+[concepts.modal-frame]
+title = "Explicit modal frame, degrees, and poles"
+needs = ["jins", "modal-ornament"]
+
+[concepts.modal-route]
+title = "Typed phrase movements and positions"
+needs = ["modal-frame", "sayr"]
+
+[concepts.modal-evidence]
+title = "Direction diagnostics and retained provenance"
+needs = ["modal-route", "realize"]
+
+[concepts.modal-target]
+title = "Fixed and custom-tuned listening targets"
+needs = ["modal-evidence", "spectral-target"]
+
+[concepts.pointed-cycle]
+title = "Pointed cycles and phase entries"
+needs = ["nested-cycle", "four-roles"]
+
+[concepts.cyclic-density]
+title = "Hierarchical density arcs"
+needs = ["pointed-cycle", "irama"]
+
+[concepts.cyclic-realization]
+title = "Global realization of roles and markers"
+needs = ["cyclic-density", "core-and-roles", "realize"]
+
+[concepts.paired-timbre]
+title = "Paired metallic synthesis and retained evidence"
+needs = ["cyclic-realization", "audio"]
+
+[concepts.harmonic-form]
+title = "Harmonic form with authored chord identities"
+needs = ["chord-symbols", "sections"]
+
+[concepts.global-voicing]
+title = "Bounded drop-2 search over the entire form"
+needs = ["harmonic-form", "realize"]
+
+[concepts.figuration]
+title = "Chord-relative walking bass and ensemble figuration"
+needs = ["global-voicing", "swing"]
+
+[concepts.part-audition]
+title = "Compare rendered parts and the mix"
+needs = ["figuration", "audio"]
+
+[concepts.harmonic-frames]
+title = "Harmonic frames and soprano melody"
+needs = ["harmonic-form", "global-voicing"]
+
+[concepts.chorale-rules]
+title = "Authored anchors, ranges, and named chorale rules"
+needs = ["harmonic-frames"]
+
+[concepts.satb-realization]
+title = "Global SATB search and provenance"
+needs = ["chorale-rules", "global-voicing"]
+
+[concepts.chorale-target]
+title = "Choir listening target and render"
+needs = ["satb-realization", "part-audition"]
+
+[co_teaching.first-play]
+reason = "On the first line of a score, the voice names the sound and the quoted pattern gives the events. Tempo and a WAV render let us hear the time between those events."
+members = ["voice", "tempo", "mini", "audio"]
+
+[co_teaching.first-track]
+reason = "One kick pattern can be bound to a name, repeated, and heard alongside another voice so the roles of the binding and the voice declaration are visible."
+members = ["bindings", "repeat", "layered-voices"]
+
+[co_teaching.perform-and-export]
+reason = "Play one finished arrangement, then use the same voices and sections when exporting its note data."
+members = ["tui", "export"]
+
+[co_teaching.translate-a-phrase]
+reason = "Translate one four-note phrase, then reverse it so the reader can choose whether to carry the notes or the operation."
+members = ["conversion", "reverse-pattern"]
+
+[[chapters]]
+stage = "first"
+page = "01-first-sound.md"
+introduces = ["voice", "tempo", "mini", "audio"]
+
+[[chapters]]
+stage = "first"
+page = "02-first-track.md"
+introduces = ["bindings", "repeat", "layered-voices"]
+reuses = ["audio"]
+
+[[chapters]]
+stage = "first"
+page = "03-microhouse/index.md"
+
+[[chapters.lessons]]
+page = "03-microhouse/01-foundations.md"
+introduces = ["bus"]
+
+[[chapters.lessons]]
+page = "03-microhouse/02-drums.md"
+introduces = ["swing", "named-transform"]
+reuses = ["mini"]
+
+[[chapters.lessons]]
+page = "03-microhouse/03-sub-bass.md"
+introduces = ["sequential"]
+reuses = ["bus"]
+
+[[chapters.lessons]]
+page = "03-microhouse/04-harmony.md"
+introduces = ["package-scope", "chord-symbols", "realize"]
+
+[[chapters.lessons]]
+page = "03-microhouse/05-arrangement.md"
+introduces = ["rest-bars", "sections"]
+reuses = ["layered-voices"]
+
+[[chapters.lessons]]
+page = "03-microhouse/06-mixing.md"
+introduces = ["submix", "send"]
+reuses = ["sections"]
+
+[[chapters.lessons]]
+page = "03-microhouse/07-performing.md"
+introduces = ["tui", "export"]
+reuses = ["send"]
+
+[[chapters]]
+stage = "phrases"
+page = "12-fugue-midi-effects/index.md"
+
+[[chapters.lessons]]
+page = "12-fugue-midi-effects/01-subject-and-answer.md"
+introduces = ["bar-pattern", "transpose"]
+reuses = ["audio"]
+
+[[chapters.lessons]]
+page = "12-fugue-midi-effects/02-three-voice-exposition.md"
+introduces = ["imitation"]
+reuses = ["bus"]
+
+[[chapters.lessons]]
+page = "12-fugue-midi-effects/03-midi-effects.md"
+introduces = ["event-effects"]
+reuses = ["named-transform"]
+
+[[chapters.lessons]]
+page = "12-fugue-midi-effects/04-complete-fugue.md"
+introduces = ["contrapuntal-form"]
+reuses = ["send", "event-effects", "export"]
+
+[[chapters]]
+stage = "phrases"
+page = "05-tui-tour.md"
+introduces = ["scenes", "live-edits"]
+
+[[chapters]]
+stage = "phrases"
+page = "04-language-views.md"
+introduces = ["conversion", "reverse-pattern", "transform-route"]
+reuses = ["mini"]
+
+[[chapters]]
+stage = "cycles"
+page = "09-son-clave/index.md"
+
+[[chapters.lessons]]
+page = "09-son-clave/01-hear-the-two-sides.md"
+introduces = ["clave", "cycle-recipe"]
+reuses = ["audio"]
+
+[[chapters.lessons]]
+page = "09-son-clave/02-use-the-registry.md"
+introduces = ["repeat-cycle"]
+
+[[chapters.lessons]]
+page = "09-son-clave/03-mark-orientation.md"
+introduces = ["hits"]
+reuses = ["layered-voices"]
+
+[[chapters.lessons]]
+page = "09-son-clave/04-inspect-the-onset-cell.md"
+introduces = ["role-assignment"]
+reuses = ["rest-bars"]
+
+[[chapters]]
+stage = "cycles"
+page = "10-ottoman-aksak/index.md"
+
+[[chapters.lessons]]
+page = "10-ottoman-aksak/01-meter-is-not-usul.md"
+introduces = ["additive-cycle"]
+
+[[chapters.lessons]]
+page = "10-ottoman-aksak/02-use-the-punctuation.md"
+introduces = ["grouped-strokes"]
+
+[[chapters.lessons]]
+page = "10-ottoman-aksak/03-rebuild-the-darb-starts.md"
+introduces = ["counterphrase"]
+
+[[chapters.lessons]]
+page = "10-ottoman-aksak/04-compose-a-study.md"
+introduces = ["cycle-form"]
+
+[[chapters]]
+stage = "cycles"
+page = "07-javanese-gamelan/index.md"
+
+[[chapters.lessons]]
+page = "07-javanese-gamelan/01-point-the-cycle.md"
+introduces = ["nested-cycle", "tuning"]
+reuses = ["additive-cycle"]
+
+[[chapters.lessons]]
+page = "07-javanese-gamelan/02-density-within-the-cycle.md"
+introduces = ["laya"]
+
+[[chapters.lessons]]
+page = "07-javanese-gamelan/03-tempo-density-and-irama.md"
+introduces = ["irama"]
+
+[[chapters]]
+stage = "cycles"
+page = "08-balinese-kotekan/index.md"
+
+[[chapters.lessons]]
+page = "08-balinese-kotekan/01-split-the-figure.md"
+introduces = ["phase-role"]
+
+[[chapters.lessons]]
+page = "08-balinese-kotekan/02-four-roles-and-ngempat.md"
+introduces = ["four-roles"]
+
+[[chapters.lessons]]
+page = "08-balinese-kotekan/03-core-melody-and-limits.md"
+introduces = ["core-and-roles"]
+
+[[chapters]]
+stage = "pitched"
+page = "19-continuous-pitch/index.md"
+introduces = ["pitch-curve", "pitch-projection"]
+reuses = ["audio"]
+
+[[chapters]]
+stage = "pitched"
+page = "06-hindustani/index.md"
+
+[[chapters.lessons]]
+page = "06-hindustani/01-yaman-frame.md"
+introduces = ["modal-degree"]
+reuses = ["audio"]
+
+[[chapters.lessons]]
+page = "06-hindustani/02-alap-space.md"
+introduces = ["phrase-rhythm"]
+
+[[chapters.lessons]]
+page = "06-hindustani/03-teental-theka.md"
+introduces = ["teental"]
+
+[[chapters.lessons]]
+page = "06-hindustani/04-yaman-in-teental.md"
+introduces = ["measured-motif"]
+
+[[chapters.lessons]]
+page = "06-hindustani/05-kampita-study.md"
+introduces = ["modal-ornament"]
+
+[[chapters]]
+stage = "pitched"
+page = "11-maqam-rast/index.md"
+
+[[chapters.lessons]]
+page = "11-maqam-rast/01-frame-and-tuning.md"
+introduces = ["jins"]
+
+[[chapters.lessons]]
+page = "11-maqam-rast/02-phrases-and-poles.md"
+introduces = ["mode-walk"]
+
+[[chapters.lessons]]
+page = "11-maqam-rast/03-direction-and-sayr.md"
+introduces = ["sayr"]
+
+[[chapters.lessons]]
+page = "11-maqam-rast/04-complete-study.md"
+introduces = ["modal-arrangement"]
+
+[[chapters]]
+stage = "pitched"
+page = "13-serial/index.md"
+
+[[chapters.lessons]]
+page = "13-serial/01-order-and-set.md"
+introduces = ["ordered-series", "interval-vector"]
+reuses = ["bindings"]
+
+[[chapters.lessons]]
+page = "13-serial/02-row-forms.md"
+introduces = ["row-action"]
+
+[[chapters.lessons]]
+page = "13-serial/03-partitions-and-relations.md"
+introduces = ["set-relations"]
+
+[[chapters.lessons]]
+page = "13-serial/04-compose-and-verify.md"
+introduces = ["serial-targets", "serial-realization"]
+reuses = ["imitation", "audio"]
+
+[[chapters]]
+stage = "pitched"
+page = "14-spectral/index.md"
+
+[[chapters.lessons]]
+page = "14-spectral/01-spectrum-and-lattice.md"
+introduces = ["partials", "ratio-lattice"]
+
+[[chapters.lessons]]
+page = "14-spectral/02-retuning-trajectory.md"
+introduces = ["retune"]
+
+[[chapters.lessons]]
+page = "14-spectral/03-target-realization.md"
+introduces = ["spectral-target"]
+
+[[chapters.lessons]]
+page = "14-spectral/04-render-and-listen.md"
+introduces = ["spectral-listen"]
+
+[[chapters]]
+stage = "pitched"
+page = "15-directional-yaman/index.md"
+
+[[chapters.lessons]]
+page = "15-directional-yaman/01-framework-not-scale.md"
+introduces = ["modal-frame"]
+
+[[chapters.lessons]]
+page = "15-directional-yaman/02-route-and-gesture.md"
+introduces = ["modal-route"]
+
+[[chapters.lessons]]
+page = "15-directional-yaman/03-structure-and-diagnostics.md"
+introduces = ["modal-evidence"]
+
+[[chapters.lessons]]
+page = "15-directional-yaman/04-render-and-listen.md"
+introduces = ["modal-target"]
+
+[[chapters]]
+stage = "ensemble"
+page = "16-cyclic-interlocking/index.md"
+
+[[chapters.lessons]]
+page = "16-cyclic-interlocking/01-pointed-cycle.md"
+introduces = ["pointed-cycle"]
+
+[[chapters.lessons]]
+page = "16-cyclic-interlocking/02-hierarchy-and-density.md"
+introduces = ["cyclic-density"]
+
+[[chapters.lessons]]
+page = "16-cyclic-interlocking/03-roles-and-realization.md"
+introduces = ["cyclic-realization"]
+
+[[chapters.lessons]]
+page = "16-cyclic-interlocking/04-render-and-listen.md"
+introduces = ["paired-timbre"]
+
+[[chapters]]
+stage = "ensemble"
+page = "17-tonal-jazz-keyboard/index.md"
+
+[[chapters.lessons]]
+page = "17-tonal-jazz-keyboard/01-chords-and-form.md"
+introduces = ["harmonic-form"]
+
+[[chapters.lessons]]
+page = "17-tonal-jazz-keyboard/02-global-voicing.md"
+introduces = ["global-voicing"]
+
+[[chapters.lessons]]
+page = "17-tonal-jazz-keyboard/03-figuration-and-groove.md"
+introduces = ["figuration"]
+
+[[chapters.lessons]]
+page = "17-tonal-jazz-keyboard/04-render-and-listen.md"
+introduces = ["part-audition"]
+
+[[chapters]]
+stage = "ensemble"
+page = "18-satb-counterpoint/index.md"
+
+[[chapters.lessons]]
+page = "18-satb-counterpoint/01-melody-and-harmonic-frames.md"
+introduces = ["harmonic-frames"]
+
+[[chapters.lessons]]
+page = "18-satb-counterpoint/02-anchors-and-rules.md"
+introduces = ["chorale-rules"]
+
+[[chapters.lessons]]
+page = "18-satb-counterpoint/03-global-realization.md"
+introduces = ["satb-realization"]
+
+[[chapters.lessons]]
+page = "18-satb-counterpoint/04-render-and-listen.md"
+introduces = ["chorale-target"]

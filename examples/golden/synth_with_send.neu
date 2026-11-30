@@ -1,0 +1,11 @@
+@bpm 120
+@meter 4/4
+
+# Voice with a reverb send. Exercises track-to-return routing.
+bus lead : synth 'default'
+voice lead on lead = "60 64 67 72"
+
+send room : reverb decay=1.5
+send lead -> room amount=-6
+
+section 'A' bars 0..4 voices [lead]

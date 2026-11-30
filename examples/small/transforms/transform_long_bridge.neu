@@ -1,0 +1,11 @@
+
+# Long-form transform: `transform NAME : src -> tgt where ... complement ...`.
+# Used for cross-tradition bridges. The `complement` clause names
+# variables the rhs cannot recover from the lhs (those must be
+# carried separately to preserve the GetPut law).
+@bpm 120
+
+transform carnatic_to_western : raga -> diatonic where
+    ra1 ↦ C
+    ra2 ↦ D
+    complement ra1, ra2, gamaka

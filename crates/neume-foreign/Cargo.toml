@@ -1,0 +1,42 @@
+[package]
+name         = "neume-foreign"
+version      = { workspace = true }
+edition      = { workspace = true }
+rust-version = { workspace = true }
+license      = { workspace = true }
+authors      = { workspace = true }
+repository   = { workspace = true }
+homepage     = { workspace = true }
+description  = "Foreign-DSL AST-to-AST bridges for neume: ForeignRegistry, ForeignLanguage, SchemaSummary, and bridge surface. Pulls panproto from upstream GitHub (the crates.io stub does not bundle grammar binaries) with the group-music feature enabled to register Lilypond, ABC, SuperCollider, Csound, and Tidal-mini parsers."
+publish      = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-bus       = { path = "../neume-bus" }
+neume-core      = { path = "../neume-core" }
+neume-dsp       = { path = "../neume-dsp" }
+neume-effect    = { path = "../neume-effect" }
+neume-grammar   = { path = "../neume-grammar" }
+neume-cat       = { path = "../neume-cat" }
+neume-structure = { path = "../neume-structure" }
+neume-tonal     = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
+neume-dsl       = { path = "../neume-dsl" }
+neume-synth     = { path = "../neume-synth" }
+neume-output    = { path = "../neume-output", default-features = false }
+tree-sitter     = { workspace = true }
+midly           = { workspace = true }
+quick-xml       = { workspace = true }
+panproto-gat      = { workspace = true }
+panproto-schema   = { workspace = true }
+panproto-lens     = { workspace = true }
+panproto-parse    = { workspace = true }
+panproto-grammars = { workspace = true }
+serde           = { workspace = true }
+thiserror       = { workspace = true }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

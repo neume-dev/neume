@@ -1,0 +1,98 @@
+==================
+mini-notation voice
+==================
+
+voice kick on drums = "bd ~ bd bd"
+
+---
+
+(source_file
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (mini_string)))
+
+==================
+voice with transform chain
+==================
+
+voice kick on drums = "bd ~ bd ~" |> humanize |> ghost
+
+---
+
+(source_file
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (pipe_expr
+      left: (pipe_expr
+        left: (mini_string)
+        right: (identifier))
+      right: (identifier))))
+
+==================
+voice with multi-line transform chain
+==================
+
+voice kick on drums = "bd ~ bd ~"
+    |> humanize
+    |> ghost
+
+---
+
+(source_file
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (pipe_expr
+      left: (pipe_expr
+        left: (mini_string)
+        right: (identifier))
+      right: (identifier))))
+
+==================
+voice with mixed multi-line transform chain
+==================
+
+voice bass on synth = "c2 e2 g2"
+    >> transpose
+    |> humanize
+
+---
+
+(source_file
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (pipe_expr
+      left: (compose_expr
+        left: (mini_string)
+        right: (identifier))
+      right: (identifier))))
+
+==================
+voice with call expression
+==================
+
+voice snare on drums = euclidean(steps=16, hits=5, rotate=4)
+
+---
+
+(source_file
+  (voice_decl
+    name: (identifier)
+    bus: (identifier)
+    body: (call_expr
+      func: (identifier)
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer)))
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer)))
+      args: (kwarg
+        key: (identifier)
+        value: (number_atom
+          value: (integer))))))

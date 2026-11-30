@@ -1,0 +1,15 @@
+@bpm 120
+@meter 4/4
+@click on accent_on=1 volume=-12.0 frequency=1000.0 accent_frequency=1500.0
+@count-in 1 bars
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick  on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd"
+
+# Two sections share one verse-then-silence demo. The 'silent'
+# section opts out of the click track so the rendered WAV has
+# audible clicks under 0..4 then nothing under 4..8.
+section 'verse'  bars 0..4 voices all click on
+section 'silent' bars 4..8 voices all click off

@@ -1,0 +1,101 @@
+{
+  "evidence_revision": 8,
+  "canonical_manifest_fixture": "crates/neume-foreign/tests/fixtures/evidence-schema-revision-8.json",
+  "profiles": [
+    {
+      "id": "tidal-1.10.1-ghci-v1",
+      "language": "tidal",
+      "target": "tidal_cycles_haskell_evaluation",
+      "runner": {
+        "identity": "tidal-ghci",
+        "version": "Tidal 1.10.1 with GHC 9.8.2"
+      },
+      "invocation_profile": "tidal-1.10.1-ghci-v1",
+      "generator_profile": "tidal",
+      "representative": "bridges/downstream/fixtures/tidal/representative.hs",
+      "representative_sha256": "32d7889d72060184e27116ba26eb0b56897c6550012d052fa701f60c66032ea6",
+      "known_invalid": "bridges/downstream/fixtures/tidal/known-invalid.hs",
+      "known_invalid_sha256": "711e4badf8bf584ef85006ac7bf2c5e0522940fbf833a32e0233cb4bc518a18e",
+      "version_probes": [
+        {
+          "command": ["ghc", "--numeric-version"],
+          "expected": "9.8.2",
+          "exact_stdout": true
+        },
+        {
+          "command": ["ghc", "-ignore-dot-ghci", "-package-env", "downstream-bridges", "-e", "putStrLn (Data.Version.showVersion Paths_tidal.version)"],
+          "expected": "1.10.1",
+          "exact_stdout": true
+        }
+      ]
+    },
+    {
+      "id": "supercollider-3.14.1-sclang-v1",
+      "language": "super_collider",
+      "target": "supercollider_language_evaluation",
+      "runner": {
+        "identity": "sclang",
+        "version": "3.14.1"
+      },
+      "invocation_profile": "supercollider-3.14.1-sclang-v1",
+      "generator_profile": "supercollider",
+      "representative": "bridges/downstream/fixtures/supercollider/representative.scd",
+      "representative_sha256": "d0d50131185c1ebd6f556ea225152260a76711a1d4c82a4f8e2209fc8999fdb4",
+      "known_invalid": "bridges/downstream/fixtures/supercollider/known-invalid.scd",
+      "known_invalid_sha256": "8195d010910c771c09060968b7322a38fd9463dc74961011e6abaab6ba6f4b47",
+      "version_probes": [
+        {
+          "command": ["sclang", "-v"],
+          "expected": "3.14.1"
+        }
+      ]
+    },
+    {
+      "id": "csound-6.18.1-render-v1",
+      "language": "csound",
+      "target": "csound_canonical_oscillator_wav",
+      "runner": {
+        "identity": "csound",
+        "version": "1:6.18.1+dfsg-1ubuntu4"
+      },
+      "invocation_profile": "csound-6.18.1-render-v1",
+      "generator_profile": "csound",
+      "representative": "bridges/downstream/fixtures/csound/representative.csd",
+      "representative_sha256": "ddb40fe94e618d3f3cc71089462a9e9ecb8342bfa41e333fc49746c0f15254e6",
+      "known_invalid": "bridges/downstream/fixtures/csound/known-invalid.csd",
+      "known_invalid_sha256": "316416d905d86166d8bffc3ac5a92106929c6f5a3c44acdbef28acc1a4864e68",
+      "golden": "bridges/downstream/fixtures/csound/golden.json",
+      "version_probes": [
+        {
+          "command": ["dpkg-query", "-W", "-f=${Version}", "csound"],
+          "expected": "1:6.18.1+dfsg-1ubuntu4"
+        },
+        {
+          "command": ["csound", "--version"],
+          "expected": "Csound version 6.18"
+        }
+      ]
+    },
+    {
+      "id": "lilypond-2.24.4-engrave-v1",
+      "language": "lilypond",
+      "target": "lilypond_pdf_engraving",
+      "runner": {
+        "identity": "lilypond",
+        "version": "2.24.4"
+      },
+      "invocation_profile": "lilypond-2.24.4-engrave-v1",
+      "generator_profile": "lilypond",
+      "representative": "bridges/downstream/fixtures/lilypond/representative.ly",
+      "representative_sha256": "ff105c32a8396b5d4eb4d4a644333bc807320ab6dec4d4a0746e21b12cd9008b",
+      "known_invalid": "bridges/downstream/fixtures/lilypond/known-invalid.ly",
+      "known_invalid_sha256": "041c410da9a5b0c6748ca4bb4286271c397d801ecb7017720cf22550dc242c11",
+      "version_probes": [
+        {
+          "command": ["lilypond", "--version"],
+          "expected": "GNU LilyPond 2.24.4"
+        }
+      ]
+    }
+  ]
+}

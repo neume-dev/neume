@@ -1,0 +1,25 @@
+# Voice a cadence for jazz keyboard
+
+In the [microhouse harmony lesson](../03-microhouse/04-harmony.md), we
+used chord symbols to write a pad. Here I want to look at what happens
+to the individual notes when we move from one chord to the next. Take
+Dm9 and G13, for instance. If the bass is going to play D and then G,
+we can ask how many of the notes above it can stay where they are.
+
+I'll use the first three changes of *Afterglow*. You can hear the
+whole cadence in a few seconds, which helps when we add one part and
+listen again.
+
+1. [Write three chord changes](01-chords-and-form.md) and play their roots.
+2. [Choose voicings across the cadence](02-global-voicing.md).
+3. [Add a walking bass](03-figuration-and-groove.md).
+4. [Add a melody and hear the longer form](04-render-and-listen.md).
+
+For an example with a band, listen to Count Basie's *One O'Clock Jump*
+while you read the Library of Congress essay. Try following the bass
+through a repeated figure. What changes in the other parts, and what
+can you still recognize in the bass?
+[Berklee jazz piano course](https://online.berklee.edu/courses/jazz-piano) ·
+[Library of Congress on *One O'Clock Jump*](https://www.loc.gov/static/programs/national-recording-preservation-board/documents/OneOClockJump.pdf) ·
+[Smithsonian jazz introduction](https://americanhistory.si.edu/explore/projects/smithsonian-jazz/education/what-is-jazz) ·
+[Smithsonian on jazz and Duke Ellington](https://nmaahc.si.edu/explore/stories/jazz-appreciation-month-duke-ellington)

@@ -1,0 +1,10 @@
+
+# `loop forever <expr>` repeats an expression indefinitely.
+# `cycle <expr>` cycles its argument bar-by-bar.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick on drums = loop forever "bd ~ bd ~"
+voice hat  on drums = cycle ["hh*8", "hh*4"]
+
+section 'A' bars 0..4 voices all

@@ -1,0 +1,4 @@
+@bpm 96
+@bars 1
+
+voice pocket on drums = "36 42 38 42 36 42 38 42" |> groove(:dilla_swing)

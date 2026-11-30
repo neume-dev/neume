@@ -1,0 +1,39 @@
+@title 'Yaman: Ni-Re-Ga Motif'
+@composer 'Neume documentation'
+@bpm 58
+@bars 4
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+
+# Electronic listening stand-ins, not acoustic-instrument emulations.
+instrument melody = synth :soft_lead
+instrument drone = synth :ambient_drone
+
+param yaman_motif.cutoff = 4200
+param yaman_motif.amp_attack = 0.035
+param yaman_motif.amp_release = 0.42
+param yaman_motif.portamento = 0.055
+param yaman_motif.gain = 0.72
+param tonal_center.cutoff = 900
+param tonal_center.gain = 0.12
+
+send chamber : reverb decay=2.8 damping=0.62 width=0.72 predelay_ms=24 mix=1.0
+send yaman_motif -> chamber amount=-13
+send tonal_center -> chamber amount=-20
+
+voice tonal_center on drone = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+] |> phrase(:breathe, 4, 0.10)
+
+voice yaman_motif on melody = pattern [
+    "~ ^7 [^9 ^10] ^10/2"
+    "^11 ^10 [^9 ^7] ^9 ^10"
+    "^14 [^13 ^12] ^11 ^10/2"
+    "[^12 ^10] ^9 [^7 ^9] ^8/2"
+] |> phrase(:swell, 4, 0.24)
+
+section 'motif' bars 0..4 voices all

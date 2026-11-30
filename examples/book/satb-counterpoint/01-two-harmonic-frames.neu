@@ -1,0 +1,7 @@
+@bpm 72
+@meter 4/4
+@bars 1
+use org.neume.traditions.counterpoint exposing [frame]
+bus lead : synth 'choir'
+frames = [frame([0, 4, 7]), frame([2, 5, 7, 11])]
+voice soprano on lead = "72 74"

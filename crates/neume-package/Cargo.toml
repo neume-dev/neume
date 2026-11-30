@@ -1,0 +1,29 @@
+[package]
+name = "neume-package"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+authors = ["Aaron Steven White <aaronstevenwhite@gmail.com>"]
+repository = "https://github.com/neume-lang/neume"
+homepage = "https://neumelang.org/"
+description = "Certified, open package contracts and deterministic registries for neume."
+publish = true
+readme = "README.md"
+
+[dependencies]
+neume-cat = { version = "0.1.0", path = "../neume-cat" }
+serde = { workspace = true }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+too_many_lines = "allow"

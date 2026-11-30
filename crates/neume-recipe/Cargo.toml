@@ -1,0 +1,27 @@
+[package]
+name         = "neume-recipe"
+version      = { workspace = true }
+edition      = { workspace = true }
+rust-version = { workspace = true }
+license      = { workspace = true }
+authors      = { workspace = true }
+repository   = { workspace = true }
+homepage     = { workspace = true }
+description  = "Checked bundle construction, metadata projection, merge preservation, and recipe bridges."
+publish      = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-cat    = { path = "../neume-cat" }
+neume-core   = { path = "../neume-core" }
+neume-genres = { path = "../neume-genres" }
+neume-stoch  = { path = "../neume-stoch" }
+neume-synth  = { path = "../neume-synth" }
+panproto-gat = { workspace = true }
+serde        = { workspace = true }
+thiserror     = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

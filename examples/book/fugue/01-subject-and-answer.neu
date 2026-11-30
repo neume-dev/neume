@@ -1,0 +1,25 @@
+@title 'A minor fugue: subject and real answer'
+@composer 'Neume documentation'
+@bpm 92
+@bars 4
+@meter 4/4
+
+# The built-in organ is the sound source. `transpose` changes the MIDI
+# pitches before those events reach the synth.
+instrument clavier = synth :organ
+
+let subject = pattern [
+    "a4 [c5 b4] c5 [d5 e5]"
+    "e5 [d5 c5] b4 [a4 g4]"
+    "a4 [b4 c5] d5 e5"
+    "[d5 c5] b4 a4 a4"
+]
+let real_answer = subject |> transpose(7)
+
+voice subject_then_answer on clavier = subject >> real_answer
+
+param subject_then_answer.gain = 0.42
+param subject_then_answer.cutoff = 3100
+param subject_then_answer.amp_release = 0.18
+
+section 'subject and answer' bars 0..8 voices all

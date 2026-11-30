@@ -1,0 +1,50 @@
+[package]
+name         = "neume-dsl"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "neume DSL: abstract syntax tree, tree-sitter walker, and canonical unparser."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-bus       = { path = "../neume-bus" }
+neume-analysis  = { path = "../neume-analysis" }
+neume-cat       = { path = "../neume-cat" }
+neume-core      = { path = "../neume-core" }
+neume-dsp       = { path = "../neume-dsp" }
+neume-effect    = { path = "../neume-effect" }
+neume-genres    = { path = "../neume-genres" }
+neume-grammar   = { path = "../neume-grammar" }
+neume-hierarchy = { path = "../neume-hierarchy" }
+neume-pattern-transform      = { path = "../neume-pattern-transform" }
+neume-package    = { path = "../neume-package" }
+neume-recipe    = { path = "../neume-recipe" }
+neume-realize   = { path = "../neume-realize" }
+neume-solve     = { path = "../neume-solve" }
+neume-synth     = { path = "../neume-synth" }
+neume-stoch     = { path = "../neume-stoch" }
+neume-tonal     = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
+num-rational    = { workspace = true }
+panproto-expr   = { workspace = true }
+panproto-gat    = { workspace = true }
+panproto-mig    = { workspace = true }
+panproto-schema = { workspace = true }
+rand            = { workspace = true }
+rand_chacha     = { workspace = true }
+serde           = { workspace = true }
+serde_json      = { workspace = true }
+thiserror       = { workspace = true }
+tree-sitter     = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+proptest = { workspace = true }
+neume-structure = { path = "../neume-structure" }

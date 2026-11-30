@@ -1,0 +1,34 @@
+[package]
+name         = "neume-genres"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Genre and tradition recipe data for neume: groove templates, bass cells, position patterns."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-constraint = { path = "../neume-constraint" }
+neume-cat      = { path = "../neume-cat" }
+neume-core     = { path = "../neume-core" }
+neume-features = { path = "../neume-features" }
+neume-pattern-transform     = { path = "../neume-pattern-transform" }
+neume-package  = { path = "../neume-package" }
+neume-realize  = { path = "../neume-realize" }
+neume-solve    = { path = "../neume-solve" }
+neume-structure = { path = "../neume-structure" }
+serde          = { workspace = true }
+serde_json     = { workspace = true }
+sha2           = { workspace = true }
+thiserror      = { workspace = true }
+toml           = { workspace = true }
+
+[dev-dependencies]
+neume-stoch = { path = "../neume-stoch" }
+neume-transform = { path = "../neume-transform" }

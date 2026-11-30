@@ -1,0 +1,8 @@
+
+# `a || b` stacks `a` and `b` in parallel (polyphony). Distinct
+# from `>>` (sequential) and `|>` (transform pipe).
+@bpm 120
+
+bus keys : synth 'default'
+voice chord on keys = ("60" || "64" || "67")
+section 'A' bars 0..4 voices [chord]

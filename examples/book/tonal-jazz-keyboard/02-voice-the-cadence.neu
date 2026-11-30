@@ -1,0 +1,8 @@
+@bpm 108
+@meter 4/4
+@bars 3
+use org.neume.tonal.western exposing [chord_symbol, keyboard_voicing_plan]
+bus keys : synth 'fm_epiano'
+changes = [chord_symbol('Dm9'), chord_symbol('G13'), chord_symbol('Cmaj9')]
+keyboard = keyboard_voicing_plan(changes, texture=:drop2, low=48, high=88, doubling=:none, maximum_candidates=24)
+voice comp on keys = keyboard

@@ -1,0 +1,30 @@
+[package]
+name         = "neume-output"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "File-format writers for neume patterns: Standard MIDI File output via midly."
+publish     = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["mpe"]
+mpe = ["dep:neume-rt", "dep:neume-synth"]
+
+[dependencies]
+neume-core = { path = "../neume-core" }
+neume-rt   = { path = "../neume-rt", optional = true }
+neume-synth = { path = "../neume-synth", optional = true }
+midly      = { workspace = true }
+quick-xml  = { workspace = true }
+serde      = { workspace = true }
+thiserror  = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,30 @@
+
+
+            ┌ Insert Preset for `prophet_alto` (Prophet-5 V (Arturia)) ────────────────────────────────────┐
+            │ Filter: []                                                                                   │
+            │ ▼ Arturia                                                                                    │
+            │   ▼ Prophet-5 V                                                                              │
+            │     ▼ Bass                                                                                   │
+            │         • Sub Bass    Sub Bass.vstpreset                                                     │
+            │     ▼ Lead                                                                                   │
+            │         • Glassy Lead    Glassy Lead.vstpreset                                               │
+            │     ▼ Pad                                                                                    │
+            │         • Soft Pad    Soft Pad.vstpreset                                                     │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │   Enter: insert  •  Esc: cancel  •  /: filter  •  Space: expand/collapse                     │
+            └──────────────────────────────────────────────────────────────────────────────────────────────┘
+
+

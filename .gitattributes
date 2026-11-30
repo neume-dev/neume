@@ -1,0 +1,8 @@
+* text=auto eol=lf
+
+*.mid -text
+*.neub -text
+*.wav -text
+*.wasm -text
+
+examples/integrations/shared/fixtures/* linguist-generated

@@ -1,0 +1,38 @@
+@title 'Aksak 9/8: named cycle with a Rast phrase'
+@composer 'Neume documentation'
+@bpm 82
+@bars 4
+@cycle :aksak_9_8
+@root 'D'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument drone = synth :ambient_drone
+instrument plucked_guide = synth :micro_pluck
+percussion usul = kit :default
+
+transform phrase_arch = __in__ |> phrase(:breathe, 4, 0.18)
+
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72) |> repeat(4)
+voice tonic_field on drone = pattern [
+    "^1"
+    "^1"
+    "^1"
+    "^1"
+]
+voice opening_phrase on plucked_guide = pattern [
+    "^1 ~ ^2 ^3 ~ ^4 ^3 ^2 ^1"
+    "~ ^3 ^4 ~ ^5 ^4 ~ ^3 ^2"
+    "^1 ^2 ~ ^3 ^4 ~ ^3 ^2 ~"
+    "^4 ~ ^3 ^2 ~ ^1 ~ ~ ^1"
+] |> phrase_arch
+
+param drone.gain = 0.12
+param drone.cutoff = 850
+param drone.pan = -0.12
+param plucked_guide.gain = 0.42
+param plucked_guide.pan = 0.14
+param plucked_guide.reverb_send = 0.17
+param usul.gain = 0.62
+
+section 'opening phrase' bars 0..4 voices all

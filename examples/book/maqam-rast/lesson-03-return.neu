@@ -1,0 +1,24 @@
+@bpm 76
+@bars 4
+@seed 19
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument melody = synth :micro_pluck
+# ANCHOR: travel
+let departure = pattern [
+    "^1@2 [^2 ^3] ^4 ^3"
+    "^2 ~ [^3 ^4] ^5@2"
+]
+let homeward = pattern [
+    "^5 [^6 ^7] ^8 ^7 [^6 ^5]"
+    "^4 ^3 [^2 ^3] ^2 ^1@2"
+]
+voice lead on melody = departure >> homeward
+# ANCHOR_END: travel
+instrument shadow = synth :hollow_flute
+voice seeded_shadow on shadow = mode_walk(:rast, steps=8, step=2)
+param shadow.gain = 0.13
+section 'departure' bars 0..2 voices all
+section 'return' bars 2..4 voices all

@@ -1,0 +1,13 @@
+[package]
+name = "neume-external-echo-fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+neume-app = { path = "../../../../neume-app" }
+neume-dsl = { path = "../../../../neume-dsl" }
+neume-package = { path = "../../.." }
+neume-pattern-transform = { path = "../../../../neume-pattern-transform" }
+
+[workspace]

@@ -1,0 +1,17 @@
+@bpm 128
+@bars 1
+@tuning :pelog
+
+instrument polos = synth :fm_marimba
+instrument sangsih = synth :fm_bell
+param polos.pan = -0.30
+param sangsih.pan = 0.30
+
+# ANCHOR: figure
+let figure = bar("60 61 63 62 61 62 64 63")
+# ANCHOR_END: figure
+# ANCHOR: parts
+voice polos_part on polos = figure |> role(:kotekan_polos_sangsih, :polos)
+voice sangsih_part on sangsih = figure |> role(:kotekan_polos_sangsih, :sangsih)
+# ANCHOR_END: parts
+section 'interlock' bars 0..1 voices all

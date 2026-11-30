@@ -1,0 +1,19 @@
+
+
+
+
+
+
+
+
+
+
+
+                               ┌ Language View - Ctrl-Shift-L ──────────────────────────┐
+                               │     Native (.neu) (annotated score)                    │
+                               │>  * Lilypond (annotated score)                         │
+                               │     ABC notation (annotated score)                     │
+                               │     SuperCollider (annotated score)                    │
+                               │     Csound (annotated score)                           │
+                               │     MusicXML score (annotated score)                   │
+                               └────────────────────────────────────────────────────────┘

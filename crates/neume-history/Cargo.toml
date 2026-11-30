@@ -1,0 +1,29 @@
+[package]
+name         = "neume-history"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "panproto-vcs facade for neume composition revisions, branches, merges, and schema-element blame."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-core      = { path = "../neume-core" }
+neume-dsl       = { path = "../neume-dsl" }
+neume-olog      = { path = "../neume-olog" }
+panproto-check  = { workspace = true }
+panproto-schema = { workspace = true }
+panproto-vcs    = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+panproto-gat = { workspace = true }
+tempfile = "3"

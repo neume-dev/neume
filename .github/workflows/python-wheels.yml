@@ -1,0 +1,124 @@
+name: python wheels
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2014"
+            artifact: linux-x86_64
+          - os: macos-latest
+            target: universal2-apple-darwin
+            manylinux: "off"
+            artifact: macos-universal2
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            manylinux: "off"
+            artifact: windows-x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          working-directory: crates/neume-py
+          args: --release --locked --out dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-wheel-${{ matrix.artifact }}
+          path: crates/neume-py/dist/*.whl
+          if-no-files-found: error
+          retention-days: 14
+
+  test:
+    name: Test ${{ matrix.artifact }} on Python ${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: linux-x86_64
+            python: "3.10"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.10"
+          - os: windows-2025
+            artifact: windows-x86_64
+            python: "3.10"
+          - os: ubuntu-24.04
+            artifact: linux-x86_64
+            python: "3.14"
+          - os: macos-latest
+            artifact: macos-universal2
+            python: "3.14"
+          - os: windows-2025
+            artifact: windows-x86_64
+            python: "3.14"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-wheel-${{ matrix.artifact }}
+          path: wheelhouse
+      - name: Install test dependencies
+        run: python -m pip install "numpy>=1.23" "pytest>=8,<10"
+      - name: Install the built wheel
+        run: >-
+          python -m pip install --no-index
+          --find-links wheelhouse neume
+      - name: Test the installed wheel
+        run: python -m pytest crates/neume-py/tests
+
+  api-docs:
+    name: Generate installed Python API documentation
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.14"
+          cache: pip
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: neume-wheel-linux-x86_64
+          path: wheelhouse
+      - name: Install the wheel and documentation generator
+        run: >-
+          python -m pip install --find-links wheelhouse
+          "numpy>=1.23" "pdoc==16.0.0" neume
+      - name: Generate API documentation from the installed module
+        run: pdoc neume -o python-api
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: neume-python-api
+          path: python-api
+          if-no-files-found: error
+          retention-days: 30

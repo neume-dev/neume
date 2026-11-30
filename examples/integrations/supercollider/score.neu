@@ -1,0 +1,28 @@
+@bpm 96
+@bars 8
+@meter 4/4
+@title 'SuperCollider 3.14.1 OSC integration study'
+
+# Each external voice owns an ordinary OSC event bus. The current event
+# projection carries only a normalized velocity gate, so the adapter profile
+# fixes each sounding frequency explicitly and keeps the authored pitches
+# constant within each routed voice.
+bus sc_bass_events @ host='127.0.0.1', port=9012 : osc '/neume/sc/bass'
+bus sc_bell_events @ host='127.0.0.1', port=9012 : osc '/neume/sc/bell'
+bus sc_air_events @ host='127.0.0.1', port=9012 : osc '/neume/sc/air'
+
+# SuperCollider writes canonical controls for this built-in voice and track
+# through Neume's existing OSC control input.
+bus local_synth : synth 'soft_lead'
+
+let bass_line = "c3 ~ c3 c3" |> repeat(8)
+let bell_line = "g3 ~ ~ g3" |> repeat(8)
+let air_line = "e4 ~ e4 ~" |> repeat(8)
+let answer_line = "e3 e3 e3 e3" |> repeat(8)
+
+voice sc_bass on sc_bass_events = bass_line
+voice sc_bell on sc_bell_events = bell_line
+voice sc_air on sc_air_events = air_line
+voice neume_voice on local_synth = answer_line
+
+section 'external engine study' bars 0..8 voices all

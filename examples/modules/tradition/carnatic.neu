@@ -1,0 +1,6 @@
+
+# Carnatic tradition module. Provides a solkattu-style line on its
+# own bus so a host program can reference the tradition's phrasing.
+
+bus carnatic_voice : synth 'default'
+voice carnatic_theka on carnatic_voice = "60 62 64 65"

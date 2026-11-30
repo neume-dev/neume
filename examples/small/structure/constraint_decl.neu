@@ -1,0 +1,5 @@
+
+# `constraint NAME(params) = <body>` introduces a named predicate
+# the solver / typechecker can apply.
+constraint no_dup(a, b) = a != b
+constraint in_range(x) = (x >= 0) && (x <= 127)

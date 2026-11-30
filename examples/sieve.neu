@@ -1,0 +1,5 @@
+@bpm 120
+@ppq 480
+
+let xenakis = sieve (3@0 | 4@1)
+voice drums on kit = rhythm xenakis on 1/16

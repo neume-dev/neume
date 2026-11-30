@@ -1,0 +1,12 @@
+# Novation family base profile.
+#
+# Every Novation grid controller / Launchkey shares the SysEx
+# vendor header `F0 00 20 29` (Focusrite Novation = 0x002029);
+# leaves add the 2-byte family ID and any extra payload bytes per
+# the per-device Programmer's Reference Manual.
+
+description = "Novation family base: Focusrite/Novation SysEx vendor header"
+
+[identity]
+vendor_name = "Novation"
+vendor_id   = 0x1235      # USB vendor id (Focusrite Audio Engineering)

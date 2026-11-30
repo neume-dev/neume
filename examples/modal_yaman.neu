@@ -1,0 +1,7 @@
+@bpm 72
+@bars 1
+@root 'C4'
+@scale 'yaman'
+@tuning 'sruti_22'
+
+voice alap on synth = "60 64 67 71 73 77 80 77 73 71 67 64" |> quantize(:yaman)

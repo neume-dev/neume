@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "set_revision": "0000000000000000000000000000000000000000000000000000000000000001",
+  "selection": {
+    "id": "selection:fixture:1",
+    "captured_from_revision": "0000000000000000000000000000000000000000000000000000000000000001",
+    "kind": "mixed",
+    "track_ids": ["track:midi", "track:audio"],
+    "scene_ids": ["scene:verse"],
+    "clip_ids": ["clip:audio", "clip:midi"],
+    "arrangement_range": {
+      "start": { "numerator": 0, "denominator": 1 },
+      "length": { "numerator": 32, "denominator": 1 }
+    },
+    "detail": "Distributable repository fixture, not data read through the Ableton SDK"
+  },
+  "sdk_support": {
+    "status": "unknown_unverified",
+    "blocker": "No compatible installed Ableton Extensions SDK has supplied call-level evidence"
+  },
+  "capabilities": [
+    { "capability": "tracks", "status": { "status": "represented" } },
+    { "capability": "session_placement", "status": { "status": "represented" } },
+    { "capability": "arrangement_placement", "status": { "status": "represented" } },
+    { "capability": "clips", "status": { "status": "represented" } },
+    { "capability": "midi_mpe_notes", "status": { "status": "represented" } },
+    { "capability": "tempo", "status": { "status": "represented" } },
+    { "capability": "meter", "status": { "status": "represented" } },
+    { "capability": "tuning", "status": { "status": "represented" } },
+    { "capability": "automation", "status": { "status": "represented" } },
+    { "capability": "devices_parameters", "status": { "status": "represented" } },
+    { "capability": "audio_assets", "status": { "status": "represented" } },
+    { "capability": "selection_provenance", "status": { "status": "represented" } }
+  ],
+  "tracks": [
+    {
+      "id": "track:midi",
+      "name": "MPE Lead",
+      "kind": "midi",
+      "source_order": 0,
+      "parent_group_id": null
+    },
+    {
+      "id": "track:audio",
+      "name": "Field Recording",
+      "kind": "audio",
+      "source_order": 1,
+      "parent_group_id": null
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene:verse",
+      "name": "Verse",
+      "source_order": 0
+    }
+  ],
+  "clips": [
+    {
+      "id": "clip:audio",
+      "name": "Rain",
+      "loop_boundary": null,
+      "content": {
+        "kind": "audio",
+        "asset_id": "asset:rain",
+        "source_offset": { "numerator": 0, "denominator": 1 }
+      }
+    },
+    {
+      "id": "clip:midi",
+      "name": "Lead phrase",
+      "loop_boundary": {
+        "enabled": true,
+        "range": {
+          "start": { "numerator": 0, "denominator": 1 },
+          "length": { "numerator": 8, "denominator": 1 }
+        }
+      },
+      "content": {
+        "kind": "midi",
+        "notes": [
+          {
+            "id": "note:lead:1",
+            "pitch": 64,
+            "start": { "numerator": 1, "denominator": 2 },
+            "duration": { "numerator": 3, "denominator": 2 },
+            "velocity": 820000,
+            "release_velocity": 610000,
+            "probability": 1000000,
+            "channel": 2,
+            "enabled": true,
+            "mpe": {
+              "pitch_bend": [
+                {
+                  "offset": { "numerator": 0, "denominator": 1 },
+                  "value_millionths": 0
+                },
+                {
+                  "offset": { "numerator": 3, "denominator": 2 },
+                  "value_millionths": 250000
+                }
+              ],
+              "pressure": [
+                {
+                  "offset": { "numerator": 1, "denominator": 2 },
+                  "value_millionths": 700000
+                }
+              ],
+              "timbre": [
+                {
+                  "offset": { "numerator": 1, "denominator": 1 },
+                  "value_millionths": 450000
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "session_placements": [
+    {
+      "track_id": "track:midi",
+      "scene_id": "scene:verse",
+      "clip_id": "clip:midi"
+    }
+  ],
+  "arrangement_placements": [
+    {
+      "id": "arrangement:rain:1",
+      "track_id": "track:audio",
+      "clip_id": "clip:audio",
+      "range": {
+        "start": { "numerator": 0, "denominator": 1 },
+        "length": { "numerator": 32, "denominator": 1 }
+      },
+      "clip_offset": { "numerator": 0, "denominator": 1 }
+    }
+  ],
+  "tempo": [
+    {
+      "at": { "numerator": 0, "denominator": 1 },
+      "micro_bpm": 123000000
+    },
+    {
+      "at": { "numerator": 16, "denominator": 1 },
+      "micro_bpm": 124500000
+    }
+  ],
+  "meter": [
+    {
+      "at": { "numerator": 0, "denominator": 1 },
+      "numerator": 7,
+      "denominator": 8
+    }
+  ],
+  "tuning": {
+    "id": "tuning:seven-limit",
+    "name": "Seven-limit fixture",
+    "reference_midi_note": 69,
+    "reference_frequency_millihertz": 440000,
+    "values": {
+      "kind": "periodic",
+      "period_microcents": 1200000000,
+      "degree_microcents": [0, 203910002, 386313714, 498044999, 701955001, 884358713, 1088268000]
+    }
+  },
+  "automation": [
+    {
+      "id": "automation:cutoff",
+      "target": {
+        "kind": "device_parameter",
+        "device_id": "device:synth",
+        "parameter_id": "parameter:cutoff"
+      },
+      "points": [
+        {
+          "at": { "numerator": 0, "denominator": 1 },
+          "value_millionths": 200000,
+          "segment": {
+            "kind": "cubic",
+            "outgoing_tangent_millionths": 125000,
+            "next_incoming_tangent_millionths": -50000
+          }
+        },
+        {
+          "at": { "numerator": 8, "denominator": 1 },
+          "value_millionths": 780000,
+          "segment": { "kind": "hold" }
+        }
+      ]
+    }
+  ],
+  "devices": [
+    {
+      "id": "device:synth",
+      "track_id": "track:midi",
+      "source_order": 0,
+      "name": "Fixture Synth",
+      "class_identifier": "fixture.synth",
+      "parameters": [
+        {
+          "id": "parameter:cutoff",
+          "name": "Cutoff",
+          "class_identifier": "fixture.synth.cutoff",
+          "unit": "Hz",
+          "minimum_millionths": 20000000,
+          "maximum_millionths": 20000000000,
+          "default_millionths": 1000000000
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "asset:rain",
+      "locator": "fixtures/audio/rain.wav",
+      "content_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "sample_rate_hz": 48000,
+      "channels": 2,
+      "frame_count": 960000
+    }
+  ],
+  "requirements": [
+    {
+      "code": "asset_available",
+      "capability": "audio_assets",
+      "status": "satisfied",
+      "detail": "The fixture asset identity is resolvable by the test consumer",
+      "affected": [
+        { "kind": "asset", "id": "asset:rain" }
+      ]
+    }
+  ],
+  "losses": [
+    {
+      "code": "asset_bytes_external",
+      "capability": "audio_assets",
+      "field_path": "/assets/0/content",
+      "disposition": "retain_as_reference",
+      "detail": "The DTO retains an asset reference and does not embed audio bytes",
+      "affected": [
+        { "kind": "asset", "id": "asset:rain" }
+      ]
+    }
+  ]
+}

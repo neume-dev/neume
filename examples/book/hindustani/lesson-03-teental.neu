@@ -1,0 +1,21 @@
+@bpm 82
+@bars 4
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+
+instrument melody = synth :soft_lead
+let motif = bar("~ ^7 ^9 ^10")
+let spaced = bar("~ ^7 [^9 ^10] ^10@2")
+voice lead on melody = (motif >> spaced) |> repeat(2)
+
+instrument drone = synth :ambient_drone
+voice center on drone = bar("^1 ^5") |> repeat(4)
+param drone.gain = 0.12
+# ANCHOR: theka
+@cycle :hindustani_teental
+
+percussion tabla = kit :default
+voice theka on tabla = punctuation(:theka_teental, strength=0.82)
+# ANCHOR_END: theka
+section 'one cycle' bars 0..4 voices all

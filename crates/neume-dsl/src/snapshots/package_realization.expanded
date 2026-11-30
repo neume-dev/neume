@@ -1,0 +1,12 @@
+use org.test.tonal@2.3.4 as tonal
+def home : org.test.tonal@2.3.4::org.test.tonal.chord = org.test.tonal@2.3.4::org.test.tonal.chord(root="c" ![]) theories=[] models=[] ![]
+def request : RealizationRequest[org.test.tonal@2.3.4::org.test.tonal.chord, org.test.tonal@2.3.4::org.test.tonal.event] = realize(value=local::home ![],realizer=org.test.tonal@2.3.4::org.test.tonal.render() theories=[] models=[] ![],policy=org.test.tonal@2.3.4::org.test.tonal.pick() theories=[] models=[] ![],constraints=[org.test.tonal@2.3.4::org.test.tonal.in_register() theories=[] models=[] ![]],seed=7) ![]
+source[35..55] => core:4121b829b37f2d54
+source[35..55] => core:c06a0a48cf24f6cf
+source[66..164] => core:117b7abd415d5c21
+source[66..164] => core:7c9873ba02817539
+source[66..164] => core:8a3c1634058789ee
+source[74..78] => core:d611a9a948340e9c
+source[85..99] => core:e2c33f0316936be5
+source[108..120] => core:ba31c26853b0d610
+source[135..154] => core:9d6f9f8fe0773ac8

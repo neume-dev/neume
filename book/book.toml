@@ -1,0 +1,46 @@
+[book]
+title       = "neume"
+authors     = ["Aaron Steven White <aaronstevenwhite@gmail.com>"]
+description = "Documentation: tutorials, how-to guides, reference, and explanation"
+src         = "src"
+language    = "en"
+
+[build]
+build-dir      = "book"
+create-missing = false
+
+[output.html]
+default-theme        = "navy"
+preferred-dark-theme = "navy"
+git-repository-url   = "https://github.com/neume-lang/neume"
+edit-url-template    = "https://github.com/neume-lang/neume/edit/main/book/src/{path}"
+mathjax-support      = false
+
+[output.html.search]
+enable              = true
+limit-results       = 30
+use-boolean-and     = true
+boost-title         = 2
+boost-hierarchy     = 1
+boost-paragraph     = 1
+expand              = true
+heading-split-level = 3
+
+[output.html.fold]
+enable = true
+level  = 1
+
+[preprocessor.bib]
+bibliography    = "../references.bib"
+render-bib      = "cited"
+cached-bib      = false
+order           = "author"
+backend         = "csl"
+csl-style       = "chicago-author-date"
+citation-syntax = "pandoc"
+optional        = true
+
+[preprocessor.katex]
+after    = ["links"]
+before   = ["bib"]
+optional = true

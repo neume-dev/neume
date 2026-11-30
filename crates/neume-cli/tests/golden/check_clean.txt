@@ -1,0 +1,1 @@
+check: clean rules=fux_species voices=2 violations=0

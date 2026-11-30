@@ -1,0 +1,15 @@
+@bpm 124
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick  on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd"
+voice hat   on drums = "hh*8"
+
+# Arrangement section so offline renders produce audio. The
+# session-view loops below remain available for live launching;
+# the launcher will fire them when the operator clicks a scene.
+section 'main' bars 0..16 voices [kick, snare, hat]
+
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all

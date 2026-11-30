@@ -1,0 +1,9 @@
+
+# Algebraic-effect operators: `perform op(args)`, `branch :tag <e>`,
+# `commit :tag`. Used to drive nondeterministic exploration that the
+# handler can prune (commit) or fork (branch).
+@bpm 120
+
+let _step = perform tick()
+let alt   = branch :alt "bd bd ~ bd"
+let done  = commit :alt

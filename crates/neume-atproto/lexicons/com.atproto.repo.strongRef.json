@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "com.atproto.repo.strongRef",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "maxLength": 8192,
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "maxLength": 128,
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+@bpm 120
+
+bus counterpoint : synth 'default'
+voice lower on counterpoint = "48 50"
+voice upper on counterpoint = "55 57"

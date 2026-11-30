@@ -1,0 +1,32 @@
+[package]
+name = "neume-corpus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Validated repertoire ingestion and pooled feature distributions for neume."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-analysis = { path = "../neume-analysis" }
+neume-cat = { path = "../neume-cat" }
+neume-core = { path = "../neume-core" }
+neume-foreign = { path = "../neume-foreign" }
+neume-history = { path = "../neume-history" }
+neume-olog = { path = "../neume-olog" }
+neume-output = { path = "../neume-output" }
+panproto-gat = { workspace = true }
+panproto-schema = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = "3"

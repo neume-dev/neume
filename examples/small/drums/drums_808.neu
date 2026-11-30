@@ -1,0 +1,31 @@
+@bpm 120
+@meter 4/4
+@title 'TR-808 family demo'
+
+# TR-808 lineage: bridged-T resonators (kick, toms, conga), the canonical
+# six-oscillator inharmonic FM bank for hats and cymbal (205, 304, 369,
+# 522, 540, 800 Hz), and the multi-tap clap envelope.
+#
+# Extended-range notes:
+#   88 Kick808     89 Snare808    90 Clap808
+#   91 HatClosed808  92 HatOpen808  93 Cymbal808
+#   94 TomLow808   95 TomMid808   96 TomHigh808
+#   97 Conga808    32 Cowbell808
+#   75 Claves808   70 Maracas808
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick    on drums = "88 ~ ~ 88  88 ~ 88 ~"
+voice snare   on drums = "~ ~ 89 ~  ~ ~ 89 ~"
+voice clap    on drums = "~ ~ ~ ~  90 ~ ~ ~"
+voice hat     on drums = "91*16"
+voice hatop   on drums = "~ ~ ~ 92  ~ ~ ~ ~"
+voice cowbell on drums = "~ 32 ~ ~  ~ 32 ~ ~"
+voice toms    on drums = "~ ~ ~ ~  ~ 94 95 96"
+voice claves  on drums = "75 ~ 75 ~  75 ~ 75 ~"
+voice maracas on drums = "70*8"
+
+section 'main' bars 0..8 voices [kick, snare, clap, hat, hatop, cowbell, toms, claves, maracas]
+
+loop 'A' voices [kick, snare, hat]
+loop 'B' voices all

@@ -1,0 +1,7 @@
+@bpm 122
+
+bus kick_bus @ ch=11 : synth 'kick909_bus'
+
+let kick_bar = "bd*4"
+
+voice kick on kick_bus = kick_bar |> repeat(4)

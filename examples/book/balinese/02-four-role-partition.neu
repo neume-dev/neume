@@ -1,0 +1,71 @@
+@title "Four Threads, One Flower"
+@bpm 136
+@bars 4
+@tuning :pelog
+
+instrument core = synth :harmonic_bell
+instrument polos_a = synth :fm_marimba
+instrument sangsih_a = synth :fm_bell
+instrument polos_b = synth :micro_pluck
+instrument sangsih_b = synth :glass_bell
+instrument boundary = synth :evolving_bell
+
+let flower_a = bar("60 61 63 64 63 61 62 63")
+let flower_b = bar("63 65 66 65 64 63 61 62")
+let flower_c = bar("62 63 65 66 64 63 62 61")
+let flower_d = bar("61 62 64 63 62 61 60 60")
+
+let pa_a = flower_a |> role(:kotekan_empat, :polos_a)
+let pa_b = flower_b |> role(:kotekan_empat, :polos_a)
+let pa_c = flower_c |> role(:kotekan_empat, :polos_a)
+let pa_d = flower_d |> role(:kotekan_empat, :polos_a)
+let sa_a = flower_a |> role(:kotekan_empat, :sangsih_a)
+let sa_b = flower_b |> role(:kotekan_empat, :sangsih_a)
+let sa_c = flower_c |> role(:kotekan_empat, :sangsih_a)
+let sa_d = flower_d |> role(:kotekan_empat, :sangsih_a)
+let pb_a = flower_a |> role(:kotekan_empat, :polos_b)
+let pb_b = flower_b |> role(:kotekan_empat, :polos_b)
+let pb_c = flower_c |> role(:kotekan_empat, :polos_b)
+let pb_d = flower_d |> role(:kotekan_empat, :polos_b)
+let sb_a = flower_a |> role(:kotekan_empat, :sangsih_b)
+let sb_b = flower_b |> role(:kotekan_empat, :sangsih_b)
+let sb_c = flower_c |> role(:kotekan_empat, :sangsih_b)
+let sb_d = flower_d |> role(:kotekan_empat, :sangsih_b)
+
+voice core_path on core = pattern [
+    "50 ~ 51 ~"
+    "53 ~ 52 ~"
+    "52 ~ 51 ~"
+    "50 ~ ~ ~"
+]
+voice polos_a_part on polos_a = (pa_a >> pa_b >> pa_c >> pa_d) |> phrase(:swell, 4, 0.20)
+voice sangsih_a_part on sangsih_a = (sa_a >> sa_b >> sa_c >> sa_d) |> phrase(:swell, 4, 0.20)
+voice polos_b_part on polos_b = (pb_a >> pb_b >> pb_c >> pb_d) |> phrase(:swell, 4, 0.24)
+voice sangsih_b_part on sangsih_b = (sb_a >> sb_b >> sb_c >> sb_d) |> phrase(:swell, 4, 0.24)
+voice final_boundary on boundary = pattern [
+    "~"
+    "~"
+    "~"
+    "~ ~ ~ 45"
+]
+
+param core.gain = 0.34
+param polos_a.gain = 0.34
+param polos_a.pan = -0.48
+param sangsih_a.gain = 0.25
+param sangsih_a.pan = 0.48
+param polos_b.gain = 0.28
+param polos_b.pan = -0.18
+param sangsih_b.gain = 0.22
+param sangsih_b.pan = 0.18
+param boundary.gain = 0.30
+
+send stone_room : reverb decay=1.6 damping=0.74 width=0.92 predelay_ms=8 mix=1.0
+send core -> stone_room amount=-26
+send polos_a -> stone_room amount=-24
+send sangsih_a -> stone_room amount=-24
+send polos_b -> stone_room amount=-22
+send sangsih_b -> stone_room amount=-22
+send boundary -> stone_room amount=-14
+
+section 'four-thread flower' bars 0..4 voices all

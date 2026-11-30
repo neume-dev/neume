@@ -1,0 +1,13 @@
+@bpm 122
+
+bus kick_bus @ ch=11 : synth 'kick909_bus'
+percussion drums = kit :default
+
+let kick_bar = "bd*4"
+let hats_bar = "~ hh ~ hh ~ hh ~ hh"
+let snare_bar = "~ sd ~ sd"
+transform late_hats = __in__ |> swing(7, 240)
+
+voice kick on kick_bus = kick_bar |> repeat(4)
+voice hats on drums = hats_bar |> late_hats |> repeat(4)
+voice snare on drums = snare_bar |> repeat(4)

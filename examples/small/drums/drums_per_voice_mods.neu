@@ -1,0 +1,53 @@
+@bpm 110
+@meter 4/4
+@title 'Per-voice drum modifier demo'
+
+# Two kick voices on the same drum bus, each with its own tune /
+# decay / drive modifiers. Even though both fire DrumKind::Kick909
+# via gm_map(36), the per-track DrumMods are applied at trigger
+# time so they sound clearly different.
+#
+# Recognised drum-mod fields (case-insensitive):
+#   tune | tune_semis | pitch        semitones, additive offset
+#   bright | brightness | cutoff     filter-cutoff scale (1.0 = recipe)
+#   q | resonance | reso             filter-Q scale
+#   decay | release                  decay-time scale
+#   click | click_level | attack     click-layer level scale
+#   noise | noise_level | snappy     noise-layer level scale
+#   drive | saturation | sat         saturator drive scale
+#   gain | level | volume            output gain scale
+
+bus drums @ ch=10 : synth 'default'
+
+# A regular four-on-floor kick.
+voice kick_main on drums = "36 36 36 36"
+
+# A second kick voice tuned down a fifth, with a longer decay and
+# more saturator drive - the "trap sub-bass" feel.
+voice kick_sub on drums = "~ ~ ~ 36"
+param kick_sub.tune = -7
+param kick_sub.decay = 2.0
+param kick_sub.drive = 1.6
+param kick_sub.click = 0.4
+
+# A clap pitched up an octave and brightened.
+voice clap on drums = "~ ~ 39 ~"
+param clap.tune = 12
+param clap.bright = 1.5
+
+# A hat-closed voice tuned UP for a brighter "tick".
+voice hat on drums = "91*16"
+param hat.tune = 4
+param hat.bright = 1.4
+param hat.decay = 0.7
+
+# A second hat track whose brightness slowly sweeps up and down via
+# an LFO. Modulation works exactly like tonal params: any expression
+# accepted by the existing `param` system (constants, `lfo(...)`,
+# `ramp(...)`) targets the recognised drum-mod field names.
+voice hat_sweep on drums = "~ 91 ~ 91"
+param hat_sweep.brightness = lfo(rate=0.25, depth=0.6, center=0.5)
+param hat_sweep.tune = ramp(from=-12, to=12, over=8)
+
+section 'main' bars 0..8 voices [kick_main, kick_sub, clap, hat, hat_sweep]
+loop 'A' voices all

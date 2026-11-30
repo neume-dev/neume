@@ -1,0 +1,12 @@
+@bpm 90
+@meter 4/4
+@title 'Two-voice mixing test'
+
+bus drums @ ch=10 : synth 'default'
+
+voice kick  on drums = "36 ~ 36 ~"
+voice snare on drums = "~ 38 ~ 38"
+
+section 'main' bars 0..4 voices [kick, snare]
+loop 'A' voices [kick, snare]
+loop 'B' voices all

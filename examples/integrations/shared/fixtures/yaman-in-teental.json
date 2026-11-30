@@ -1,0 +1,4962 @@
+{
+  "asset_digests": [],
+  "document_revision": 1,
+  "owner": {
+    "bpm": 86.0,
+    "concrete_graphs": {},
+    "control_and_routing_declarations": [
+      {
+        "expr": {
+          "args": [],
+          "form": "call",
+          "func": "lfo",
+          "kwargs": [
+            {
+              "key": "rate",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 0.055
+              }
+            },
+            {
+              "key": "depth",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 0.031
+              }
+            },
+            {
+              "key": "center",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 0.214
+              }
+            }
+          ]
+        },
+        "host": "gat",
+        "param": "cutoff",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.12
+        },
+        "host": "gat",
+        "param": "resonance",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.025
+        },
+        "host": "gat",
+        "param": "amp_attack",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.34
+        },
+        "host": "gat",
+        "param": "amp_release",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.045
+        },
+        "host": "gat",
+        "param": "portamento",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.7
+        },
+        "host": "gat",
+        "param": "gain",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": false,
+          "unit": "",
+          "value": 720.0
+        },
+        "host": "tonal_center",
+        "param": "cutoff",
+        "stmt": "param"
+      },
+      {
+        "expr": {
+          "form": "number",
+          "is_float": true,
+          "unit": "",
+          "value": 0.075
+        },
+        "host": "tonal_center",
+        "param": "gain",
+        "stmt": "param"
+      },
+      {
+        "chain": {
+          "kind": "reverb",
+          "kwargs": [
+            {
+              "key": "decay",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 2.4
+              }
+            },
+            {
+              "key": "damping",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 0.64
+              }
+            },
+            {
+              "key": "width",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 0.74
+              }
+            },
+            {
+              "key": "predelay_ms",
+              "value": {
+                "form": "number",
+                "is_float": false,
+                "unit": "",
+                "value": 22.0
+              }
+            },
+            {
+              "key": "mix",
+              "value": {
+                "form": "number",
+                "is_float": true,
+                "unit": "",
+                "value": 1.0
+              }
+            }
+          ]
+        },
+        "name": "chamber",
+        "stmt": "send"
+      },
+      {
+        "amount_db": -13.0,
+        "mode": "post",
+        "return_name": "chamber",
+        "source": "gat",
+        "stmt": "send_route"
+      },
+      {
+        "amount_db": -19.0,
+        "mode": "post",
+        "return_name": "chamber",
+        "source": "tonal_center",
+        "stmt": "send_route"
+      },
+      {
+        "amount_db": -23.0,
+        "mode": "post",
+        "return_name": "chamber",
+        "source": "theka",
+        "stmt": "send_route"
+      }
+    ],
+    "elaborated_source": "",
+    "materializations": [],
+    "parameters": [
+      {
+        "field": "cutoff",
+        "field_id": 0,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          20.0,
+          20000.0
+        ],
+        "unit": "hertz"
+      },
+      {
+        "field": "resonance",
+        "field_id": 1,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          0.0,
+          1.0
+        ],
+        "unit": "unitless"
+      },
+      {
+        "field": "amp_attack",
+        "field_id": 10,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          0.0,
+          10.0
+        ],
+        "unit": "seconds"
+      },
+      {
+        "field": "amp_release",
+        "field_id": 13,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          0.0,
+          10.0
+        ],
+        "unit": "seconds"
+      },
+      {
+        "field": "portamento",
+        "field_id": 26,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          0.0,
+          5.0
+        ],
+        "unit": "seconds"
+      },
+      {
+        "field": "gain",
+        "field_id": 2,
+        "handle": 0,
+        "host": "gat",
+        "range": [
+          0.0,
+          1.5
+        ],
+        "unit": "unitless"
+      },
+      {
+        "field": "cutoff",
+        "field_id": 0,
+        "handle": 2,
+        "host": "tonal_center",
+        "range": [
+          20.0,
+          20000.0
+        ],
+        "unit": "hertz"
+      },
+      {
+        "field": "gain",
+        "field_id": 2,
+        "handle": 2,
+        "host": "tonal_center",
+        "range": [
+          0.0,
+          1.5
+        ],
+        "unit": "unitless"
+      }
+    ],
+    "ppq": 480,
+    "render_trace": {
+      "schema_colimits": [],
+      "transform_applications": [
+        {
+          "args": [
+            ":breathe",
+            "8",
+            "0.06"
+          ],
+          "seed": null,
+          "transform": "phrase",
+          "voice": "tonal_center"
+        },
+        {
+          "args": [
+            ":swell",
+            "8",
+            "0.28"
+          ],
+          "seed": null,
+          "transform": "phrase",
+          "voice": "gat"
+        },
+        {
+          "args": [
+            "3",
+            "3"
+          ],
+          "seed": null,
+          "transform": "humanize",
+          "voice": "gat"
+        },
+        {
+          "args": [
+            ":theka_teental",
+            "strength=0.84"
+          ],
+          "seed": null,
+          "transform": "punctuate",
+          "voice": "theka"
+        },
+        {
+          "args": [
+            "2",
+            "4"
+          ],
+          "seed": null,
+          "transform": "humanize",
+          "voice": "theka"
+        }
+      ]
+    },
+    "root": "C",
+    "scale": "yaman",
+    "scheduled_voices": {
+      "gat": {
+        "events": [
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 71,
+            "start_tick": 1095,
+            "velocity": 75
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 74,
+            "start_tick": 2194,
+            "velocity": 75
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 76,
+            "start_tick": 2742,
+            "velocity": 72
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 3294,
+            "velocity": 75
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 78,
+            "start_tick": 4388,
+            "velocity": 77
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 5488,
+            "velocity": 76
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 74,
+            "start_tick": 6581,
+            "velocity": 79
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1280,
+            "pitch": 71,
+            "start_tick": 7680,
+            "velocity": 81
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1280,
+            "pitch": 74,
+            "start_tick": 8958,
+            "velocity": 77
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1280,
+            "pitch": 72,
+            "start_tick": 10243,
+            "velocity": 82
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 640,
+            "pitch": 74,
+            "start_tick": 12802,
+            "velocity": 83
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 640,
+            "pitch": 76,
+            "start_tick": 13439,
+            "velocity": 87
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1280,
+            "pitch": 79,
+            "start_tick": 14078,
+            "velocity": 87
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1098,
+            "pitch": 76,
+            "start_tick": 15363,
+            "velocity": 88
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 78,
+            "start_tick": 16458,
+            "velocity": 88
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 79,
+            "start_tick": 17556,
+            "velocity": 88
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 83,
+            "start_tick": 18102,
+            "velocity": 92
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 81,
+            "start_tick": 18652,
+            "velocity": 87
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 79,
+            "start_tick": 19751,
+            "velocity": 87
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 78,
+            "start_tick": 20847,
+            "velocity": 90
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 21941,
+            "velocity": 94
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1098,
+            "pitch": 74,
+            "start_tick": 23039,
+            "velocity": 95
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 71,
+            "start_tick": 25235,
+            "velocity": 96
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 74,
+            "start_tick": 25782,
+            "velocity": 97
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 26331,
+            "velocity": 97
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 79,
+            "start_tick": 27432,
+            "velocity": 98
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 76,
+            "start_tick": 27981,
+            "velocity": 98
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 74,
+            "start_tick": 28524,
+            "velocity": 95
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 72,
+            "start_tick": 29621,
+            "velocity": 97
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1098,
+            "pitch": 72,
+            "start_tick": 30718,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 74,
+            "start_tick": 31817,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 76,
+            "start_tick": 32366,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 78,
+            "start_tick": 32914,
+            "velocity": 101
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 79,
+            "start_tick": 34009,
+            "velocity": 105
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 83,
+            "start_tick": 35111,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 81,
+            "start_tick": 35659,
+            "velocity": 108
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 79,
+            "start_tick": 36207,
+            "velocity": 104
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 37302,
+            "velocity": 104
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1098,
+            "pitch": 78,
+            "start_tick": 38401,
+            "velocity": 108
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 39496,
+            "velocity": 110
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 74,
+            "start_tick": 40594,
+            "velocity": 108
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 71,
+            "start_tick": 42789,
+            "velocity": 113
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 74,
+            "start_tick": 43884,
+            "velocity": 114
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 76,
+            "start_tick": 44437,
+            "velocity": 110
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 79,
+            "start_tick": 44983,
+            "velocity": 112
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1098,
+            "pitch": 83,
+            "start_tick": 46078,
+            "velocity": 115
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 81,
+            "start_tick": 47178,
+            "velocity": 114
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 79,
+            "start_tick": 47728,
+            "velocity": 119
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 78,
+            "start_tick": 48277,
+            "velocity": 119
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 76,
+            "start_tick": 49371,
+            "velocity": 119
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 79,
+            "start_tick": 50472,
+            "velocity": 116
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 76,
+            "start_tick": 51020,
+            "velocity": 118
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 74,
+            "start_tick": 51567,
+            "velocity": 121
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 71,
+            "start_tick": 52663,
+            "velocity": 117
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 74,
+            "start_tick": 53759,
+            "velocity": 119
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 76,
+            "start_tick": 54308,
+            "velocity": 120
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 79,
+            "start_tick": 54855,
+            "velocity": 121
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 549,
+            "pitch": 76,
+            "start_tick": 55953,
+            "velocity": 121
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 548,
+            "pitch": 74,
+            "start_tick": 56505,
+            "velocity": 126
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 71,
+            "start_tick": 57049,
+            "velocity": 124
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 74,
+            "start_tick": 58150,
+            "velocity": 125
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 1097,
+            "pitch": 72,
+            "start_tick": 59244,
+            "velocity": 127
+          }
+        ],
+        "name": "gat"
+      },
+      "theka": {
+        "events": [
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 36,
+            "start_tick": 0,
+            "velocity": 98
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 3842,
+            "velocity": 83
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 7679,
+            "velocity": 84
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 36,
+            "start_tick": 11520,
+            "velocity": 85
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 36,
+            "start_tick": 15360,
+            "velocity": 85
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 19199,
+            "velocity": 85
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 23039,
+            "velocity": 84
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 36,
+            "start_tick": 26879,
+            "velocity": 81
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 38,
+            "start_tick": 30719,
+            "velocity": 83
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 42,
+            "start_tick": 34560,
+            "velocity": 80
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 42,
+            "start_tick": 38398,
+            "velocity": 78
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 39,
+            "start_tick": 42239,
+            "velocity": 79
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 39,
+            "start_tick": 46080,
+            "velocity": 78
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 49920,
+            "velocity": 79
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 35,
+            "start_tick": 53759,
+            "velocity": 81
+          },
+          {
+            "channel": 9,
+            "duration_ticks": 3840,
+            "pitch": 36,
+            "start_tick": 57599,
+            "velocity": 85
+          }
+        ],
+        "name": "punctuation"
+      },
+      "tonal_center": {
+        "events": [
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 0,
+            "velocity": 97
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 3840,
+            "velocity": 98
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 7680,
+            "velocity": 99
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 11520,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 15360,
+            "velocity": 101
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 19200,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 23040,
+            "velocity": 103
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 26880,
+            "velocity": 103
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 30720,
+            "velocity": 103
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 34560,
+            "velocity": 103
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 38400,
+            "velocity": 103
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 42240,
+            "velocity": 102
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 46080,
+            "velocity": 101
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 49920,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 60,
+            "start_tick": 53760,
+            "velocity": 99
+          },
+          {
+            "channel": 0,
+            "duration_ticks": 3840,
+            "pitch": 67,
+            "start_tick": 57600,
+            "velocity": 98
+          }
+        ],
+        "name": "tonal_center"
+      }
+    },
+    "tempo": [
+      {
+        "at_tick": 0,
+        "bpm": 86.0,
+        "ramp": null
+      }
+    ],
+    "transport_cycle": {
+      "anchor": 0,
+      "group_labels": [
+        "anchor",
+        "stressed",
+        "khali",
+        "stressed"
+      ],
+      "groups": [
+        4,
+        4,
+        4,
+        4
+      ],
+      "pulse_ticks": 480
+    },
+    "tuning": "sruti_22",
+    "tuning_table": {
+      "base_hz": 440.0,
+      "base_key": 69,
+      "cents": [
+        0.0,
+        90.225,
+        111.731,
+        182.404,
+        203.91,
+        294.135,
+        315.641,
+        386.314,
+        407.82,
+        498.045,
+        519.551,
+        590.224,
+        611.73,
+        701.955,
+        792.18,
+        813.686,
+        884.359,
+        905.865,
+        996.09,
+        1017.596,
+        1088.269,
+        1109.775
+      ],
+      "name": "sruti_22",
+      "period_cents": 1200.0
+    },
+    "typed_realization_inputs": []
+  },
+  "package_context": {
+    "packages": {
+      "org.neume.ratio_spectral": "1.0.0",
+      "org.neume.structure.cyclic_interlocking": "1.0.0",
+      "org.neume.theory.directional_modal": "1.0.0",
+      "org.neume.theory.pitch_class_set_serial": "1.0.0",
+      "org.neume.tonal.western": "1.0.0",
+      "org.neume.traditions.counterpoint": "1.0.0"
+    },
+    "pattern_transforms": [
+      "accent",
+      "approach",
+      "channel",
+      "color",
+      "delay",
+      "density",
+      "euclid",
+      "fade_in",
+      "fade_out",
+      "ghost",
+      "grace",
+      "humanize",
+      "laya",
+      "mode_walk",
+      "noise",
+      "note_walk",
+      "octave",
+      "onsets",
+      "ornament",
+      "phrase",
+      "punctuate",
+      "push_pull",
+      "quantize",
+      "repeat",
+      "role",
+      "row",
+      "series",
+      "strip",
+      "swing",
+      "transition",
+      "transpose",
+      "velocity_arc",
+      "vinyl_drift"
+    ],
+    "registry": "org.neume.application.standard",
+    "registry_revision": 6
+  },
+  "package_context_sha256": "52a6e99dd677eaad375fd77118deeab5838dd5262afd7522dd3a23c34f5280ec",
+  "previews": [
+    {
+      "control_rate_hz": null,
+      "end_frame_exclusive": 88200,
+      "notes": [
+        {
+          "duration_ticks": 1097,
+          "end_frame": 88199,
+          "handle": 0,
+          "ordinal": 0,
+          "output_key": 70,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 71,
+          "source_tick": 1095,
+          "start_frame": 70188,
+          "tuning_projection": {
+            "output_millicent_error": -11731,
+            "source_micro_hz": 469333252
+          },
+          "voice": "gat"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 88199,
+          "handle": 1,
+          "ordinal": 1,
+          "output_key": 36,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 36,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": null,
+          "voice": "theka"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 88199,
+          "handle": 2,
+          "ordinal": 2,
+          "output_key": 64,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 60,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": {
+            "output_millicent_error": -1955,
+            "source_micro_hz": 330000000
+          },
+          "voice": "tonal_center"
+        }
+      ],
+      "ordered_events": [
+        {
+          "channel": 9,
+          "frame": 0,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_on",
+          "ordinal": 1,
+          "velocity": 98
+        },
+        {
+          "channel": 1,
+          "frame": 0,
+          "handle": 2,
+          "key": 64,
+          "operation": "note_on",
+          "ordinal": 2,
+          "velocity": 97
+        },
+        {
+          "channel": 0,
+          "frame": 70188,
+          "handle": 0,
+          "key": 70,
+          "operation": "note_on",
+          "ordinal": 0,
+          "velocity": 75
+        },
+        {
+          "channel": 0,
+          "frame": 88199,
+          "handle": 0,
+          "key": 70,
+          "operation": "note_off",
+          "ordinal": 0,
+          "velocity": 0
+        },
+        {
+          "channel": 9,
+          "frame": 88199,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_off",
+          "ordinal": 1,
+          "velocity": 0
+        },
+        {
+          "channel": 1,
+          "frame": 88199,
+          "handle": 2,
+          "key": 64,
+          "operation": "note_off",
+          "ordinal": 2,
+          "velocity": 0
+        }
+      ],
+      "packet_file": "yaman-in-teental-44100.neub",
+      "packet_sha256": "8a3249a7e6938f7af5d2cb3e71b955378e42a9911fe00965636bd22ff7b78d6b",
+      "renderer_tuning": null,
+      "sample_rate": 44100,
+      "track_file": "yaman-in-teental-44100.tracks",
+      "track_sha256": "6d4bf4abeda31e120782e73a9070da731241bf88a34971b28ea1019c2fa2eeff"
+    },
+    {
+      "control_rate_hz": null,
+      "end_frame_exclusive": 96000,
+      "notes": [
+        {
+          "duration_ticks": 1097,
+          "end_frame": 95999,
+          "handle": 0,
+          "ordinal": 0,
+          "output_key": 70,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 71,
+          "source_tick": 1095,
+          "start_frame": 76395,
+          "tuning_projection": {
+            "output_millicent_error": -11731,
+            "source_micro_hz": 469333252
+          },
+          "voice": "gat"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 95999,
+          "handle": 1,
+          "ordinal": 1,
+          "output_key": 36,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 36,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": null,
+          "voice": "theka"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 95999,
+          "handle": 2,
+          "ordinal": 2,
+          "output_key": 64,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 60,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": {
+            "output_millicent_error": -1955,
+            "source_micro_hz": 330000000
+          },
+          "voice": "tonal_center"
+        }
+      ],
+      "ordered_events": [
+        {
+          "channel": 9,
+          "frame": 0,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_on",
+          "ordinal": 1,
+          "velocity": 98
+        },
+        {
+          "channel": 1,
+          "frame": 0,
+          "handle": 2,
+          "key": 64,
+          "operation": "note_on",
+          "ordinal": 2,
+          "velocity": 97
+        },
+        {
+          "channel": 0,
+          "frame": 76395,
+          "handle": 0,
+          "key": 70,
+          "operation": "note_on",
+          "ordinal": 0,
+          "velocity": 75
+        },
+        {
+          "channel": 0,
+          "frame": 95999,
+          "handle": 0,
+          "key": 70,
+          "operation": "note_off",
+          "ordinal": 0,
+          "velocity": 0
+        },
+        {
+          "channel": 9,
+          "frame": 95999,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_off",
+          "ordinal": 1,
+          "velocity": 0
+        },
+        {
+          "channel": 1,
+          "frame": 95999,
+          "handle": 2,
+          "key": 64,
+          "operation": "note_off",
+          "ordinal": 2,
+          "velocity": 0
+        }
+      ],
+      "packet_file": "yaman-in-teental-48000.neub",
+      "packet_sha256": "0f7e915c4f12e3bbf151caeed0fd76381bde5bfe2fa5d61cf0dc8b69ef1b9833",
+      "renderer_tuning": null,
+      "sample_rate": 48000,
+      "track_file": "yaman-in-teental-48000.tracks",
+      "track_sha256": "e33c1aeb7c83c218b469237fc84621546530aadee039900d058a4ee5edd41a23"
+    },
+    {
+      "control_rate_hz": 100,
+      "end_frame_exclusive": 88200,
+      "notes": [
+        {
+          "duration_ticks": 1097,
+          "end_frame": 88199,
+          "handle": 0,
+          "ordinal": 0,
+          "output_key": 71,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 71,
+          "source_tick": 1095,
+          "start_frame": 70188,
+          "tuning_projection": {
+            "output_millicent_error": 0,
+            "source_micro_hz": 469333252
+          },
+          "voice": "gat"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 88199,
+          "handle": 1,
+          "ordinal": 1,
+          "output_key": 36,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 36,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": null,
+          "voice": "theka"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 88199,
+          "handle": 2,
+          "ordinal": 2,
+          "output_key": 60,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 60,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": {
+            "output_millicent_error": 0,
+            "source_micro_hz": 330000000
+          },
+          "voice": "tonal_center"
+        }
+      ],
+      "ordered_events": [
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 6,
+          "value": 4295.72021484375
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 1,
+          "operation": "parameter",
+          "ordinal": 206,
+          "value": 0.11999999731779099
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 10,
+          "operation": "parameter",
+          "ordinal": 207,
+          "value": 0.02500000037252903
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 13,
+          "operation": "parameter",
+          "ordinal": 208,
+          "value": 0.3400000035762787
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 26,
+          "operation": "parameter",
+          "ordinal": 209,
+          "value": 0.04500000178813934
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 2,
+          "operation": "parameter",
+          "ordinal": 210,
+          "value": 0.699999988079071
+        },
+        {
+          "frame": 0,
+          "handle": 2,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 211,
+          "value": 720.0
+        },
+        {
+          "frame": 0,
+          "handle": 2,
+          "id": 2,
+          "operation": "parameter",
+          "ordinal": 212,
+          "value": 0.07500000298023224
+        },
+        {
+          "channel": 9,
+          "frame": 0,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_on",
+          "ordinal": 1,
+          "velocity": 98
+        },
+        {
+          "channel": 1,
+          "frame": 0,
+          "handle": 2,
+          "key": 60,
+          "operation": "note_on",
+          "ordinal": 2,
+          "velocity": 97
+        },
+        {
+          "frame": 441,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 7,
+          "value": 4297.8603515625
+        },
+        {
+          "frame": 882,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 8,
+          "value": 4300.0009765625
+        },
+        {
+          "frame": 1323,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 9,
+          "value": 4302.14111328125
+        },
+        {
+          "frame": 1764,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 10,
+          "value": 4304.28125
+        },
+        {
+          "frame": 2205,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 11,
+          "value": 4306.42138671875
+        },
+        {
+          "frame": 2646,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 12,
+          "value": 4308.5615234375
+        },
+        {
+          "frame": 3087,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 13,
+          "value": 4310.70166015625
+        },
+        {
+          "frame": 3528,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 14,
+          "value": 4312.84130859375
+        },
+        {
+          "frame": 3969,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 15,
+          "value": 4314.98046875
+        },
+        {
+          "frame": 4410,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 16,
+          "value": 4317.1201171875
+        },
+        {
+          "frame": 4851,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 17,
+          "value": 4319.2587890625
+        },
+        {
+          "frame": 5292,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 18,
+          "value": 4321.39794921875
+        },
+        {
+          "frame": 5733,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 19,
+          "value": 4323.5361328125
+        },
+        {
+          "frame": 6174,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 20,
+          "value": 4325.67431640625
+        },
+        {
+          "frame": 6615,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 21,
+          "value": 4327.81201171875
+        },
+        {
+          "frame": 7056,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 22,
+          "value": 4329.94921875
+        },
+        {
+          "frame": 7497,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 23,
+          "value": 4332.08642578125
+        },
+        {
+          "frame": 7938,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 24,
+          "value": 4334.22265625
+        },
+        {
+          "frame": 8379,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 25,
+          "value": 4336.35888671875
+        },
+        {
+          "frame": 8820,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 26,
+          "value": 4338.49462890625
+        },
+        {
+          "frame": 9261,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 27,
+          "value": 4340.62939453125
+        },
+        {
+          "frame": 9702,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 28,
+          "value": 4342.76416015625
+        },
+        {
+          "frame": 10143,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 29,
+          "value": 4344.89794921875
+        },
+        {
+          "frame": 10584,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 30,
+          "value": 4347.03125
+        },
+        {
+          "frame": 11025,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 31,
+          "value": 4349.1640625
+        },
+        {
+          "frame": 11466,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 32,
+          "value": 4351.29638671875
+        },
+        {
+          "frame": 11907,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 33,
+          "value": 4353.427734375
+        },
+        {
+          "frame": 12348,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 34,
+          "value": 4355.55859375
+        },
+        {
+          "frame": 12789,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 35,
+          "value": 4357.6884765625
+        },
+        {
+          "frame": 13230,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 36,
+          "value": 4359.81787109375
+        },
+        {
+          "frame": 13671,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 37,
+          "value": 4361.9462890625
+        },
+        {
+          "frame": 14112,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 38,
+          "value": 4364.07421875
+        },
+        {
+          "frame": 14553,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 39,
+          "value": 4366.201171875
+        },
+        {
+          "frame": 14994,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 40,
+          "value": 4368.3271484375
+        },
+        {
+          "frame": 15435,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 41,
+          "value": 4370.4521484375
+        },
+        {
+          "frame": 15876,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 42,
+          "value": 4372.57666015625
+        },
+        {
+          "frame": 16317,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 43,
+          "value": 4374.7001953125
+        },
+        {
+          "frame": 16758,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 44,
+          "value": 4376.82275390625
+        },
+        {
+          "frame": 17199,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 45,
+          "value": 4378.94384765625
+        },
+        {
+          "frame": 17640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 46,
+          "value": 4381.064453125
+        },
+        {
+          "frame": 18081,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 47,
+          "value": 4383.18408203125
+        },
+        {
+          "frame": 18522,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 48,
+          "value": 4385.302734375
+        },
+        {
+          "frame": 18963,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 49,
+          "value": 4387.419921875
+        },
+        {
+          "frame": 19404,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 50,
+          "value": 4389.5361328125
+        },
+        {
+          "frame": 19845,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 51,
+          "value": 4391.6513671875
+        },
+        {
+          "frame": 20286,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 52,
+          "value": 4393.76513671875
+        },
+        {
+          "frame": 20727,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 53,
+          "value": 4395.87841796875
+        },
+        {
+          "frame": 21168,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 54,
+          "value": 4397.98974609375
+        },
+        {
+          "frame": 21609,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 55,
+          "value": 4400.10009765625
+        },
+        {
+          "frame": 22050,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 56,
+          "value": 4402.20947265625
+        },
+        {
+          "frame": 22491,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 57,
+          "value": 4404.3173828125
+        },
+        {
+          "frame": 22932,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 58,
+          "value": 4406.423828125
+        },
+        {
+          "frame": 23373,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 59,
+          "value": 4408.529296875
+        },
+        {
+          "frame": 23814,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 60,
+          "value": 4410.63330078125
+        },
+        {
+          "frame": 24255,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 61,
+          "value": 4412.73583984375
+        },
+        {
+          "frame": 24696,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 62,
+          "value": 4414.8369140625
+        },
+        {
+          "frame": 25137,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 63,
+          "value": 4416.9365234375
+        },
+        {
+          "frame": 25578,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 64,
+          "value": 4419.03515625
+        },
+        {
+          "frame": 26019,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 65,
+          "value": 4421.1318359375
+        },
+        {
+          "frame": 26460,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 66,
+          "value": 4423.22705078125
+        },
+        {
+          "frame": 26901,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 67,
+          "value": 4425.32080078125
+        },
+        {
+          "frame": 27342,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 68,
+          "value": 4427.4130859375
+        },
+        {
+          "frame": 27783,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 69,
+          "value": 4429.50390625
+        },
+        {
+          "frame": 28224,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 70,
+          "value": 4431.59326171875
+        },
+        {
+          "frame": 28665,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 71,
+          "value": 4433.6806640625
+        },
+        {
+          "frame": 29106,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 72,
+          "value": 4435.76611328125
+        },
+        {
+          "frame": 29547,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 73,
+          "value": 4437.8505859375
+        },
+        {
+          "frame": 29988,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 74,
+          "value": 4439.93310546875
+        },
+        {
+          "frame": 30429,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 75,
+          "value": 4442.013671875
+        },
+        {
+          "frame": 30870,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 76,
+          "value": 4444.0927734375
+        },
+        {
+          "frame": 31311,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 77,
+          "value": 4446.169921875
+        },
+        {
+          "frame": 31752,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 78,
+          "value": 4448.2451171875
+        },
+        {
+          "frame": 32193,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 79,
+          "value": 4450.31884765625
+        },
+        {
+          "frame": 32634,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 80,
+          "value": 4452.390625
+        },
+        {
+          "frame": 33075,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 81,
+          "value": 4454.46044921875
+        },
+        {
+          "frame": 33516,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 82,
+          "value": 4456.5283203125
+        },
+        {
+          "frame": 33957,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 83,
+          "value": 4458.5947265625
+        },
+        {
+          "frame": 34398,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 84,
+          "value": 4460.65869140625
+        },
+        {
+          "frame": 34839,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 85,
+          "value": 4462.720703125
+        },
+        {
+          "frame": 35280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 86,
+          "value": 4464.78076171875
+        },
+        {
+          "frame": 35721,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 87,
+          "value": 4466.8388671875
+        },
+        {
+          "frame": 36162,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 88,
+          "value": 4468.89501953125
+        },
+        {
+          "frame": 36603,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 89,
+          "value": 4470.94921875
+        },
+        {
+          "frame": 37044,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 90,
+          "value": 4473.0009765625
+        },
+        {
+          "frame": 37485,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 91,
+          "value": 4475.05078125
+        },
+        {
+          "frame": 37926,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 92,
+          "value": 4477.0986328125
+        },
+        {
+          "frame": 38367,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 93,
+          "value": 4479.14404296875
+        },
+        {
+          "frame": 38808,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 94,
+          "value": 4481.1875
+        },
+        {
+          "frame": 39249,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 95,
+          "value": 4483.228515625
+        },
+        {
+          "frame": 39690,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 96,
+          "value": 4485.267578125
+        },
+        {
+          "frame": 40131,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 97,
+          "value": 4487.30419921875
+        },
+        {
+          "frame": 40572,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 98,
+          "value": 4489.33837890625
+        },
+        {
+          "frame": 41013,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 99,
+          "value": 4491.3701171875
+        },
+        {
+          "frame": 41454,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 100,
+          "value": 4493.39990234375
+        },
+        {
+          "frame": 41895,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 101,
+          "value": 4495.42724609375
+        },
+        {
+          "frame": 42336,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 102,
+          "value": 4497.4521484375
+        },
+        {
+          "frame": 42777,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 103,
+          "value": 4499.474609375
+        },
+        {
+          "frame": 43218,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 104,
+          "value": 4501.49462890625
+        },
+        {
+          "frame": 43659,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 105,
+          "value": 4503.51220703125
+        },
+        {
+          "frame": 44100,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 106,
+          "value": 4505.52734375
+        },
+        {
+          "frame": 44541,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 107,
+          "value": 4507.5400390625
+        },
+        {
+          "frame": 44982,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 108,
+          "value": 4509.55029296875
+        },
+        {
+          "frame": 45423,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 109,
+          "value": 4511.5576171875
+        },
+        {
+          "frame": 45864,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 110,
+          "value": 4513.5625
+        },
+        {
+          "frame": 46305,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 111,
+          "value": 4515.56494140625
+        },
+        {
+          "frame": 46746,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 112,
+          "value": 4517.56494140625
+        },
+        {
+          "frame": 47187,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 113,
+          "value": 4519.56201171875
+        },
+        {
+          "frame": 47628,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 114,
+          "value": 4521.55615234375
+        },
+        {
+          "frame": 48069,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 115,
+          "value": 4523.5478515625
+        },
+        {
+          "frame": 48510,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 116,
+          "value": 4525.537109375
+        },
+        {
+          "frame": 48951,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 117,
+          "value": 4527.5234375
+        },
+        {
+          "frame": 49392,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 118,
+          "value": 4529.5068359375
+        },
+        {
+          "frame": 49833,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 119,
+          "value": 4531.4873046875
+        },
+        {
+          "frame": 50274,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 120,
+          "value": 4533.46533203125
+        },
+        {
+          "frame": 50715,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 121,
+          "value": 4535.4404296875
+        },
+        {
+          "frame": 51156,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 122,
+          "value": 4537.41259765625
+        },
+        {
+          "frame": 51597,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 123,
+          "value": 4539.3818359375
+        },
+        {
+          "frame": 52038,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 124,
+          "value": 4541.34814453125
+        },
+        {
+          "frame": 52479,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 125,
+          "value": 4543.3115234375
+        },
+        {
+          "frame": 52920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 126,
+          "value": 4545.27197265625
+        },
+        {
+          "frame": 53361,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 127,
+          "value": 4547.2294921875
+        },
+        {
+          "frame": 53802,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 128,
+          "value": 4549.18408203125
+        },
+        {
+          "frame": 54243,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 129,
+          "value": 4551.1357421875
+        },
+        {
+          "frame": 54684,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 130,
+          "value": 4553.083984375
+        },
+        {
+          "frame": 55125,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 131,
+          "value": 4555.029296875
+        },
+        {
+          "frame": 55566,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 132,
+          "value": 4556.9716796875
+        },
+        {
+          "frame": 56007,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 133,
+          "value": 4558.91064453125
+        },
+        {
+          "frame": 56448,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 134,
+          "value": 4560.8466796875
+        },
+        {
+          "frame": 56889,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 135,
+          "value": 4562.77978515625
+        },
+        {
+          "frame": 57330,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 136,
+          "value": 4564.70947265625
+        },
+        {
+          "frame": 57771,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 137,
+          "value": 4566.6357421875
+        },
+        {
+          "frame": 58212,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 138,
+          "value": 4568.55908203125
+        },
+        {
+          "frame": 58653,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 139,
+          "value": 4570.47900390625
+        },
+        {
+          "frame": 59094,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 140,
+          "value": 4572.3955078125
+        },
+        {
+          "frame": 59535,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 141,
+          "value": 4574.30908203125
+        },
+        {
+          "frame": 59976,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 142,
+          "value": 4576.21875
+        },
+        {
+          "frame": 60417,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 143,
+          "value": 4578.12548828125
+        },
+        {
+          "frame": 60858,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 144,
+          "value": 4580.02880859375
+        },
+        {
+          "frame": 61299,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 145,
+          "value": 4581.9287109375
+        },
+        {
+          "frame": 61740,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 146,
+          "value": 4583.8251953125
+        },
+        {
+          "frame": 62181,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 147,
+          "value": 4585.71826171875
+        },
+        {
+          "frame": 62622,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 148,
+          "value": 4587.60791015625
+        },
+        {
+          "frame": 63063,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 149,
+          "value": 4589.494140625
+        },
+        {
+          "frame": 63504,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 150,
+          "value": 4591.37646484375
+        },
+        {
+          "frame": 63945,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 151,
+          "value": 4593.255859375
+        },
+        {
+          "frame": 64386,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 152,
+          "value": 4595.13134765625
+        },
+        {
+          "frame": 64827,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 153,
+          "value": 4597.0029296875
+        },
+        {
+          "frame": 65268,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 154,
+          "value": 4598.87158203125
+        },
+        {
+          "frame": 65709,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 155,
+          "value": 4600.736328125
+        },
+        {
+          "frame": 66150,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 156,
+          "value": 4602.59716796875
+        },
+        {
+          "frame": 66591,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 157,
+          "value": 4604.45458984375
+        },
+        {
+          "frame": 67032,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 158,
+          "value": 4606.30810546875
+        },
+        {
+          "frame": 67473,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 159,
+          "value": 4608.158203125
+        },
+        {
+          "frame": 67914,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 160,
+          "value": 4610.00439453125
+        },
+        {
+          "frame": 68355,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 161,
+          "value": 4611.84716796875
+        },
+        {
+          "frame": 68796,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 162,
+          "value": 4613.68603515625
+        },
+        {
+          "frame": 69237,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 163,
+          "value": 4615.52099609375
+        },
+        {
+          "frame": 69678,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 164,
+          "value": 4617.35205078125
+        },
+        {
+          "frame": 70119,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 165,
+          "value": 4619.17919921875
+        },
+        {
+          "channel": 0,
+          "frame": 70188,
+          "handle": 0,
+          "key": 71,
+          "operation": "note_on",
+          "ordinal": 0,
+          "velocity": 75
+        },
+        {
+          "frame": 70560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 166,
+          "value": 4621.00244140625
+        },
+        {
+          "frame": 71001,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 167,
+          "value": 4622.822265625
+        },
+        {
+          "frame": 71442,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 168,
+          "value": 4624.6376953125
+        },
+        {
+          "frame": 71883,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 169,
+          "value": 4626.44970703125
+        },
+        {
+          "frame": 72324,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 170,
+          "value": 4628.25732421875
+        },
+        {
+          "frame": 72765,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 171,
+          "value": 4630.06103515625
+        },
+        {
+          "frame": 73206,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 172,
+          "value": 4631.86083984375
+        },
+        {
+          "frame": 73647,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 173,
+          "value": 4633.65673828125
+        },
+        {
+          "frame": 74088,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 174,
+          "value": 4635.4482421875
+        },
+        {
+          "frame": 74529,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 175,
+          "value": 4637.236328125
+        },
+        {
+          "frame": 74970,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 176,
+          "value": 4639.01953125
+        },
+        {
+          "frame": 75411,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 177,
+          "value": 4640.79931640625
+        },
+        {
+          "frame": 75852,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 178,
+          "value": 4642.57470703125
+        },
+        {
+          "frame": 76293,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 179,
+          "value": 4644.345703125
+        },
+        {
+          "frame": 76734,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 180,
+          "value": 4646.11279296875
+        },
+        {
+          "frame": 77175,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 181,
+          "value": 4647.8759765625
+        },
+        {
+          "frame": 77616,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 182,
+          "value": 4649.634765625
+        },
+        {
+          "frame": 78057,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 183,
+          "value": 4651.38916015625
+        },
+        {
+          "frame": 78498,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 184,
+          "value": 4653.13916015625
+        },
+        {
+          "frame": 78939,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 185,
+          "value": 4654.88525390625
+        },
+        {
+          "frame": 79380,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 186,
+          "value": 4656.626953125
+        },
+        {
+          "frame": 79821,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 187,
+          "value": 4658.3642578125
+        },
+        {
+          "frame": 80262,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 188,
+          "value": 4660.09716796875
+        },
+        {
+          "frame": 80703,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 189,
+          "value": 4661.82568359375
+        },
+        {
+          "frame": 81144,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 190,
+          "value": 4663.55029296875
+        },
+        {
+          "frame": 81585,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 191,
+          "value": 4665.27001953125
+        },
+        {
+          "frame": 82026,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 192,
+          "value": 4666.9853515625
+        },
+        {
+          "frame": 82467,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 193,
+          "value": 4668.69677734375
+        },
+        {
+          "frame": 82908,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 194,
+          "value": 4670.4033203125
+        },
+        {
+          "frame": 83349,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 195,
+          "value": 4672.10546875
+        },
+        {
+          "frame": 83790,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 196,
+          "value": 4673.80322265625
+        },
+        {
+          "frame": 84231,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 197,
+          "value": 4675.49609375
+        },
+        {
+          "frame": 84672,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 198,
+          "value": 4677.1845703125
+        },
+        {
+          "frame": 85113,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 199,
+          "value": 4678.86865234375
+        },
+        {
+          "frame": 85554,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 200,
+          "value": 4680.54833984375
+        },
+        {
+          "frame": 85995,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 201,
+          "value": 4682.22314453125
+        },
+        {
+          "frame": 86436,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 202,
+          "value": 4683.89306640625
+        },
+        {
+          "frame": 86877,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 203,
+          "value": 4685.55908203125
+        },
+        {
+          "frame": 87318,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 204,
+          "value": 4687.2197265625
+        },
+        {
+          "frame": 87759,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 205,
+          "value": 4688.8759765625
+        },
+        {
+          "channel": 0,
+          "frame": 88199,
+          "handle": 0,
+          "key": 71,
+          "operation": "note_off",
+          "ordinal": 0,
+          "velocity": 0
+        },
+        {
+          "channel": 9,
+          "frame": 88199,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_off",
+          "ordinal": 1,
+          "velocity": 0
+        },
+        {
+          "channel": 1,
+          "frame": 88199,
+          "handle": 2,
+          "key": 60,
+          "operation": "note_off",
+          "ordinal": 2,
+          "velocity": 0
+        }
+      ],
+      "packet_file": "yaman-in-teental-44100-tuned.neub",
+      "packet_sha256": "7d0195794a4094c6011076fbce6f207c3149093e543a482aeaa2870f36df97c1",
+      "renderer_tuning": "sruti_22",
+      "sample_rate": 44100,
+      "track_file": "yaman-in-teental-44100-tuned.tracks",
+      "track_sha256": "6d4bf4abeda31e120782e73a9070da731241bf88a34971b28ea1019c2fa2eeff"
+    },
+    {
+      "control_rate_hz": 100,
+      "end_frame_exclusive": 96000,
+      "notes": [
+        {
+          "duration_ticks": 1097,
+          "end_frame": 95999,
+          "handle": 0,
+          "ordinal": 0,
+          "output_key": 71,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 71,
+          "source_tick": 1095,
+          "start_frame": 76395,
+          "tuning_projection": {
+            "output_millicent_error": 0,
+            "source_micro_hz": 469333252
+          },
+          "voice": "gat"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 95999,
+          "handle": 1,
+          "ordinal": 1,
+          "output_key": 36,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 36,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": null,
+          "voice": "theka"
+        },
+        {
+          "duration_ticks": 3840,
+          "end_frame": 95999,
+          "handle": 2,
+          "ordinal": 2,
+          "output_key": 60,
+          "owner_origins": [],
+          "source_event_index": 0,
+          "source_key": 60,
+          "source_tick": 0,
+          "start_frame": 0,
+          "tuning_projection": {
+            "output_millicent_error": 0,
+            "source_micro_hz": 330000000
+          },
+          "voice": "tonal_center"
+        }
+      ],
+      "ordered_events": [
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 6,
+          "value": 4295.72021484375
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 1,
+          "operation": "parameter",
+          "ordinal": 206,
+          "value": 0.11999999731779099
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 10,
+          "operation": "parameter",
+          "ordinal": 207,
+          "value": 0.02500000037252903
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 13,
+          "operation": "parameter",
+          "ordinal": 208,
+          "value": 0.3400000035762787
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 26,
+          "operation": "parameter",
+          "ordinal": 209,
+          "value": 0.04500000178813934
+        },
+        {
+          "frame": 0,
+          "handle": 0,
+          "id": 2,
+          "operation": "parameter",
+          "ordinal": 210,
+          "value": 0.699999988079071
+        },
+        {
+          "frame": 0,
+          "handle": 2,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 211,
+          "value": 720.0
+        },
+        {
+          "frame": 0,
+          "handle": 2,
+          "id": 2,
+          "operation": "parameter",
+          "ordinal": 212,
+          "value": 0.07500000298023224
+        },
+        {
+          "channel": 9,
+          "frame": 0,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_on",
+          "ordinal": 1,
+          "velocity": 98
+        },
+        {
+          "channel": 1,
+          "frame": 0,
+          "handle": 2,
+          "key": 60,
+          "operation": "note_on",
+          "ordinal": 2,
+          "velocity": 97
+        },
+        {
+          "frame": 480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 7,
+          "value": 4297.8603515625
+        },
+        {
+          "frame": 960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 8,
+          "value": 4300.0009765625
+        },
+        {
+          "frame": 1440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 9,
+          "value": 4302.14111328125
+        },
+        {
+          "frame": 1920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 10,
+          "value": 4304.28125
+        },
+        {
+          "frame": 2400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 11,
+          "value": 4306.42138671875
+        },
+        {
+          "frame": 2880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 12,
+          "value": 4308.5615234375
+        },
+        {
+          "frame": 3360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 13,
+          "value": 4310.70166015625
+        },
+        {
+          "frame": 3840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 14,
+          "value": 4312.84130859375
+        },
+        {
+          "frame": 4320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 15,
+          "value": 4314.98046875
+        },
+        {
+          "frame": 4800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 16,
+          "value": 4317.1201171875
+        },
+        {
+          "frame": 5280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 17,
+          "value": 4319.2587890625
+        },
+        {
+          "frame": 5760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 18,
+          "value": 4321.39794921875
+        },
+        {
+          "frame": 6240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 19,
+          "value": 4323.5361328125
+        },
+        {
+          "frame": 6720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 20,
+          "value": 4325.67431640625
+        },
+        {
+          "frame": 7200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 21,
+          "value": 4327.81201171875
+        },
+        {
+          "frame": 7680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 22,
+          "value": 4329.94921875
+        },
+        {
+          "frame": 8160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 23,
+          "value": 4332.08642578125
+        },
+        {
+          "frame": 8640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 24,
+          "value": 4334.22265625
+        },
+        {
+          "frame": 9120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 25,
+          "value": 4336.35888671875
+        },
+        {
+          "frame": 9600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 26,
+          "value": 4338.49462890625
+        },
+        {
+          "frame": 10080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 27,
+          "value": 4340.62939453125
+        },
+        {
+          "frame": 10560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 28,
+          "value": 4342.76416015625
+        },
+        {
+          "frame": 11040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 29,
+          "value": 4344.89794921875
+        },
+        {
+          "frame": 11520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 30,
+          "value": 4347.03125
+        },
+        {
+          "frame": 12000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 31,
+          "value": 4349.1640625
+        },
+        {
+          "frame": 12480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 32,
+          "value": 4351.29638671875
+        },
+        {
+          "frame": 12960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 33,
+          "value": 4353.427734375
+        },
+        {
+          "frame": 13440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 34,
+          "value": 4355.55859375
+        },
+        {
+          "frame": 13920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 35,
+          "value": 4357.6884765625
+        },
+        {
+          "frame": 14400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 36,
+          "value": 4359.81787109375
+        },
+        {
+          "frame": 14880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 37,
+          "value": 4361.9462890625
+        },
+        {
+          "frame": 15360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 38,
+          "value": 4364.07421875
+        },
+        {
+          "frame": 15840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 39,
+          "value": 4366.201171875
+        },
+        {
+          "frame": 16320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 40,
+          "value": 4368.3271484375
+        },
+        {
+          "frame": 16800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 41,
+          "value": 4370.4521484375
+        },
+        {
+          "frame": 17280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 42,
+          "value": 4372.57666015625
+        },
+        {
+          "frame": 17760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 43,
+          "value": 4374.7001953125
+        },
+        {
+          "frame": 18240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 44,
+          "value": 4376.82275390625
+        },
+        {
+          "frame": 18720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 45,
+          "value": 4378.94384765625
+        },
+        {
+          "frame": 19200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 46,
+          "value": 4381.064453125
+        },
+        {
+          "frame": 19680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 47,
+          "value": 4383.18408203125
+        },
+        {
+          "frame": 20160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 48,
+          "value": 4385.302734375
+        },
+        {
+          "frame": 20640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 49,
+          "value": 4387.419921875
+        },
+        {
+          "frame": 21120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 50,
+          "value": 4389.5361328125
+        },
+        {
+          "frame": 21600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 51,
+          "value": 4391.6513671875
+        },
+        {
+          "frame": 22080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 52,
+          "value": 4393.76513671875
+        },
+        {
+          "frame": 22560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 53,
+          "value": 4395.87841796875
+        },
+        {
+          "frame": 23040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 54,
+          "value": 4397.98974609375
+        },
+        {
+          "frame": 23520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 55,
+          "value": 4400.10009765625
+        },
+        {
+          "frame": 24000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 56,
+          "value": 4402.20947265625
+        },
+        {
+          "frame": 24480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 57,
+          "value": 4404.3173828125
+        },
+        {
+          "frame": 24960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 58,
+          "value": 4406.423828125
+        },
+        {
+          "frame": 25440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 59,
+          "value": 4408.529296875
+        },
+        {
+          "frame": 25920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 60,
+          "value": 4410.63330078125
+        },
+        {
+          "frame": 26400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 61,
+          "value": 4412.73583984375
+        },
+        {
+          "frame": 26880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 62,
+          "value": 4414.8369140625
+        },
+        {
+          "frame": 27360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 63,
+          "value": 4416.9365234375
+        },
+        {
+          "frame": 27840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 64,
+          "value": 4419.03515625
+        },
+        {
+          "frame": 28320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 65,
+          "value": 4421.1318359375
+        },
+        {
+          "frame": 28800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 66,
+          "value": 4423.22705078125
+        },
+        {
+          "frame": 29280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 67,
+          "value": 4425.32080078125
+        },
+        {
+          "frame": 29760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 68,
+          "value": 4427.4130859375
+        },
+        {
+          "frame": 30240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 69,
+          "value": 4429.50390625
+        },
+        {
+          "frame": 30720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 70,
+          "value": 4431.59326171875
+        },
+        {
+          "frame": 31200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 71,
+          "value": 4433.6806640625
+        },
+        {
+          "frame": 31680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 72,
+          "value": 4435.76611328125
+        },
+        {
+          "frame": 32160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 73,
+          "value": 4437.8505859375
+        },
+        {
+          "frame": 32640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 74,
+          "value": 4439.93310546875
+        },
+        {
+          "frame": 33120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 75,
+          "value": 4442.013671875
+        },
+        {
+          "frame": 33600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 76,
+          "value": 4444.0927734375
+        },
+        {
+          "frame": 34080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 77,
+          "value": 4446.169921875
+        },
+        {
+          "frame": 34560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 78,
+          "value": 4448.2451171875
+        },
+        {
+          "frame": 35040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 79,
+          "value": 4450.31884765625
+        },
+        {
+          "frame": 35520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 80,
+          "value": 4452.390625
+        },
+        {
+          "frame": 36000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 81,
+          "value": 4454.46044921875
+        },
+        {
+          "frame": 36480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 82,
+          "value": 4456.5283203125
+        },
+        {
+          "frame": 36960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 83,
+          "value": 4458.5947265625
+        },
+        {
+          "frame": 37440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 84,
+          "value": 4460.65869140625
+        },
+        {
+          "frame": 37920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 85,
+          "value": 4462.720703125
+        },
+        {
+          "frame": 38400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 86,
+          "value": 4464.78076171875
+        },
+        {
+          "frame": 38880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 87,
+          "value": 4466.8388671875
+        },
+        {
+          "frame": 39360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 88,
+          "value": 4468.89501953125
+        },
+        {
+          "frame": 39840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 89,
+          "value": 4470.94921875
+        },
+        {
+          "frame": 40320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 90,
+          "value": 4473.0009765625
+        },
+        {
+          "frame": 40800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 91,
+          "value": 4475.05078125
+        },
+        {
+          "frame": 41280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 92,
+          "value": 4477.0986328125
+        },
+        {
+          "frame": 41760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 93,
+          "value": 4479.14404296875
+        },
+        {
+          "frame": 42240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 94,
+          "value": 4481.1875
+        },
+        {
+          "frame": 42720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 95,
+          "value": 4483.228515625
+        },
+        {
+          "frame": 43200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 96,
+          "value": 4485.267578125
+        },
+        {
+          "frame": 43680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 97,
+          "value": 4487.30419921875
+        },
+        {
+          "frame": 44160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 98,
+          "value": 4489.33837890625
+        },
+        {
+          "frame": 44640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 99,
+          "value": 4491.3701171875
+        },
+        {
+          "frame": 45120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 100,
+          "value": 4493.39990234375
+        },
+        {
+          "frame": 45600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 101,
+          "value": 4495.42724609375
+        },
+        {
+          "frame": 46080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 102,
+          "value": 4497.4521484375
+        },
+        {
+          "frame": 46560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 103,
+          "value": 4499.474609375
+        },
+        {
+          "frame": 47040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 104,
+          "value": 4501.49462890625
+        },
+        {
+          "frame": 47520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 105,
+          "value": 4503.51220703125
+        },
+        {
+          "frame": 48000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 106,
+          "value": 4505.52734375
+        },
+        {
+          "frame": 48480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 107,
+          "value": 4507.5400390625
+        },
+        {
+          "frame": 48960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 108,
+          "value": 4509.55029296875
+        },
+        {
+          "frame": 49440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 109,
+          "value": 4511.5576171875
+        },
+        {
+          "frame": 49920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 110,
+          "value": 4513.5625
+        },
+        {
+          "frame": 50400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 111,
+          "value": 4515.56494140625
+        },
+        {
+          "frame": 50880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 112,
+          "value": 4517.56494140625
+        },
+        {
+          "frame": 51360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 113,
+          "value": 4519.56201171875
+        },
+        {
+          "frame": 51840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 114,
+          "value": 4521.55615234375
+        },
+        {
+          "frame": 52320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 115,
+          "value": 4523.5478515625
+        },
+        {
+          "frame": 52800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 116,
+          "value": 4525.537109375
+        },
+        {
+          "frame": 53280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 117,
+          "value": 4527.5234375
+        },
+        {
+          "frame": 53760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 118,
+          "value": 4529.5068359375
+        },
+        {
+          "frame": 54240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 119,
+          "value": 4531.4873046875
+        },
+        {
+          "frame": 54720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 120,
+          "value": 4533.46533203125
+        },
+        {
+          "frame": 55200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 121,
+          "value": 4535.4404296875
+        },
+        {
+          "frame": 55680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 122,
+          "value": 4537.41259765625
+        },
+        {
+          "frame": 56160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 123,
+          "value": 4539.3818359375
+        },
+        {
+          "frame": 56640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 124,
+          "value": 4541.34814453125
+        },
+        {
+          "frame": 57120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 125,
+          "value": 4543.3115234375
+        },
+        {
+          "frame": 57600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 126,
+          "value": 4545.27197265625
+        },
+        {
+          "frame": 58080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 127,
+          "value": 4547.2294921875
+        },
+        {
+          "frame": 58560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 128,
+          "value": 4549.18408203125
+        },
+        {
+          "frame": 59040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 129,
+          "value": 4551.1357421875
+        },
+        {
+          "frame": 59520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 130,
+          "value": 4553.083984375
+        },
+        {
+          "frame": 60000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 131,
+          "value": 4555.029296875
+        },
+        {
+          "frame": 60480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 132,
+          "value": 4556.9716796875
+        },
+        {
+          "frame": 60960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 133,
+          "value": 4558.91064453125
+        },
+        {
+          "frame": 61440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 134,
+          "value": 4560.8466796875
+        },
+        {
+          "frame": 61920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 135,
+          "value": 4562.77978515625
+        },
+        {
+          "frame": 62400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 136,
+          "value": 4564.70947265625
+        },
+        {
+          "frame": 62880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 137,
+          "value": 4566.6357421875
+        },
+        {
+          "frame": 63360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 138,
+          "value": 4568.55908203125
+        },
+        {
+          "frame": 63840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 139,
+          "value": 4570.47900390625
+        },
+        {
+          "frame": 64320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 140,
+          "value": 4572.3955078125
+        },
+        {
+          "frame": 64800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 141,
+          "value": 4574.30908203125
+        },
+        {
+          "frame": 65280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 142,
+          "value": 4576.21875
+        },
+        {
+          "frame": 65760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 143,
+          "value": 4578.12548828125
+        },
+        {
+          "frame": 66240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 144,
+          "value": 4580.02880859375
+        },
+        {
+          "frame": 66720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 145,
+          "value": 4581.9287109375
+        },
+        {
+          "frame": 67200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 146,
+          "value": 4583.8251953125
+        },
+        {
+          "frame": 67680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 147,
+          "value": 4585.71826171875
+        },
+        {
+          "frame": 68160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 148,
+          "value": 4587.60791015625
+        },
+        {
+          "frame": 68640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 149,
+          "value": 4589.494140625
+        },
+        {
+          "frame": 69120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 150,
+          "value": 4591.37646484375
+        },
+        {
+          "frame": 69600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 151,
+          "value": 4593.255859375
+        },
+        {
+          "frame": 70080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 152,
+          "value": 4595.13134765625
+        },
+        {
+          "frame": 70560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 153,
+          "value": 4597.0029296875
+        },
+        {
+          "frame": 71040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 154,
+          "value": 4598.87158203125
+        },
+        {
+          "frame": 71520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 155,
+          "value": 4600.736328125
+        },
+        {
+          "frame": 72000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 156,
+          "value": 4602.59716796875
+        },
+        {
+          "frame": 72480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 157,
+          "value": 4604.45458984375
+        },
+        {
+          "frame": 72960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 158,
+          "value": 4606.30810546875
+        },
+        {
+          "frame": 73440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 159,
+          "value": 4608.158203125
+        },
+        {
+          "frame": 73920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 160,
+          "value": 4610.00439453125
+        },
+        {
+          "frame": 74400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 161,
+          "value": 4611.84716796875
+        },
+        {
+          "frame": 74880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 162,
+          "value": 4613.68603515625
+        },
+        {
+          "frame": 75360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 163,
+          "value": 4615.52099609375
+        },
+        {
+          "frame": 75840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 164,
+          "value": 4617.35205078125
+        },
+        {
+          "frame": 76320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 165,
+          "value": 4619.17919921875
+        },
+        {
+          "channel": 0,
+          "frame": 76395,
+          "handle": 0,
+          "key": 71,
+          "operation": "note_on",
+          "ordinal": 0,
+          "velocity": 75
+        },
+        {
+          "frame": 76800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 166,
+          "value": 4621.00244140625
+        },
+        {
+          "frame": 77280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 167,
+          "value": 4622.822265625
+        },
+        {
+          "frame": 77760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 168,
+          "value": 4624.6376953125
+        },
+        {
+          "frame": 78240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 169,
+          "value": 4626.44970703125
+        },
+        {
+          "frame": 78720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 170,
+          "value": 4628.25732421875
+        },
+        {
+          "frame": 79200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 171,
+          "value": 4630.06103515625
+        },
+        {
+          "frame": 79680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 172,
+          "value": 4631.86083984375
+        },
+        {
+          "frame": 80160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 173,
+          "value": 4633.65673828125
+        },
+        {
+          "frame": 80640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 174,
+          "value": 4635.4482421875
+        },
+        {
+          "frame": 81120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 175,
+          "value": 4637.236328125
+        },
+        {
+          "frame": 81600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 176,
+          "value": 4639.01953125
+        },
+        {
+          "frame": 82080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 177,
+          "value": 4640.79931640625
+        },
+        {
+          "frame": 82560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 178,
+          "value": 4642.57470703125
+        },
+        {
+          "frame": 83040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 179,
+          "value": 4644.345703125
+        },
+        {
+          "frame": 83520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 180,
+          "value": 4646.11279296875
+        },
+        {
+          "frame": 84000,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 181,
+          "value": 4647.8759765625
+        },
+        {
+          "frame": 84480,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 182,
+          "value": 4649.634765625
+        },
+        {
+          "frame": 84960,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 183,
+          "value": 4651.38916015625
+        },
+        {
+          "frame": 85440,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 184,
+          "value": 4653.13916015625
+        },
+        {
+          "frame": 85920,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 185,
+          "value": 4654.88525390625
+        },
+        {
+          "frame": 86400,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 186,
+          "value": 4656.626953125
+        },
+        {
+          "frame": 86880,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 187,
+          "value": 4658.3642578125
+        },
+        {
+          "frame": 87360,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 188,
+          "value": 4660.09716796875
+        },
+        {
+          "frame": 87840,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 189,
+          "value": 4661.82568359375
+        },
+        {
+          "frame": 88320,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 190,
+          "value": 4663.55029296875
+        },
+        {
+          "frame": 88800,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 191,
+          "value": 4665.27001953125
+        },
+        {
+          "frame": 89280,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 192,
+          "value": 4666.9853515625
+        },
+        {
+          "frame": 89760,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 193,
+          "value": 4668.69677734375
+        },
+        {
+          "frame": 90240,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 194,
+          "value": 4670.4033203125
+        },
+        {
+          "frame": 90720,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 195,
+          "value": 4672.10546875
+        },
+        {
+          "frame": 91200,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 196,
+          "value": 4673.80322265625
+        },
+        {
+          "frame": 91680,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 197,
+          "value": 4675.49609375
+        },
+        {
+          "frame": 92160,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 198,
+          "value": 4677.1845703125
+        },
+        {
+          "frame": 92640,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 199,
+          "value": 4678.86865234375
+        },
+        {
+          "frame": 93120,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 200,
+          "value": 4680.54833984375
+        },
+        {
+          "frame": 93600,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 201,
+          "value": 4682.22314453125
+        },
+        {
+          "frame": 94080,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 202,
+          "value": 4683.89306640625
+        },
+        {
+          "frame": 94560,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 203,
+          "value": 4685.55908203125
+        },
+        {
+          "frame": 95040,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 204,
+          "value": 4687.2197265625
+        },
+        {
+          "frame": 95520,
+          "handle": 0,
+          "id": 0,
+          "operation": "parameter",
+          "ordinal": 205,
+          "value": 4688.8759765625
+        },
+        {
+          "channel": 0,
+          "frame": 95999,
+          "handle": 0,
+          "key": 71,
+          "operation": "note_off",
+          "ordinal": 0,
+          "velocity": 0
+        },
+        {
+          "channel": 9,
+          "frame": 95999,
+          "handle": 1,
+          "key": 36,
+          "operation": "note_off",
+          "ordinal": 1,
+          "velocity": 0
+        },
+        {
+          "channel": 1,
+          "frame": 95999,
+          "handle": 2,
+          "key": 60,
+          "operation": "note_off",
+          "ordinal": 2,
+          "velocity": 0
+        }
+      ],
+      "packet_file": "yaman-in-teental-48000-tuned.neub",
+      "packet_sha256": "e6ecca5c1b400c1765f0a611d427547950b7cbe2285927b94480ca85d227054e",
+      "renderer_tuning": "sruti_22",
+      "sample_rate": 48000,
+      "track_file": "yaman-in-teental-48000-tuned.tracks",
+      "track_sha256": "e33c1aeb7c83c218b469237fc84621546530aadee039900d058a4ee5edd41a23"
+    }
+  ],
+  "profile": {
+    "id": "neume.preview.prepared-notes.v1",
+    "losses": {
+      "automation": "sampled_at_100_hz_for_tuned_audio_or_retained_in_owner_evidence",
+      "clock_and_editing": "control_side_owner_only",
+      "insert_and_send_effects": "retained_in_owner_evidence_only",
+      "roles_and_provenance": "retained_in_owner_evidence_only",
+      "tuning": "owner_tuned_or_nearest_12_edo_with_signed_cents_and_source_hz",
+      "window": "Preview is time-limited. Notes sounding at its end release on the final covered frame."
+    },
+    "max_packet_events": 16,
+    "max_queued_events": 256,
+    "sample_clock": "host_absolute_frame",
+    "sample_rates": [
+      44100,
+      48000
+    ],
+    "seconds": 2,
+    "source_time": "tempo map seconds from tick zero rounded to the nearest frame, ties upward",
+    "tracks": [
+      {
+        "bus": "melody",
+        "handle": 0,
+        "output_channel": 0,
+        "preset": "soft_lead",
+        "source_channel": 0,
+        "voice": "gat"
+      },
+      {
+        "bus": "tabla",
+        "handle": 1,
+        "output_channel": 9,
+        "preset": "default",
+        "source_channel": 9,
+        "voice": "theka"
+      },
+      {
+        "bus": "drone",
+        "handle": 2,
+        "output_channel": 1,
+        "preset": "ambient_drone",
+        "source_channel": 0,
+        "voice": "tonal_center"
+      }
+    ],
+    "wire_version": 1
+  },
+  "profile_sha256": "5303ccf4dd8c24830f0b2c764b603a14cd04511b01215954c9607b5326b94919",
+  "revision_edit": {
+    "accepted_revision": 2,
+    "generation_cut": null,
+    "source_revision": 1,
+    "tempo_bpm": 87.0
+  },
+  "score": "yaman-in-teental",
+  "source_path": "examples/book/hindustani/04-yaman-in-teental.neu",
+  "source_sha256": "cb02742d8ad2c513f4cebfd6c43e9b630720ae586dc9e88ca67a3cd0d869d169",
+  "version": 1
+}

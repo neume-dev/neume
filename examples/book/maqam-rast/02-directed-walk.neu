@@ -1,0 +1,36 @@
+@title 'Rast: Authored Line with a Seeded Shadow'
+@composer 'Neume documentation'
+@bpm 74
+@bars 4
+@seed 19
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument melody = synth :micro_pluck
+instrument shadow = synth :hollow_flute
+
+param authored_sayr.cutoff = 4600
+param authored_sayr.amp_release = 0.34
+param authored_sayr.gain = 0.68
+param seeded_shadow.cutoff = 2500
+param seeded_shadow.amp_attack = 0.09
+param seeded_shadow.amp_release = 0.52
+param seeded_shadow.gain = 0.13
+param seeded_shadow.pan = 0.24
+
+send room : reverb decay=2.9 damping=0.66 width=0.82 predelay_ms=26 mix=1.0
+send authored_sayr -> room amount=-14
+send seeded_shadow -> room amount=-10
+
+voice authored_sayr on melody = pattern [
+    "~ ^1 [^2 ^3] ^4/2 ^3"
+    "^2 [^3 ^4] ^5/2 ~"
+    "^5 [^6 ^5] ^4 ^3 [^2 ^3]"
+    "^4 ^3 [^2 ^3] ^2 ^1/2"
+] |> phrase(:swell, 4, 0.22)
+
+# mode_walk remains an audible sketching abstraction, but quiet and subordinate.
+voice seeded_shadow on shadow = mode_walk(:rast, steps=12, step=2) |> phrase(:breathe, 4, 0.16)
+
+section 'authored and generated' bars 0..4 voices all

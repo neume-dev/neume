@@ -1,0 +1,16 @@
+@bpm 76
+@bars 2
+# ANCHOR: frame
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+# ANCHOR_END: frame
+
+# ANCHOR: phrase
+instrument melody = synth :micro_pluck
+voice lead on melody = pattern [
+    "^1@2 [^2 ^3] ^4 ^3"
+    "^2 ~ [^3 ^4] ^1@2"
+]
+# ANCHOR_END: phrase
+section 'lower phrase' bars 0..2 voices all

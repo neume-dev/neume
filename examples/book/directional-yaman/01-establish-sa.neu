@@ -1,0 +1,8 @@
+@bpm 54
+@meter 4/4
+@bars 2
+use org.neume.theory.directional_modal exposing [pedagogical_yaman, position]
+bus melody : synth 'default'
+framework = pedagogical_yaman()
+sa = position(0, register=0)
+voice yaman on melody = "60"

@@ -1,0 +1,6 @@
+@bpm 108
+@bars 1
+@root 'C4'
+@scale 'dorian'
+
+voice lead on synth = "60 62 64 65 67 69 71 72" |> mode_walk(:dorian, 1, 7)

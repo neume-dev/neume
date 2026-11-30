@@ -1,0 +1,21 @@
+[package]
+name         = "neume-synth"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Built-in polyphonic multi-timbral instrument for neume: subtractive synth voices, FM ops, GM-style drum kit, and a preset library for zero-setup audible output."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-dsp = { path = "../neume-dsp" }
+serde     = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

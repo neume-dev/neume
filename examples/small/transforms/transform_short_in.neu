@@ -1,0 +1,10 @@
+
+# Short-form transform: `transform NAME = <expr>`. The `__in__` identifier
+# is the input placeholder used in groove-pipeline transforms.
+@bpm 120
+
+transform sh = __in__ |> swing(7, 16)
+
+bus drums : synth 'default'
+voice kick on drums = "bd ~ bd ~" |> sh
+section 'A' bars 0..4 voices [kick]

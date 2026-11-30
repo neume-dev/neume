@@ -1,0 +1,4 @@
+use org.test.tonal@2.3.4 as tonal
+def home : org.test.tonal@2.3.4::org.test.tonal.chord = org.test.tonal@2.3.4::org.test.tonal.chord(root="c" ![]) theories=[] models=[] ![]
+source[52..66] => core:4121b829b37f2d54
+source[52..66] => core:c06a0a48cf24f6cf

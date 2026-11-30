@@ -1,0 +1,21 @@
+
+
+
+
+
+
+
+
+
+                               ┌ Language View - Ctrl-Shift-L ──────────────────────────┐
+                               │>    Native (.neu) (annotated score)                    │
+                               │     Native (.neu) (cyclic pattern)                     │
+                               │     Lilypond (annotated score)                         │
+                               │     ABC notation (annotated score)                     │
+                               │     SuperCollider (annotated score)                    │
+                               │     SuperCollider (cyclic pattern)                     │
+                               │     Csound (annotated score)                           │
+                               │     Tidal mini-notation (cyclic pattern)               │
+                               │     Tidal Cycles (cyclic pattern)                      │
+                               │     MusicXML score (annotated score)                   │
+                               └────────────────────────────────────────────────────────┘

@@ -1,0 +1,57 @@
+package neume:ext@1.0.0;
+
+/// Canonical data model carried by the versioned byte payload.
+interface types {
+    record event {
+        start-tick: s64,
+        duration-ticks: s64,
+        pitch: u8,
+        velocity: u8,
+        channel: u8,
+    }
+
+    enum arg-kind {
+        int,
+        uint,
+        float,
+        text,
+        expr,
+        symbol,
+        list-value,
+        tuple-value,
+    }
+
+    /// `payload` uses the deterministic recursive transform-argument encoding documented
+    /// by neume-ext. WIT does not admit directly recursive value types.
+    record arg {
+        kind: arg-kind,
+        payload: list<u8>,
+    }
+
+    record transform-ctx {
+        span: s64,
+        bar-ticks: s64,
+        ppq: u32,
+        channel: u8,
+        voice-name: string,
+        seed: u64,
+    }
+
+    record transformed {
+        events: list<event>,
+        span: s64,
+    }
+
+    record step {
+        events: list<event>,
+        next-state: list<u8>,
+        step-ticks: s64,
+    }
+}
+
+/// Pure component boundary. Payloads are used so the optional `unfold`
+/// operation and recursively nested transform arguments retain one stable ABI.
+world transform {
+    export apply: func(request: list<u8>) -> result<list<u8>, string>;
+    export unfold: func(request: list<u8>) -> result<list<u8>, string>;
+}

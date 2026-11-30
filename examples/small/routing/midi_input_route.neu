@@ -1,0 +1,23 @@
+@bpm 110
+
+# MIDI input + routing demo.
+#
+# Declares two external MIDI input sources, then routes their
+# inbound events to instrument buses, plugin parameter targets,
+# transport commands, and scene launches.
+
+bus lead : synth 'epiano'
+voice melody on lead = "60 62 64 65"
+
+input keys : midi 'IAC Driver Bus 1' channel 1
+input pads : midi 'Push 2'
+
+route keys -> lead
+route keys cc 1 -> lead.'Cutoff'
+
+route pads cc 113 -> command 'play'
+route pads cc 114 -> command 'stop'
+route pads cc 115 -> command 'rewind'
+
+route pads note 36 channel 16 -> scene 0
+route pads note 60..72 -> launch track 'melody' scene 0

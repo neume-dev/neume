@@ -1,0 +1,91 @@
+@title "Returning Light"
+@bpm 92
+@bars 8
+@tuning :neume_teaching_slendro_5
+
+# Scoped teaching metadata checked by the executable tutorial.
+# neume-package: org.neume.teaching.central_javanese_pathet
+# neume-transition: central_javanese.returning_light.expansion.v1
+# neume-transition-corpus: sumarsam_temporal_density.returning_light_teaching.v1
+
+percussion colotomic = kit :default
+percussion kendhang_signal = kit :default
+instrument slenthem = synth :harmonic_bell
+instrument demung = synth :fm_marimba
+instrument peking = synth :fm_bell
+instrument melodic_leader = synth :soft_lead
+
+let skeletal_phrase = pattern [
+    "48 ~ 49 ~"
+    "50 49 48 ~"
+    "49 ~ 51 52"
+    "50 ~ 49 47"
+    "48 50 51 ~"
+    "53 ~ 52 51"
+    "50 52 49 47"
+    "48 ~ ~ ~"
+]
+
+let answering_phrase = pattern [
+    "~ 53 ~ 54"
+    "55 ~ 54 53"
+    "~ 54 56 ~"
+    "55 54 ~ 52"
+    "~ 53 55 56"
+    "58 ~ 57 55"
+    "56 55 53 ~"
+    "52 53 ~ ~"
+]
+
+voice cycle on colotomic = punctuation(:colotomy_gendhing, strength=0.82)
+    |> transition(:returning_light_expansion, :boundary)
+voice low_points on slenthem = pattern [
+    "43 ~ ~ ~"
+    "45 ~ ~ ~"
+    "44 ~ ~ ~"
+    "42 ~ ~ ~"
+    "43 ~ ~ ~"
+    "44 ~ ~ ~"
+    "42 ~ ~ ~"
+    "43 ~ ~ ~"
+]
+voice skeleton on demung = skeletal_phrase |> phrase(:breathe, 8, 0.16)
+voice elaboration on peking = skeletal_phrase
+    |> transpose(5)
+    |> phrase(:swell, 8, 0.24)
+    |> transition(:returning_light_expansion, :elaboration)
+voice melodic_direction on melodic_leader = answering_phrase
+    |> phrase(:breathe, 8, 0.30)
+    |> transition(:returning_light_expansion, :melodic_direction)
+voice leadership on kendhang_signal = pattern [
+    "~ ~ ~ ~"
+    "~ ~ ~ ~"
+    "~ ~ ~ 36"
+    "38 ~ 40 38"
+    "~ 38 ~ 40"
+    "36 ~ 38 ~"
+    "~ ~ 36 ~"
+    "~ ~ ~ ~"
+] |> transition(:returning_light_expansion, :leader)
+
+param slenthem.gain = 0.58
+param slenthem.pan = -0.20
+param demung.gain = 0.48
+param demung.pan = 0.08
+param peking.gain = 0.27
+param peking.pan = 0.30
+param melodic_leader.gain = 0.30
+param melodic_leader.pan = -0.30
+param melodic_leader.cutoff = lfo(rate=0.045, depth=0.12, center=0.42)
+param melodic_leader.resonance = 0.16
+param kendhang_signal.gain = 0.34
+param kendhang_signal.pan = 0.0
+
+send pendhapa : reverb decay=3.4 damping=0.66 width=0.82 predelay_ms=22 mix=1.0
+send slenthem -> pendhapa amount=-18
+send demung -> pendhapa amount=-24
+send peking -> pendhapa amount=-20
+send melodic_leader -> pendhapa amount=-14
+send kendhang_signal -> pendhapa amount=-24
+
+section 'returning-light gongan' bars 0..8 voices all

@@ -1,0 +1,16 @@
+use org.neume.theory.pitch_class_set_serial exposing [ordered_series, pitch_class_set, interval_class_vector, series_invert, series_retrograde, series_multiply, set_class_relations, register_path, event_rhythm, realization_plan, ordered_midi]
+
+source = ordered_series([0, 1, 4, 6])
+members = pitch_class_set([0, 1, 4, 6])
+intervals = interval_class_vector(members)
+inverted = source |> series_invert(parameter=3)
+backward = source |> series_retrograde()
+times_five = source |> series_multiply(parameter=5)
+other = pitch_class_set([0, 1, 3, 7])
+relation = set_class_relations(members, other=other)
+
+registers = register_path([60, 61, 76, 78])
+timing = event_rhythm([0, 240, 720, 960], durations=[180, 180, 180, 360], velocities=[82, 72, 90, 72])
+plan = realization_plan(source, source=source, form=:prime, parameter=0, partitions=[2, 2], registers=registers, timing=timing)
+events = realize(plan, with=ordered_midi(), seed=101)
+voice lead on synth = events

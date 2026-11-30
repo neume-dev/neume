@@ -1,0 +1,16 @@
+
+# `improv kernel KIND on V1, V2 [seed N] where` opens a kernel
+# block with state declarations and a `handler` of effect clauses.
+@bpm 120
+
+bus drums : synth 'default'
+voice kick  on drums = "bd ~ bd ~"
+voice snare on drums = "~ sd ~ sd"
+
+improv kernel walk on kick, snare seed 7 where
+    state phase = 0
+    handler
+        tick()    -> step
+        branch(p) -> :left
+
+section 'A' bars 0..4 voices all

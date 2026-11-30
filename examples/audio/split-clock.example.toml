@@ -1,0 +1,53 @@
+schema_version = 3
+id = "split_clock_studio"
+
+[clock]
+mode = "independent_bounded"
+capacity_frames = 4096
+target_fill_frames = 2048
+max_correction_ppm = 2000
+proportional_gain_ppm = 4000
+
+[output]
+sample_rate_hz = 48000
+buffer_frames = 256
+sample_format = "f32"
+channels = 2
+
+[output.device]
+backend = "coreaudio"
+backend_device_id = "BuiltInOutput:MacBookPro"
+
+[[output.roles]]
+channel = 0
+role = "left"
+
+[[output.roles]]
+channel = 1
+role = "right"
+
+[input]
+sample_rate_hz = 48000
+buffer_frames = 256
+sample_format = "f32"
+channels = 2
+
+[input.device]
+backend = "coreaudio"
+backend_device_id = "AppleUSBAudioEngine:CaptureInterface:0002"
+
+[[input.roles]]
+channel = 0
+role = "capture_left"
+
+[[input.roles]]
+channel = 1
+role = "capture_right"
+
+[fallback]
+device = "reject"
+sample_rate = "reject"
+buffer_size = "reject"
+sample_format = "reject"
+channels = "reject"
+input = "reject"

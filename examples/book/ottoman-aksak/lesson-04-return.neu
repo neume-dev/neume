@@ -1,0 +1,31 @@
+@bpm 82
+@bars 8
+@cycle :aksak_9_8
+
+percussion usul = kit :default
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72)
+    |> repeat(8)
+percussion strokes = kit :default
+voice dum_starts on strokes = hits([1, 5], pitch=36, velocity=82, steps=9) |> repeat(8)
+voice te_starts on strokes = hits([3, 7], pitch=37, velocity=68, steps=9) |> repeat(8)
+voice ke_starts on strokes = hits([4, 9], pitch=42, velocity=54, steps=9) |> repeat(8)
+instrument melody = synth :micro_pluck
+# ANCHOR: phrases
+let question = pattern [
+    "d4 ~ e4 ~ f4 ~ ~ g4 ~"
+    "f4 ~ e4 ~ d4 ~ ~ a4 ~"
+    "g4 ~ a4 ~ f4 ~ ~ e4 ~"
+    "f4 ~ e4 ~ d4 ~ ~ ~ d4"
+]
+let answer = pattern [
+    "a4 ~ g4 ~ f4 ~ ~ e4 ~"
+    "g4 ~ f4 ~ e4 ~ ~ f4 ~"
+    "e4 ~ f4 ~ e4 ~ ~ d4 ~"
+    "f4 ~ e4 ~ d4 ~ ~ ~ d4"
+]
+voice counterphrase on melody = question >> answer
+# ANCHOR_END: phrases
+# ANCHOR: form
+section 'question' bars 0..4 voices all
+section 'return' bars 4..8 voices all
+# ANCHOR_END: form

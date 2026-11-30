@@ -1,0 +1,13 @@
+[pack]
+name = "local-house"
+version = "1.0.0"
+policy = "take_right"
+
+[[genre]]
+name = "microhouse_local"
+description = "A local microhouse refinement."
+refines = ["house"]
+
+[[genre]]
+name = "western_12tet"
+description = "Local twelve-tone house policy."

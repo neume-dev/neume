@@ -1,0 +1,2852 @@
+{
+  "lexicon": 1,
+  "id": "org.neumelang.program.defs",
+  "description": "Neume program structure, source ranges, and shared model types.",
+  "defs": {
+    "anchorRef": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#anchorRefPitch",
+            "org.neumelang.program.defs#anchorRefVoice",
+            "org.neumelang.program.defs#anchorRefVariable"
+          ]
+        }
+      }
+    },
+    "anchorRefPitch": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "anchorRefVariable": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned integer in canonical decimal notation."
+        }
+      }
+    },
+    "anchorRefVoice": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "attrEntry": {
+      "type": "object",
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#attrValue"
+        }
+      }
+    },
+    "attrValue": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#attrValueInteger",
+            "org.neumelang.program.defs#attrValueFloat",
+            "org.neumelang.program.defs#attrValueString",
+            "org.neumelang.program.defs#attrValueBare"
+          ]
+        }
+      }
+    },
+    "attrValueBare": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "attrValueFloat": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "attrValueInteger": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "attrValueString": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "barRange": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        },
+        "end": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "bindingModifier": {
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "busBody": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#busBodyTarget",
+            "org.neumelang.program.defs#busBodyProjection"
+          ]
+        }
+      }
+    },
+    "busBodyProjection": {
+      "type": "object",
+      "required": [
+        "expression"
+      ],
+      "properties": {
+        "expression": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "busBodyTarget": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "properties": {
+        "target": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#busTarget"
+        }
+      }
+    },
+    "busTarget": {
+      "type": "object",
+      "required": [
+        "kind",
+        "value"
+      ],
+      "properties": {
+        "kind": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#portKind"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "plugin": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "preset": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "doStmt": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#doStmtLet",
+            "org.neumelang.program.defs#doStmtYield",
+            "org.neumelang.program.defs#doStmtExpr"
+          ]
+        }
+      }
+    },
+    "doStmtExpr": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "doStmtLet": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "doStmtYield": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "effectChain": {
+      "type": "object",
+      "required": [
+        "kind",
+        "kwargs"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "kwargs": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#kwArg"
+          }
+        }
+      }
+    },
+    "eventKind": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#eventKindPress",
+            "org.neumelang.program.defs#eventKindRelease",
+            "org.neumelang.program.defs#eventKindHold"
+          ]
+        }
+      }
+    },
+    "eventKindHold": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "eventKindPress": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "eventKindRelease": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "explore": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#exploreDfs",
+            "org.neumelang.program.defs#exploreLds",
+            "org.neumelang.program.defs#exploreRestart",
+            "org.neumelang.program.defs#exploreBranchAndBound"
+          ]
+        }
+      }
+    },
+    "exploreBranchAndBound": {
+      "type": "object",
+      "required": [
+        "objective"
+      ],
+      "properties": {
+        "objective": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#objectiveId"
+        }
+      }
+    },
+    "exploreDfs": {
+      "type": "object",
+      "required": [
+        "backjump"
+      ],
+      "properties": {
+        "backjump": {
+          "type": "boolean"
+        }
+      }
+    },
+    "exploreLds": {
+      "type": "object",
+      "required": [
+        "maxDiscrepancies"
+      ],
+      "properties": {
+        "maxDiscrepancies": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "exploreRestart": {
+      "type": "object",
+      "required": [
+        "schedule",
+        "keepNogoods"
+      ],
+      "properties": {
+        "schedule": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#restartSchedule"
+        },
+        "keepNogoods": {
+          "type": "boolean"
+        }
+      }
+    },
+    "fractionDuration": {
+      "type": "object",
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "properties": {
+        "numerator": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "denominator": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "gisWalkBoundary": {
+      "type": "object",
+      "required": [
+        "lower",
+        "upper",
+        "kind"
+      ],
+      "properties": {
+        "lower": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        },
+        "upper": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        },
+        "kind": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#gisWalkBoundaryKind"
+        }
+      }
+    },
+    "gisWalkBoundaryKind": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#gisWalkBoundaryKindReflect",
+            "org.neumelang.program.defs#gisWalkBoundaryKindClamp"
+          ]
+        }
+      }
+    },
+    "gisWalkBoundaryKindClamp": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "gisWalkBoundaryKindReflect": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "gisWalkValue": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#gisWalkValueScalar",
+            "org.neumelang.program.defs#gisWalkValueCoordinates"
+          ]
+        }
+      }
+    },
+    "gisWalkValueCoordinates": {
+      "type": "object",
+      "required": [
+        "coordinates"
+      ],
+      "properties": {
+        "coordinates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Signed 64-bit integer in canonical decimal notation."
+          }
+        }
+      }
+    },
+    "gisWalkValueScalar": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "handlerClause": {
+      "type": "object",
+      "required": [
+        "op",
+        "params",
+        "body"
+      ],
+      "properties": {
+        "op": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "improvState": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "kwArg": {
+      "type": "object",
+      "required": [
+        "key",
+        "value"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "macroBody": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#macroBodyExpr",
+            "org.neumelang.program.defs#macroBodyControls"
+          ]
+        }
+      }
+    },
+    "macroBodyControls": {
+      "type": "object",
+      "required": [
+        "rows"
+      ],
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#macroControl"
+          }
+        }
+      }
+    },
+    "macroBodyExpr": {
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "macroControl": {
+      "type": "object",
+      "required": [
+        "target",
+        "rangeLow",
+        "rangeHigh"
+      ],
+      "properties": {
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "rangeLow": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "rangeHigh": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "macroParam": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "sort": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "default": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "macroRange": {
+      "type": "object",
+      "required": [
+        "lo",
+        "hi"
+      ],
+      "properties": {
+        "lo": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "hi": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "mappingRule": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#mappingRuleBinding",
+            "org.neumelang.program.defs#mappingRuleEvent"
+          ]
+        }
+      }
+    },
+    "mappingRuleBinding": {
+      "type": "object",
+      "required": [
+        "sensor",
+        "target",
+        "modifiers"
+      ],
+      "properties": {
+        "sensor": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#sensorPat"
+        },
+        "target": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#bindingModifier"
+          }
+        }
+      }
+    },
+    "mappingRuleEvent": {
+      "type": "object",
+      "required": [
+        "event",
+        "sensor",
+        "action"
+      ],
+      "properties": {
+        "event": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#eventKind"
+        },
+        "sensor": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#sensorPat"
+        },
+        "durationMs": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "action": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "matchCase": {
+      "type": "object",
+      "required": [
+        "pat",
+        "body"
+      ],
+      "properties": {
+        "pat": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#matchPattern"
+        },
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "matchPattern": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#matchPatternIdentifier",
+            "org.neumelang.program.defs#matchPatternSymbol",
+            "org.neumelang.program.defs#matchPatternInteger",
+            "org.neumelang.program.defs#matchPatternStringLit",
+            "org.neumelang.program.defs#matchPatternWildcard"
+          ]
+        }
+      }
+    },
+    "matchPatternIdentifier": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "matchPatternInteger": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "matchPatternStringLit": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "matchPatternSymbol": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "matchPatternWildcard": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "midiClockBody": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#midiClockBodyRole",
+            "org.neumelang.program.defs#midiClockBodySendTransport",
+            "org.neumelang.program.defs#midiClockBodyPllBandwidth",
+            "org.neumelang.program.defs#midiClockBodyOffsetMs"
+          ]
+        }
+      }
+    },
+    "midiClockBodyOffsetMs": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "midiClockBodyPllBandwidth": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "midiClockBodyRole": {
+      "type": "object",
+      "required": [
+        "role",
+        "port"
+      ],
+      "properties": {
+        "role": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#midiClockRole"
+        },
+        "port": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "midiClockBodySendTransport": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "midiClockRole": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#midiClockRoleMaster",
+            "org.neumelang.program.defs#midiClockRoleSlave"
+          ]
+        }
+      }
+    },
+    "midiClockRoleMaster": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "midiClockRoleSlave": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "miniNode": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#miniNodeToken",
+            "org.neumelang.program.defs#miniNodeHole",
+            "org.neumelang.program.defs#miniNodeRest",
+            "org.neumelang.program.defs#miniNodeGroup",
+            "org.neumelang.program.defs#miniNodeRepeat",
+            "org.neumelang.program.defs#miniNodeSlow",
+            "org.neumelang.program.defs#miniNodeElongate"
+          ]
+        }
+      }
+    },
+    "miniNodeElongate": {
+      "type": "object",
+      "required": [
+        "child",
+        "weight"
+      ],
+      "properties": {
+        "child": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#miniNode"
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "miniNodeGroup": {
+      "type": "object",
+      "required": [
+        "children"
+      ],
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#miniNode"
+          }
+        }
+      }
+    },
+    "miniNodeHole": {
+      "type": "object",
+      "required": [
+        "degree"
+      ],
+      "properties": {
+        "degree": {
+          "type": "boolean"
+        },
+        "byte": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional byte offset in the original literal."
+        }
+      }
+    },
+    "miniNodeRepeat": {
+      "type": "object",
+      "required": [
+        "child",
+        "count"
+      ],
+      "properties": {
+        "child": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#miniNode"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "miniNodeRest": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "miniNodeSlow": {
+      "type": "object",
+      "required": [
+        "child",
+        "divisor"
+      ],
+      "properties": {
+        "child": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#miniNode"
+        },
+        "divisor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "miniNodeToken": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "byte": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional byte offset in the original literal."
+        }
+      }
+    },
+    "modSource": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#modSourceLfo",
+            "org.neumelang.program.defs#modSourceEnv",
+            "org.neumelang.program.defs#modSourceFollow",
+            "org.neumelang.program.defs#modSourceCc",
+            "org.neumelang.program.defs#modSourceExpr"
+          ]
+        }
+      }
+    },
+    "modSourceCc": {
+      "type": "object",
+      "required": [
+        "number"
+      ],
+      "properties": {
+        "number": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "modSourceEnv": {
+      "type": "object",
+      "required": [
+        "kwargs"
+      ],
+      "properties": {
+        "kwargs": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#kwArg"
+          }
+        },
+        "trigger": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "modSourceExpr": {
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "modSourceFollow": {
+      "type": "object",
+      "required": [
+        "source",
+        "kwargs"
+      ],
+      "properties": {
+        "source": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "kwargs": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#kwArg"
+          }
+        }
+      }
+    },
+    "modSourceLfo": {
+      "type": "object",
+      "required": [
+        "kwargs"
+      ],
+      "properties": {
+        "kwargs": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#kwArg"
+          }
+        }
+      }
+    },
+    "moduleParam": {
+      "type": "object",
+      "required": [
+        "name",
+        "sort"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "sort": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "default": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "noteRange": {
+      "type": "object",
+      "required": [
+        "low",
+        "high"
+      ],
+      "properties": {
+        "low": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "high": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "objectiveId": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "objectiveSolveSpec": {
+      "type": "object",
+      "required": [
+        "objective",
+        "optimizer"
+      ],
+      "properties": {
+        "objective": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#parsedObjective"
+        },
+        "optimizer": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#parsedOptimizer"
+        }
+      }
+    },
+    "packageUse": {
+      "type": "object",
+      "required": [
+        "package",
+        "alias",
+        "exposing"
+      ],
+      "properties": {
+        "span": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#span"
+        },
+        "package": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "alias": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "exposing": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "parsedFeature": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#parsedFeatureInteraction",
+            "org.neumelang.program.defs#parsedFeatureContour"
+          ]
+        }
+      }
+    },
+    "parsedFeatureContour": {
+      "type": "object",
+      "required": [
+        "voice"
+      ],
+      "properties": {
+        "voice": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "parsedFeatureInteraction": {
+      "type": "object",
+      "required": [
+        "leftVoice",
+        "rightVoice"
+      ],
+      "properties": {
+        "leftVoice": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "rightVoice": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "parsedObjective": {
+      "type": "object",
+      "required": [
+        "name",
+        "terms"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#parsedObjectiveTerm"
+          }
+        }
+      }
+    },
+    "parsedObjectiveTerm": {
+      "type": "object",
+      "required": [
+        "feature",
+        "target",
+        "weight"
+      ],
+      "properties": {
+        "feature": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#parsedFeature"
+        },
+        "target": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#parsedTarget"
+        },
+        "weight": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "parsedOptimizer": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#parsedOptimizerBranchBound",
+            "org.neumelang.program.defs#parsedOptimizerMinConflicts",
+            "org.neumelang.program.defs#parsedOptimizerAnneal",
+            "org.neumelang.program.defs#parsedOptimizerRejection"
+          ]
+        }
+      }
+    },
+    "parsedOptimizerAnneal": {
+      "type": "object",
+      "required": [
+        "seed"
+      ],
+      "properties": {
+        "seed": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        },
+        "initialTemperature": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "coolingRate": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "parsedOptimizerBranchBound": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "parsedOptimizerMinConflicts": {
+      "type": "object",
+      "required": [
+        "seed"
+      ],
+      "properties": {
+        "seed": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        },
+        "maxIters": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "parsedOptimizerRejection": {
+      "type": "object",
+      "required": [
+        "seed"
+      ],
+      "properties": {
+        "seed": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        },
+        "tolerance": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "maxDraws": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "parsedTarget": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#parsedTargetRecipe",
+            "org.neumelang.program.defs#parsedTargetVector"
+          ]
+        }
+      }
+    },
+    "parsedTargetRecipe": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "parsedTargetVector": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 350,
+            "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+          }
+        }
+      }
+    },
+    "portKind": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#portKindMidi",
+            "org.neumelang.program.defs#portKindOsc",
+            "org.neumelang.program.defs#portKindCv",
+            "org.neumelang.program.defs#portKindAudio",
+            "org.neumelang.program.defs#portKindSynth",
+            "org.neumelang.program.defs#portKindDevice",
+            "org.neumelang.program.defs#portKindVst3",
+            "org.neumelang.program.defs#portKindClap",
+            "org.neumelang.program.defs#portKindCustom"
+          ]
+        }
+      }
+    },
+    "portKindAudio": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindClap": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindCustom": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "portKindCv": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindDevice": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindMidi": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindOsc": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindSynth": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "portKindVst3": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "program": {
+      "type": "object",
+      "required": [
+        "statements"
+      ],
+      "properties": {
+        "statements": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.statement#stmt"
+          }
+        }
+      },
+      "description": "A Neume syntax tree with statements in source order and exact byte ranges where present."
+    },
+    "recordField": {
+      "type": "object",
+      "required": [
+        "name",
+        "sort"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "sort": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#sortExpr"
+        }
+      }
+    },
+    "restartSchedule": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#restartScheduleFixed",
+            "org.neumelang.program.defs#restartScheduleGeometric",
+            "org.neumelang.program.defs#restartScheduleLuby"
+          ]
+        }
+      }
+    },
+    "restartScheduleFixed": {
+      "type": "object",
+      "required": [
+        "nodes"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "restartScheduleGeometric": {
+      "type": "object",
+      "required": [
+        "initial",
+        "factor"
+      ],
+      "properties": {
+        "initial": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        },
+        "factor": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "restartScheduleLuby": {
+      "type": "object",
+      "required": [
+        "unit"
+      ],
+      "properties": {
+        "unit": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "roleVoiceBinding": {
+      "type": "object",
+      "required": [
+        "role",
+        "voice",
+        "bus"
+      ],
+      "properties": {
+        "role": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "voice": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "bus": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "routeFilter": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#routeFilterAny",
+            "org.neumelang.program.defs#routeFilterNote",
+            "org.neumelang.program.defs#routeFilterCc"
+          ]
+        }
+      }
+    },
+    "routeFilterAny": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "routeFilterCc": {
+      "type": "object",
+      "required": [
+        "number"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "routeFilterNote": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "range": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#noteRange"
+        },
+        "channel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        }
+      }
+    },
+    "routeTarget": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#routeTargetBus",
+            "org.neumelang.program.defs#routeTargetParam",
+            "org.neumelang.program.defs#routeTargetCommand",
+            "org.neumelang.program.defs#routeTargetScene",
+            "org.neumelang.program.defs#routeTargetLaunchClip"
+          ]
+        }
+      }
+    },
+    "routeTargetBus": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "routeTargetCommand": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "routeTargetLaunchClip": {
+      "type": "object",
+      "required": [
+        "track",
+        "scene"
+      ],
+      "properties": {
+        "track": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "scene": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned integer in canonical decimal notation."
+        }
+      }
+    },
+    "routeTargetParam": {
+      "type": "object",
+      "required": [
+        "host",
+        "name"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "routeTargetScene": {
+      "type": "object",
+      "required": [
+        "index"
+      ],
+      "properties": {
+        "index": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned integer in canonical decimal notation."
+        }
+      }
+    },
+    "ruleSetId": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "sceneAction": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sceneActionMute",
+            "org.neumelang.program.defs#sceneActionUnmute",
+            "org.neumelang.program.defs#sceneActionSet"
+          ]
+        }
+      }
+    },
+    "sceneActionMute": {
+      "type": "object",
+      "required": [
+        "voices"
+      ],
+      "properties": {
+        "voices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "sceneActionSet": {
+      "type": "object",
+      "required": [
+        "target",
+        "value"
+      ],
+      "properties": {
+        "target": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "sceneActionUnmute": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "voices": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "searchPlan": {
+      "type": "object",
+      "required": [
+        "varOrder",
+        "valOrder",
+        "explore"
+      ],
+      "properties": {
+        "varOrder": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#varOrder"
+        },
+        "valOrder": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#valOrder"
+        },
+        "explore": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#explore"
+        },
+        "seed": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "sectionTheoryOverride": {
+      "type": "object",
+      "required": [
+        "axis",
+        "value"
+      ],
+      "properties": {
+        "axis": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "sectionUnit": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sectionUnitBars",
+            "org.neumelang.program.defs#sectionUnitCycles",
+            "org.neumelang.program.defs#sectionUnitGongans",
+            "org.neumelang.program.defs#sectionUnitFree"
+          ]
+        }
+      }
+    },
+    "sectionUnitBars": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sectionUnitCycles": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sectionUnitFree": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sectionUnitGongans": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sectionVoices": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sectionVoicesUnspecified",
+            "org.neumelang.program.defs#sectionVoicesAll",
+            "org.neumelang.program.defs#sectionVoicesNamed"
+          ]
+        }
+      }
+    },
+    "sectionVoicesAll": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sectionVoicesNamed": {
+      "type": "object",
+      "required": [
+        "names"
+      ],
+      "properties": {
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "sectionVoicesUnspecified": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sendRouteMode": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sendRouteModePre",
+            "org.neumelang.program.defs#sendRouteModePost"
+          ]
+        }
+      }
+    },
+    "sendRouteModePost": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sendRouteModePre": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "sensorIndex": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sensorIndexInteger",
+            "org.neumelang.program.defs#sensorIndexPair",
+            "org.neumelang.program.defs#sensorIndexList",
+            "org.neumelang.program.defs#sensorIndexRange",
+            "org.neumelang.program.defs#sensorIndexRangePair",
+            "org.neumelang.program.defs#sensorIndexSymbol"
+          ]
+        }
+      }
+    },
+    "sensorIndexInteger": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "sensorIndexList": {
+      "type": "object",
+      "required": [
+        "values"
+      ],
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Signed 64-bit integer in canonical decimal notation."
+          }
+        }
+      }
+    },
+    "sensorIndexPair": {
+      "type": "object",
+      "required": [
+        "row",
+        "col"
+      ],
+      "properties": {
+        "row": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        },
+        "col": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Signed 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "sensorIndexRange": {
+      "type": "object",
+      "required": [
+        "range"
+      ],
+      "properties": {
+        "range": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#barRange"
+        }
+      }
+    },
+    "sensorIndexRangePair": {
+      "type": "object",
+      "required": [
+        "rows",
+        "cols"
+      ],
+      "properties": {
+        "rows": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#barRange"
+        },
+        "cols": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#barRange"
+        }
+      }
+    },
+    "sensorIndexSymbol": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "sensorPat": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "index": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#sensorIndex"
+        }
+      }
+    },
+    "solveChainLevel": {
+      "type": "object",
+      "required": [
+        "name",
+        "template",
+        "constraints",
+        "plan"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "template": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#solveChainTemplate"
+        },
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "plan": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "solveChainTemplate": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#solveChainTemplateSlots",
+            "org.neumelang.program.defs#solveChainTemplateElaborateEach"
+          ]
+        }
+      }
+    },
+    "solveChainTemplateElaborateEach": {
+      "type": "object",
+      "required": [
+        "arityStart",
+        "arityEnd"
+      ],
+      "properties": {
+        "arityStart": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "arityEnd": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      }
+    },
+    "solveChainTemplateSlots": {
+      "type": "object",
+      "required": [
+        "slots",
+        "hole"
+      ],
+      "properties": {
+        "slots": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "hole": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#solveHole"
+        }
+      }
+    },
+    "solveHole": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#solveHolePitch",
+            "org.neumelang.program.defs#solveHoleDegree"
+          ]
+        }
+      }
+    },
+    "solveHoleDegree": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "solveHolePitch": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "solveLiveSpec": {
+      "type": "object",
+      "required": [
+        "horizonBars"
+      ],
+      "properties": {
+        "horizonBars": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      }
+    },
+    "sortExpr": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#sortExprIdentifier",
+            "org.neumelang.program.defs#sortExprQualified",
+            "org.neumelang.program.defs#sortExprIndex"
+          ]
+        }
+      }
+    },
+    "sortExprIdentifier": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "sortExprIndex": {
+      "type": "object",
+      "required": [
+        "base",
+        "params"
+      ],
+      "properties": {
+        "base": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#sortExpr"
+          }
+        }
+      }
+    },
+    "sortExprQualified": {
+      "type": "object",
+      "required": [
+        "parts"
+      ],
+      "properties": {
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "span": {
+      "type": "object",
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "description": "Optional half-open byte range in the original source."
+    },
+    "surfaceClause": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#surfaceClauseLayout",
+            "org.neumelang.program.defs#surfaceClauseControlProtocol",
+            "org.neumelang.program.defs#surfaceClauseCaps"
+          ]
+        }
+      }
+    },
+    "surfaceClauseCaps": {
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "surfaceClauseControlProtocol": {
+      "type": "object",
+      "required": [
+        "protocol"
+      ],
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "surfaceClauseLayout": {
+      "type": "object",
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "tempoCurve": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#tempoCurveHold",
+            "org.neumelang.program.defs#tempoCurveLinear",
+            "org.neumelang.program.defs#tempoCurveEaseIn",
+            "org.neumelang.program.defs#tempoCurveEaseOut",
+            "org.neumelang.program.defs#tempoCurveEaseInOut"
+          ]
+        }
+      }
+    },
+    "tempoCurveEaseIn": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "tempoCurveEaseInOut": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "tempoCurveEaseOut": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "tempoCurveHold": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "tempoCurveLinear": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "tempoKind": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#tempoKindSet",
+            "org.neumelang.program.defs#tempoKindRamp"
+          ]
+        }
+      }
+    },
+    "tempoKindRamp": {
+      "type": "object",
+      "required": [
+        "targetBpm",
+        "overBars",
+        "curve"
+      ],
+      "properties": {
+        "fromBpm": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "targetBpm": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "overBars": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        },
+        "curve": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#tempoCurve"
+        }
+      }
+    },
+    "tempoKindSet": {
+      "type": "object",
+      "required": [
+        "bpm"
+      ],
+      "properties": {
+        "bpm": {
+          "type": "string",
+          "maxLength": 350,
+          "description": "Finite binary64 value as a canonical decimal string that round-trips exactly."
+        }
+      }
+    },
+    "transformBody": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#transformBodyShort",
+            "org.neumelang.program.defs#transformBodyLong"
+          ]
+        }
+      }
+    },
+    "transformBodyLong": {
+      "type": "object",
+      "required": [
+        "source",
+        "target",
+        "rules",
+        "complement"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#transformRule"
+          }
+        },
+        "complement": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        }
+      }
+    },
+    "transformBodyShort": {
+      "type": "object",
+      "required": [
+        "expr"
+      ],
+      "properties": {
+        "expr": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "transformRule": {
+      "type": "object",
+      "required": [
+        "lhs",
+        "rhs"
+      ],
+      "properties": {
+        "lhs": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        },
+        "rhs": {
+          "type": "ref",
+          "ref": "org.neumelang.program.expression#expr"
+        }
+      }
+    },
+    "typeExpr": {
+      "type": "object",
+      "required": [
+        "path",
+        "arguments"
+      ],
+      "properties": {
+        "span": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#span"
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4194304
+          }
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "org.neumelang.program.defs#typeExpr"
+          }
+        }
+      }
+    },
+    "valOrder": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#valOrderLex",
+            "org.neumelang.program.defs#valOrderNearestTo",
+            "org.neumelang.program.defs#valOrderWeightedRandom",
+            "org.neumelang.program.defs#valOrderHeuristicScore"
+          ]
+        }
+      }
+    },
+    "valOrderHeuristicScore": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#ruleSetId"
+        }
+      }
+    },
+    "valOrderLex": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "valOrderNearestTo": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#anchorRef"
+        }
+      }
+    },
+    "valOrderWeightedRandom": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "valueParam": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "annotation": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#typeExpr"
+        }
+      }
+    },
+    "varOrder": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#varOrderLex",
+            "org.neumelang.program.defs#varOrderMinDomain",
+            "org.neumelang.program.defs#varOrderDomWdeg",
+            "org.neumelang.program.defs#varOrderMetricWeightFirst",
+            "org.neumelang.program.defs#varOrderInterlockPairsFirst"
+          ]
+        }
+      }
+    },
+    "varOrderDomWdeg": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "varOrderInterlockPairsFirst": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "varOrderLex": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "varOrderMetricWeightFirst": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "varOrderMinDomain": {
+      "type": "object",
+      "required": [],
+      "properties": {}
+    },
+    "walkStep": {
+      "type": "object",
+      "required": [
+        "delta",
+        "weight"
+      ],
+      "properties": {
+        "delta": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#gisWalkValue"
+        },
+        "weight": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Unsigned 64-bit integer in canonical decimal notation."
+        }
+      }
+    },
+    "zoomSelector": {
+      "type": "object",
+      "required": [
+        "node"
+      ],
+      "properties": {
+        "node": {
+          "type": "union",
+          "refs": [
+            "org.neumelang.program.defs#zoomSelectorSection",
+            "org.neumelang.program.defs#zoomSelectorVoice",
+            "org.neumelang.program.defs#zoomSelectorPhrase",
+            "org.neumelang.program.defs#zoomSelectorTick",
+            "org.neumelang.program.defs#zoomSelectorCycle"
+          ]
+        }
+      }
+    },
+    "zoomSelectorCycle": {
+      "type": "object",
+      "required": [
+        "range"
+      ],
+      "properties": {
+        "range": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#barRange"
+        }
+      }
+    },
+    "zoomSelectorPhrase": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "zoomSelectorSection": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        }
+      }
+    },
+    "zoomSelectorTick": {
+      "type": "object",
+      "required": [
+        "range"
+      ],
+      "properties": {
+        "range": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#barRange"
+        }
+      }
+    },
+    "zoomSelectorVoice": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 4194304
+        },
+        "inner": {
+          "type": "ref",
+          "ref": "org.neumelang.program.defs#zoomSelector"
+        }
+      }
+    }
+  }
+}

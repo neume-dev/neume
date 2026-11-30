@@ -1,0 +1,8 @@
+
+# `if <cond> then <a> else <b>` is the expression-level conditional.
+@bpm 120
+
+let heavy = 1
+bus drums : synth 'default'
+voice kick on drums = if heavy == 1 then "bd bd bd bd" else "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]

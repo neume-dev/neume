@@ -1,0 +1,19 @@
+@bpm 50
+@bars 2
+@root 'C'
+@scale :yaman
+@tuning :sruti_22
+
+instrument melody = synth :soft_lead
+# ANCHOR: space
+let motif = bar("~ ^7 ^9 ^10")
+let spaced = bar("~ ^7 [^9 ^10] ^10@2")
+voice lead on melody = motif >> spaced
+# ANCHOR_END: space
+
+# ANCHOR: drone
+instrument drone = synth :ambient_drone
+voice center on drone = bar("^1 ^5") |> repeat(2)
+param drone.gain = 0.12
+# ANCHOR_END: drone
+section 'motif' bars 0..2 voices all

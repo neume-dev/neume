@@ -1,0 +1,45 @@
+@title 'Aksak 9/8: six darb starts under an answering phrase'
+@composer 'Neume documentation'
+@bpm 82
+@bars 4
+@cycle :aksak_9_8
+@root 'D'
+@scale :rast
+@tuning :maqam_24edo
+
+instrument drone = synth :soft_lead
+instrument plucked_guide = synth :micro_pluck
+percussion low_darb = kit :default
+percussion closed_darb = kit :default
+percussion light_darb = kit :default
+
+voice dum_starts on low_darb = hits([1, 5], pitch=36, velocity=102, steps=9) |> repeat(4)
+voice te_teek_starts on closed_darb = hits([3, 7], pitch=37, velocity=78, steps=9) |> repeat(4)
+voice ke_tek_starts on light_darb = hits([4, 9], pitch=42, velocity=66, steps=9) |> repeat(4)
+voice tonic_thread on drone = pattern [
+    "^1"
+    "^1"
+    "^5"
+    "^1"
+]
+voice question_and_answer on plucked_guide = pattern [
+    "^1 ^2 ~ ^3 ^4 ~ ^5 ~ ~"
+    "~ ~ ^5 ^4 ~ ^3 ^2 ~ ^1"
+    "^3 ~ ^4 ^5 ~ ^6 ^5 ^4 ~"
+    "~ ^4 ^3 ~ ^2 ^1 ~ ~ ^1"
+] |> phrase(:swell, 4, 0.16)
+
+param drone.gain = 0.16
+param drone.cutoff = 720
+param drone.pan = -0.14
+param plucked_guide.gain = 0.43
+param plucked_guide.pan = 0.16
+param plucked_guide.reverb_send = 0.18
+param low_darb.gain = 0.68
+param low_darb.decay = 0.92
+param closed_darb.gain = 0.52
+param closed_darb.pan = -0.16
+param light_darb.gain = 0.42
+param light_darb.pan = 0.18
+
+section 'darb dialogue' bars 0..4 voices all

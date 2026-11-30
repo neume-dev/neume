@@ -1,0 +1,11 @@
+
+# A `device` declaration binds a name to a device profile with
+# attribute overrides; a `bus ... : device 'profile.name'` routes
+# the bus to that profile.
+@bpm 120
+
+device dt = elektron.digitakt_ii { channel = 1 }
+bus dt_out : device 'dt'
+
+voice kick on dt_out = "bd ~ bd ~"
+section 'A' bars 0..4 voices [kick]

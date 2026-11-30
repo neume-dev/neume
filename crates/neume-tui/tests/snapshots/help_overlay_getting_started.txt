@@ -1,0 +1,28 @@
+
+
+
+
+                    ┌ help - F1/Esc to close, ←/→ tabs, ↑/↓ scroll ────────────────────────────────┐
+                    │ Getting Started │ Composition │ Improv │ Mixer │ Sends & Returns │ Inspection│
+                    │                                                                              │
+                    │ Welcome to neume                                                             │
+                    │                                                                              │
+                    │   neume edits a .neu source on the left and runs it through                  │
+                    │   a live audio session on the right. The basic flow:                         │
+                    │                                                                              │
+                    │   1. Load               Pass a file on the command line, or :open FILE.      │
+                    │   2. Switch to Improv   F2  - the right-side session grid appears.           │
+                    │   3. Play (universal)   F5 toggles play / stop in any mode, any focus.       │
+                    │   3a. Play (improv)     Space also toggles when not editing source.          │
+                    │   4. Stop / Rewind      F5 stops; F6 (or Backspace) rewinds to tick 0.       │
+                    │                         Session-view files auto-launch scene 0 on first play.│
+                    │                                                                              │
+                    │   The command bar (`:`) accepts dozens of commands.                          │
+                    │   Type `:help` (or press F1) for this overlay.                               │
+                    │   Press `Esc` to dismiss any overlay or popup.                               │
+                    │                                                                              │
+                    │ Quick demo                                                                   │
+                    │   1. neume-tui examples/book/fugue/04-complete-fugue.neu                     │
+                    └──────────────────────────────────────────────────────────────────────────────┘
+
+

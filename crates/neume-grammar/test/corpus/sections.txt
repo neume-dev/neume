@@ -1,0 +1,27 @@
+==================
+section with bars
+==================
+
+section 'verse' bars 9..32
+
+---
+
+(source_file
+  (section_decl
+    name: (string)
+    range: (bar_range start: (integer) end: (integer))))
+
+==================
+section with voices and strategy
+==================
+
+section 'verse' bars 9..32 voices [kick, snare] strategy kick_bass
+
+---
+
+(source_file
+  (section_decl
+    name: (string)
+    range: (bar_range start: (integer) end: (integer))
+    voices: (ident_list (identifier) (identifier))
+    strategy: (identifier)))

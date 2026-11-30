@@ -1,0 +1,38 @@
+@title 'Rast: Lower-Jins Phrase'
+@composer 'Neume documentation'
+@bpm 76
+@bars 4
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+# A plucked electronic voice makes attacks legible; it is not an oud model.
+instrument melody = synth :micro_pluck
+instrument support = synth :ambient_drone
+
+param lower_jins_phrase.cutoff = 4700
+param lower_jins_phrase.amp_release = 0.38
+param lower_jins_phrase.portamento = 0.035
+param lower_jins_phrase.gain = 0.68
+param tonic_field.cutoff = 680
+param tonic_field.gain = 0.07
+
+send room : reverb decay=2.3 damping=0.61 width=0.68 predelay_ms=20 mix=1.0
+send lower_jins_phrase -> room amount=-13
+send tonic_field -> room amount=-21
+
+voice tonic_field on support = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+]
+
+voice lower_jins_phrase on melody = pattern [
+    "^1/2 [^2 ^3] ^4 ^3"
+    "^2 ~ [^3 ^4] ^5/2"
+    "^5 [^4 ^3] ^2 ~ ^3"
+    "[^4 ^3] ^2 [^3 ^2] ^1/2"
+] |> phrase(:breathe, 4, 0.24)
+
+section 'lower jins' bars 0..4 voices all

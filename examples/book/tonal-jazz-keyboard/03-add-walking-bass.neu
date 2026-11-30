@@ -1,0 +1,11 @@
+@bpm 108
+@meter 4/4
+@bars 3
+use org.neume.tonal.western exposing [chord_symbol, keyboard_voicing_plan, walking_bass_plan]
+bus keys : synth 'fm_epiano'
+bus bass : synth 'bass'
+changes = [chord_symbol('Dm9'), chord_symbol('G13'), chord_symbol('Cmaj9')]
+keyboard = keyboard_voicing_plan(changes, texture=:drop2, low=48, high=88, doubling=:none, maximum_candidates=24)
+voice comp on keys = keyboard
+walking = walking_bass_plan(changes, low=36, high=57, accent=82, main=74, ghost=60, maximum_candidates=24)
+voice walk on bass = walking

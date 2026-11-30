@@ -1,0 +1,15 @@
+@bpm 54
+@meter 4/4
+@bars 2
+use org.neume.theory.directional_modal exposing [pedagogical_yaman, position, movement, route, target_fixed_midi, fixed_midi]
+bus melody : synth 'default'
+framework = pedagogical_yaman()
+sa = position(0, register=0)
+ga = position(7, register=0)
+ma = position(11, register=0)
+establish = movement([sa], kind=:establish, label='establish.Sa', reference='Sa', direction='', register_band='madhya')
+dwell = movement([ga, ma, ga], kind=:dwell, label='dwell.Ga', reference='Ga', direction='', register_band='madhya')
+opening = route([establish, dwell], name='yaman-dwell-study')
+plan = opening |> target_fixed_midi(framework=framework, base_midi=60, step_ticks=360, velocity=82, gesture_policy=:discrete_positions)
+notes = realize(plan, with=fixed_midi(), seed=1506)
+voice yaman on melody = notes

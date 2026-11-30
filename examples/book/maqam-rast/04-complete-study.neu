@@ -1,0 +1,71 @@
+@title 'Rast: Dulab-Like Electronic Study'
+@composer 'Neume documentation'
+@bpm 88
+@bars 8
+@seed 73
+@root 'C'
+@scale :rast
+@tuning :maqam_24edo
+
+# Electronic role markers, not oud, nay, riqq, or tabla emulations.
+instrument plucked_line = synth :micro_pluck
+instrument breath_line = synth :hollow_flute
+instrument tonic_support = synth :ambient_drone
+percussion frame_drum = kit :default
+
+param rast_theme.cutoff = lfo(rate=0.052, depth=0.028, center=0.234)
+param rast_theme.amp_release = 0.32
+param rast_theme.portamento = 0.03
+param rast_theme.gain = 0.64
+param breath_answer.cutoff = 2700
+param breath_answer.amp_attack = 0.075
+param breath_answer.amp_release = 0.58
+param breath_answer.portamento = 0.06
+param breath_answer.gain = 0.28
+param breath_answer.pan = 0.18
+param tonic_field.cutoff = 640
+param tonic_field.gain = 0.055
+
+send room : reverb decay=2.5 damping=0.63 width=0.78 predelay_ms=23 mix=1.0
+send rast_theme -> room amount=-14
+send breath_answer -> room amount=-10
+send tonic_field -> room amount=-22
+send maqsum_skeleton -> room amount=-24
+
+voice tonic_field on tonic_support = pattern [
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+    "^1/2 ^5/2"
+]
+
+voice rast_theme on plucked_line = pattern [
+    "^1 [^2 ^3] ^4/2 ^3"
+    "^2 ~ [^3 ^4] ^5/2"
+    "^5 [^6 ^7] ^8 ^7 [^6 ^5]"
+    "^5/2 ~ ^4 [^5 ^4]"
+    "^3 [^4 ^5] ^6 ^5 [^4 ^3]"
+    "^5 [^6 ^7] ^8/2 [^7 ^6]"
+    "^5 ^4 [^3 ^4] ^3 [^2 ^3]"
+    "^4 ^3 [^2 ^3] ^2 ^1/2"
+] |> phrase(:swell, 8, 0.27) |> humanize(3, 3)
+
+voice breath_answer on breath_line = pattern [
+    "~ ~ ~ ^5"
+    "~ ^5/2 ~"
+    "^8/2 ~ ^7 ^6"
+    "~ ^5/2 ~"
+    "~ ^4 ^3 ~"
+    "^8/2 ^7 ~ ^6"
+    "~ ^5 ^4 ^3"
+    "^3 ~ ^2 ^1/2"
+] |> phrase(:breathe, 8, 0.20)
+
+# Registered Maqsum roles, repeated over the eight-bar study.
+voice maqsum_skeleton on frame_drum = punctuation(:iqa_maqsum, strength=0.78) |> repeat(8) |> humanize(2, 4)
+
+section 'rast study' bars 0..8 voices all

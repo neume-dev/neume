@@ -1,0 +1,4 @@
+@bpm 72
+@bars 1
+
+voice colotomic_cycle on drums = "" |> punctuate(:colotomy_gendhing)

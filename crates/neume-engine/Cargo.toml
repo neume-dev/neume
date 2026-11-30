@@ -1,0 +1,34 @@
+[package]
+name = "neume-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Portable transport, event scheduling, synthesis, and insert processing for Neume."
+publish = false
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "audio_worklet"
+crate-type = ["cdylib"]
+
+[dependencies]
+arc-swap = { workspace = true }
+crossbeam-channel = { workspace = true }
+crc32fast = "1.5"
+neume-core = { path = "../neume-core" }
+neume-dsp = { path = "../neume-dsp" }
+neume-synth = { path = "../neume-synth" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+neume-structure = { path = "../neume-structure" }
+proptest = { workspace = true }
+serde_json = { workspace = true }

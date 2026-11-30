@@ -1,0 +1,38 @@
+@bpm 94
+@bars 4
+@cycle :son_clave_3_2
+
+percussion clave = kit :default
+voice son_clave on clave = punctuation(:son_clave_3_2) |> repeat(4)
+instrument bass = synth :deep_bass
+voice bass_pickup on bass = pattern [
+    "~ ~ ~ g2 ~ ~ f2 ~"
+    "~ ~ ~ c3 ~ ~ g2 ~"
+    "~ ~ ~ d3 ~ ~ c3 ~"
+    "~ ~ ~ g2 ~ ~ c3 ~"
+]
+percussion side_guide = kit :default
+voice side_starts on side_guide = hits([1, 9], pitch=:bd, velocity=48, steps=16)
+    |> repeat(4)
+# ANCHOR: exchange
+instrument call_guide = synth :soft_lead
+instrument answer_guide = synth :fm_marimba
+
+let exchange = pattern [
+    "e5 ~ g5 ~ a5 ~ g5 ~"
+    "g4 ~ c5 ~ e5 ~ c5 ~"
+    "f5 ~ a5 ~ g5 ~ e5 ~"
+    "g4 ~ c5 ~ e5 ~ c5 ~"
+]
+
+voices from exchange using roles :call_response
+    role :call as call_line on call_guide
+    role :response as answer_line on answer_guide
+# ANCHOR_END: exchange
+
+# ANCHOR: bell
+percussion bell = kit :default
+voice late_bell on bell = rest(2) >> (hits([1, 7, 13], pitch=:cb, velocity=62, steps=16) |> repeat(2))
+section 'opening' bars 0..2 voices all
+section 'exchange' bars 2..4 voices all
+# ANCHOR_END: bell

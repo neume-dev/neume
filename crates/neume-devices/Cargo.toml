@@ -1,0 +1,23 @@
+[package]
+name         = "neume-devices"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors.workspace      = true
+repository.workspace   = true
+homepage.workspace     = true
+description = "Device profiles: identity + port roles + channel layout + CC tables + capability projection. Pure data + composition logic."
+publish     = false
+
+[lints]
+workspace = true
+
+[dependencies]
+neume-genres = { path = "../neume-genres" }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+thiserror    = { workspace = true }
+toml         = { workspace = true }
+
+[dev-dependencies]

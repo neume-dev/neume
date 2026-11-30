@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Check the tutorial curriculum and generate its reader-facing navigation."""
+
+import argparse
+from collections import defaultdict
+from itertools import combinations, groupby
+from pathlib import Path
+import sys
+import tomllib
+
+
+BOOK = Path(__file__).resolve().parents[1] / "book"
+SOURCE = BOOK / "src"
+GRAPH = BOOK / "tutorial-graph.toml"
+SUMMARY = SOURCE / "SUMMARY.md"
+SEQUENCE = SOURCE / "tutorials/sequence.md"
+
+
+def validate(graph):
+    concepts = graph["concepts"]
+    stages = graph["stages"]
+    dependencies = {}
+
+    def prerequisites(concept, active):
+        if concept in active:
+            raise ValueError(f"prerequisite cycle at {concept}")
+        if concept not in concepts:
+            raise ValueError(f"unknown concept {concept}")
+        if concept not in dependencies:
+            direct = concepts[concept]["needs"]
+            dependencies[concept] = set(direct).union(
+                *(prerequisites(need, active | {concept}) for need in direct)
+            )
+        return dependencies[concept]
+
+    for concept in concepts:
+        prerequisites(concept, set())
+
+    neighbors = set()
+    for context in graph["co_teaching"].values():
+        if not context["reason"].strip() or not set(context["members"]) <= concepts.keys():
+            raise ValueError(f"invalid co-teaching context {context}")
+        neighbors.update(frozenset(pair) for pair in combinations(context["members"], 2))
+
+    introduced = {}
+    titles = {}
+    navigation = {"index.md", "sequence.md"}
+    previous_stage = -1
+    for chapter in graph["chapters"]:
+        stage = list(stages).index(chapter["stage"])
+        if stage < previous_stage:
+            raise ValueError(f"{chapter['page']}: the reading order returns to an earlier stage")
+        previous_stage = stage
+        lessons = chapter.get("lessons")
+        pages = [chapter, *lessons] if lessons else [chapter]
+        for page in pages:
+            relative = page["page"]
+            if relative in navigation:
+                raise ValueError(f"{relative}: duplicate tutorial page")
+            navigation.add(relative)
+            source = (SOURCE / "tutorials" / relative).read_text(encoding="utf-8")
+            heading = next((line[2:] for line in source.splitlines() if line.startswith("# ")), None)
+            if not heading:
+                raise ValueError(f"{relative}: missing tutorial title")
+            titles[relative] = heading
+            if lessons and page is chapter:
+                continue
+            new = page["introduces"]
+            carried = page.get("reuses", [])
+            if not new or len(new) != len(set(new)) or len(carried) != len(set(carried)):
+                raise ValueError(f"{relative}: missing or duplicate lesson concepts")
+            if set(new) - concepts.keys():
+                raise ValueError(f"{relative}: unknown concepts {sorted(set(new) - concepts.keys())}")
+            if set(carried) - introduced.keys():
+                raise ValueError(f"{relative}: reused concepts must already have been taught")
+            for concept in new:
+                if concept in introduced:
+                    raise ValueError(f"{relative}: {concept} was introduced on {introduced[concept]}")
+                missing = set(concepts[concept]["needs"]) - introduced.keys()
+                if missing:
+                    raise ValueError(f"{relative}: {concept} needs {', '.join(sorted(missing))}")
+                introduced[concept] = relative
+            for first, second in combinations(new, 2):
+                if (first not in dependencies[second] and second not in dependencies[first]
+                        and frozenset((first, second)) not in neighbors):
+                    raise ValueError(f"{relative}: {first} and {second} have no co-teaching edge")
+
+    if concepts.keys() != introduced.keys():
+        raise ValueError(f"untaught concepts: {', '.join(sorted(concepts.keys() - introduced.keys()))}")
+    existing = {
+        page.relative_to(SOURCE / "tutorials").as_posix()
+        for page in (SOURCE / "tutorials").rglob("*.md")
+    } | {"sequence.md"}
+    if navigation != existing:
+        raise ValueError(f"tutorial inventory differs: {sorted(navigation ^ existing)}")
+    return introduced, titles
+
+
+def render_navigation(chapters, titles):
+    lines = [
+        "# Tutorials", "",
+        "- [Overview](tutorials/index.md)",
+        "- [Tutorial sequence and prerequisites](tutorials/sequence.md)",
+    ]
+    for chapter in chapters:
+        relative = chapter["page"]
+        lines.append(f"- [{titles[relative]}](tutorials/{relative})")
+        for lesson in chapter.get("lessons", []):
+            relative = lesson["page"]
+            lines.append(f"    - [{titles[relative]}](tutorials/{relative})")
+    return "\n".join(lines) + "\n\n"
+
+
+def render_sequence(graph, introduced, titles):
+    concepts = graph["concepts"]
+    lines = [
+        "# Tutorial sequence and prerequisites", "",
+        "<!-- Generated by scripts/check-tutorial-graph.py. Edit book/tutorial-graph.toml. -->", "",
+        "Read down the table for a first pass through the book. If you want to",
+        "jump into a particular piece, follow the links in **Uses from earlier",
+        "lessons**. The two columns give the new material and the closest",
+        "earlier lessons it uses.", "",
+    ]
+    by_stage = defaultdict(list)
+    for chapter in graph["chapters"]:
+        by_stage[chapter["stage"]].append(chapter)
+    def append_table(pages):
+        lines.extend((
+            "| Lesson | Introduces | Uses from earlier lessons |",
+            "| --- | --- | --- |",
+        ))
+        for page in pages:
+            new = page["introduces"]
+            previous = dict.fromkeys(
+                [need for item in new for need in concepts[item]["needs"] if need not in new]
+                + page.get("reuses", [])
+            )
+            covered = ", ".join(
+                f"[{concepts[item]['title']}]({introduced[item]})" for item in previous
+            )
+            names = ", ".join(concepts[item]["title"] for item in new)
+            relative = page["page"]
+            lines.append(f"| [{titles[relative]}]({relative}) | {names} | {covered or 'Start here'} |")
+        lines.append("")
+
+    for stage, title in graph["stages"].items():
+        lines += [f"## {title}", ""]
+        for has_lessons, chapters in groupby(by_stage[stage], key=lambda chapter: "lessons" in chapter):
+            if not has_lessons:
+                append_table(chapters)
+                continue
+            for chapter in chapters:
+                relative = chapter["page"]
+                lines += [f"### [{titles[relative]}]({relative})", ""]
+                append_table(chapter["lessons"])
+    lines += [
+        "Each lesson groups concepts that depend on each other or that we can",
+        "explain together in the same example. The graph records those",
+        "relationships separately from the reading order.",
+        "[Tutorial graph](https://github.com/neume-lang/neume/blob/main/book/tutorial-graph.toml)",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true", help="regenerate the tutorial navigation and sequence")
+    args = parser.parse_args()
+    try:
+        graph = tomllib.loads(GRAPH.read_text(encoding="utf-8"))
+        introduced, titles = validate(graph)
+        current_summary = SUMMARY.read_text(encoding="utf-8")
+        before, tail = current_summary.split("# Tutorials\n", 1)
+        _, after = tail.split("# How-to guides\n", 1)
+        summary = before + render_navigation(graph["chapters"], titles) + "# How-to guides\n" + after
+        sequence = render_sequence(graph, introduced, titles)
+        if args.write:
+            SUMMARY.write_text(summary, encoding="utf-8")
+            SEQUENCE.write_text(sequence, encoding="utf-8")
+        elif summary != current_summary or not SEQUENCE.exists() or sequence != SEQUENCE.read_text(encoding="utf-8"):
+            raise ValueError("tutorial order is stale; run python3 scripts/check-tutorial-graph.py --write")
+        print(f"Tutorial progression: {len(introduced)} concepts on {len(set(introduced.values()))} lessons")
+    except (OSError, KeyError, ValueError) as error:
+        print(f"Tutorial progression: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

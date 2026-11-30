@@ -1,0 +1,10 @@
+@bpm 82
+@bars 4
+# ANCHOR: cycle
+@cycle :aksak_9_8
+
+percussion usul = kit :default
+voice aksak_scaffold on usul = punctuation(:usul_aksak_9_8, strength=0.72)
+    |> repeat(4)
+# ANCHOR_END: cycle
+section 'four cycles' bars 0..4 voices all

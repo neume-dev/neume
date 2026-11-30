@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "matrix_version": 1,
+  "run_id": "not-run",
+  "state": "not_run",
+  "planned_duration_seconds": 28800,
+  "started_at": null,
+  "ended_at": null,
+  "physical_execution": false,
+  "hosted_ci": false,
+  "versions": {
+    "harness": "1"
+  },
+  "topology": null,
+  "phases": [],
+  "artifacts": [],
+  "limits": null,
+  "measurements": null,
+  "anomalies": []
+}

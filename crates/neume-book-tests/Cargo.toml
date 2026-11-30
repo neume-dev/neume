@@ -1,0 +1,45 @@
+[package]
+name = "neume-book-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Executable Rust snippets included by the Neume mdBook."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+hound = { workspace = true }
+neume-cat = { path = "../neume-cat" }
+neume-cli = { path = "../neume-cli" }
+neume-core = { path = "../neume-core" }
+neume-cyclic = { path = "../neume-cyclic" }
+neume-devices = { path = "../neume-devices" }
+neume-dsl = { path = "../neume-dsl" }
+neume-effect = { path = "../neume-effect" }
+neume-genres = { path = "../neume-genres" }
+neume-history = { path = "../neume-history" }
+neume-modal = { path = "../neume-modal" }
+neume-olog = { path = "../neume-olog" }
+neume-output = { path = "../neume-output" }
+neume-package = { path = "../neume-package" }
+neume-panproto = { path = "../neume-panproto" }
+neume-pattern-transform = { path = "../neume-pattern-transform" }
+neume-realize = { path = "../neume-realize" }
+neume-recipe = { path = "../neume-recipe" }
+neume-spectral = { path = "../neume-spectral" }
+neume-standard = { path = "../neume-standard" }
+neume-stoch = { path = "../neume-stoch" }
+neume-structure = { path = "../neume-structure" }
+neume-synth = { path = "../neume-synth" }
+neume-tonal = { path = "../neume-tonal" }
+neume-transform = { path = "../neume-transform" }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"

@@ -1,0 +1,18 @@
+
+# Composition-level metadata directives. Every `@`-prefixed
+# top-level form is a directive (see grammar.js `directive_name`).
+@title 'Metadata Demo'
+@composer 'Anon.'
+@album 'Examples'
+@bpm 120
+@meter 4/4
+@key 'C'
+@scale 'major'
+@root 'C'
+@swing 12
+@ppq 480
+@bars 16
+
+bus drums @ ch=10 : synth 'default'
+voice kick on drums = "bd ~ bd ~"
+section 'A' bars 0..16 voices [kick]

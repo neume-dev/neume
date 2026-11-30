@@ -1,0 +1,81 @@
+@title "River Flash"
+@bpm 132
+@bars 8
+@tuning :pelog
+
+instrument jegogan_stand_in = synth :harmonic_bell
+instrument core = synth :fm_marimba
+instrument polos = synth :micro_pluck
+instrument sangsih = synth :fm_bell
+instrument boundary = synth :evolving_bell
+
+let flower_a = bar("60 61 63 64 63 61 62 63")
+let flower_b = bar("63 65 66 65 64 63 61 62")
+let flower_c = bar("62 63 65 66 65 63 62 61")
+let flower_d = bar("61 63 64 63 62 61 60 60")
+
+let pa = flower_a |> role(:kotekan_polos_sangsih, :polos)
+let pb = flower_b |> role(:kotekan_polos_sangsih, :polos)
+let pc = flower_c |> role(:kotekan_polos_sangsih, :polos)
+let pd = flower_d |> role(:kotekan_polos_sangsih, :polos)
+let sa = flower_a |> role(:kotekan_polos_sangsih, :sangsih)
+let sb = flower_b |> role(:kotekan_polos_sangsih, :sangsih)
+let sc = flower_c |> role(:kotekan_polos_sangsih, :sangsih)
+let sd = flower_d |> role(:kotekan_polos_sangsih, :sangsih)
+
+voice low_cycle on jegogan_stand_in = pattern [
+    "45 ~ ~ ~"
+    "~ ~ 46 ~"
+    "47 ~ ~ ~"
+    "~ ~ 46 ~"
+    "45 ~ ~ ~"
+    "~ ~ 47 ~"
+    "46 ~ ~ ~"
+    "45 ~ ~ ~"
+]
+voice core_path on core = pattern [
+    "50 ~ 51 ~"
+    "53 ~ 52 ~"
+    "52 ~ 51 ~"
+    "50 ~ 51 ~"
+    "53 ~ 55 ~"
+    "54 ~ 52 ~"
+    "51 ~ 52 ~"
+    "50 ~ ~ ~"
+]
+voice polos_part on polos = (pa >> pb >> pc >> pd >> pa >> pc >> pb >> pd)
+    |> velocity_arc(0, 8, 6, 0.54)
+voice sangsih_part on sangsih = (sa >> sb >> sc >> sd >> sa >> sc >> sb >> sd)
+    |> velocity_arc(0, 8, 6, 0.50)
+voice cycle_boundary on boundary = pattern [
+    "45 ~ ~ ~"
+    "~"
+    "~"
+    "~"
+    "47 ~ ~ ~"
+    "~"
+    "~"
+    "~ ~ ~ 45"
+]
+
+param jegogan_stand_in.gain = 0.34
+param jegogan_stand_in.pan = 0.0
+param core.gain = 0.40
+param core.pan = -0.06
+param polos.gain = 0.38
+param polos.pan = -0.38
+param polos.cutoff = lfo(rate=0.070, depth=0.10, center=0.58)
+param polos.resonance = 0.12
+param sangsih.gain = 0.27
+param sangsih.pan = 0.38
+param boundary.gain = 0.28
+
+send courtyard : reverb decay=2.0 damping=0.70 width=0.94 predelay_ms=12 mix=1.0
+send jegogan_stand_in -> courtyard amount=-22
+send core -> courtyard amount=-24
+send polos -> courtyard amount=-24
+send sangsih -> courtyard amount=-22
+send boundary -> courtyard amount=-14
+
+section 'opening' bars 0..4 voices all
+section 'bright return' bars 4..8 voices all

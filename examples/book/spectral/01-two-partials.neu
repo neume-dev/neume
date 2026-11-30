@@ -1,0 +1,6 @@
+use org.neume.ratio_spectral exposing [ratio, partial, partial_spectrum, partial_frequencies]
+
+root = partial(ratio(1, over=1), index=1, amplitude=ratio(1, over=1))
+upper = partial(ratio(3, over=2), index=2, amplitude=ratio(1, over=2))
+spectrum = partial_spectrum([root, upper])
+frequencies = partial_frequencies(spectrum)

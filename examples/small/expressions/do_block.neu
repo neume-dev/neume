@@ -1,0 +1,8 @@
+
+# `do` introduces a sequence of let / yield / bare-expression
+# statements terminated by dedent.
+@bpm 120
+
+let phrase = do
+    let base = "bd ~ bd ~"
+    yield base
